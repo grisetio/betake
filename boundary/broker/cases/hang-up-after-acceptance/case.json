@@ -1,5 +1,154 @@
 {
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "get_url",
+            "result": "about:blank"
+          },
+          {
+            "operation": "get_url",
+            "result": "about:blank",
+            "await_sync": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
   "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "start",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "start",
+      "frame": {
+        "type": "request",
+        "request_id": "r0",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "start",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "start",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r0"
+      }
+    },
+    {
+      "receive": "start",
+      "frame": {
+        "type": "result",
+        "request_id": "r0",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        }
+      }
+    },
+    {
+      "closed": "start"
+    },
     {
       "send": "gone",
       "frame": {
@@ -19,7 +168,7 @@
       "frame": {
         "type": "request",
         "request_id": "r1",
-        "operation": "diagnostics.capture.status",
+        "operation": "page.get_url",
         "arguments": {}
       }
     },
@@ -49,7 +198,64 @@
       "hang_up": "gone"
     },
     {
-      "send": "status",
+      "send": "release",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "release",
+      "frame": {
+        "type": "request",
+        "request_id": "c2",
+        "operation": "clock.read",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "release",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "release",
+      "frame": {
+        "type": "result",
+        "request_id": "c2",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": [
+            15000000,
+            86400000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "release"
+    },
+    {
+      "send": "retry",
       "frame": {
         "type": "hello",
         "protocol": {
@@ -63,18 +269,16 @@
       }
     },
     {
-      "send": "status",
+      "send": "retry",
       "frame": {
         "type": "request",
-        "request_id": "r-status",
-        "operation": "request.status",
-        "arguments": {
-          "request_id": "r1"
-        }
+        "request_id": "r1",
+        "operation": "page.get_url",
+        "arguments": {}
       }
     },
     {
-      "receive": "status",
+      "receive": "retry",
       "frame": {
         "type": "welcome",
         "protocol": {
@@ -89,146 +293,335 @@
       }
     },
     {
-      "receive": "status",
+      "receive": "retry",
       "frame": {
         "type": "accepted",
-        "request_id": "r-status"
+        "request_id": "r1"
       }
     },
     {
-      "receive": "status",
+      "receive": "retry",
       "frame": {
         "type": "result",
-        "request_id": "r-status",
+        "request_id": "r1",
         "status": "succeeded",
         "result": {
-          "request_id": "r1",
-          "status": "succeeded"
+          "url": "about:blank"
         }
       }
     },
     {
-      "closed": "status"
+      "closed": "retry"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
     },
     {
       "journal": "events",
       "rows": [
         {
-          "sequence": 1,
-          "timestamp_us": "<int:timestamp_us>",
-          "event_type": "broker.started",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "scope_kind": "system",
-          "state_domain": "broker",
-          "state_from": "starting",
-          "state_to": "running",
-          "record_bytes": "<int:record_bytes>"
-        },
-        {
           "sequence": 2,
-          "timestamp_us": "<int:timestamp_us-2>",
+          "timestamp_us": 4102444800000000,
           "event_type": "request.accepted",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "diagnostics.capture.status",
+          "operation": "page.get_url",
           "browser_generation": 0,
-          "record_bytes": "<int:record_bytes-2>"
+          "record_bytes": 213
         },
         {
           "sequence": 3,
-          "timestamp_us": "<int:timestamp_us-3>",
+          "timestamp_us": 4102444800000000,
+          "event_type": "retention",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 0,
+          "event_count": 1,
+          "record_bytes": 116
+        },
+        {
+          "sequence": 4,
+          "timestamp_us": 4102444800000000,
           "event_type": "request.queued",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "diagnostics.capture.status",
+          "operation": "page.get_url",
           "browser_generation": 0,
-          "record_bytes": "<int:record_bytes-3>"
+          "record_bytes": 211
         },
         {
-          "sequence": 4,
-          "timestamp_us": "<int:timestamp_us-4>",
+          "sequence": 5,
+          "timestamp_us": 4102444800000000,
           "event_type": "request.execution_started",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "diagnostics.capture.status",
+          "operation": "page.get_url",
           "browser_generation": 0,
-          "queue_duration_us": "<int:queue_duration_us>",
-          "record_bytes": "<int:record_bytes-4>"
+          "queue_duration_us": 0,
+          "record_bytes": 222
         },
         {
-          "sequence": 5,
-          "timestamp_us": "<int:timestamp_us-5>",
+          "sequence": 6,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.starting",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopped",
+          "state_to": "starting",
+          "record_bytes": 146
+        },
+        {
+          "sequence": 7,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.starting",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopped",
+          "state_to": "starting",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 8,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": 145
+        },
+        {
+          "sequence": 9,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": 188
+        },
+        {
+          "sequence": 10,
+          "timestamp_us": 4102444800000000,
+          "event_type": "ownership.tab_opened",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 1,
+          "state_domain": "tab",
+          "state_from": "absent",
+          "state_to": "owned",
+          "record_bytes": 179
+        },
+        {
+          "sequence": 11,
+          "timestamp_us": 4102444800000000,
           "event_type": "request.terminal",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "diagnostics.capture.status",
+          "operation": "page.get_url",
           "browser_generation": 0,
           "outcome": "succeeded",
-          "queue_duration_us": "<int:queue_duration_us>",
-          "execution_duration_us": "<int:execution_duration_us>",
-          "record_bytes": "<int:record_bytes-5>"
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 224,
+          "usage_tab": "t1"
         },
         {
-          "sequence": 6,
-          "timestamp_us": "<int:timestamp_us-6>",
+          "sequence": 12,
+          "timestamp_us": 4102444800000000,
           "event_type": "request.accepted",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "request.status",
-          "browser_generation": 0,
-          "record_bytes": "<int:record_bytes-6>"
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "record_bytes": 213
         },
         {
-          "sequence": 7,
-          "timestamp_us": "<int:timestamp_us-7>",
+          "sequence": 13,
+          "timestamp_us": 4102444800000000,
           "event_type": "request.queued",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "request.status",
-          "browser_generation": 0,
-          "record_bytes": "<int:record_bytes-7>"
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "record_bytes": 211
         },
         {
-          "sequence": 8,
-          "timestamp_us": "<int:timestamp_us-8>",
+          "sequence": 14,
+          "timestamp_us": 4102444800000000,
           "event_type": "request.execution_started",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "request.status",
-          "browser_generation": 0,
-          "queue_duration_us": "<int:queue_duration_us-2>",
-          "record_bytes": "<int:record_bytes-8>"
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "queue_duration_us": 0,
+          "record_bytes": 222
         },
         {
-          "sequence": 9,
-          "timestamp_us": "<int:timestamp_us-9>",
+          "sequence": 15,
+          "timestamp_us": 4102444800000000,
           "event_type": "request.terminal",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "request.status",
-          "browser_generation": 0,
+          "operation": "page.get_url",
+          "browser_generation": 1,
           "outcome": "succeeded",
-          "queue_duration_us": "<int:queue_duration_us-2>",
-          "execution_duration_us": "<int:execution_duration_us-2>",
-          "record_bytes": "<int:record_bytes-9>",
-          "gap_ms": "<int:gap_ms>"
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 225,
+          "usage_tab": "t1",
+          "gap_ms": 0
+        },
+        {
+          "sequence": 16,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 146
+        },
+        {
+          "sequence": 17,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 18,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 145
+        },
+        {
+          "sequence": 19,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 188
+        },
+        {
+          "sequence": 20,
+          "timestamp_us": 4102444800000000,
+          "event_type": "broker.clean_stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "state_domain": "broker",
+          "state_from": "running",
+          "state_to": "stopped",
+          "record_bytes": 139
         }
+      ]
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 2,
+              "minors": [
+                0
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "create_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "get_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "times": 2
+          },
+          {
+            "type": "request",
+            "request_id": 5,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
       ]
     }
   ]

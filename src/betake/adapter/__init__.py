@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ..protocol.errors import ProtocolViolation
+from ..protocol.framing import MAX_FRAME_BYTES
 from .bindings import PYTHON_BINDINGS, AdapterUnexpectedError, ElementTarget
 from .codec import (
     AdapterCodec,
@@ -19,6 +21,7 @@ from .framing import AdapterFrameDecoder, RawMessage, encode_message
 from .schema import Schema, SchemaError, load_schema, parse_schema
 
 __all__ = [
+    "MAX_FRAME_BYTES",
     "PYTHON_BINDINGS",
     "AdapterCodec",
     "AdapterFrameDecoder",
@@ -29,6 +32,7 @@ __all__ = [
     "EncodeError",
     "Event",
     "Hello",
+    "ProtocolViolation",
     "RawMessage",
     "Refused",
     "Request",

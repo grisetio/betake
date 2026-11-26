@@ -1,0 +1,11 @@
+{
+  "args": [
+    "diagnostics",
+    "capture",
+    "start",
+    "--duration",
+    "10m",
+    "--next-failure"
+  ],
+  "exit": 2
+}

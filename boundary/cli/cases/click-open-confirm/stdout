@@ -1,0 +1,2 @@
+dialog open: confirm "Delete?"
+answer with betake dialog accept or betake dialog dismiss; any other command that uses the browser dismisses it

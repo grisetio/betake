@@ -1,0 +1,3 @@
+@e4 moved by +107,+0 image px
+@e3 moved +115,+0 image px, 1.07 times the pointer's +107,+0; drag --by -7,+0 --hold to make that +107,+0
+the button is still down; look, then drag --to X,Y or --by DX,DY to move on, or drag --release to let go

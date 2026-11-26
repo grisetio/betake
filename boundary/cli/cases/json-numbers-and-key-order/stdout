@@ -1,0 +1,1 @@
+{"request_id":"<request-id>","status":"succeeded","result":{"box":[10,10,20,20],"moved":[3,0],"turned":0,"move_score":1e-05,"turn_score":1.0,"zoom":1e+16,"size":123456789012345678901234567890}}

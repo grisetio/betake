@@ -9,9 +9,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from betake.driver import DriverRenderedText, DriverTextChunk
 from betake.registry import SESSION_FORGET_SECONDS, SESSION_TABS_RECLAIM_SECONDS
 from betake.session import session_identity
 from tests.broker_test_support import FakeDriver, RunningBroker, result_of
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_browser_on_demand import WATCHED
 from tests.test_browser_supervision import (
     FIRST_SESSION,
@@ -19,6 +21,7 @@ from tests.test_browser_supervision import (
     _ManualClock,
     _SupervisionTestCase,
 )
+from tests.test_look import blank_png
 
 RECLAIM = float(SESSION_TABS_RECLAIM_SECONDS)
 FORGET = float(SESSION_FORGET_SECONDS)
@@ -147,12 +150,12 @@ class SessionReclaimTests(_SupervisionTestCase):
 
                 thread = threading.Thread(target=slow)
                 thread.start()
-                self.assertTrue(driver.navigation_started.wait(5))
+                self.assertTrue(driver.navigation_started.wait(HANG_GUARD_SECONDS))
                 self.advance(running, clock, 2 * RECLAIM)
                 self.settle()
                 during = self.open_tabs(driver)
                 driver.navigation_release.set()
-                thread.join(5)
+                thread.join(HANG_GUARD_SECONDS)
                 self.advance_keeping_the_browser_up(
                     running, clock, root, 3 * RECLAIM - 1
                 )
@@ -318,6 +321,14 @@ class SessionReclaimTests(_SupervisionTestCase):
 
     def test_forgetting_removes_every_kind_of_per_session_state(self) -> None:
         driver = FakeDriver("https://example.test/")
+        driver.view_png = blank_png(320, 200)
+        driver.view_size = (320, 200)
+        driver.rendered_text = DriverRenderedText((DriverTextChunk("Statements\n"),))
+
+        async def no_article(tab_id: str, script: str, argument: object) -> object:
+            return None
+
+        driver.script_results = no_article
         clock = _ManualClock()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -326,6 +337,16 @@ class SessionReclaimTests(_SupervisionTestCase):
                 self.open_site(root, FIRST_SESSION, SITES[0], new=False)
                 self.request(root, FIRST_SESSION, "request.status", {"request_id": "x"})
                 self.request(root, SECOND_SESSION, "tab.list")
+                self.assertEqual(
+                    "succeeded",
+                    self.request(root, FIRST_SESSION, "page.look")["status"],
+                )
+                self.assertEqual(
+                    "succeeded",
+                    self.request(
+                        root, FIRST_SESSION, "web.fetch", {"urls": [SITES[1]]}
+                    )["status"],
+                )
                 self.advance_keeping_the_browser_up(running, clock, root, RECLAIM)
                 self.wait_until(lambda: self.open_tabs(driver) == {"tab-2"})
 
@@ -339,6 +360,11 @@ class SessionReclaimTests(_SupervisionTestCase):
                             key[0] == f"session:{FIRST_ID}" for key in broker._requests
                         ),
                         FIRST_ID in broker._tabs._workspace_tab_ids,
+                        any(key[0] == FIRST_ID for key in broker._look_frames),
+                        any(key[0] == FIRST_ID for key in broker._look_history),
+                        any(
+                            key[0] == FIRST_ID for key in broker._reader._recent._pages
+                        ),
                     )
 
                 held_before = held()
@@ -349,8 +375,8 @@ class SessionReclaimTests(_SupervisionTestCase):
                     self.known_sessions(running)
                 )
 
-        self.assertEqual((True,) * 6, held_before)
-        self.assertEqual((False,) * 6, held_after)
+        self.assertEqual((True,) * 9, held_before)
+        self.assertEqual((False,) * 9, held_after)
         self.assertTrue(second_kept)
 
     def test_a_session_holds_at_most_eight_tabs_across_reclamation(self) -> None:

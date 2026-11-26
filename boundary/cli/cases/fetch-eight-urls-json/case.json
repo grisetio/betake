@@ -1,0 +1,166 @@
+{
+  "args": [
+    "fetch",
+    "https://site0.example/",
+    "https://site1.example/",
+    "https://site2.example/",
+    "https://site3.example/",
+    "https://site4.example/",
+    "https://site5.example/",
+    "https://site6.example/",
+    "https://site7.example/",
+    "--json"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "web.fetch",
+          "arguments": {
+            "urls": [
+              "https://site0.example/",
+              "https://site1.example/",
+              "https://site2.example/",
+              "https://site3.example/",
+              "https://site4.example/",
+              "https://site5.example/",
+              "https://site6.example/",
+              "https://site7.example/"
+            ],
+            "private": false,
+            "full": false,
+            "timeout_ms": 90000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "pages": [
+                {
+                  "url": "https://site0.example/",
+                  "final_url": "https://site0.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "x",
+                  "from": 0,
+                  "returned_bytes": 1,
+                  "total_bytes": 1
+                },
+                {
+                  "url": "https://site1.example/",
+                  "final_url": "https://site1.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "x",
+                  "from": 0,
+                  "returned_bytes": 1,
+                  "total_bytes": 1
+                },
+                {
+                  "url": "https://site2.example/",
+                  "final_url": "https://site2.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "x",
+                  "from": 0,
+                  "returned_bytes": 1,
+                  "total_bytes": 1
+                },
+                {
+                  "url": "https://site3.example/",
+                  "final_url": "https://site3.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "x",
+                  "from": 0,
+                  "returned_bytes": 1,
+                  "total_bytes": 1
+                },
+                {
+                  "url": "https://site4.example/",
+                  "final_url": "https://site4.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "x",
+                  "from": 0,
+                  "returned_bytes": 1,
+                  "total_bytes": 1
+                },
+                {
+                  "url": "https://site5.example/",
+                  "final_url": "https://site5.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "x",
+                  "from": 0,
+                  "returned_bytes": 1,
+                  "total_bytes": 1
+                },
+                {
+                  "url": "https://site6.example/",
+                  "final_url": "https://site6.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "x",
+                  "from": 0,
+                  "returned_bytes": 1,
+                  "total_bytes": 1
+                },
+                {
+                  "url": "https://site7.example/",
+                  "final_url": "https://site7.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "x",
+                  "from": 0,
+                  "returned_bytes": 1,
+                  "total_bytes": 1
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

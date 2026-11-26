@@ -6,7 +6,10 @@ from typing import Final, cast
 
 from betake.registry import CHANGE_REPORT_LIMITS
 from tests.live_engines import engine_neutral, serial_live
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
 
 REPLY_SECONDS: Final = CHANGE_REPORT_LIMITS.settle_ms / 1000
 SHOWN: Final = (
@@ -44,7 +47,7 @@ class NavigatingSettleCase(LiveHarness):
         self.other_url = self.docs_url + "other.html"
 
     def open_docs(self) -> str:
-        self.start_browser()
+        self.start_broker()
         session = self.session_name()
         self.session_result(session, "tab", "new", self.docs_url)
         self.session_result(session, "wait", "--text", "shown fresh")
@@ -70,7 +73,7 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
     def test_a_link_to_the_same_url_reports_the_reload_before_the_settle_budget(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_docs()
 
             for attempt in range(3):
@@ -87,12 +90,12 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
                         result,
                     )
                     self.assertLess(elapsed, REPLY_SECONDS)
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_link_to_another_document_reports_it_before_the_settle_budget(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_docs()
 
             for attempt in range(3):
@@ -110,10 +113,10 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
                         result,
                     )
                     self.assertLess(elapsed, REPLY_SECONDS)
-            self.stop_browser()
+            self.stop_broker()
 
     def test_settling_after_clicks_adds_no_page_globals(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_docs()
             self.session_result(session, "click", self.link(session, "Home"))
             content = self.session_result(session, "snapshot", "-i")["content"]
@@ -122,7 +125,7 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
             self.session_result(session, "click", f"@{check}")
 
             self.session_result(session, "wait", "--text", "no globals added")
-            self.stop_browser()
+            self.stop_broker()
 
 
 @serial_live(
@@ -133,7 +136,7 @@ class FirefoxCachedHistoryTests(NavigatingSettleCase, unittest.TestCase):
     def test_history_moves_into_cached_pages_keep_them_cacheable_and_reply_promptly(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_docs()
             self.session_result(session, "click", self.link(session, "Other"))
             self.session_result(session, "wait", "--text", "shown fresh")
@@ -147,7 +150,7 @@ class FirefoxCachedHistoryTests(NavigatingSettleCase, unittest.TestCase):
                         url, self.session_result(session, "get", "url")["url"]
                     )
                     self.session_result(session, "wait", "--text", "shown from cache")
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

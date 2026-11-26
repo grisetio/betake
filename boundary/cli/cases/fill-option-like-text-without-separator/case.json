@@ -1,0 +1,8 @@
+{
+  "args": [
+    "fill",
+    "@e1",
+    "--not-an-option"
+  ],
+  "exit": 2
+}

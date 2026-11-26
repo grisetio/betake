@@ -845,6 +845,14 @@
     {
       "variant": "HandoffError::NothingToTakeBack",
       "params": {
+        "tab": "tab-01"
+      },
+      "code": "not_found",
+      "detail": "tab tab-01 is not handed over and no handoff of it is left to take back"
+    },
+    {
+      "variant": "HandoffError::NothingToTakeBack",
+      "params": {
         "tab": null
       },
       "code": "not_found",

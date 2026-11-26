@@ -1,0 +1,3544 @@
+{
+ "private_idle_stop_seconds": "404e000000000000",
+ "search_engines": [
+  {
+   "name": "duckduckgo",
+   "host": "duckduckgo.com",
+   "url_template": "https://duckduckgo.com/?q={query}"
+  },
+  {
+   "name": "bing",
+   "host": "bing.com",
+   "url_template": "https://www.bing.com/search?q={query}"
+  }
+ ],
+ "cases": [
+  {
+   "name": "no-launch-settings",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "launch-settings-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "",
+    "BETAKE_MACHINE_IDENTITY": "",
+    "BETAKE_BROWSER_OUTPUT": "",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "",
+    "BETAKE_SEARCH_ENGINES": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "prefs-of-each-kind-in-file-order",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [
+      [
+       "z.flag",
+       {
+        "boolean": true
+       }
+      ],
+      [
+       "a.flag",
+       {
+        "boolean": false
+       }
+      ],
+      [
+       "count",
+       {
+        "integer": "7"
+       }
+      ],
+      [
+       "below",
+       {
+        "integer": "-12"
+       }
+      ],
+      [
+       "zero",
+       {
+        "integer": "0"
+       }
+      ],
+      [
+       "wide",
+       {
+        "integer": "123456789012345678901234567890"
+       }
+      ],
+      [
+       "name",
+       {
+        "text": "betake"
+       }
+      ],
+      [
+       "empty",
+       {
+        "text": ""
+       }
+      ],
+      [
+       "accent",
+       {
+        "text": "caf\u00e9 \ud83d\ude00 \u00e9"
+       }
+      ]
+     ],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"z.flag\":true,\"a.flag\":false,\"count\":7,\"below\":-12,\"zero\":-0,\"wide\":123456789012345678901234567890,\"name\":\"betake\",\"empty\":\"\",\"accent\":\"caf\u00c3\u00a9 \\ud83d\\ude00 \\u00e9\"}"
+   }
+  },
+  {
+   "name": "prefs-empty-object",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": " {\r\n} \n"
+   }
+  },
+  {
+   "name": "prefs-repeated-name-keeps-its-place",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [
+      [
+       "a",
+       {
+        "text": "last"
+       }
+      ],
+      [
+       "b",
+       {
+        "integer": "2"
+       }
+      ]
+     ],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1,\"b\":2,\"a\":\"last\"}"
+   }
+  },
+  {
+   "name": "prefs-repeated-name-refused-by-its-last-value",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1,\"a\":1.5}"
+   }
+  },
+  {
+   "name": "prefs-lone-surrogate-replaced-by-a-repeated-name",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [
+      [
+       "pref",
+       {
+        "boolean": true
+       }
+      ]
+     ],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"pref\":\"\\ud800\",\"pref\":true}"
+   }
+  },
+  {
+   "name": "prefs-path-normalised",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch//./prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [
+      [
+       "a",
+       {
+        "integer": "1"
+       }
+      ]
+     ],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1}"
+   }
+  },
+  {
+   "name": "prefs-file-missing",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/absent.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "prefs-file-is-a-directory",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "prefs-not-utf8",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":\"\u00ff\"}"
+   }
+  },
+  {
+   "name": "prefs-empty-file",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": ""
+   }
+  },
+  {
+   "name": "prefs-byte-order-mark",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "\u00ef\u00bb\u00bf{\"a\":1}"
+   }
+  },
+  {
+   "name": "prefs-trailing-comma",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1,}"
+   }
+  },
+  {
+   "name": "prefs-single-quotes",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{'a':1}"
+   }
+  },
+  {
+   "name": "prefs-unquoted-name",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{a:1}"
+   }
+  },
+  {
+   "name": "prefs-two-documents",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1}{\"b\":2}"
+   }
+  },
+  {
+   "name": "prefs-unfinished",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1"
+   }
+  },
+  {
+   "name": "prefs-control-character-in-text",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":\"\t\"}"
+   }
+  },
+  {
+   "name": "prefs-unknown-escape",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":\"\\x41\"}"
+   }
+  },
+  {
+   "name": "prefs-leading-zero",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":01}"
+   }
+  },
+  {
+   "name": "prefs-bare-minus",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":-}"
+   }
+  },
+  {
+   "name": "prefs-fraction-without-digits",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1.}"
+   }
+  },
+  {
+   "name": "prefs-exponent-without-digits",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1e}"
+   }
+  },
+  {
+   "name": "prefs-capitalised-literal",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":True}"
+   }
+  },
+  {
+   "name": "prefs-integer-over-the-digit-limit",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}"
+   }
+  },
+  {
+   "name": "prefs-float-over-the-integer-digit-limit",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999.0}"
+   }
+  },
+  {
+   "name": "prefs-list",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "[]"
+   }
+  },
+  {
+   "name": "prefs-text",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "\"prefs\""
+   }
+  },
+  {
+   "name": "prefs-number",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "7"
+   }
+  },
+  {
+   "name": "prefs-null",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "null"
+   }
+  },
+  {
+   "name": "prefs-float-value",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1.0}"
+   }
+  },
+  {
+   "name": "prefs-exponent-value",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1e2}"
+   }
+  },
+  {
+   "name": "prefs-null-value",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":null}"
+   }
+  },
+  {
+   "name": "prefs-list-value",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":[1,\"x\",{\"b\":[]}]}"
+   }
+  },
+  {
+   "name": "prefs-object-value",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":{\"b\":1}}"
+   }
+  },
+  {
+   "name": "prefs-not-a-number-value",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":NaN}"
+   }
+  },
+  {
+   "name": "prefs-infinite-values",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":[Infinity,-Infinity]}"
+   }
+  },
+  {
+   "name": "prefs-bad-value-after-good-ones",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "{\"a\":1,\"b\":\"x\",\"c\":null}"
+   }
+  },
+  {
+   "name": "refuse-nonlocal-off",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": "0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "refuse-nonlocal-on",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": "1"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": true,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "refuse-nonlocal-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_REFUSE_NONLOCAL_CONNECTIONS must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_REFUSE_NONLOCAL_CONNECTIONS must be unset, '0', or '1'"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "refuse-nonlocal-word",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": "on"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_REFUSE_NONLOCAL_CONNECTIONS must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_REFUSE_NONLOCAL_CONNECTIONS must be unset, '0', or '1'"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "identity-pinned",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_MACHINE_IDENTITY": "/launch/identity//machine-identity.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": "/launch/identity/machine-identity.json",
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {
+    "/launch/identity/machine-identity.json": null
+   },
+   "files": {}
+  },
+  {
+   "name": "identity-file-missing",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_MACHINE_IDENTITY": "/launch/identity/machine-identity.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_MACHINE_IDENTITY names no usable identity: the stored identity cannot be read safely"
+   },
+   "broker": {
+    "error": "BETAKE_MACHINE_IDENTITY names no usable identity: the stored identity cannot be read safely"
+   },
+   "identities": {
+    "/launch/identity/machine-identity.json": "the stored identity cannot be read safely"
+   },
+   "files": {}
+  },
+  {
+   "name": "identity-file-not-an-object",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_MACHINE_IDENTITY": "/launch/identity/machine-identity.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_MACHINE_IDENTITY names no usable identity: the stored identity is malformed"
+   },
+   "broker": {
+    "error": "BETAKE_MACHINE_IDENTITY names no usable identity: the stored identity is malformed"
+   },
+   "identities": {
+    "/launch/identity/machine-identity.json": "the stored identity is malformed"
+   },
+   "files": {}
+  },
+  {
+   "name": "browser-output",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_BROWSER_OUTPUT": "/launch/browser.log"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": "/launch/browser.log",
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-whole",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "30"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "403e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-fraction",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "0.5"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "3fe0000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-leading-point",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": ".5"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "3fe0000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-trailing-point",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "5."
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "4014000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-exponent",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1E3"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "408f400000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-signed",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "+5"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "4014000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-padded",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": " \t7\n"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "401c000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-underscores-between-digits",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1_0.2_5e0_1"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "4059a00000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-underscores-between-arabic-indic-digits",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "\u0661_\u0662.\u0665"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "4029000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-smallest",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "5e-324"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "0000000000000001",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-largest",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1.7976931348623157e308"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "7fefffffffffffff",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-many-digits",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "0.1000000000000000055511151231257827021181583404541015625"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "3fb999999999999a",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-zero",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-negative-zero",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "-0.0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-negative",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "-1"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-underflow-to-zero",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1e-400"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-infinite",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "inf"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-infinite-word",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "Infinity"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-overflow-to-infinite",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1e400"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-not-a-number",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "nan"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-word",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "soon"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-hexadecimal",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "0x10"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-two-numbers",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1 2"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-doubled-underscore",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1__0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-leading-underscore",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "_1"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-trailing-underscore",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1_"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-underscore-beside-the-point",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "1_.5"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-separator-control-in-ascii-text",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "\u001c5"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-separator-control-beside-a-no-break-space",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "\u001c5\u00a0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-no-break-spaces",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "\u00a05\u3000"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "4014000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-bare-point",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "."
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "idle-stop-bare-exponent",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "e5"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "start-browser-off",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_START_BROWSER": "0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "start-browser-on",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_START_BROWSER": "1"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": true,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "start-browser-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_START_BROWSER": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_START_BROWSER must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_START_BROWSER must be unset, '0', or '1'"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "start-browser-word",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_START_BROWSER": "now"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_START_BROWSER must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_START_BROWSER must be unset, '0', or '1'"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "search-one-engine",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "bing",
+       "host": "127.0.0.1:8001",
+       "url_template": "http://127.0.0.1:8001/?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":\"127.0.0.1:8001\",\"url_template\":\"http://127.0.0.1:8001/?q={query}\"}}"
+   }
+  },
+  {
+   "name": "search-engines-in-file-order",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "bing",
+       "host": "127.0.0.1:8001",
+       "url_template": "http://127.0.0.1:8001/?q={query}"
+      },
+      {
+       "name": "duckduckgo",
+       "host": "ddg.test",
+       "url_template": "http://ddg.test/s?{query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":\"127.0.0.1:8001\",\"url_template\":\"http://127.0.0.1:8001/?q={query}\"},\"duckduckgo\":{\"url_template\":\"http://ddg.test/s?{query}\",\"host\":\"ddg.test\"}}"
+   }
+  },
+  {
+   "name": "search-repeated-engine-keeps-its-place",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "404e000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "bing",
+       "host": "127.0.0.1:8001",
+       "url_template": "http://127.0.0.1:8001/?q={query}"
+      },
+      {
+       "name": "duckduckgo",
+       "host": "ddg.test",
+       "url_template": "http://ddg.test/s?{query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{},\"duckduckgo\":{\"url_template\":\"http://ddg.test/s?{query}\",\"host\":\"ddg.test\"},\"bing\":{\"host\":\"127.0.0.1:8001\",\"url_template\":\"http://127.0.0.1:8001/?q={query}\"}}"
+   }
+  },
+  {
+   "name": "search-file-missing",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/absent.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "search-not-json",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must name a readable JSON file"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must name a readable JSON file"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "bing"
+   }
+  },
+  {
+   "name": "search-empty-object",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must hold a JSON object of search engines"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must hold a JSON object of search engines"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{}"
+   }
+  },
+  {
+   "name": "search-list",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must hold a JSON object of search engines"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must hold a JSON object of search engines"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "[\"bing\"]"
+   }
+  },
+  {
+   "name": "search-null",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must hold a JSON object of search engines"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must hold a JSON object of search engines"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "null"
+   }
+  },
+  {
+   "name": "search-unknown-engine",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names 'altavista'; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names 'altavista'; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"altavista\":{\"host\":\"127.0.0.1:8001\",\"url_template\":\"http://127.0.0.1:8001/?q={query}\"}}"
+   }
+  },
+  {
+   "name": "search-unknown-engine-with-an-apostrophe",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names \"it's\"; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names \"it's\"; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"it's\":1}"
+   }
+  },
+  {
+   "name": "search-unknown-engine-with-both-quotes",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names '\"it\\'s\"'; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names '\"it\\'s\"'; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"\\\"it's\\\"\":1}"
+   }
+  },
+  {
+   "name": "search-unknown-engine-with-controls",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names 'a\\\\b\\n\\t\\r\\x01\\x7f\\x85'; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names 'a\\\\b\\n\\t\\r\\x01\\x7f\\x85'; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"a\\\\b\\n\\t\\r\\u0001\\u007f\\u0085\":1}"
+   }
+  },
+  {
+   "name": "search-unknown-engine-zero-width-space",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names '\\u200b'; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names '\\u200b'; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"\\u200b\":1}"
+   }
+  },
+  {
+   "name": "search-unknown-engine-lone-surrogate",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names '\\ud800'; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names '\\ud800'; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"\\ud800\":1}"
+   }
+  },
+  {
+   "name": "search-unknown-engine-empty-name",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names ''; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names ''; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"\":1}"
+   }
+  },
+  {
+   "name": "search-unknown-engine-other-case",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names 'Bing'; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names 'Bing'; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"Bing\":{\"host\":\"127.0.0.1:8001\",\"url_template\":\"http://127.0.0.1:8001/?q={query}\"}}"
+   }
+  },
+  {
+   "name": "search-unknown-engine-after-a-good-one",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES names 'x'; known engines are duckduckgo, bing"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES names 'x'; known engines are duckduckgo, bing"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":\"127.0.0.1:8001\",\"url_template\":\"http://127.0.0.1:8001/?q={query}\"},\"x\":1}"
+   }
+  },
+  {
+   "name": "search-bad-place-before-an-unknown-engine",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":1,\"x\":1}"
+   }
+  },
+  {
+   "name": "search-place-not-an-object",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":\"127.0.0.1\"}"
+   }
+  },
+  {
+   "name": "search-place-without-a-host",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"url_template\":\"http://a/{query}\"}}"
+   }
+  },
+  {
+   "name": "search-place-with-an-extra-part",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":\"a\",\"url_template\":\"http://a/{query}\",\"name\":\"b\"}}"
+   }
+  },
+  {
+   "name": "search-place-empty-host",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":\"\",\"url_template\":\"http://a/{query}\"}}"
+   }
+  },
+  {
+   "name": "search-place-host-not-text",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":1,\"url_template\":\"http://a/{query}\"}}"
+   }
+  },
+  {
+   "name": "search-place-template-not-text",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":\"a\",\"url_template\":null}}"
+   }
+  },
+  {
+   "name": "search-place-without-the-query",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":\"a\",\"url_template\":\"http://a/\"}}"
+   }
+  },
+  {
+   "name": "search-place-of-a-not-a-number",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "broker": {
+    "error": "BETAKE_SEARCH_ENGINES must give 'bing' a host and a url_template holding {query}"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "{\"bing\":{\"host\":NaN,\"url_template\":\"http://a/{query}\"}}"
+   }
+  },
+  {
+   "name": "errors-loopback-flag-before-prefs",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK": "x"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SERVE_VIEW_ON_LOOPBACK must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_SERVE_VIEW_ON_LOOPBACK must be unset, '0', or '1'"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "[]"
+   }
+  },
+  {
+   "name": "errors-prefs-before-refuse-nonlocal",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_PREFS": "/launch/prefs.json",
+    "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": "x"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_PREFS must hold a JSON object of boolean, integer or string prefs"
+   },
+   "identities": {},
+   "files": {
+    "/launch/prefs.json": "[]"
+   }
+  },
+  {
+   "name": "errors-refuse-nonlocal-before-identity",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": "x",
+    "BETAKE_MACHINE_IDENTITY": "/launch/identity/machine-identity.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_REFUSE_NONLOCAL_CONNECTIONS must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_REFUSE_NONLOCAL_CONNECTIONS must be unset, '0', or '1'"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "errors-identity-before-idle-stop",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_MACHINE_IDENTITY": "/launch/identity/machine-identity.json",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_MACHINE_IDENTITY names no usable identity: the stored identity cannot be read safely"
+   },
+   "broker": {
+    "error": "BETAKE_MACHINE_IDENTITY names no usable identity: the stored identity cannot be read safely"
+   },
+   "identities": {
+    "/launch/identity/machine-identity.json": "the stored identity cannot be read safely"
+   },
+   "files": {}
+  },
+  {
+   "name": "errors-idle-stop-before-start-browser",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "0",
+    "BETAKE_START_BROWSER": "x"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "broker": {
+    "error": "BETAKE_PRIVATE_IDLE_STOP_SECONDS must be a positive number of seconds"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
+   "name": "errors-start-browser-before-search",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json",
+    "BETAKE_START_BROWSER": "x"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_START_BROWSER must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_START_BROWSER must be unset, '0', or '1'"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "[]"
+   }
+  },
+  {
+   "name": "errors-socket-path-before-search",
+   "environment": {
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SEARCH_ENGINES": "/launch/search.json"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SEARCH_ENGINES must hold a JSON object of search engines"
+   },
+   "broker": {
+    "error": "BETAKE_SOCKET_PATH is not configured"
+   },
+   "identities": {},
+   "files": {
+    "/launch/search.json": "[]"
+   }
+  }
+ ]
+}

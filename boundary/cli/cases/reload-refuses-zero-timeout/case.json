@@ -1,0 +1,8 @@
+{
+  "args": [
+    "reload",
+    "--timeout",
+    "0s"
+  ],
+  "exit": 2
+}

@@ -1,0 +1,80 @@
+{
+  "args": [
+    "get",
+    "title",
+    "--debug"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.get_title",
+          "arguments": {
+            "queue_timeout_ms": 120000
+          },
+          "debug": true
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "failed",
+            "error": {
+              "code": "queue_timeout",
+              "detail": "request waited longer than the two-minute queue deadline without starting"
+            },
+            "debug": {
+              "trace_id": "22222222-2222-4222-8222-222222222222",
+              "events": [
+                {
+                  "type": "request",
+                  "phase": "terminal",
+                  "outcome": "failed",
+                  "error_code": "queue_timeout"
+                }
+              ],
+              "truncated": true
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1,
+  "issue": 721
+}

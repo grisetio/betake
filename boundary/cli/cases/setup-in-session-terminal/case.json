@@ -1,0 +1,10 @@
+{
+  "args": [
+    "setup"
+  ],
+  "env": {
+    "BETAKE_SESSION": "session-agent"
+  },
+  "terminal": true,
+  "exit": 2
+}

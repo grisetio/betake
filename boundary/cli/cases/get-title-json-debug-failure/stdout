@@ -1,0 +1,1 @@
+{"request_id":"<request-id>","status":"failed","error":{"code":"wait_timeout","detail":"operation timed out"},"debug":{"trace_id":"22222222-2222-4222-8222-222222222222","events":[{"type":"request","phase":"accepted"},{"type":"request","phase":"terminal","outcome":"failed","error_code":"wait_timeout"}]}}

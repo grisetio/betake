@@ -1575,8 +1575,8 @@
      "find": null,
      "path": "$.x[01]",
      "full": false,
-     "error": "lookup",
-     "message": "p4 has no value at $.x[1]; search it with data p4 --find PATTERN"
+     "error": "path",
+     "message": "PATH index [01] has leading zeros; write [1]"
     },
     {
      "source": "p4",
@@ -5426,10 +5426,7 @@
   },
   {
    "path": "$[01]",
-   "steps": [
-    1
-   ],
-   "formatted": "$[1]"
+   "error": "PATH index [01] has leading zeros; write [1]"
   },
   {
    "path": "$[ 1]",
@@ -5441,10 +5438,7 @@
   },
   {
    "path": "$[\u0663]",
-   "steps": [
-    3
-   ],
-   "formatted": "$[3]"
+   "error": "PATH must look like $.items[0].name or $[\"a key\"], not '$[\u0663]'"
   },
   {
    "path": "$.a.",
@@ -5524,10 +5518,7 @@
   },
   {
    "path": "$[99999999999999999999999]",
-   "steps": [
-    99999999999999999999999
-   ],
-   "formatted": "$[99999999999999999999999]"
+   "error": "PATH index must be at most 9007199254740991"
   },
   {
    "path": "it's",

@@ -5,9 +5,11 @@ import re
 import time
 import unittest
 
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, serial_live
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
 
 TELLS = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Tells</title>
@@ -90,8 +92,6 @@ REPORT = re.compile(r"report (\{.*?\})(?:\n|$)")
 )
 @engine_neutral
 class LiveQuietReadTests(LiveHarness, unittest.TestCase):
-    journaled = True
-
     def report(self, session: str) -> dict[str, object]:
         content = str(self.session_result(session, "read")["content"])
         found = REPORT.search(content)
@@ -110,8 +110,7 @@ class LiveQuietReadTests(LiveHarness, unittest.TestCase):
     def test_observing_finding_and_looking_leave_no_trace_in_the_page(self) -> None:
         (self.root / "fixture-pages" / "tells.html").write_text(TELLS, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/tells.html"
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new")
             self.session_result(session, "open", url)

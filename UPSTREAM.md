@@ -91,6 +91,87 @@ with its license, source repository, pinned version, and local changes.
 - Local changes: all other entries are dropped; the kept entries are
   unchanged.
 
+## yaml/pyyaml safe loader resolution and construction
+
+- Source repository: https://github.com/yaml/pyyaml
+- License: MIT, copied at `licenses/pyyaml-MIT.txt`
+- Pinned version: 6.0.3, the version `uv.lock` installs
+- Adapted: `crates/betake-security-watch/src/yaml.rs` ports the implicit
+  resolver patterns and `SafeConstructor` of `lib/yaml/resolver.py` and
+  `lib/yaml/constructor.py`: merge-key flattening, `=` value keys, the
+  int, float, bool, null, timestamp, binary, set, omap and pairs
+  constructors, and breadth-first construction. `src/yaml/scanner.rs` and
+  `src/yaml/parser.rs` port `lib/yaml/scanner.py` and `lib/yaml/parser.py`,
+  and the composer follows `lib/yaml/composer.py`.
+- Local changes: Python's recursion limit is modelled as a frame count;
+  Python exceptions become `Crash` values; scanner, parser and composer
+  errors carry no marks or messages; scalars are sequences of code points,
+  so escapes of lone surrogates survive as they do in a Python string.
+
+## python/cpython text, date and number semantics
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`
+- Pinned version: 3.12.14, the interpreter devenv provides
+- Copied: `crates/betake-security-watch/src/python_tables.rs` holds the
+  HTML5 entity table and invalid character reference tables of
+  `Lib/html/__init__.py` and `Lib/html/entities.py`, and Unicode
+  whitespace, word, decimal and case-folding ranges as this interpreter
+  reports them; `tests/test_security_watch_vectors.py` generates it.
+- Adapted: `crates/betake-security-watch/src/pydate.rs` follows
+  `datetime.fromisoformat` in `Modules/_datetimemodule.c`;
+  `src/pynum.rs` follows `int()`, `float()`, float `repr` and `round`; and
+  `src/advisory.rs` follows `html.unescape` and `_strptime` for `%B %d, %Y`;
+  `src/proxy.rs` follows `getproxies_environment` and
+  `_proxy_bypass_macosx_sysconf` in `Lib/urllib/request.py`, `translate` in
+  `Lib/fnmatch.py`, and the settings `Modules/_scproxy.c` reads;
+  `src/pyurl.rs` and the redirect loop of `src/fetch.rs` follow
+  `HTTPRedirectHandler`, `Request.full_url` and `Request._parse` in
+  `Lib/urllib/request.py`, `urlparse`, `urlunparse`, `urljoin`, `quote`
+  and `unquote` in `Lib/urllib/parse.py`, and
+  `HTTPConnection._get_hostport`, `_validate_host`, `_validate_path` and
+  `putrequest` in `Lib/http/client.py`; `src/wire.rs` splits, unfolds
+  and reads response headers as `FeedParser._parsegen` and `_parse_headers`
+  in `Lib/email/feedparser.py` and `Compat32.header_source_parse` in
+  `Lib/email/_policybase.py` do, reads each status line and head as `_read_status` and
+  `_read_headers` do within `_MAXLINE` and `_MAXHEADERS`, and skips
+  `100 Continue` heads up to `_MAXINTERIMRESPONSES` and returns any other
+  interim status as `HTTPResponse.begin` in `Lib/http/client.py` does;
+  `src/pyhttp.rs` drains a redirect body with the framing
+  `HTTPResponse.begin` chooses and the chunk, chunk size and
+  trailer reading of `_read_next_chunk_size`, `_read_and_discard_trailer`,
+  `_get_chunk_left`, `_read_chunked` and `_safe_read`, and refuses a
+  negative chunk size as `BufferedReader.read` in `Modules/_io/bufferedio.c`
+  refuses its read length.
+- Local changes: only the behaviour the security watch reaches is ported;
+  macOS proxy settings come from `scutil --proxy` instead of the
+  SystemConfiguration framework; a redirect away from HTTPS is refused with
+  its status, as `fetch_public` in `src/betake/security_watch.py` refuses
+  it; ureq receives no response bytes until the head is read whole, and
+  every final head reaches ureq as a bare `200` with no headers, so ureq
+  hands over each body, even that of a `204`, for the framing http.client
+  reads, `100 Continue` heads are removed before ureq reads them, and an
+  interim status or a head http.client refuses ends the request through a
+  transport error; a reset or aborted connection fails the read as the
+  socket error does in Python, where ureq would end the body; a redirect
+  body is drained and discarded instead of read into memory; a Python
+  exception that `fetch_public` catches as `OSError` or `ValueError`, such
+  as the `ValueError` for a negative read length, becomes a refusal, and any
+  other exception becomes a `Crash` value.
+
+## HowardHinnant/HowardHinnant.github.io civil date algorithms
+
+- Source repository: https://github.com/HowardHinnant/HowardHinnant.github.io,
+  published at https://howardhinnant.github.io/date_algorithms.html
+- License: public domain; the page says "Consider these donated to the
+  public domain."
+- Pinned version: commit `c4852d230081ba5504e60db12f5f55c57990ed0b`
+- Adapted: `days_from_civil` and `civil_from_days` in
+  `crates/betake-security-watch/src/pydate.rs`.
+- Local changes: ported from C++ templates to `i64`; `div_euclid` replaces
+  the negative-year adjustment; day numbers count from 0000-03-01, so the
+  719468-day shift to the Unix epoch is dropped.
+
 ## Stratis deployment of the Nginx-Lua-Anti-DDoS check page
 
 - Source: the HTTP 418 response of https://www.ghu-paris.fr/, served by
@@ -104,6 +185,20 @@ with its license, source repository, pinned version, and local changes.
 - Local changes: the obfuscated challenge script, the stylesheet, the font
   link, the empty advert comments and the inline image data are dropped; the
   remaining markup and text are unchanged.
+
+## IANA tz database compiled zone files
+
+- Source: https://www.iana.org/time-zones, as compiled by the nixpkgs
+  `tzdata` package the dev shell pins, which is also the tzdata Python's
+  zoneinfo reads there.
+- License: public domain, as each file's source declares.
+- Pinned version: 2026c.
+- Copied: under `fixtures/machine/zoneinfo/`, the TZif files of the zones
+  `fixtures/machine/identity.json`, `fixtures/machine/setup.json` and
+  `fixtures/machine-measure/cases.json` record as known, and the first four lines
+  of `zone.tab` and `tzdata.zi`, test data only.
+- Local changes: linked zones are copied as regular files; `zone.tab` and
+  `tzdata.zi` keep only their first four lines.
 
 ## mozilla/readability main-content extraction
 
@@ -265,6 +360,53 @@ with its license, source repository, pinned version, and local changes.
     debug logging; the relay always listens on 127.0.0.1 and discards its
     logs.
 
+## python/cpython float summation
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, upstream `LICENSE` copied at
+  `licenses/cpython-PSF-2.0.txt`. It is not included in the wheel, because
+  the ported code is Rust that the wheel does not ship.
+- Pinned version: 3.12.14, tag `v3.12.14`, commit
+  `2abcf904b8dac8c999d2b3aac76681abb333798a`, the interpreter the Python
+  broker runs on
+- Ported into `crates/betake-core/src/handoff/python_float.rs`, so the Rust
+  handoff merges wheel and pan deltas and spaces pointer paths to the same
+  bits as Python:
+  - `fsum` from `math_fsum` in `Modules/mathmodule.c`: the partials loop,
+    then the exact sum from the top with the half-even fix-up across
+    partials.
+  - `sum` from the float path of `builtin_sum_impl` in
+    `Python/bltinmodule.c`: Neumaier compensation, added at the end only
+    when it is nonzero and finite, starting from the integer 0 that `sum`
+    adds the first float to.
+- Local changes:
+  - `fsum` keeps its partials in a growable vector instead of a fixed array
+    that reallocates, and drops the infinity, NaN and intermediate-overflow
+    branches, because its callers pass deltas the viewer message already
+    bounds to finite values.
+  - `sum` takes only floats and drops the integer fast path and the fallback
+    to generic addition for other objects.
+
+## Howard Hinnant's `civil_from_days` date algorithm
+
+- Source repository: https://github.com/HowardHinnant/howardhinnant.github.io,
+  `date_algorithms.html`, published at
+  https://howardhinnant.github.io/date_algorithms.html#civil_from_days
+- License: public domain; the page's Summary section says "Consider these
+  donated to the public domain." No license text is copied.
+- Pinned version: branch `master`, commit
+  `c4852d230081ba5504e60db12f5f55c57990ed0b`, the last change to the page
+- Adapted: `civil_from_days` as the `Display` implementation of `UnixSeconds`
+  in `crates/betake-core/src/site_pacing/time.rs`, so a breaker's reopen time
+  prints as Python's `format_reopen_time` prints it.
+- Local changes:
+  - Ported from C++ to Rust over `i64`; `div_euclid` and `rem_euclid` replace
+    the negative-era adjustment and the unsigned day-of-era cast.
+  - Unix seconds are first split into whole days and the second of the day,
+    and the result is written as `YYYY-MM-DDTHH:MM:SSZ` with the time of day.
+  - The constants 719468 and 146097 are named, and the variables take
+    descriptive names.
+
 ## python/cpython URL parsing, MIME types, base64 and str rules in result wording
 
 - Source repository: https://github.com/python/cpython
@@ -397,3 +539,82 @@ with its license, source repository, pinned version, and local changes.
     is its offset in its run of decimal digits.
   - The UUID and integer checks only answer whether CPython would parse the
     text; they build no value.
+
+## publicsuffix/list and ko-zu/psl public suffix lookup
+
+- Source repositories: https://github.com/publicsuffix/list and
+  https://github.com/ko-zu/psl
+- License: MPL-2.0 for both, copied at `licenses/firefox-MPL-2.0.txt`
+- Pinned version: the list bundled in the `publicsuffixlist` 1.1.2.20261023
+  wheel that `uv.lock` pins, list version 2026-10-22_08-36-41_UTC, commit
+  `8437e5262f13305f94087abe699b4fe2be1d1de8`
+- Copied unchanged: the bundled `public_suffix_list.dat` as
+  `crates/betake-classifier/data/public_suffix_list.dat`.
+  `tests/test_classifier_vectors.py` fails when the copy differs from the
+  bundled file.
+- Adapted: `PublicSuffixList._parse`, `_preparedomain`, `_countpublic` and
+  `privatesuffix` from `publicsuffixlist/__init__.py` as
+  `crates/betake-classifier/src/suffixes.rs`, with unknown suffixes accepted
+  and encoded IDN entries added.
+- Local changes: only `privatesuffix` on a `str` domain is ported; the ICANN
+  section filter, `bytes` domains and `keep_case` are dropped.
+
+## python/cpython URL, address, IDNA and normalization code
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, the CPython 3.12.14 `LICENSE` copied at
+  `licenses/cpython-PSF-2.0.txt`
+- Pinned version: 3.12.14, the interpreter `devenv.nix` provides
+- Adapted, as the Rust crate `crates/betake-classifier`:
+  - `urlsplit`, `_checknetloc`, `_check_bracketed_netloc`,
+    `_check_bracketed_host` and `SplitResult.hostname` from
+    `Lib/urllib/parse.py` as `src/url.rs`, for `http` and `https` URLs only,
+    and `urldefrag` with the `urlparse`, `_splitparams`, `urlunparse` and
+    `urlunsplit` steps it takes, for any scheme.
+  - `ip_address`, the IPv4 and IPv6 string parsers, `_compress_hextets`, the
+    `is_loopback`, `is_private`, `is_link_local` and `is_unspecified`
+    properties and their network tables from `Lib/ipaddress.py` as `src/ip.rs`.
+  - `Codec.encode`, `ToASCII` and `nameprep` from `Lib/encodings/idna.py`, and
+    `punycode_encode` from `Lib/encodings/punycode.py`, as `src/idna.rs`.
+  - The NFKC decomposition, canonical ordering and composition loop of
+    `Modules/unicodedata.c`, including its Unicode 3.2 mode, and the final
+    sigma rule of `str.lower` from `Objects/unicodeobject.c`, as
+    `src/unicode.rs`.
+- Local changes: decoding, error messages, `bytes` inputs and every other
+  normalization form are dropped; the tables these functions read come from
+  `crates/betake-classifier/data/python-unicode.txt` instead of compiled
+  CPython data.
+
+## Unicode Character Database tables recorded from CPython
+
+- Source: the Unicode 15.0.0 Character Database and the Unicode 3.2.0
+  `stringprep` tables as CPython 3.12.14 compiles them into `unicodedata` and
+  `Lib/stringprep.py`
+- License: Unicode License v3, copied at `licenses/unicode-Unicode-3.0.txt`, and
+  PSF-2.0 for `Lib/stringprep.py`
+- Derived: `crates/betake-classifier/data/python-unicode.txt`, which
+  `tests/test_classifier_vectors.py` writes from the running interpreter and
+  fails on when stale. It records lowercase mappings, case-ignorable and cased
+  code points, compatibility decompositions, combining classes, primary
+  compositions, the Unicode 3.2 assigned set and decomposition changes, the
+  nameprep mapping, prohibited and bidirectional tables, Python's decimal,
+  word and space classes, and the case variants `re.IGNORECASE` gives each
+  ASCII letter.
+
+## NixOS/nixpkgs Playwright Chromium packaging
+
+- Source repository: https://github.com/NixOS/nixpkgs
+- License: MIT, copied at `licenses/nixpkgs-MIT.txt`. It is not included in
+  the wheel, because the adapted code builds the dev shell's browser.
+- Pinned version: c8f90650c15282fa8656a041bfbbd2403997a9a7, the nixpkgs that
+  `devenv.lock`'s devenv-nixpkgs imports
+  (`pkgs/development/web/playwright/chromium.nix`, `chromium-linux`)
+- Adapted into `engine/chrome/package.nix` for Linux:
+  - Fetches the archive `engine/chrome/pin.json` pins by its SHA-256 instead
+    of Playwright's build.
+  - Sets `FONTCONFIG_FILE` instead of defaulting it, to the file
+    `engine/chrome/fontconfig.nix` writes instead of `makeFontsConf`'s. It
+    names only fonts from the store and fontconfig's own rules without the
+    ones that include user or local files, and its build fails when a font
+    planted in the home directory or a user rule is listed.
+  - Drops `SSL_CERT_FILE`, `gobject-introspection` and `patchelf`.

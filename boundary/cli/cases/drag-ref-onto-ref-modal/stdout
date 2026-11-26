@@ -1,0 +1,2 @@
+dialog "Join our community" is open and 7 controls behind it are inert; close it with: betake click @e9
+the gesture had no effect: nothing moved

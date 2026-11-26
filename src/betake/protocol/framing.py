@@ -18,6 +18,10 @@ from .errors import (
 )
 
 MAX_FRAME_BYTES: Final[int] = 64 * 1024 * 1024
+FRAME_OUTPUT_TOO_LARGE_DETAIL: Final = (
+    f"result exceeds the {MAX_FRAME_BYTES // (1024 * 1024)} MiB protocol frame "
+    "limit; narrow the request"
+)
 
 _LENGTH_PREFIX = struct.Struct(">I")
 

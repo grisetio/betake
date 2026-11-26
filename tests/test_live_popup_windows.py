@@ -4,9 +4,11 @@ import time
 import unittest
 from typing import TYPE_CHECKING, Final, cast
 
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, serial_live
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
 
 if TYPE_CHECKING:
     _WorkflowBase = LiveHarness
@@ -82,8 +84,7 @@ class SizedPopUpWorkflow(_WorkflowBase):
     ) -> None:
         for name, source in SIZED_POP_UP_PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             owner = self.session_name("owner")
             other = self.session_name("other")
             other_tab = str(
@@ -121,7 +122,7 @@ class SizedPopUpWorkflow(_WorkflowBase):
                 owner, "wait", "--text", OPENER_UNCHANGED, "--tab", opener
             )
             self.assertEqual([opener], [str(tab["tab_id"]) for tab in self.tabs(owner)])
-            self.stop_browser()
+            self.stop_broker()
 
 
 @serial_live(reason="opens a sized windowed pop-up")

@@ -81,6 +81,9 @@ pub enum BackendEvent {
         page: PageKey,
         url: String,
     },
+    DocumentChanged {
+        page: PageKey,
+    },
     Titled {
         page: PageKey,
         title: String,

@@ -439,7 +439,7 @@ mod v1 {
             assert_eq!(response_frame, reply.encode().unwrap(), "{name}");
             let detail = reply.detail.to_utf8().unwrap();
             let argument_error = detail.strip_prefix("invalid_request: ").unwrap();
-            let refusal = Refusal::from(RequestError::Arguments(argument_error.to_owned()));
+            let refusal = Refusal::from(RequestError::Arguments(JsonString::from(argument_error)));
             assert_eq!(
                 response_frame,
                 refusal.to_reply().encode().unwrap(),

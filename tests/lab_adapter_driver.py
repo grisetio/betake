@@ -4,6 +4,7 @@ import asyncio
 import os
 import select
 import sys
+import time
 from typing import BinaryIO, Final, TextIO
 
 from betake.adapter import (
@@ -18,6 +19,7 @@ from betake.adapter import (
     Result,
     Welcome,
 )
+from betake.adapter.schema import load_schema
 from betake.driver import (
     BrowserMode,
     DriverFrame,
@@ -29,6 +31,7 @@ from betake.driver import (
 from betake.protocol import ProtocolError
 
 CODEC: Final = AdapterCodec()
+MAJOR: Final = load_schema().major
 DEADLINE_MS: Final = 30_000
 READ_TIMEOUT_S: Final = 10.0
 FAKE_CAPABILITIES: Final = (
@@ -85,9 +88,14 @@ class Broker:
         self.send(request)
         return request.request_id
 
-    def read(self) -> AdapterMessage:
+    def read(self, deadline: float | None = None) -> AdapterMessage:
+        if deadline is None:
+            deadline = time.monotonic() + self._read_timeout_s
         while not self._read:
-            ready, _, _ = select.select([self._incoming], [], [], self._read_timeout_s)
+            remaining = deadline - time.monotonic()
+            ready = (
+                remaining > 0 and select.select([self._incoming], [], [], remaining)[0]
+            )
             if not ready:
                 raise AssertionError(
                     f"no message from the adapter within {self._read_timeout_s:g}s"
@@ -104,8 +112,9 @@ class Broker:
 
     def until_result(self, request_id: int) -> tuple[list[Event], Result]:
         events: list[Event] = []
+        deadline = time.monotonic() + self._read_timeout_s
         while True:
-            message = self.read()
+            message = self.read(deadline)
             if isinstance(message, Event):
                 events.append(message)
                 continue
@@ -122,7 +131,7 @@ class Broker:
 
 
 def drive(broker: Broker) -> None:
-    broker.send(Hello((0,)))
+    broker.send(Hello((0,), MAJOR))
     welcome = broker.read()
     if not isinstance(welcome, Welcome):
         raise TypeError(f"no welcome: {welcome!r}")

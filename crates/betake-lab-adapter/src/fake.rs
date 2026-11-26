@@ -28,6 +28,7 @@ pub const INNER: &str = "https://fake.test/inner";
 pub const TITLE_SCRIPT: &str = "() => document.title";
 pub const ECHO_SCRIPT: &str = "(value) => value";
 pub const THROWING_SCRIPT: &str = "() => { throw new Error('no'); }";
+pub const SLOW_SCRIPT: &str = "() => new Promise(() => {})";
 pub const JPEG: &[u8] = b"\xff\xd8fake frame\xff\xd9";
 
 const TOP: &str = "top";
@@ -37,7 +38,7 @@ const CHILD: &str = "child";
 struct FakePage {
     url: String,
     title: String,
-    installed: HashMap<FrameKey, u32>,
+    installed: HashSet<FrameKey>,
 }
 
 #[derive(Debug, Default)]
@@ -50,6 +51,7 @@ struct State {
     calls: Vec<String>,
     gates: HashMap<&'static str, watch::Receiver<bool>>,
     hogs: HashMap<&'static str, Duration>,
+    failing: HashSet<&'static str>,
 }
 
 #[derive(Debug)]
@@ -84,6 +86,9 @@ impl FakeBackend {
         let (events, hog) = {
             let mut state = self.state();
             state.calls.push(call.to_owned());
+            if state.failing.contains(call) {
+                return Err(Failure::Engine(format!("{call} failed")));
+            }
             (state.events.clone(), state.hogs.get(call).copied())
         };
         if let Some(hog) = hog {
@@ -114,6 +119,14 @@ impl FakeBackend {
             call,
             open,
         }
+    }
+
+    pub fn fail(&self, call: &'static str) {
+        self.state().failing.insert(call);
+    }
+
+    pub fn capturing(&self) -> bool {
+        !self.state().streaming.is_empty()
     }
 
     pub fn hog(&self, call: &'static str, duration: Duration) {
@@ -151,6 +164,20 @@ impl FakeBackend {
                         request: format!("flood-{index}"),
                     });
                 }
+            }
+        }
+    }
+
+    pub fn change_documents(&self) {
+        let (events, mut pages) = {
+            let state = self.state();
+            let pages: Vec<PageKey> = state.pages.keys().copied().collect();
+            (state.events.clone(), pages)
+        };
+        pages.sort();
+        if let Some(events) = events {
+            for page in pages {
+                events.send(BackendEvent::DocumentChanged { page });
             }
         }
     }
@@ -350,9 +377,12 @@ impl Backend for FakeBackend {
     }
 
     async fn start(&self, events: EventSink) -> Result<LaunchConfiguration, LaunchFailed> {
-        let mut state = self.state();
-        state.calls.push("start".to_owned());
-        state.events = Some(events);
+        {
+            let mut state = self.state();
+            state.calls.push("start".to_owned());
+            state.events = Some(events);
+        }
+        self.pass("start").await;
         Ok(LaunchConfiguration {
             browser_mode: BrowserMode::Headless,
             browser_build: "fake 1.0".to_owned(),
@@ -362,8 +392,9 @@ impl Backend for FakeBackend {
     }
 
     async fn stop(&self) {
+        self.state().calls.push("stop".to_owned());
+        self.pass("stop").await;
         let mut state = self.state();
-        state.calls.push("stop".to_owned());
         state.events = None;
         state.pages.clear();
         state.streaming.clear();
@@ -464,17 +495,18 @@ impl Backend for FakeBackend {
     ) -> Result<Value, EvaluateFailure> {
         tokio::task::yield_now().await;
         let installing = evaluation.function == scripts::install();
+        if installing {
+            self.pass("install").await;
+        }
         let installed = {
             let mut state = self.state();
             let shown = state.pages.get_mut(&page).ok_or(Failure::Gone)?;
-            if installing {
-                *shown.installed.entry(frame.clone()).or_default() += 1;
+            let installed = shown.installed.contains(frame);
+            if installing && !installed {
+                shown.installed.insert(frame.clone());
                 state.calls.push(format!("install {}", frame.as_str()));
             }
-            state
-                .pages
-                .get(&page)
-                .and_then(|shown| shown.installed.get(frame).copied())
+            installed
         };
         if installing {
             return Ok(json!({"installed": true}));
@@ -484,20 +516,18 @@ impl Backend for FakeBackend {
                 "the fake page runs only the adapter's calls".to_owned(),
             ));
         };
-        let Some(installs) = installed else {
+        if !installed {
             return Ok(json!({"missing": true}));
-        };
-        let base = if frame.as_str() == CHILD {
+        }
+        if source == SLOW_SCRIPT {
+            self.pass("slow_script").await;
+        }
+        let document = if frame.as_str() == CHILD {
             "inner"
         } else {
             "main"
         };
-        let document = if installs == 1 {
-            base.to_owned()
-        } else {
-            format!("{base}-{installs}")
-        };
-        Ok(self.ran(page, frame, source, &evaluation.argument, &document))
+        Ok(self.ran(page, frame, source, &evaluation.argument, document))
     }
 
     async fn shown_document(&self, page: PageKey) -> Result<ShownDocument, Failure> {
@@ -534,11 +564,17 @@ impl Backend for FakeBackend {
         self.state().streaming.insert(page);
         self.frame(&events, page);
         self.pass("start_frames").await;
+        let mut state = self.state();
+        if state.failing.contains("start_frames") {
+            state.streaming.remove(&page);
+            return Err(Failure::Engine("start_frames failed".to_owned()));
+        }
         Ok(())
     }
 
     async fn stop_frames(&self, page: PageKey) -> Result<(), Failure> {
         self.started("stop_frames")?;
+        self.pass("stop_frames").await;
         self.state().streaming.remove(&page);
         Ok(())
     }

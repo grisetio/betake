@@ -39,13 +39,13 @@ pub trait Call: Fields + Clone {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Responder<C> {
     id: RequestId,
-    deadline: DeadlineMs,
+    deadline: Option<DeadlineMs>,
     pub(crate) session: SessionKey,
     call: PhantomData<fn() -> C>,
 }
 
 impl<C> Responder<C> {
-    pub(crate) fn new(id: RequestId, deadline: DeadlineMs, session: SessionKey) -> Self {
+    pub(crate) fn new(id: RequestId, deadline: Option<DeadlineMs>, session: SessionKey) -> Self {
         Self {
             id,
             deadline,
@@ -58,7 +58,7 @@ impl<C> Responder<C> {
         self.id
     }
 
-    pub fn deadline(&self) -> DeadlineMs {
+    pub fn deadline(&self) -> Option<DeadlineMs> {
         self.deadline
     }
 }
@@ -209,7 +209,7 @@ macro_rules! operations {
             pub(crate) fn receive(
                 self,
                 id: RequestId,
-                deadline: DeadlineMs,
+                deadline: Option<DeadlineMs>,
                 session: SessionKey,
             ) -> Received {
                 match self {

@@ -66,7 +66,9 @@ in
 
   env.RUSTC_WRAPPER = lib.getExe pkgs.sccache;
 
-  env.GOFLAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper";
+  env.BETAKE_TZPATH = "${pkgs.tzdata}/share/zoneinfo";
+
+  env.GOFLAGS = "-tags=${lib.concatStringsSep "," (import ./nix/tailnet-tags.nix)}";
 
   env.UV_PYTHON_DOWNLOADS = "never";
 
@@ -86,6 +88,9 @@ in
     ''
     + lib.optionalString (lib.meta.availableOn pkgs.stdenv.hostPlatform chromeForTesting) ''
       export BETAKE_CHROME_FOR_TESTING_DIR="''${BETAKE_CHROME_FOR_TESTING_DIR:-${chromeForTesting}}"
+    ''
+    + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+      export BETAKE_PS_BIN=${pkgs.procps}/bin/ps
     '';
 
   enterTest = ''
@@ -98,6 +103,7 @@ in
     ci/tier1 go
     ci/tier1 rust-lint
     ci/tier1 rust-test
+    ci/tier1 package
     python --version
     uv --version
     cargo --version

@@ -1,5 +1,10 @@
 #![cfg(test)]
 
+use std::io;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
@@ -10,19 +15,21 @@ use betake_adapter_protocol::types::{
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
-    ElementTarget, Event, FrameReader, FromAdapter, HoldId, Json, MINORS, Operation, Outcome,
-    Reply, Request, RequestId, StreamId, TabId, Ticket, decode_from_adapter, ops,
+    ElementTarget, Encoded, Event, FrameReader, FromAdapter, HoldId, Json, MINORS, Operation,
+    Outcome, Reply, Request, RequestId, StreamId, TabId, Ticket, decode_from_adapter, ops,
 };
 use betake_lab_adapter::fake::{
     CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, OPENED_PAGE,
-    OPENS_A_PAGE, REFUSES, THROWING_SCRIPT, TITLE_SCRIPT,
+    OPENS_A_PAGE, REFUSES, SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
 };
 use betake_lab_adapter::{
     Backend, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, NavigateFailure,
     PageKey, ServeError, declared, serve,
 };
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::io::{
+    AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf, ReadHalf, WriteHalf,
+};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -67,8 +74,20 @@ impl Lab {
     }
 
     async fn connected_through(pipe_bytes: usize) -> (Self, FromAdapter) {
+        Self::connected_via(pipe_bytes, |input, output| (input, output)).await
+    }
+
+    async fn connected_via<I, O>(
+        pipe_bytes: usize,
+        wrap: impl FnOnce(ReadHalf<DuplexStream>, WriteHalf<DuplexStream>) -> (I, O),
+    ) -> (Self, FromAdapter)
+    where
+        I: AsyncRead + Unpin + Send + 'static,
+        O: AsyncWrite + Unpin + Send + 'static,
+    {
         let (pipe, theirs) = tokio::io::duplex(pipe_bytes);
         let (input, output) = tokio::io::split(theirs);
+        let (input, output) = wrap(input, output);
         let backend = FakeBackend::default();
         let served = tokio::spawn(serve(backend.clone(), input, output));
         let mut lab = Self {
@@ -87,10 +106,13 @@ impl Lab {
     }
 
     async fn started_through(pipe_bytes: usize) -> Self {
-        let (mut lab, _) = Self::connected_through(pipe_bytes).await;
-        lab.next().await;
-        lab.call(ops::Start {}).await.1.unwrap();
-        let created = lab
+        Self::connected_through(pipe_bytes).await.0.start().await
+    }
+
+    async fn start(mut self) -> Self {
+        self.next().await;
+        self.call(ops::Start {}).await.1.unwrap();
+        let created = self
             .call(ops::CreateTab {
                 url: None,
                 tab_id: Some(tab()),
@@ -98,7 +120,7 @@ impl Lab {
             })
             .await;
         assert_eq!(created.0, []);
-        lab
+        self
     }
 
     async fn flush(&mut self) {
@@ -121,7 +143,7 @@ impl Lab {
 
     fn send<C: Call>(&mut self, call: C, deadline_ms: i64) -> Ticket<C> {
         self.session
-            .send(call, DeadlineMs::new(deadline_ms).unwrap())
+            .send(call, Some(DeadlineMs::new(deadline_ms).unwrap()))
             .unwrap()
     }
 
@@ -156,6 +178,23 @@ impl Lab {
             wait_until: LoadState::Domcontentloaded,
         })
         .await
+    }
+
+    async fn write(&mut self, encoded: &Encoded) -> bool {
+        for chunk in encoded.chunks() {
+            if self.pipe.write_all(chunk).await.is_err() {
+                return false;
+            }
+        }
+        true
+    }
+
+    async fn flood(&mut self) {
+        while let Some(encoded) = self.session.poll_transmit() {
+            if !self.write(&encoded).await {
+                return;
+            }
+        }
     }
 
     async fn quiet(&mut self) {
@@ -301,6 +340,37 @@ async fn a_request_that_waits_to_run_past_its_deadline_expires_before_it_reaches
     assert!(!lab.backend.calls().contains(&"round_trip".to_owned()));
 }
 
+#[tokio::test]
+async fn a_request_woken_past_its_deadline_by_a_freed_lock_expires_before_it_reaches_the_engine() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("start_frames");
+    lab.backend.hog("window_room", Duration::from_millis(200));
+
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 100);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let hogging = lab.send(ops::WindowRoom { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    gate.open();
+
+    assert_eq!(lab.finish(&open).await.1, Ok(()));
+    assert!(lab.finish(&hogging).await.1.is_ok());
+    assert_eq!(
+        lab.finish(&close).await.1,
+        Err(AdapterError::DeadlineExpired)
+    );
+    let calls = lab.backend.calls();
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call == "stop_frames" || call == "close_page"),
+        "{calls:?}"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_snapshot_reads_the_page_and_its_frames_through_the_injected_code() {
     let mut lab = Lab::started().await;
@@ -421,6 +491,40 @@ async fn concurrent_first_reads_install_the_page_code_once_and_keep_each_others_
         node(1, "link", Some("More"), Some("0:main:e2"))
     );
     assert!(lab.call(capture(Some("0:main:e2"))).await.1.is_ok());
+    let installs: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("install"))
+        .collect();
+    assert_eq!(installs, ["install top"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_read_waits_for_the_page_code_install_but_not_for_another_reads_script() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let installing = lab.backend.gate("install");
+    let gate = lab.backend.gate("slow_script");
+    let script = |script: &str| ops::RunPageScript {
+        tab_id: tab(),
+        script: script.to_owned(),
+        argument: Json::Null,
+    };
+
+    let slow = lab.send(script(SLOW_SCRIPT), 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let title = lab.send(script(TITLE_SCRIPT), 1_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    installing.open();
+    assert_eq!(
+        lab.finish(&title).await,
+        (Vec::new(), Ok(Json::String(format!("Fake {PAGE}"))))
+    );
+    gate.open();
+    assert_eq!(lab.finish(&slow).await, (Vec::new(), Ok(Json::Null)));
     let installs: Vec<String> = lab
         .backend
         .calls()
@@ -686,6 +790,508 @@ async fn a_closing_tab_opens_no_stream_and_a_cancelled_close_leaves_its_engine_c
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_tab_stays_closing_until_its_last_close_ends_and_its_engine_close_is_reported_once() {
+    let mut lab = Lab::started().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let first = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    let second = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&first).unwrap());
+    assert_eq!(
+        lab.finish(&first).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    assert_eq!(
+        lab.finish(&open).await.1,
+        Err(failed(
+            ErrorCode::BrowserStateChanged,
+            "the tab closed during the request"
+        ))
+    );
+
+    lab.backend.close_pages();
+    lab.quiet().await;
+    assert!(lab.session.cancel(&second).unwrap());
+    assert_eq!(
+        lab.finish(&second).await,
+        (
+            vec![Event::PageClosed { tab_id: tab() }],
+            Err(AdapterError::Cancelled)
+        )
+    );
+    lab.quiet().await;
+    assert!(!lab.backend.calls().contains(&"start_frames".to_owned()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_close_cut_short_by_engine_shutdown_adds_no_second_page_closed() {
+    let mut lab = Lab::started().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(
+        lab.call(ops::Stop {}).await,
+        (
+            vec![
+                Event::PageClosed { tab_id: tab() },
+                Event::LaunchConfiguration {
+                    configuration: None
+                },
+            ],
+            Ok(())
+        )
+    );
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    assert_eq!(lab.call(ops::Sync {}).await.0, []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_close_during_two_closes_is_reported_once_after_both_end() {
+    let mut lab = Lab::started().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let first = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    let second = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.close_pages();
+    lab.quiet().await;
+
+    assert!(lab.session.cancel(&first).unwrap());
+    assert_eq!(
+        lab.finish(&first).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    lab.quiet().await;
+    assert!(lab.session.cancel(&second).unwrap());
+    assert_eq!(
+        lab.finish(&second).await,
+        (
+            vec![Event::PageClosed { tab_id: tab() }],
+            Err(AdapterError::Cancelled)
+        )
+    );
+    lab.quiet().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_close_withheld_for_a_closing_tab_is_reported_when_the_engine_stops() {
+    let mut lab = Lab::started().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.close_pages();
+    lab.quiet().await;
+    assert_eq!(
+        lab.call(ops::Stop {}).await,
+        (
+            vec![
+                Event::PageClosed { tab_id: tab() },
+                Event::LaunchConfiguration {
+                    configuration: None
+                },
+            ],
+            Ok(())
+        )
+    );
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    assert_eq!(lab.call(ops::Sync {}).await.0, []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_close_cancelled_after_it_paused_a_stream_resumes_its_frames() {
+    let mut lab = Lab::started().await;
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    let stream = StreamId::from(open.id());
+    lab.finish(&open).await.1.unwrap();
+    lab.next().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    let (events, synced) = lab.call(ops::Sync {}).await;
+
+    assert_eq!(synced, Ok(()));
+    assert!(!events.is_empty());
+    assert!(
+        events
+            .iter()
+            .all(|event| matches!(event, Event::StreamFrame { stream: of, .. } if *of == stream)),
+        "{events:?}"
+    );
+    let frames: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.ends_with("_frames"))
+        .collect();
+    assert_eq!(frames, ["start_frames", "stop_frames", "start_frames"]);
+}
+
+fn frame_calls(lab: &Lab) -> Vec<String> {
+    lab.backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.ends_with("_frames"))
+        .collect()
+}
+
+async fn streaming(lab: &mut Lab) -> StreamId {
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.finish(&open).await.1.unwrap();
+    lab.next().await;
+    StreamId::from(open.id())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_whose_frames_cannot_resume_after_a_cancelled_close_ends_as_failed() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.fail("start_frames");
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (
+            vec![Event::StreamEnded {
+                stream,
+                reason: StreamEndReason::Failed,
+            }],
+            Ok(())
+        )
+    );
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "stop_frames", "start_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_close_the_engine_fails_resumes_its_paused_frames_before_its_result() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    lab.backend.fail("close_page");
+
+    let (events, closed) = lab.call(ops::CloseTab { tab_id: tab() }).await;
+
+    assert!(closed.is_err(), "{closed:?}");
+    assert!(
+        matches!(events.as_slice(), [Event::StreamFrame { stream: of, .. }] if *of == stream),
+        "{events:?}"
+    );
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "stop_frames", "start_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_close_cancelled_while_its_frames_resume_still_ends_a_stream_they_fail_for() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    lab.backend.fail("close_page");
+    let gate = lab.backend.gate("start_frames");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.fail("start_frames");
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(lab.finish(&close).await.1, Err(AdapterError::Cancelled));
+    gate.open();
+
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(synced, Ok(()));
+    assert_eq!(
+        events.last(),
+        Some(&Event::StreamEnded {
+            stream,
+            reason: StreamEndReason::Failed,
+        }),
+        "{events:?}"
+    );
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "stop_frames", "start_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_close_cancelled_while_its_frames_stop_still_stops_them() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let gate = lab.backend.gate("stop_frames");
+
+    let close = lab.send(ops::StreamClose { stream }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(lab.finish(&close).await.1, Err(AdapterError::Cancelled));
+    gate.open();
+    lab.call(ops::Sync {}).await.1.unwrap();
+
+    assert!(!lab.backend.capturing());
+}
+
+fn engine_stopped(stream: StreamId) -> Vec<Event> {
+    vec![
+        Event::StreamEnded {
+            stream,
+            reason: StreamEndReason::EngineStopped,
+        },
+        Event::PageClosed { tab_id: tab() },
+        Event::LaunchConfiguration {
+            configuration: None,
+        },
+    ]
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_cancelled_while_the_engine_stops_still_ends_its_streams_and_tabs() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let gate = lab.backend.gate("stop");
+
+    let stop = lab.send(ops::Stop {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&stop).unwrap());
+    assert_eq!(
+        lab.finish(&stop).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    gate.open();
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (
+            engine_stopped(stream),
+            Err(failed(
+                ErrorCode::BrowserCrashed,
+                "the browser is not running"
+            ))
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_after_a_cancelled_stop_launches_once_the_engine_has_stopped() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let gate = lab.backend.gate("stop");
+
+    let stop = lab.send(ops::Stop {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&stop).unwrap());
+    assert_eq!(lab.finish(&stop).await.1, Err(AdapterError::Cancelled));
+    let start = lab.send(ops::Start {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    gate.open();
+
+    let (events, started) = lab.finish(&start).await;
+    assert_eq!(started, Ok(()));
+    assert_eq!(events[..3], engine_stopped(stream));
+    assert!(
+        matches!(
+            &events[3..],
+            [Event::LaunchConfiguration {
+                configuration: Some(_)
+            }]
+        ),
+        "{events:?}"
+    );
+    assert_eq!(lab.call(ops::Sync {}).await, (Vec::new(), Ok(())));
+}
+
+fn not_running() -> Outcome<()> {
+    Err(failed(
+        ErrorCode::BrowserCrashed,
+        "the browser is not running",
+    ))
+}
+
+fn lifecycle_calls(lab: &Lab) -> Vec<String> {
+    lab.backend
+        .calls()
+        .into_iter()
+        .filter(|call| call == "start" || call == "stop")
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_recover_cancelled_while_the_engine_stops_finishes_stopping_it_and_does_not_relaunch() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let gate = lab.backend.gate("stop");
+
+    let recover = lab.send(ops::Recover {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&recover).unwrap());
+    assert_eq!(
+        lab.finish(&recover).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    gate.open();
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (engine_stopped(stream), not_running())
+    );
+    assert_eq!(lifecycle_calls(&lab), ["start", "stop"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_cancelled_or_expired_while_a_stop_holds_the_engine_never_launches() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("stop");
+
+    let stop = lab.send(ops::Stop {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let cancelled = lab.send(ops::Start {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&cancelled).unwrap());
+    assert_eq!(
+        lab.finish(&cancelled).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    let expired = lab.send(ops::Start {}, 50);
+    assert_eq!(
+        lab.finish(&expired).await,
+        (Vec::new(), Err(AdapterError::DeadlineExpired))
+    );
+    gate.open();
+
+    assert_eq!(
+        lab.finish(&stop).await,
+        (
+            vec![
+                Event::PageClosed { tab_id: tab() },
+                Event::LaunchConfiguration {
+                    configuration: None
+                },
+            ],
+            Ok(())
+        )
+    );
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(lab.call(ops::Sync {}).await, (Vec::new(), not_running()));
+    assert_eq!(lifecycle_calls(&lab), ["start", "stop"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_cancelled_or_expired_while_the_engine_starts_stops_it_and_frees_the_lifecycle() {
+    let (mut lab, _) = Lab::connected().await;
+    lab.next().await;
+    let gate = lab.backend.gate("start");
+    let stopped = || Event::LaunchConfiguration {
+        configuration: None,
+    };
+
+    let cancelled = lab.send(ops::Start {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&cancelled).unwrap());
+    assert_eq!(
+        lab.finish(&cancelled).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (vec![stopped()], not_running())
+    );
+
+    let expired = lab.send(ops::Start {}, 50);
+    let sent = Instant::now();
+    assert_eq!(
+        lab.finish(&expired).await,
+        (Vec::new(), Err(AdapterError::DeadlineExpired))
+    );
+    assert_eq!(sent.elapsed().as_millis(), 50);
+    gate.open();
+
+    let (events, started) = lab.call(ops::Start {}).await;
+    assert_eq!(started, Ok(()));
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                Event::LaunchConfiguration {
+                    configuration: None
+                },
+                Event::LaunchConfiguration {
+                    configuration: Some(_)
+                }
+            ]
+        ),
+        "{events:?}"
+    );
+    assert_eq!(lab.call(ops::Stop {}).await, (vec![stopped()], Ok(())));
+    assert_eq!(
+        lifecycle_calls(&lab),
+        ["start", "stop", "start", "stop", "start", "stop"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_opened_as_a_cancelled_close_ends_starts_its_frames_once() {
+    let mut lab = Lab::started().await;
+    streaming(&mut lab).await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&close).unwrap());
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    assert_eq!(lab.finish(&close).await.1, Err(AdapterError::Cancelled));
+    lab.finish(&open).await.1.unwrap();
+    lab.call(ops::Sync {}).await.1.unwrap();
+
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "stop_frames", "start_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
     let mut lab = Lab::started().await;
     let confirm = Dialog {
@@ -935,7 +1541,7 @@ async fn an_undeclared_capability_gets_unsupported_operation_and_invalid_sets_ar
     let request_id = RequestId::new(1).unwrap();
     let encoded = BrokerMessage::Request(Request {
         id: request_id,
-        deadline: DeadlineMs::new(30_000).unwrap(),
+        deadline: Some(DeadlineMs::new(30_000).unwrap()),
         call: AnyCall::Capture(ops::Capture {
             tab_id: tab(),
             target: None,
@@ -996,4 +1602,318 @@ async fn a_request_read_while_the_output_is_full_is_answered_once_the_output_dra
         answered.expect("the request read during a full output was never answered");
     assert_eq!(events.len(), 200);
     assert_eq!(outcome, Ok("about:blank".to_owned()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_input_stops_the_engine_after_more_input_than_it_buffers_while_the_output_is_full()
+{
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.send(
+        ops::RunPageScript {
+            tab_id: tab(),
+            script: "x".repeat(2 << 20),
+            argument: Json::Null,
+        },
+        30_000,
+    );
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        lab.flush().await;
+        lab.pipe.shutdown().await.unwrap();
+    })
+    .await;
+    assert!(closed.is_ok(), "the adapter stopped reading its input");
+
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(matches!(served, Ok(Ok(Ok(())))), "{served:?}");
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_read_while_the_output_is_full_keeps_the_deadline_it_arrived_with() {
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(200);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let ticket = lab.send(
+        ops::Navigate {
+            tab_id: tab(),
+            url: NEVER_LOADS.to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        },
+        50,
+    );
+    lab.flush().await;
+    let sent = Instant::now();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let (events, outcome) = lab.finish(&ticket).await;
+    assert_eq!(
+        (events.len(), outcome, sent.elapsed().as_millis()),
+        (200, Err(AdapterError::DeadlineExpired), 200)
+    );
+}
+
+async fn overwhelmed(lab: &mut Lab) {
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(
+        matches!(served, Ok(Ok(Err(ServeError::Overwhelmed(_))))),
+        "{served:?}"
+    );
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_falls_behind_while_the_output_is_full_is_dropped_without_draining_it() {
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_requests(20_000);
+
+    overwhelmed(&mut lab).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn output_counts_against_the_backlog_until_it_is_written() {
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(8_000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_requests(8_000);
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!((events.len(), synced), (16_000, Ok(())));
+
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(10_000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_requests(10_000);
+    overwhelmed(&mut lab).await;
+}
+
+fn click(id: i64) -> (RequestId, Encoded) {
+    let id = RequestId::new(id).unwrap();
+    let encoded = BrokerMessage::Request(Request {
+        id,
+        deadline: Some(DeadlineMs::new(30_000).unwrap()),
+        call: AnyCall::Click(ops::Click {
+            tab_id: tab(),
+            target: target("0:main:e1").unwrap(),
+            point: None,
+        }),
+    })
+    .encode()
+    .unwrap();
+    (id, encoded)
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_undeclared_operations_result_follows_the_events_before_it_while_the_output_is_full() {
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(200);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_requests(100);
+
+    let (id, encoded) = click(1_000);
+    assert!(lab.write(&encoded).await);
+    let mut reader = FrameReader::default();
+    let mut events = 0;
+    let reply = loop {
+        let Some(raw) = reader.next_message().unwrap() else {
+            let read = lab.pipe.read_buf(reader.buffer_mut()).await.unwrap();
+            assert_ne!(read, 0, "the adapter closed its output");
+            continue;
+        };
+        match decode_from_adapter(&raw, |of| (of == id).then_some(Operation::Click)).unwrap() {
+            AdapterMessage::Event(_) => events += 1,
+            AdapterMessage::Reply(reply) => break reply,
+            other @ (AdapterMessage::Welcome(_)
+            | AdapterMessage::Refused(_)
+            | AdapterMessage::Violation(_)) => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(
+        (events, reply),
+        (
+            300,
+            Reply {
+                id,
+                outcome: AnyOutcome::Click(Err(failed(
+                    ErrorCode::UnsupportedOperation,
+                    "this adapter does not support click",
+                ))),
+            }
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_floods_undeclared_operations_while_the_output_is_full_is_dropped() {
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    for id in 1_000..21_000 {
+        if !lab.write(&click(id).1).await {
+            break;
+        }
+    }
+
+    overwhelmed(&mut lab).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_floods_requests_while_the_output_is_full_is_dropped() {
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    for _ in 0..20_000 {
+        lab.send(
+            ops::Navigate {
+                tab_id: tab(),
+                url: NEVER_LOADS.to_owned(),
+                wait_until: LoadState::Domcontentloaded,
+            },
+            60_000,
+        );
+    }
+    lab.flood().await;
+
+    overwhelmed(&mut lab).await;
+}
+
+struct EndingInput {
+    inner: ReadHalf<DuplexStream>,
+    ended: Arc<AtomicBool>,
+}
+
+impl AsyncRead for EndingInput {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buffer.filled().len();
+        let polled = Pin::new(&mut self.inner).poll_read(context, buffer);
+        if matches!(polled, Poll::Ready(Ok(()))) && buffer.filled().len() == before {
+            self.ended.store(true, Ordering::SeqCst);
+        }
+        polled
+    }
+}
+
+struct EndedOutput {
+    inner: WriteHalf<DuplexStream>,
+    ended: Arc<AtomicBool>,
+}
+
+impl EndedOutput {
+    fn broken(&self) -> Option<io::Error> {
+        self.ended
+            .load(Ordering::SeqCst)
+            .then(|| io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+impl AsyncWrite for EndedOutput {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        match self.broken() {
+            Some(broken) => Poll::Ready(Err(broken)),
+            None => Pin::new(&mut self.inner).poll_write(context, data),
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match self.broken() {
+            Some(broken) => Poll::Ready(Err(broken)),
+            None => Pin::new(&mut self.inner).poll_flush(context),
+        }
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(context)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_input_ends_cleanly_when_the_broker_closes_the_output_with_it() {
+    let ended = Arc::new(AtomicBool::new(false));
+    let (lab, _) = Lab::connected_via(4096, |input, output| {
+        (
+            EndingInput {
+                inner: input,
+                ended: Arc::clone(&ended),
+            },
+            EndedOutput {
+                inner: output,
+                ended: Arc::clone(&ended),
+            },
+        )
+    })
+    .await;
+    let mut lab = lab.start().await;
+
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.pipe.shutdown().await.unwrap();
+
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(matches!(served, Ok(Ok(Ok(())))), "{served:?}");
+    assert!(ended.load(Ordering::SeqCst));
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_without_a_deadline_or_with_the_largest_one_runs_to_its_end() {
+    let mut lab = Lab::started().await;
+
+    let unbounded = lab
+        .session
+        .send(ops::GetUrl { tab_id: tab() }, None)
+        .unwrap();
+    assert_eq!(
+        lab.finish(&unbounded).await,
+        (Vec::new(), Ok("about:blank".to_owned()))
+    );
+    let largest = lab.send(ops::GetUrl { tab_id: tab() }, i64::MAX);
+    assert_eq!(
+        lab.finish(&largest).await,
+        (Vec::new(), Ok("about:blank".to_owned()))
+    );
+    let settled = lab.send(
+        ops::Settle {
+            tab_id: tab(),
+            quiet_ms: 500,
+            timeout_ms: i64::MAX,
+        },
+        i64::MAX,
+    );
+    assert_eq!(lab.finish(&settled).await, (Vec::new(), Ok(())));
+    let waited = lab.send(
+        ops::WaitForUrl {
+            tab_id: tab(),
+            url_glob: "about:blank".to_owned(),
+            timeout_ms: i64::MAX,
+        },
+        i64::MAX,
+    );
+    assert_eq!(lab.finish(&waited).await, (Vec::new(), Ok(())));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_document_the_engine_replaces_is_reported_for_its_tab() {
+    let mut lab = Lab::started().await;
+
+    lab.backend.change_documents();
+
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (vec![Event::DocumentChanged { tab_id: tab() }], Ok(()))
+    );
 }

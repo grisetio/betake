@@ -1,16 +1,20 @@
 from __future__ import annotations
 
-import contextlib
 import json
+import os
+import pwd
 import re
 import shutil
+import signal
+import socket
+import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from datetime import datetime
+from collections.abc import Mapping
+from contextlib import closing
 from functools import partial
 from http.server import (
     BaseHTTPRequestHandler,
@@ -18,32 +22,47 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
-from typing import ClassVar, TypedDict, cast
+from types import TracebackType
+from typing import ClassVar, Self, TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
-from betake.broker import Broker
-from betake.journal import SQLiteJournal
-from betake.registry import (
-    CHALLENGE_WAIT_SECONDS,
-    PRIVATE_BROWSER_IDLE_STOP_SECONDS,
-    SEARCH_ENGINES,
-    SearchEngine,
+from betake.firefox_releases import RELEASE_LINE_ENV
+from betake.protected_fs import ensure_private_directory, replace_private_file
+from betake.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
+from tests.broker_client import (
+    project_cli,
+    tell_harness,
 )
-from betake.security_hold import SecurityHold
-from tests.broker_test_support import RunningBroker, run_cli, workspace_id_for
 from tests.live_engines import (
+    BROKER_BIN_ENV,
+    BROWSER_DIR_ENVS,
     BrowsingSettings,
+    Engine,
     LiveEngineCase,
     PublicTarget,
     browser_output_dir,
     declaration_of,
     kill_browsers_launched_under,
+    launch_prefs,
     release_tree_acls,
+    shared_app_copy_for,
 )
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 BROWSER_TIMEOUT = "120s"
 BROWSER_TIMEOUT_SECONDS = 120.0
+START_BROWSER_ENV = "BETAKE_START_BROWSER"
 PROCESS_TIMEOUT = 180.0
+BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
+ISOLATED_TEST_ROOT_ENV = "BETAKE_ISOLATED_TEST_ROOT"
+END_SESSION_OPERATION = "harness.end_session"
+CHECK_BROWSER_OPERATION = "harness.check_browser"
+SYSTEM_TEMPORARY_DIR = Path("/tmp")
+HARNESS_TEMPORARY_PREFIX = "betake-live-"
+BROKER_READY_SECONDS = 30.0
+BROKER_STOP_SECONDS = 60.0
+BROKER_LOG_TAIL_BYTES = 4000
+JOURNAL_NAME = Path("journal") / "operational-journal.sqlite3"
 TURNSTILE_FRAME_PATH = (
     "/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv0/0/fixture/"
     "3x00000000000000000000FF/light/fbE/normal/auto/"
@@ -1120,6 +1139,222 @@ class FixturePages:
         self._thread.join(5)
 
 
+def broker_bin(environ: Mapping[str, str] = os.environ) -> Path:
+    value = environ.get(BROKER_BIN_ENV)
+    if not value:
+        return Path(sys.executable).parent / "betake-broker"
+    return Path(value).absolute() if "/" in value else Path(value)
+
+
+def account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
+    homes = [environ.get("HOME") or ""]
+    try:
+        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        pass
+    return tuple(Path(home).resolve() for home in homes if home)
+
+
+def harness_temporary_dir(environ: Mapping[str, str]) -> Path:
+    homes = account_homes(environ)
+    for candidate in (environ.get("TMPDIR"), SYSTEM_TEMPORARY_DIR):
+        if not candidate:
+            continue
+        temporary = Path(candidate).resolve()
+        if not any(temporary.is_relative_to(home) for home in homes):
+            return temporary
+    raise RuntimeError(
+        "no temporary directory outside HOME is available for the live harness"
+    )
+
+
+def harness_temporary_directory(
+    environ: Mapping[str, str],
+) -> tempfile.TemporaryDirectory[str]:
+    homes = account_homes(environ)
+    base = harness_temporary_dir(environ)
+    for _ in range(16):
+        temporary = tempfile.TemporaryDirectory(
+            prefix=HARNESS_TEMPORARY_PREFIX, dir=base
+        )
+        root = Path(temporary.name).resolve()
+        if not any(
+            root.is_relative_to(home) or home.is_relative_to(root) for home in homes
+        ):
+            return temporary
+        temporary.cleanup()
+    raise RuntimeError(
+        f"could not create a temporary directory outside HOME under {base}"
+    )
+
+
+def isolated_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    return {
+        name: value for name, value in environ.items() if not name.startswith("BETAKE_")
+    }
+
+
+def client_environment(socket_path: Path, session: str | None) -> dict[str, str]:
+    return {
+        **isolated_environment(os.environ),
+        "BETAKE_SOCKET_PATH": str(socket_path),
+        **({} if session is None else {"BETAKE_SESSION": session}),
+    }
+
+
+def write_private_json(path: Path, record: object) -> Path:
+    ensure_private_directory(path.parent)
+    replace_private_file(path, json.dumps(record).encode())
+    return path
+
+
+def browser_events(journal_path: Path, after: int = 0) -> list[tuple[int, str, int]]:
+    if not journal_path.is_file():
+        return []
+    with closing(
+        sqlite3.connect(f"{journal_path.as_uri()}?mode=ro", uri=True)
+    ) as journal:
+        rows = journal.execute(
+            "SELECT sequence, state_to, browser_generation FROM journal_events "
+            "WHERE state_domain = 'browser' AND workspace_id IS NULL "
+            "AND sequence > ? ORDER BY sequence",
+            (after,),
+        ).fetchall()
+    return [(int(row[0]), str(row[1]), int(row[2])) for row in rows]
+
+
+class BrokerExitError(AssertionError):
+    pass
+
+
+class BrokerProcess:
+    def __init__(
+        self,
+        socket_path: Path,
+        log_path: Path,
+        journal_path: Path,
+        environ: Mapping[str, str],
+        *,
+        kept: bool = False,
+    ) -> None:
+        self.socket_path = socket_path
+        self.log_path = log_path
+        self.journal_path = journal_path
+        self.environ = dict(environ)
+        self.kept = kept
+        self.process: subprocess.Popen[bytes] | None = None
+
+    @property
+    def running(self) -> bool:
+        return self.process is not None
+
+    @property
+    def alive(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    def log_tail(self) -> str:
+        try:
+            data = self.log_path.read_bytes()
+        except OSError:
+            return ""
+        return data[-BROKER_LOG_TAIL_BYTES:].decode("utf-8", "replace")
+
+    def start(self) -> None:
+        if self.process is not None:
+            return
+        seen = browser_events(self.journal_path)
+        after = seen[-1][0] if seen else 0
+        with self.log_path.open("ab") as log:
+            self.process = subprocess.Popen(
+                [str(broker_bin())],
+                env=self.environ,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+            )
+        try:
+            self._await_listening(self.process)
+            if self.environ.get(START_BROWSER_ENV) == "1":
+                self._await_browser(after)
+        except BaseException:
+            self._terminate()
+            raise
+
+    def _await_listening(self, process: subprocess.Popen[bytes]) -> None:
+        deadline = time.monotonic() + BROKER_READY_SECONDS
+        while not self._listening():
+            code = process.poll()
+            if code is not None:
+                raise BrokerExitError(
+                    f"{broker_bin()} exited {code} before listening:\n{self.log_tail()}"
+                )
+            if time.monotonic() > deadline:
+                raise BrokerExitError(f"{broker_bin()} did not listen in time")
+            time.sleep(0.05)
+
+    def _await_browser(self, after: int) -> None:
+        deadline = time.monotonic() + BROWSER_TIMEOUT_SECONDS
+        while True:
+            states = [state for _, state, _ in browser_events(self.journal_path, after)]
+            if "running" in states:
+                return
+            if "failed" in states or time.monotonic() > deadline:
+                raise BrokerExitError(
+                    f"the browser did not start: {states}\n{self.log_tail()}"
+                )
+            time.sleep(0.1)
+
+    def _listening(self) -> bool:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            try:
+                probe.connect(str(self.socket_path))
+            except OSError:
+                return False
+            return True
+
+    def _terminate(self) -> int | None:
+        process, self.process = self.process, None
+        if process is None:
+            return 0
+        if process.poll() is None:
+            process.send_signal(signal.SIGTERM)
+        try:
+            return process.wait(BROKER_STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            return None
+
+    def stop(self) -> None:
+        code = self._terminate()
+        if code is None:
+            raise BrokerExitError(
+                f"{broker_bin()} did not stop in time:\n{self.log_tail()}"
+            )
+        if code != 0:
+            raise BrokerExitError(f"{broker_bin()} exited {code}:\n{self.log_tail()}")
+
+    def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if self.kept:
+            return
+        if error is None:
+            self.stop()
+            return
+        try:
+            self.stop()
+        except BrokerExitError:
+            pass
+
+
 def _clear_directory_contents(directory: Path) -> None:
     if not directory.is_dir():
         return
@@ -1133,17 +1368,13 @@ def _clear_directory_contents(directory: Path) -> None:
 class LiveHarness(LiveEngineCase):
     disable_addons = False
     ignore_https_errors = False
-    journaled = False
-    wall_clock: Callable[[], datetime] | None = None
-    challenge_wait_seconds: float | None = None
-    search_engines: tuple[SearchEngine, ...] | None = None
     private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     firefox_prefs: Mapping[str, object] = {}
+    search_engines: Mapping[str, Mapping[str, str]] | None = None
     shared_broker: ClassVar[bool] = False
     _shared_temporary: ClassVar[tempfile.TemporaryDirectory[str] | None] = None
     _shared_root: ClassVar[Path | None] = None
-    _shared_broker: ClassVar[Broker | None] = None
-    _shared_running: ClassVar[RunningBroker | None] = None
+    _shared_process: ClassVar[BrokerProcess | None] = None
     _shared_test_counter: ClassVar[int] = 0
 
     @classmethod
@@ -1152,8 +1383,7 @@ class LiveHarness(LiveEngineCase):
         if cls.shared_broker:
             cls._shared_temporary = None
             cls._shared_root = None
-            cls._shared_broker = None
-            cls._shared_running = None
+            cls._shared_process = None
             cls._shared_test_counter = 0
             cls.addClassCleanup(cls._teardown_shared_broker)
 
@@ -1161,43 +1391,37 @@ class LiveHarness(LiveEngineCase):
     def _ensure_shared_root(cls) -> Path:
         root = cls.__dict__.get("_shared_root")
         if root is None:
-            temporary = tempfile.TemporaryDirectory()
+            temporary = harness_temporary_directory(os.environ)
             cls._shared_temporary = temporary
-            root = Path(temporary.name)
+            root = Path(temporary.name).resolve()
             cls._shared_root = root
         return root
-
-    @classmethod
-    def _stop_shared_running(cls) -> None:
-        running = cls.__dict__.get("_shared_running")
-        cls._shared_running = None
-        cls._shared_broker = None
-        if running is not None:
-            try:
-                with contextlib.suppress(Exception):
-                    running.stop_browser(BROWSER_TIMEOUT_SECONDS)
-            finally:
-                with contextlib.suppress(Exception):
-                    running.__exit__(None, None, None)
 
     @classmethod
     def _teardown_shared_broker(cls) -> None:
         root = cls.__dict__.get("_shared_root")
         temporary = cls.__dict__.get("_shared_temporary")
+        process = cls.__dict__.get("_shared_process")
+        cls._shared_process = None
         try:
-            cls._stop_shared_running()
+            if process is not None:
+                process.stop()
         finally:
             cls._shared_root = None
             cls._shared_temporary = None
             if root is not None:
                 kept_output_dir = browser_output_dir()
-                browser_output = root / "browser-output.log"
-                if kept_output_dir is not None and browser_output.is_file():
+                if kept_output_dir is not None:
                     stamp = time.strftime("%Y%m%dT%H%M%S")
-                    shutil.copyfile(
-                        browser_output,
-                        kept_output_dir / f"{cls.__name__}-{stamp}.log",
-                    )
+                    for kept, suffix in (
+                        (root / "browser-output.log", ""),
+                        (root / "broker.log", "-broker"),
+                    ):
+                        if kept.is_file():
+                            shutil.copyfile(
+                                kept,
+                                kept_output_dir / f"{cls.__name__}{suffix}-{stamp}.log",
+                            )
                 left = [record.command for record in kill_browsers_launched_under(root)]
                 release_tree_acls(root)
                 if temporary is not None:
@@ -1211,24 +1435,31 @@ class LiveHarness(LiveEngineCase):
         cls = type(self)
         self._created_sessions: list[str] = []
         self._shared_index = 0
-        self._started_broker: Broker | None = None
         if cls.shared_broker:
             self._temporary: tempfile.TemporaryDirectory[str] | None = None
             self.root = cls._ensure_shared_root()
             cls._shared_test_counter += 1
             self._shared_index = cls._shared_test_counter
-            shutil.rmtree(self.root / "fixture-pages", ignore_errors=True)
-            shutil.rmtree(self.root / "uploads", ignore_errors=True)
-            _clear_directory_contents(self.root / "downloads")
         else:
-            self._temporary = tempfile.TemporaryDirectory()
-            self.root = Path(self._temporary.name)
+            self._temporary = harness_temporary_directory(os.environ)
+            self.root = Path(self._temporary.name).resolve()
             self.addCleanup(self._cleanup_temporary)
+        self.data_dir = self.root / "broker-data"
+        self.runtime_dir = self.root / "broker-runtime"
+        self.profile_dir = self.data_dir / "firefox-profile"
+        self.journal_path = self.data_dir / JOURNAL_NAME
+        if cls.shared_broker:
+            self._clear_shared_files()
         self.pages = FixturePages(self.root)
         self.addCleanup(self.pages.close)
-        self.profile_dir = self.root / "profile"
         self.browser_output = self.root / "browser-output.log"
         self.kept_output_dir = browser_output_dir()
+        self.current_broker: BrokerProcess | None = cls.__dict__.get("_shared_process")
+
+    def _clear_shared_files(self) -> None:
+        shutil.rmtree(self.root / "fixture-pages", ignore_errors=True)
+        shutil.rmtree(self.root / "uploads", ignore_errors=True)
+        _clear_directory_contents(self.data_dir / "downloads")
 
     def _cleanup_temporary(self) -> None:
         if self._temporary is None:
@@ -1238,92 +1469,66 @@ class LiveHarness(LiveEngineCase):
         self._temporary = None
 
     def _reset_shared_sessions(self) -> bool:
-        cls = type(self)
-        running = cls.__dict__.get("_shared_running")
-        if running is None:
+        process = type(self).__dict__.get("_shared_process")
+        if process is None:
             return True
-        for session in dict.fromkeys(self._created_sessions):
-            running.forget_session(workspace_id_for(session))
-        if running.has_open_cooldowns():
+        if not process.alive:
             return False
-        running.check_health()
-        return True
+        for session in dict.fromkeys(self._created_sessions):
+            tell_harness(self.socket_path, END_SESSION_OPERATION, session=session)
+        report = self.cli(None, "detection", "report", "--json")
+        if report.returncode != 0 or json.loads(report.stdout)["result"]["cooldowns"]:
+            return False
+        return tell_harness(self.socket_path, CHECK_BROWSER_OPERATION) == {
+            "healthy": True
+        }
 
     def tearDown(self) -> None:
         cls = type(self)
         self.pages.close()
         if cls.shared_broker:
-            shutil.rmtree(self.root / "fixture-pages", ignore_errors=True)
-            shutil.rmtree(self.root / "uploads", ignore_errors=True)
             healthy = True
-            if cls.__dict__.get("_shared_running") is not None:
+            if cls.__dict__.get("_shared_process") is not None:
                 try:
                     healthy = self._reset_shared_sessions()
                 except Exception:  # noqa: BLE001
                     healthy = False
-            _clear_directory_contents(self.root / "downloads")
+            self._clear_shared_files()
             if not healthy:
                 cls._teardown_shared_broker()
             return
-        if self.kept_output_dir is not None and self.browser_output.is_file():
+        if self.kept_output_dir is not None:
             stamp = time.strftime("%Y%m%dT%H%M%S")
-            shutil.copyfile(
-                self.browser_output,
-                self.kept_output_dir / f"{self.id()}-{stamp}.log",
-            )
+            for kept, suffix in (
+                (self.browser_output, ""),
+                (self.broker_log, "-broker"),
+            ):
+                if kept.is_file():
+                    shutil.copyfile(
+                        kept, self.kept_output_dir / f"{self.id()}{suffix}-{stamp}.log"
+                    )
         self.assert_no_browser_left(self.root)
         self._cleanup_temporary()
+
+    @property
+    def socket_path(self) -> Path:
+        return self.root / "broker.sock"
+
+    @property
+    def broker_log(self) -> Path:
+        return self.root / "broker.log"
 
     def cli(
         self, session: str | None, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
-        return run_cli(self.root, arguments, session=session, timeout=PROCESS_TIMEOUT)
-
-    @contextmanager
-    def running_broker(self) -> Iterator[RunningBroker]:
-        cls = type(self)
-        if not cls.shared_broker:
-            with RunningBroker(self.broker(), start_browser=False) as running:
-                self.start_browser()
-                try:
-                    yield running
-                finally:
-                    if self._started_broker is self.current_broker:
-                        self._started_broker = None
-            return
-        running = cls.__dict__.get("_shared_running")
-        if running is None:
-            broker = self.broker()
-            running = RunningBroker(broker, start_browser=False)
-            running.__enter__()
-            try:
-                running.launch_browser(BROWSER_TIMEOUT_SECONDS)
-            except BaseException:
-                with contextlib.suppress(Exception):
-                    running.__exit__(None, None, None)
-                raise
-            cls._shared_broker = broker
-            cls._shared_running = running
-        self.current_broker = cast("Broker", cls.__dict__["_shared_broker"])
-        self._started_broker = self.current_broker
-        yield running
-
-    def start_browser(self) -> None:
-        cls = type(self)
-        if cls.shared_broker and cls.__dict__.get("_shared_running") is not None:
-            return
-        if self._started_broker is self.current_broker:
-            return
-        RunningBroker.of(self.current_broker).launch_browser(BROWSER_TIMEOUT_SECONDS)
-        self._started_broker = self.current_broker
-
-    def stop_browser(self) -> None:
-        cls = type(self)
-        if cls.shared_broker and cls.__dict__.get("_shared_running") is not None:
-            return
-        RunningBroker.of(self.current_broker).stop_browser(BROWSER_TIMEOUT_SECONDS)
-        if self._started_broker is self.current_broker:
-            self._started_broker = None
+        return subprocess.run(
+            [project_cli(), *arguments],
+            text=True,
+            capture_output=True,
+            env=client_environment(self.socket_path, session),
+            check=False,
+            timeout=PROCESS_TIMEOUT,
+        )
 
     def session_result(self, session: str, *arguments: str) -> dict[str, object]:
         if "--json" not in arguments:
@@ -1357,32 +1562,110 @@ class LiveHarness(LiveEngineCase):
             ),
         )
 
-    def broker(self) -> Broker:
-        driver = self.engine.browsing(self.browsing_settings())
-        self.current_broker = Broker(
-            self.root / "broker.sock",
-            driver=driver,
-            journal_factory=(
-                (lambda: SQLiteJournal.open(self.root / "journal"))
-                if self.journaled
-                else None
-            ),
-            wall_clock=self.wall_clock,
-            challenge_wait_seconds=(
-                CHALLENGE_WAIT_SECONDS
-                if self.challenge_wait_seconds is None
-                else self.challenge_wait_seconds
-            ),
-            search_engines=(
-                SEARCH_ENGINES if self.search_engines is None else self.search_engines
-            ),
-            security_hold=self.security_hold(),
-            serve_view_on_loopback=True,
+    def launch_environment(self) -> dict[str, str]:
+        engine = self.engine.name
+        settings = self.browsing_settings()
+        prefs = write_private_json(
+            self.root / "launch" / "firefox-prefs.json", launch_prefs(settings)
         )
+        app_copy = shared_app_copy_for(self.engine.browser_dir)
+        return {
+            **isolated_environment(os.environ),
+            ISOLATED_TEST_ROOT_ENV: str(self.root),
+            "BETAKE_DATA_DIR": str(self.data_dir),
+            "BETAKE_RUNTIME_DIR": str(self.runtime_dir),
+            "BETAKE_SOCKET_PATH": str(self.socket_path),
+            BROKER_ENGINE_ENV: engine.value,
+            BROWSER_DIR_ENVS[engine]: str(self.engine.browser_dir),
+            "BETAKE_SERVE_VIEW_ON_LOOPBACK": "1",
+            "BETAKE_DISABLE_ADDONS": "1" if settings.disable_addons else "0",
+            "BETAKE_FIREFOX_PREFS": str(prefs),
+            "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": (
+                "0" if settings.outside_network else "1"
+            ),
+            **(
+                {
+                    "BETAKE_MACHINE_IDENTITY": str(
+                        write_private_json(
+                            self.root / "launch" / "machine-identity.json",
+                            SYNTHETIC_IDENTITY.record(),
+                        )
+                    )
+                }
+                if engine is Engine.FIREFOX_PATCHED
+                else {}
+            ),
+            "BETAKE_PRIVATE_IDLE_STOP_SECONDS": str(settings.idle_stop_seconds),
+            **(
+                {RELEASE_LINE_ENV: os.environ[RELEASE_LINE_ENV]}
+                if os.environ.get(RELEASE_LINE_ENV)
+                else {}
+            ),
+            **(
+                {}
+                if app_copy is None
+                else {"BETAKE_FIREFOX_APP_COPY_DIR": str(app_copy)}
+            ),
+            **(
+                {}
+                if settings.browser_output is None
+                else {"BETAKE_BROWSER_OUTPUT": str(settings.browser_output)}
+            ),
+            **(
+                {}
+                if self.search_engines is None
+                else {
+                    "BETAKE_SEARCH_ENGINES": str(
+                        write_private_json(
+                            self.root / "launch" / "search-engines.json",
+                            self.search_engines,
+                        )
+                    )
+                }
+            ),
+        }
+
+    def broker(self, *, start_browser: bool = True) -> BrokerProcess:
+        cls = type(self)
+        shared = cls.__dict__.get("_shared_process")
+        if cls.shared_broker and shared is not None:
+            self.current_broker = shared
+            return shared
+        self.current_broker = BrokerProcess(
+            self.socket_path,
+            self.broker_log,
+            self.journal_path,
+            {
+                **self.launch_environment(),
+                START_BROWSER_ENV: "1" if start_browser else "0",
+            },
+            kept=cls.shared_broker,
+        )
+        if cls.shared_broker:
+            cls._shared_process = self.current_broker
         return self.current_broker
 
-    def security_hold(self) -> SecurityHold | None:
-        return None
+    def running_broker(self) -> BrokerProcess:
+        broker = self.current_broker
+        if broker is None:
+            raise AssertionError("the test started no broker")
+        return broker
+
+    def start_broker(self) -> None:
+        self.running_broker().start()
+
+    def stop_broker(self) -> None:
+        broker = self.running_broker()
+        if not broker.kept:
+            broker.stop()
+
+    def browser_state(self) -> str:
+        events = browser_events(self.journal_path)
+        return events[-1][1] if events else "stopped"
+
+    def browser_generation(self) -> int:
+        events = browser_events(self.journal_path)
+        return events[-1][2] if events else 0
 
     def session_name(self, label: str = "agent") -> str:
         if type(self).shared_broker:

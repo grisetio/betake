@@ -3,9 +3,6 @@ from __future__ import annotations
 import copy
 from typing import Any, Final
 
-from betake.machine_identity import MachineIdentity
-from betake.machine_measure import MeasuredDisplay, MeasuredMachine
-
 CAPTURED_ONLY: Final = (
     "SYNTHETIC-USER-AGENT",
     "SYNTHETIC-LABEL",
@@ -120,21 +117,24 @@ def synthetic_capture() -> dict[str, Any]:
     return copy.deepcopy(SYNTHETIC_CAPTURE)
 
 
-SYNTHETIC_IDENTITY: Final = MachineIdentity.from_capture(SYNTHETIC_CAPTURE)
+SYNTHETIC_IDENTITY_RECORD: Final[dict[str, Any]] = {
+    "version": 4,
+    "screen": {"width": 1440, "height": 900},
+    "available": {"left": 0, "top": 25, "width": 1440, "height": 824},
+    "pixel_ratio": 2,
+    "colour_depth": 30,
+    "hdr": True,
+    "refresh_rate": 100,
+    "graphics": {
+        "vendor": "Synthetic Graphics Vendor",
+        "renderer": "Synthetic Renderer 0",
+    },
+    "fonts": ["Synthetic Mono", "Synthetic Sans"],
+    "logical_cores": 10,
+    "time_zone": "Pacific/Chatham",
+    "languages": ["en-NZ", "mi"],
+}
 
 
-def measured_as(identity: MachineIdentity) -> MeasuredMachine:
-    return MeasuredMachine(
-        display=MeasuredDisplay(
-            screen=identity.screen,
-            available=identity.available,
-            pixel_ratio=identity.pixel_ratio,
-            colour_depth=identity.colour_depth,
-            hdr=identity.hdr,
-            refresh_rate=identity.refresh_rate,
-        ),
-        fonts=identity.fonts,
-        logical_cores=identity.logical_cores,
-        time_zone=identity.time_zone,
-        languages=identity.languages,
-    )
+def synthetic_identity_record(**changes: object) -> dict[str, Any]:
+    return {**copy.deepcopy(SYNTHETIC_IDENTITY_RECORD), **changes}

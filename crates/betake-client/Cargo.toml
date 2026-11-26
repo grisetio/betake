@@ -1,0 +1,16 @@
+[package]
+name = "betake-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+betake-protocol = { path = "../betake-protocol" }
+betake-registry = { path = "../betake-registry" }
+libc = "0.2"
+thiserror.workspace = true
+unicode-general-category = "=0.6.0"
+
+[lints]
+workspace = true

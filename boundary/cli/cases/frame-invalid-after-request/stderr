@@ -1,0 +1,1 @@
+betake: broker sent an invalid protocol message: duplicate_key: duplicate object key 'request_id'; request_id=<request-id>

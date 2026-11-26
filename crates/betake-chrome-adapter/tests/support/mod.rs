@@ -85,7 +85,7 @@ impl AdapterProcess {
 
     pub fn send<C: Call>(&mut self, call: C, deadline_ms: i64) -> Ticket<C> {
         self.session
-            .send(call, DeadlineMs::new(deadline_ms).unwrap())
+            .send(call, Some(DeadlineMs::new(deadline_ms).unwrap()))
             .unwrap()
     }
 

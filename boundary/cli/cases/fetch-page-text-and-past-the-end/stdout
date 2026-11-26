@@ -1,0 +1,8 @@
+== https://a.example/
+no text: the page shows no text
+== https://b.example/ "T"
+Menu
+Footer
+no main text: the page shows only its header, navigation, footer or dialogs
+== https://c.example/ "T" (bytes 30-30 of 30)
+nothing at byte 30; the page has 30 bytes

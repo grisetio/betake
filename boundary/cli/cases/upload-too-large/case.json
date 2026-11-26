@@ -1,0 +1,13 @@
+{
+  "args": [
+    "upload",
+    "@e2",
+    "large.bin"
+  ],
+  "files": {
+    "large.bin": {
+      "size": 26214401
+    }
+  },
+  "exit": 2
+}

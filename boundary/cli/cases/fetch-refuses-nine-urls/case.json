@@ -1,0 +1,16 @@
+{
+  "args": [
+    "fetch",
+    "https://site0.example/",
+    "https://site1.example/",
+    "https://site2.example/",
+    "https://site3.example/",
+    "https://site4.example/",
+    "https://site5.example/",
+    "https://site6.example/",
+    "https://site7.example/",
+    "https://site8.example/"
+  ],
+  "exit": 2,
+  "issue": 727
+}

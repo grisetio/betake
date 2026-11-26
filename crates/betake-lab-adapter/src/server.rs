@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
-use std::sync::{Arc, MutexGuard};
-use std::time::Duration;
+use std::sync::{Arc, MutexGuard, PoisonError};
+use std::task::Poll;
 
 use betake_adapter_protocol::types::{AdapterError, Capabilities, Capability, EngineInfo};
 use betake_adapter_protocol::{
@@ -9,12 +9,13 @@ use betake_adapter_protocol::{
     Received, RequestId, StreamId, TabId, Violation, ops,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::runtime::Handle;
+use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::backend::{Backend, EventSink, PageKey};
-use crate::mirror::{Answer, Mirror, QUEUED_ITEMS, Timeline};
+use crate::mirror::{Answer, Charge, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
 use crate::{lifecycle, observe, reads};
@@ -30,13 +31,17 @@ pub const SERVED: &[Capability] = &[
 ];
 
 const READ_BYTES: usize = 64 * 1024;
-const INPUT_WHILE_WRITING: usize = 16 * READ_BYTES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flushed {
     Written,
-    WrittenAfterReading,
     InputClosed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Dispatch,
+    Discard,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -61,6 +66,8 @@ pub(crate) struct Shared<B> {
     pub(crate) backend: B,
     pub(crate) mirror: Arc<Mirror>,
     pub(crate) streaming: Mutex<()>,
+    pub(crate) lifecycle: Arc<Mutex<()>>,
+    cleanups: std::sync::Mutex<JoinSet<()>>,
 }
 
 impl<B: Backend> Shared<B> {
@@ -74,6 +81,28 @@ impl<B: Backend> Shared<B> {
 
     pub(crate) fn sink(&self) -> EventSink {
         EventSink::new(Arc::clone(&self.mirror))
+    }
+
+    pub(crate) fn clean_up(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let Ok(runtime) = Handle::try_current() else {
+            return;
+        };
+        let mut cleanups = self.cleanups.lock().unwrap_or_else(PoisonError::into_inner);
+        while cleanups.try_join_next().is_some() {}
+        cleanups.spawn_on(work, &runtime);
+    }
+
+    pub(crate) async fn run_to_end<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Option<T> {
+        let (done, finished) = oneshot::channel();
+        self.clean_up(async move { drop(done.send(work.await)) });
+        finished.await.ok()
+    }
+
+    fn take_cleanups(&self) -> JoinSet<()> {
+        std::mem::take(&mut *self.cleanups.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     pub(crate) async fn release(&self, stream: StreamId) {
@@ -101,7 +130,63 @@ struct Server<B> {
     cancels: HashMap<RequestId, oneshot::Sender<()>>,
     opening: HashSet<StreamId>,
     held: VecDeque<Out>,
+    staged: VecDeque<Staged>,
+    overflowed: watch::Receiver<bool>,
     requests: JoinSet<()>,
+}
+
+struct Staged {
+    encoded: Encoded,
+    chunk: usize,
+    offset: usize,
+    charge: Option<Charge>,
+}
+
+impl Staged {
+    fn new(encoded: Encoded) -> Self {
+        let mut staged = Self {
+            encoded,
+            chunk: 0,
+            offset: 0,
+            charge: None,
+        };
+        staged.advance(0);
+        staged
+    }
+
+    fn rest(&self) -> Option<&[u8]> {
+        self.encoded
+            .chunks()
+            .nth(self.chunk)
+            .and_then(|chunk| chunk.get(self.offset..))
+    }
+
+    fn advance(&mut self, written: usize) {
+        self.offset += written;
+        while let Some(chunk) = self.encoded.chunks().nth(self.chunk)
+            && self.offset >= chunk.len()
+        {
+            self.chunk += 1;
+            self.offset = 0;
+        }
+    }
+}
+
+async fn overflow(overflowed: &mut watch::Receiver<bool>) -> bool {
+    overflowed.wait_for(|overflowed| *overflowed).await.is_ok()
+}
+
+async fn write_or_flush(
+    output: &mut (impl AsyncWrite + Unpin),
+    rest: Option<&[u8]>,
+) -> std::io::Result<Option<usize>> {
+    match rest {
+        Some(rest) => match output.write(rest).await? {
+            0 => Err(std::io::ErrorKind::WriteZero.into()),
+            written => Ok(Some(written)),
+        },
+        None => output.flush().await.map(|()| None),
+    }
 }
 
 enum Out {
@@ -111,9 +196,17 @@ enum Out {
         opens_stream: bool,
         answer: Answer,
     },
+    Write(Encoded),
 }
 
 impl Out {
+    fn charge(&self) -> Charge {
+        Charge::of(match self {
+            Self::Event(event) => Some(event),
+            Self::Answer { .. } | Self::Write(_) => None,
+        })
+    }
+
     fn stream(&self) -> Option<StreamId> {
         match self {
             Self::Event(
@@ -123,8 +216,10 @@ impl Out {
             ) => Some(*stream),
             Self::Event(
                 Event::LaunchConfiguration { .. }
+                | Event::MachineReport { .. }
                 | Event::PageOpened { .. }
                 | Event::TabNavigated { .. }
+                | Event::DocumentChanged { .. }
                 | Event::PageClosed { .. }
                 | Event::PageLoaded { .. }
                 | Event::NetworkRequestStarted { .. }
@@ -138,22 +233,28 @@ impl Out {
                 | Event::ExternalAppRequested { .. }
                 | Event::PrintRequested { .. },
             )
-            | Self::Answer { .. } => None,
+            | Self::Answer { .. }
+            | Self::Write(_) => None,
         }
     }
 }
 
 async fn within<T>(
-    deadline: Instant,
+    deadline: Option<Instant>,
     work: impl Future<Output = Result<T, Refusal>>,
 ) -> Result<T, AdapterError> {
-    if Instant::now() >= deadline {
-        return Err(AdapterError::DeadlineExpired);
-    }
-    match tokio::time::timeout_at(deadline, work).await {
-        Ok(done) => done.map_err(AdapterError::from),
-        Err(_) => Err(AdapterError::DeadlineExpired),
-    }
+    let Some(deadline) = deadline else {
+        return work.await.map_err(AdapterError::from);
+    };
+    let expiry = tokio::time::sleep_until(deadline);
+    tokio::pin!(work, expiry);
+    std::future::poll_fn(|context| {
+        if expiry.as_mut().poll(context).is_ready() || Instant::now() >= deadline {
+            return Poll::Ready(Err(AdapterError::DeadlineExpired));
+        }
+        work.as_mut().poll(context).map_err(AdapterError::from)
+    })
+    .await
 }
 
 async fn until_cancelled(cancelled: oneshot::Receiver<()>) {
@@ -174,8 +275,9 @@ impl<B: Backend> Server<B> {
         let (cancel, cancelled) = oneshot::channel();
         self.cancels.insert(id, cancel);
         let opens_stream = C::OPERATION == Operation::StreamFramesOpen;
-        let deadline = Instant::now()
-            + Duration::from_millis(u64::try_from(responder.deadline().get()).unwrap_or(0));
+        let deadline = responder
+            .deadline()
+            .and_then(|deadline| lifecycle::deadline_in(deadline.get()));
         let mirror = Arc::clone(&self.core.mirror);
         let work = work(Arc::clone(&self.core), call);
         self.requests.spawn(async move {
@@ -231,6 +333,9 @@ impl<B: Backend> Server<B> {
     }
 
     fn dispatch(&mut self, received: Received) {
+        if !self.core.mirror.reserve() {
+            return;
+        }
         match received {
             Received::Start(incoming) => self.run(incoming, lifecycle::start),
             Received::Stop(incoming) => self.run(incoming, lifecycle::stop),
@@ -311,12 +416,11 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    fn timeline(&mut self, item: Timeline) -> Result<(), ServeError> {
+    fn timeline(&mut self, item: Timeline) {
         match item {
             Timeline::Emit(event) => self.queue(Out::Event(event)),
-            Timeline::Overflowed => return Err(ServeError::Overwhelmed(QUEUED_ITEMS)),
             Timeline::Dismiss(page) => {
-                self.core.mirror.delivered(None);
+                self.core.mirror.delivered(Charge::default());
                 let core = Arc::clone(&self.core);
                 self.requests.spawn(async move {
                     drop(core.backend.answer_dialog(page, false, None).await);
@@ -347,9 +451,9 @@ impl<B: Backend> Server<B> {
                     self.queue(out);
                 }
             }
+            Timeline::Write(encoded) => self.queue(Out::Write(encoded)),
         }
         while self.requests.try_join_next().is_some() {}
-        Ok(())
     }
 
     fn blocks(&self, out: &Out) -> bool {
@@ -377,14 +481,13 @@ impl<B: Backend> Server<B> {
     }
 
     fn unqueue(&self, out: &Out) {
-        self.core.mirror.delivered(match out {
-            Out::Event(event) => Some(event),
-            Out::Answer { .. } => None,
-        });
+        self.core.mirror.delivered(out.charge());
     }
 
     fn send(&mut self, out: Out) {
-        self.unqueue(&out);
+        let charge = out.charge();
+        self.stage();
+        let before = self.staged.len();
         match out {
             Out::Event(event) => drop(self.session.event(event)),
             Out::Answer {
@@ -408,6 +511,13 @@ impl<B: Backend> Server<B> {
                         .spawn(async move { core.release(stream).await });
                 }
             }
+            Out::Write(encoded) => self.staged.push_back(Staged::new(encoded)),
+        }
+        self.stage();
+        let produced = self.staged.len() > before;
+        match self.staged.back_mut() {
+            Some(last) if produced => last.charge = Some(charge),
+            Some(_) | None => self.core.mirror.delivered(charge),
         }
     }
 
@@ -437,40 +547,79 @@ impl<B: Backend> Server<B> {
         }
     }
 
+    fn stage(&mut self) {
+        self.staged
+            .extend(std::iter::from_fn(|| self.session.poll_transmit()).map(Staged::new));
+    }
+
+    fn wrote(&mut self, written: usize) {
+        if let Some(front) = self.staged.front_mut() {
+            front.advance(written);
+        }
+        while self
+            .staged
+            .front()
+            .is_some_and(|front| front.rest().is_none())
+        {
+            if let Some(charge) = self.staged.pop_front().and_then(|done| done.charge) {
+                self.core.mirror.delivered(charge);
+            }
+        }
+    }
+
+    fn receive(&mut self) -> Result<(), ServeError> {
+        loop {
+            self.stage();
+            let message = self.session.poll_message()?;
+            if matches!(
+                message,
+                None | Some(FromBroker::Call(_) | FromBroker::Cancel(_))
+            ) {
+                while let Some(encoded) = self.session.poll_transmit() {
+                    self.core.mirror.write(encoded);
+                }
+            }
+            let Some(message) = message else {
+                return Ok(());
+            };
+            self.message(message)?;
+        }
+    }
+
     async fn flush(
         &mut self,
         input: &mut (impl AsyncRead + Unpin),
         output: &mut (impl AsyncWrite + Unpin),
-    ) -> std::io::Result<Flushed> {
-        let outgoing: Vec<Encoded> = std::iter::from_fn(|| self.session.poll_transmit()).collect();
-        if outgoing.is_empty() {
+        reading: Reading,
+    ) -> Result<Flushed, ServeError> {
+        self.stage();
+        self.wrote(0);
+        if self.staged.is_empty() {
             return Ok(Flushed::Written);
         }
-        let written = async {
-            for encoded in &outgoing {
-                for chunk in encoded.chunks() {
-                    output.write_all(chunk).await?;
-                }
-            }
-            output.flush().await
-        };
-        tokio::pin!(written);
-        let mut flushed = Flushed::Written;
         loop {
+            let rest = self.staged.front().and_then(Staged::rest);
             let buffer = self.session.buffer_mut();
-            let room = buffer.len() < INPUT_WHILE_WRITING;
             buffer.reserve(READ_BYTES);
             tokio::select! {
                 biased;
-                done = &mut written => {
-                    done?;
-                    return Ok(flushed);
+                true = overflow(&mut self.overflowed) => {
+                    return Err(ServeError::Overwhelmed(QUEUED_ITEMS));
                 }
-                read = input.read_buf(buffer), if room => {
+                written = write_or_flush(output, rest) => match written? {
+                    Some(written) => self.wrote(written),
+                    None => return Ok(Flushed::Written),
+                },
+                read = input.read_buf(buffer) => {
                     if read? == 0 {
                         return Ok(Flushed::InputClosed);
                     }
-                    flushed = Flushed::WrittenAfterReading;
+                    match reading {
+                        Reading::Dispatch => self.receive()?,
+                        Reading::Discard => self.session.buffer_mut().clear(),
+                    }
+                    self.stage();
+                    self.wrote(0);
                 }
             }
         }
@@ -483,23 +632,15 @@ impl<B: Backend> Server<B> {
         output: &mut (impl AsyncWrite + Unpin),
     ) -> Result<(), ServeError> {
         loop {
-            loop {
-                match self.session.poll_message() {
-                    Ok(Some(message)) => self.message(message)?,
-                    Ok(None) => break,
-                    Err(violation) => {
-                        self.flush(input, output).await?;
-                        return Err(violation.into());
-                    }
-                }
-            }
-            match self.flush(input, output).await? {
-                Flushed::InputClosed => return Ok(()),
-                Flushed::WrittenAfterReading => continue,
-                Flushed::Written => {}
+            self.receive()?;
+            if self.flush(input, output, Reading::Dispatch).await? == Flushed::InputClosed {
+                return Ok(());
             }
             self.session.buffer_mut().reserve(READ_BYTES);
             tokio::select! {
+                true = overflow(&mut self.overflowed) => {
+                    return Err(ServeError::Overwhelmed(QUEUED_ITEMS));
+                }
                 read = input.read_buf(self.session.buffer_mut()) => {
                     if read? == 0 {
                         return Ok(());
@@ -507,10 +648,10 @@ impl<B: Backend> Server<B> {
                 }
                 item = items.recv() => {
                     if let Some(item) = item {
-                        self.timeline(item)?;
+                        self.timeline(item);
                     }
                     while let Ok(item) = items.try_recv() {
-                        self.timeline(item)?;
+                        self.timeline(item);
                     }
                 }
             }
@@ -533,6 +674,8 @@ pub async fn serve<B: Backend>(
         backend,
         mirror: Arc::new(Mirror::new(timeline)),
         streaming: Mutex::new(()),
+        lifecycle: Arc::new(Mutex::new(())),
+        cleanups: std::sync::Mutex::new(JoinSet::new()),
     });
     let mut server = Server {
         core: Arc::clone(&core),
@@ -540,15 +683,24 @@ pub async fn serve<B: Backend>(
         cancels: HashMap::new(),
         opening: HashSet::new(),
         held: VecDeque::new(),
+        staged: VecDeque::new(),
+        overflowed: core.mirror.overflowed(),
         requests: JoinSet::new(),
     };
     let served = server.serve(items, &mut input, &mut output).await;
-    let flushed = if matches!(served, Err(ServeError::Overwhelmed(_))) {
-        Ok(Flushed::Written)
+    let flushed = if matches!(
+        served,
+        Err(ServeError::Violation(_) | ServeError::Refused(_))
+    ) {
+        server
+            .flush(&mut input, &mut output, Reading::Discard)
+            .await
     } else {
-        server.flush(&mut input, &mut output).await
+        Ok(Flushed::Written)
     };
+    server.requests.shutdown().await;
+    core.take_cleanups().shutdown().await;
     drop(server);
     core.backend.stop().await;
-    served.and(flushed.map(drop).map_err(ServeError::from))
+    served.and(flushed.map(drop))
 }

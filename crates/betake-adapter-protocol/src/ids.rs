@@ -62,6 +62,10 @@ impl SessionKey {
 positive_int!(RequestId, "a request id must be a positive 64-bit integer");
 positive_int!(DeadlineMs, "deadline_ms must be a positive 64-bit integer");
 
+impl DeadlineMs {
+    pub const UNDATED_CLEANUP: Self = Self(10_000);
+}
+
 impl RequestId {
     pub fn next(self) -> Option<Self> {
         self.0.checked_add(1).map(Self)

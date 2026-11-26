@@ -4,7 +4,7 @@ use std::time::Duration;
 use betake_adapter_protocol::types::{DialogKind, LoadState, StreamEndReason, Tab, WindowRoom};
 use betake_adapter_protocol::{Event, StreamId, TabId, ops};
 use serde_json::json;
-use tokio::runtime::Handle;
+use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, sleep};
 
 use crate::backend::{Backend, PageKey};
@@ -15,8 +15,10 @@ use crate::server::Shared;
 use crate::target::TOP_FRAME;
 use crate::values::{REPLACEMENT_POLL, WAIT_POLL};
 
-pub(crate) fn budget(milliseconds: i64) -> Duration {
-    Duration::from_millis(u64::try_from(milliseconds).unwrap_or(0))
+pub(crate) fn deadline_in(milliseconds: i64) -> Option<Instant> {
+    Instant::now().checked_add(Duration::from_millis(
+        u64::try_from(milliseconds).unwrap_or(0),
+    ))
 }
 
 async fn launch<B: Backend>(core: &Shared<B>) -> Result<(), Refusal> {
@@ -34,12 +36,57 @@ async fn halt<B: Backend>(core: &Shared<B>) {
     core.mirror.stopped();
 }
 
+async fn halt_holding<B: Backend>(
+    core: &Arc<Shared<B>>,
+    guard: OwnedMutexGuard<()>,
+) -> Option<OwnedMutexGuard<()>> {
+    let halting = Arc::clone(core);
+    core.run_to_end(async move {
+        halt(&halting).await;
+        guard
+    })
+    .await
+}
+
+struct Launching<B: Backend> {
+    core: Arc<Shared<B>>,
+    guard: Option<OwnedMutexGuard<()>>,
+}
+
+impl<B: Backend> Drop for Launching<B> {
+    fn drop(&mut self) {
+        let Some(guard) = self.guard.take() else {
+            return;
+        };
+        let core = Arc::clone(&self.core);
+        self.core.clean_up(async move {
+            let _guard = guard;
+            halt(&core).await;
+        });
+    }
+}
+
+async fn launch_holding<B: Backend>(
+    core: &Arc<Shared<B>>,
+    guard: OwnedMutexGuard<()>,
+) -> Result<(), Refusal> {
+    let mut launching = Launching {
+        core: Arc::clone(core),
+        guard: Some(guard),
+    };
+    let launched = launch(core).await;
+    launching.guard = None;
+    launched
+}
+
 pub(crate) async fn start<B: Backend>(core: Arc<Shared<B>>, _: ops::Start) -> Result<(), Refusal> {
-    launch(&core).await
+    let guard = Arc::clone(&core.lifecycle).lock_owned().await;
+    launch_holding(&core, guard).await
 }
 
 pub(crate) async fn stop<B: Backend>(core: Arc<Shared<B>>, _: ops::Stop) -> Result<(), Refusal> {
-    halt(&core).await;
+    let guard = Arc::clone(&core.lifecycle).lock_owned().await;
+    halt_holding(&core, guard).await;
     Ok(())
 }
 
@@ -47,8 +94,11 @@ pub(crate) async fn recover<B: Backend>(
     core: Arc<Shared<B>>,
     _: ops::Recover,
 ) -> Result<(), Refusal> {
-    halt(&core).await;
-    launch(&core).await
+    let guard = Arc::clone(&core.lifecycle).lock_owned().await;
+    let Some(guard) = halt_holding(&core, guard).await else {
+        return Err(Refusal::Stopped);
+    };
+    launch_holding(&core, guard).await
 }
 
 pub(crate) async fn check_health<B: Backend>(
@@ -73,10 +123,9 @@ impl<B: Backend> Drop for Abandoned<B> {
             return;
         };
         self.core.tabs().close(&tab);
-        if let Ok(runtime) = Handle::try_current() {
-            let core = Arc::clone(&self.core);
-            runtime.spawn(async move { drop(core.backend.close_page(page).await) });
-        }
+        let core = Arc::clone(&self.core);
+        self.core
+            .clean_up(async move { drop(core.backend.close_page(page).await) });
     }
 }
 
@@ -153,17 +202,50 @@ pub(crate) async fn get_title<B: Backend>(
 
 struct Closing<B: Backend> {
     core: Arc<Shared<B>>,
-    tab: Option<TabId>,
+    page: Option<PageKey>,
 }
 
 impl<B: Backend> Drop for Closing<B> {
     fn drop(&mut self) {
-        let Some(tab_id) = self.tab.take() else {
+        if let Some(page) = self.page.take()
+            && close_ended(&self.core, page)
+        {
+            self.core.clean_up(resume(Arc::clone(&self.core), page));
+        }
+    }
+}
+
+fn close_ended<B: Backend>(core: &Shared<B>, page: PageKey) -> bool {
+    let mut tabs = core.tabs();
+    if let Some((_, state)) = tabs.on_page(page) {
+        state.closing -= 1;
+        return state.closing == 0 && state.paused;
+    }
+    if let Some(tab_id) = tabs.end_withheld_close(page) {
+        core.mirror.emit(Event::PageClosed { tab_id });
+    }
+    false
+}
+
+async fn resume<B: Backend>(core: Arc<Shared<B>>, page: PageKey) {
+    let _serial = core.streaming.lock().await;
+    let resuming = core.tabs().on_page(page).is_some_and(|(_, state)| {
+        let resuming = state.closing == 0 && state.paused;
+        if resuming {
+            state.paused = false;
+        }
+        resuming && !state.streams.is_empty()
+    });
+    if resuming && core.backend.start_frames(page).await.is_err() {
+        let mut tabs = core.tabs();
+        let Some((_, state)) = tabs.on_page(page) else {
             return;
         };
-        match self.core.tabs().get_mut(&tab_id) {
-            Ok(state) => state.closing = false,
-            Err(_) => self.core.mirror.emit(Event::PageClosed { tab_id }),
+        for stream in std::mem::take(&mut state.streams) {
+            core.mirror.emit(Event::StreamEnded {
+                stream,
+                reason: StreamEndReason::Failed,
+            });
         }
     }
 }
@@ -175,20 +257,31 @@ pub(crate) async fn close_tab<B: Backend>(
     let (page, streaming) = {
         let mut tabs = core.tabs();
         let state = tabs.get_mut(&call.tab_id)?;
-        state.closing = true;
+        state.closing += 1;
         (state.page, !state.streams.is_empty())
     };
     let mut closing = Closing {
         core: Arc::clone(&core),
-        tab: Some(call.tab_id.clone()),
+        page: Some(page),
     };
     if streaming {
         let _serial = core.streaming.lock().await;
+        if let Some((_, state)) = core.tabs().on_page(page) {
+            state.paused = true;
+        }
         drop(core.backend.stop_frames(page).await);
     }
-    core.backend.close_page(page).await?;
-    closing.tab = None;
-    if let Some(state) = core.tabs().close(&call.tab_id) {
+    let closed = core.backend.close_page(page).await;
+    closing.page = None;
+    if let Err(failure) = closed {
+        if close_ended(&core, page) {
+            core.run_to_end(resume(Arc::clone(&core), page)).await;
+        }
+        return Err(failure.into());
+    }
+    let mut tabs = core.tabs();
+    tabs.forget_withheld_close(page);
+    if let Some((_, state)) = tabs.close_page(page) {
         for stream in state.streams {
             core.mirror.emit(Event::StreamEnded {
                 stream,
@@ -219,7 +312,7 @@ async fn held_dialog<B: Backend>(core: &Shared<B>, tab: &TabId) {
 }
 
 async fn quiet<B: Backend>(core: &Shared<B>, call: &ops::Settle) -> Result<(), Refusal> {
-    let deadline = Instant::now() + budget(call.timeout_ms);
+    let deadline = deadline_in(call.timeout_ms);
     let holding = || {
         Ok::<_, Refusal>(
             core.tabs()
@@ -229,7 +322,9 @@ async fn quiet<B: Backend>(core: &Shared<B>, call: &ops::Settle) -> Result<(), R
     };
     let mut replaced = false;
     loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = deadline.map_or(Duration::MAX, |deadline| {
+            deadline.saturating_duration_since(Instant::now())
+        });
         let remaining_ms = i64::try_from(remaining.as_millis()).unwrap_or(i64::MAX);
         if remaining_ms <= 0 {
             return Ok(());
@@ -311,9 +406,10 @@ struct Unopened<B: Backend> {
 
 impl<B: Backend> Drop for Unopened<B> {
     fn drop(&mut self) {
-        if let (Some(stream), Ok(runtime)) = (self.stream.take(), Handle::try_current()) {
+        if let Some(stream) = self.stream.take() {
             let core = Arc::clone(&self.core);
-            runtime.spawn(async move { core.release(stream).await });
+            self.core
+                .clean_up(async move { core.release(stream).await });
         }
     }
 }
@@ -327,7 +423,7 @@ pub(crate) async fn stream_frames_open<B: Backend>(
     let page = {
         let mut tabs = core.tabs();
         let state = tabs.get_mut(&call.tab_id)?;
-        if state.closing {
+        if state.closing > 0 {
             return Err(Refusal::TabClosed);
         }
         state.streams.insert(stream);
@@ -339,6 +435,9 @@ pub(crate) async fn stream_frames_open<B: Backend>(
     };
     core.backend.start_frames(page).await?;
     unopened.stream = None;
+    if let Some((_, state)) = core.tabs().on_page(page) {
+        state.paused = false;
+    }
     drop(serial);
     Ok(())
 }
@@ -347,7 +446,9 @@ pub(crate) async fn stream_close<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::StreamClose,
 ) -> Result<(), Refusal> {
-    core.release(call.stream).await;
+    let releasing = Arc::clone(&core);
+    core.run_to_end(async move { releasing.release(call.stream).await })
+        .await;
     Ok(())
 }
 

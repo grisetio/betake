@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import re
 import sys
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -18,6 +20,7 @@ PLATFORMS = ("linux-arm64", "mac-arm64")
 PIN = Path(__file__).resolve().parent / "pin.json"
 VERSION = re.compile(r"\d+(?:\.\d+){3}")
 ARCHIVE_URL = re.compile(r"https://[^\s/]+/\S+\.zip")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 CHUNK_BYTES = 1 << 20
 
 
@@ -70,33 +73,67 @@ def pin_text(release: Release, digests: Mapping[str, str]) -> str:
     )
 
 
-def pinned_version(pin: Path) -> str | None:
+def pinned_digests(pin: Path, release: Release) -> dict[str, str] | None:
     try:
-        version = json.loads(pin.read_text(encoding="utf-8"))["version"]
+        pinned = json.loads(pin.read_text(encoding="utf-8"))
+        archives = pinned["archives"]
+        if pinned["version"] != release.version or set(archives) != set(PLATFORMS):
+            return None
+        entries = {platform: archives[platform] for platform in PLATFORMS}
+        digests = {platform: entry["sha256"] for platform, entry in entries.items()}
+        urls = {platform: entry["url"] for platform, entry in entries.items()}
     except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError):
         return None
-    return version if isinstance(version, str) else None
+    if urls != dict(release.urls):
+        return None
+    if not all(
+        isinstance(digest, str) and SHA256.fullmatch(digest)
+        for digest in digests.values()
+    ):
+        return None
+    return digests
 
 
 def update(
     pin: Path, listing: Any, digest: Callable[[str], str]
 ) -> tuple[Release, bool]:
     release = stable_release(listing)
-    if pinned_version(pin) == release.version:
+    if pinned_digests(pin, release) is not None:
         return release, False
     digests = {platform: digest(release.urls[platform]) for platform in PLATFORMS}
     pin.write_text(pin_text(release, digests), encoding="utf-8")
     return release, True
 
 
+class HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise ListingError(
+                f"{req.full_url} redirects to {newurl}, which is not HTTPS"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def open_https(url: str) -> Any:
+    return urllib.request.build_opener(HttpsRedirects).open(url, timeout=60)
+
+
 def fetch_listing() -> Any:
-    with urllib.request.urlopen(LAST_KNOWN_GOOD_URL, timeout=60) as response:
+    with open_https(LAST_KNOWN_GOOD_URL) as response:
         return json.load(response)
 
 
 def archive_digest(url: str) -> str:
     digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=60) as response:
+    with open_https(url) as response:
         while chunk := response.read(CHUNK_BYTES):
             digest.update(chunk)
     return digest.hexdigest()

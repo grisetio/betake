@@ -108,3 +108,123 @@ fn hostname(data: &UnicodeData, netloc: &str) -> Option<String> {
         None => data.lower(hostname),
     })
 }
+
+const SCHEMES_WITH_PARAMS: [&str; 16] = [
+    "", "ftp", "hdl", "prospero", "http", "imap", "https", "shttp", "rtsp", "rtsps", "rtspu",
+    "sip", "sips", "mms", "sftp", "tel",
+];
+const SCHEMES_WITH_NETLOC: [&str; 27] = [
+    "",
+    "ftp",
+    "http",
+    "gopher",
+    "nntp",
+    "telnet",
+    "imap",
+    "wais",
+    "file",
+    "mms",
+    "https",
+    "shttp",
+    "snews",
+    "prospero",
+    "rtsp",
+    "rtsps",
+    "rtspu",
+    "rsync",
+    "svn",
+    "svn+ssh",
+    "sftp",
+    "nfs",
+    "git",
+    "git+ssh",
+    "ws",
+    "wss",
+    "itms-services",
+];
+const FRAGMENT_DELIMITER: char = '#';
+const PARAMS_DELIMITER: char = ';';
+
+fn split_scheme(url: &str) -> (String, &str) {
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return (String::new(), url);
+    };
+    let starts_alphabetic = scheme
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic());
+    if starts_alphabetic && scheme.chars().all(is_scheme_character) {
+        (scheme.to_ascii_lowercase(), rest)
+    } else {
+        (String::new(), url)
+    }
+}
+
+fn split_params(path: &str) -> (&str, &str) {
+    let last_segment = path.rfind('/').unwrap_or(0);
+    let (before, segment) = path.split_at(last_segment);
+    match segment.split_once(PARAMS_DELIMITER) {
+        Some((kept, params)) => (path.split_at(before.len() + kept.len()).0, params),
+        None => (path, ""),
+    }
+}
+
+pub fn without_fragment(data: &UnicodeData, url: &str) -> Option<String> {
+    if !url.contains(FRAGMENT_DELIMITER) {
+        return Some(url.to_owned());
+    }
+    let cleaned: String = url
+        .trim_start_matches(|character| character <= ' ')
+        .chars()
+        .filter(|character| !UNSAFE_URL_CHARACTERS.contains(character))
+        .collect();
+    let (scheme, rest) = split_scheme(&cleaned);
+    let (netloc, rest) = match rest.strip_prefix("//") {
+        Some(after_slashes) => {
+            let end = after_slashes
+                .find(NETLOC_DELIMITERS)
+                .unwrap_or(after_slashes.len());
+            let (netloc, rest) = after_slashes.split_at(end);
+            match (netloc.contains('['), netloc.contains(']')) {
+                (true, true) => check_bracketed_netloc(netloc)?,
+                (false, false) => {}
+                (true, false) | (false, true) => return None,
+            }
+            (netloc, rest)
+        }
+        None => ("", rest),
+    };
+    let rest = rest
+        .split_once(FRAGMENT_DELIMITER)
+        .map_or(rest, |(before, _)| before);
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    check_netloc(data, netloc)?;
+    let (path, params) = if SCHEMES_WITH_PARAMS.contains(&scheme.as_str()) {
+        split_params(path)
+    } else {
+        (path, "")
+    };
+    let mut rebuilt = path.to_owned();
+    if !params.is_empty() {
+        rebuilt = format!("{rebuilt}{PARAMS_DELIMITER}{params}");
+    }
+    if !netloc.is_empty() {
+        if !rebuilt.is_empty() && !rebuilt.starts_with('/') {
+            rebuilt.insert(0, '/');
+        }
+        rebuilt = format!("//{netloc}{rebuilt}");
+    } else if rebuilt.starts_with("//")
+        || (!scheme.is_empty()
+            && SCHEMES_WITH_NETLOC.contains(&scheme.as_str())
+            && (rebuilt.is_empty() || rebuilt.starts_with('/')))
+    {
+        rebuilt.insert_str(0, "//");
+    }
+    if !scheme.is_empty() {
+        rebuilt = format!("{scheme}:{rebuilt}");
+    }
+    if !query.is_empty() {
+        rebuilt = format!("{rebuilt}?{query}");
+    }
+    Some(rebuilt)
+}

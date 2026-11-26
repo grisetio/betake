@@ -76,7 +76,8 @@ pub(crate) struct TabState {
     pub(crate) dialog: Option<Dialog>,
     pub(crate) holds: BTreeSet<HoldId>,
     pub(crate) streams: BTreeSet<StreamId>,
-    pub(crate) closing: bool,
+    pub(crate) closing: usize,
+    pub(crate) paused: bool,
     changed: watch::Sender<u64>,
 }
 
@@ -91,7 +92,8 @@ impl TabState {
             dialog: None,
             holds: BTreeSet::new(),
             streams: BTreeSet::new(),
-            closing: false,
+            closing: 0,
+            paused: false,
             changed: watch::Sender::new(0),
         }
     }
@@ -117,6 +119,7 @@ impl TabState {
 pub(crate) struct Tabs {
     tabs: HashMap<TabId, TabState>,
     pages: HashMap<PageKey, TabId>,
+    withheld: HashMap<PageKey, (TabId, usize)>,
     minted: u64,
 }
 
@@ -154,13 +157,45 @@ impl Tabs {
         Some(state)
     }
 
-    pub(crate) fn drain(&mut self) -> Vec<(TabId, TabState)> {
-        self.pages.clear();
-        let mut closed: Vec<_> = self.tabs.drain().collect();
-        closed.sort_by(|(left, _), (right, _)| left.cmp(right));
-        for (_, state) in &closed {
-            state.touch();
+    pub(crate) fn close_page(&mut self, page: PageKey) -> Option<(TabId, TabState)> {
+        let tab = self.pages.get(&page)?.clone();
+        let state = self.close(&tab)?;
+        Some((tab, state))
+    }
+
+    pub(crate) fn withhold_close(&mut self, page: PageKey, tab: TabId, closing: usize) {
+        self.withheld.insert(page, (tab, closing));
+    }
+
+    pub(crate) fn end_withheld_close(&mut self, page: PageKey) -> Option<TabId> {
+        let (_, closing) = self.withheld.get_mut(&page)?;
+        *closing -= 1;
+        if *closing > 0 {
+            return None;
         }
+        self.withheld.remove(&page).map(|(tab, _)| tab)
+    }
+
+    pub(crate) fn forget_withheld_close(&mut self, page: PageKey) {
+        self.withheld.remove(&page);
+    }
+
+    pub(crate) fn drain(&mut self) -> Vec<(TabId, BTreeSet<StreamId>)> {
+        self.pages.clear();
+        let mut closed: Vec<_> = self
+            .tabs
+            .drain()
+            .map(|(tab, state)| {
+                state.touch();
+                (tab, state.streams)
+            })
+            .collect();
+        closed.extend(
+            self.withheld
+                .drain()
+                .map(|(_, (tab, _))| (tab, BTreeSet::new())),
+        );
+        closed.sort_by(|(left, _), (right, _)| left.cmp(right));
         closed
     }
 

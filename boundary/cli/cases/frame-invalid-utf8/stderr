@@ -1,0 +1,1 @@
+betake: broker sent an invalid protocol message: invalid_utf8: payload is not valid UTF-8: 'utf-8' codec can't decode byte 0xff in position 9: invalid start byte

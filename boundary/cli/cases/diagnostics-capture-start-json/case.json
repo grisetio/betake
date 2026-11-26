@@ -1,0 +1,77 @@
+{
+  "args": [
+    "diagnostics",
+    "capture",
+    "start",
+    "--next-failure",
+    "--duration",
+    "90s",
+    "--operation",
+    "page.click",
+    "--json",
+    "--timeout",
+    "2s"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "diagnostics.capture.start",
+          "arguments": {
+            "operation": "page.click",
+            "duration_ms": 90000,
+            "next_failure": true,
+            "timeout_ms": 2000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "warning": "Artifacts may contain authenticated page data. Keep them out of Git and ordinary agent context."
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

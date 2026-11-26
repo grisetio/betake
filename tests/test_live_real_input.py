@@ -10,7 +10,6 @@ from http.server import ThreadingHTTPServer
 from typing import cast
 from urllib.parse import parse_qs, urlparse
 
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
@@ -341,9 +340,6 @@ class LiveRealInputTests(LiveHarness, unittest.TestCase):
         self.record = EventRecord()
         self.addCleanup(self.record.close)
 
-    def started(self) -> None:
-        self.start_browser()
-
     def opened(self, session: str, load: str) -> Report:
         self.session_result(session, "tab", "new", self.record.url("record.html", load))
         return self.record.report(load, "load")
@@ -488,8 +484,7 @@ class LiveRealInputTests(LiveHarness, unittest.TestCase):
         return deliveries
 
     def test_pages_receive_each_command_as_real_user_input(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.started()
+        with self.broker():
             session = self.session_name()
             self.opened(session, "input")
             deliveries = self.deliver(session, "input")
@@ -523,8 +518,7 @@ class LiveRealInputTests(LiveHarness, unittest.TestCase):
     def test_a_session_of_observation_and_actions_adds_nothing_the_page_can_see(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.started()
+        with self.broker():
             baseline = self.session_name("baseline")
             baseline_load = self.opened(baseline, "baseline")
             baseline_leave = self.left(baseline, "baseline")

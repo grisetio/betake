@@ -1,0 +1,1 @@
+unsupported_operation: the live view opens only on betake's tailnet node, which is not set up; the person must run betake setup once at a terminal to put the live view on their tailnet

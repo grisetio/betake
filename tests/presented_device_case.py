@@ -6,7 +6,7 @@ import unittest
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Final, cast
+from typing import Any, ClassVar, cast
 
 from betake.driver import DriverPoint, PointerButton, PointerMove, PointerPress
 from tests.firefox_build_support import IOREG, read_displays_asleep
@@ -16,20 +16,22 @@ from tests.live_engines import (
     LiveEngineCase,
     Platform,
     platform_specific,
+    release_driver,
     release_tree_acls,
 )
 from tests.presented_device import (
     DUMP_SCRIPT,
     IDLE_SECONDS,
     MOVE_INTERVAL_SECONDS,
-    MOVES,
+    MOVE_POINTS,
     PAGE,
+    PRESS_FROM,
     PRESS_PHASE_SCRIPT,
+    PRESS_TO,
+    SETTLE_SECONDS,
     frame_problems,
     idle_intervals,
 )
-
-SETTLE_SECONDS: Final = 0.5
 
 
 @dataclass(frozen=True)
@@ -92,21 +94,23 @@ class PresentedDeviceCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(SETTLE_SECONDS)
                 report = await driver.run_page_script(tab, DUMP_SCRIPT)
             finally:
-                await driver.stop()
+                try:
+                    await driver.stop()
+                finally:
+                    await release_driver(driver)
         return cast("dict[str, Any]", report), float(idle["now"])
 
     async def move(self, driver: Any, tab: str) -> None:
         loop = asyncio.get_running_loop()
         start = loop.time()
-        for index in range(MOVES):
-            point = DriverPoint(120 + 7 * index, 300 + 3 * (index % 20))
-            await driver.forward_input(tab, PointerMove(point))
+        for index, point in enumerate(MOVE_POINTS):
+            await driver.forward_input(tab, PointerMove(DriverPoint(*point)))
             delay = start + (index + 1) * MOVE_INTERVAL_SECONDS - loop.time()
             if delay > 0:
                 await asyncio.sleep(delay)
 
     async def press(self, driver: Any, tab: str) -> None:
-        start, end = DriverPoint(400, 400), DriverPoint(430, 410)
+        start, end = DriverPoint(*PRESS_FROM), DriverPoint(*PRESS_TO)
         await driver.forward_input(tab, PointerMove(start))
         await driver.forward_input(tab, PointerPress(start, PointerButton.LEFT, True))
         await asyncio.sleep(MOVE_INTERVAL_SECONDS)

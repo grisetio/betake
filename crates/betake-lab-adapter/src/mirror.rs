@@ -3,8 +3,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use betake_adapter_protocol::types::{
     DialogKind, LaunchConfiguration, PageLoad, PageOpened, StreamEndReason,
 };
-use betake_adapter_protocol::{AdapterSession, Event, RequestId, SendError};
-use tokio::sync::mpsc;
+use betake_adapter_protocol::{AdapterSession, Encoded, Event, RequestId, SendError};
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::backend::{BackendEvent, PageKey, PageKeys};
@@ -24,7 +24,22 @@ pub(crate) enum Timeline {
         opens_stream: bool,
         answer: Answer,
     },
-    Overflowed,
+    Write(Encoded),
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Charge {
+    frame_bytes: Option<usize>,
+}
+
+impl Charge {
+    pub(crate) fn of(event: Option<&Event>) -> Self {
+        let mut charge = Self::default();
+        if let Some(Event::StreamFrame { frame, .. }) = event {
+            charge.frame_bytes = Some(frame.jpeg.len());
+        }
+        charge
+    }
 }
 
 impl Timeline {
@@ -50,6 +65,7 @@ pub(crate) struct Mirror {
     tabs: Mutex<Tabs>,
     backlog: Mutex<Backlog>,
     timeline: mpsc::UnboundedSender<Timeline>,
+    overflowed: watch::Sender<bool>,
     pub(crate) pages: PageKeys,
 }
 
@@ -59,7 +75,7 @@ impl std::fmt::Debug for Timeline {
             Self::Emit(event) => write!(formatter, "Emit({})", event.name()),
             Self::Dismiss(page) => write!(formatter, "Dismiss({page:?})"),
             Self::Answer { id, .. } => write!(formatter, "Answer({id})"),
-            Self::Overflowed => write!(formatter, "Overflowed"),
+            Self::Write(_) => formatter.write_str("Write"),
         }
     }
 }
@@ -70,8 +86,13 @@ impl Mirror {
             tabs: Mutex::new(Tabs::default()),
             backlog: Mutex::new(Backlog::default()),
             timeline,
+            overflowed: watch::Sender::new(false),
             pages: PageKeys::default(),
         }
+    }
+
+    pub(crate) fn overflowed(&self) -> watch::Receiver<bool> {
+        self.overflowed.subscribe()
     }
 
     pub(crate) fn tabs(&self) -> MutexGuard<'_, Tabs> {
@@ -80,6 +101,18 @@ impl Mirror {
 
     fn backlog(&self) -> MutexGuard<'_, Backlog> {
         self.backlog.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn admit(&self, backlog: &mut Backlog) -> bool {
+        if backlog.items >= QUEUED_ITEMS {
+            if !backlog.overflowed {
+                backlog.overflowed = true;
+                self.overflowed.send_replace(true);
+            }
+            return false;
+        }
+        backlog.items += 1;
+        true
     }
 
     fn send(&self, item: Timeline) {
@@ -91,14 +124,9 @@ impl Mirror {
         {
             return;
         }
-        if backlog.items >= QUEUED_ITEMS {
-            if !backlog.overflowed {
-                backlog.overflowed = true;
-                drop(self.timeline.send(Timeline::Overflowed));
-            }
+        if !self.admit(&mut backlog) {
             return;
         }
-        backlog.items += 1;
         if let Some(bytes) = frame_bytes {
             backlog.frames += 1;
             backlog.frame_bytes += bytes;
@@ -106,12 +134,17 @@ impl Mirror {
         drop(self.timeline.send(item));
     }
 
-    pub(crate) fn delivered(&self, event: Option<&Event>) {
+    pub(crate) fn reserve(&self) -> bool {
+        let mut backlog = self.backlog();
+        self.admit(&mut backlog)
+    }
+
+    pub(crate) fn delivered(&self, charge: Charge) {
         let mut backlog = self.backlog();
         backlog.items = backlog.items.saturating_sub(1);
-        if let Some(Event::StreamFrame { frame, .. }) = event {
+        if let Some(bytes) = charge.frame_bytes {
             backlog.frames = backlog.frames.saturating_sub(1);
-            backlog.frame_bytes = backlog.frame_bytes.saturating_sub(frame.jpeg.len());
+            backlog.frame_bytes = backlog.frame_bytes.saturating_sub(bytes);
         }
     }
 
@@ -120,17 +153,21 @@ impl Mirror {
     }
 
     pub(crate) fn answer(&self, id: RequestId, opens_stream: bool, answer: Answer) {
-        self.send(Timeline::Answer {
+        drop(self.timeline.send(Timeline::Answer {
             id,
             opens_stream,
             answer,
-        });
+        }));
+    }
+
+    pub(crate) fn write(&self, encoded: Encoded) {
+        self.send(Timeline::Write(encoded));
     }
 
     pub(crate) fn stopped(&self) {
         let mut tabs = self.tabs();
-        for (tab_id, state) in tabs.drain() {
-            for stream in state.streams {
+        for (tab_id, streams) in tabs.drain() {
+            for stream in streams {
                 self.emit(Event::StreamEnded {
                     stream,
                     reason: StreamEndReason::EngineStopped,
@@ -178,10 +215,7 @@ impl Mirror {
                 }
             }
             BackendEvent::PageClosed { page } => {
-                let Some(tab_id) = tabs.of_page(page).cloned() else {
-                    return;
-                };
-                let Some(state) = tabs.close(&tab_id) else {
+                let Some((tab_id, state)) = tabs.close_page(page) else {
                     return;
                 };
                 for stream in state.streams {
@@ -190,8 +224,10 @@ impl Mirror {
                         reason: StreamEndReason::TabClosed,
                     });
                 }
-                if !state.closing {
+                if state.closing == 0 {
                     self.emit(Event::PageClosed { tab_id });
+                } else {
+                    tabs.withhold_close(page, tab_id, state.closing);
                 }
             }
             BackendEvent::Navigated { page, url } => {
@@ -199,6 +235,12 @@ impl Mirror {
                     state.url.clone_from(&url);
                     state.touch();
                     self.emit(Event::TabNavigated { tab_id, url });
+                }
+            }
+            BackendEvent::DocumentChanged { page } => {
+                if let Some((tab_id, state)) = tabs.on_page(page) {
+                    state.touch();
+                    self.emit(Event::DocumentChanged { tab_id });
                 }
             }
             BackendEvent::Titled { page, title } => {

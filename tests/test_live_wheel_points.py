@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import (
     BrowsingSettings,
     Platform,
@@ -19,7 +18,10 @@ from tests.live_engines import (
     parallel_live,
     quarantined,
 )
-from tests.live_support import LiveHarness, QuietHandler
+from tests.live_support import (
+    LiveHarness,
+    QuietHandler,
+)
 
 FIXED_BUTTONS = ("North", "West", "South", "East", "Up", "Down")
 FAR_BUTTONS = ("Far one", "Far two", "Far three")
@@ -209,8 +211,7 @@ class LiveWheelPointTests(LiveHarness, unittest.TestCase):
     def test_wheels_turn_where_the_pointer_rests_without_jumping_there(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", self.record.url)
             self.session_result(session, "wait", "--text", "pane")

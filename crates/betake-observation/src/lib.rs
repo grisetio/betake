@@ -23,7 +23,8 @@ pub use error::{
 };
 pub use find::{
     Cell, CheckedMatch, CheckedMatches, FindExtent, FindRequest, Found, FoundRow, NEAR_NAME_LIMIT,
-    NEAR_NAME_RATIO, PendingFind, collect_find_matches, near_names, prepare_find, rows_json,
+    NEAR_NAME_RATIO, PendingFind, collect_addressable, collect_find_matches, near_names,
+    prepare_find, rows_json,
 };
 pub use input::{
     ChildFrame, ControlMark, ElementMatch, ElementTarget, LookupKind, ObservationFailure,

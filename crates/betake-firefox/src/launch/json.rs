@@ -17,6 +17,8 @@ pub(crate) fn loaded_object(content: io::Result<Vec<u8>>) -> Result<Object, Read
         Violation::NotAnObject { .. } => ReadError::NotAnObject(violation),
         Violation::InvalidUtf8 { .. }
         | Violation::MalformedJson { .. }
+        | Violation::NestedTooDeep { .. }
+        | Violation::IntegerTooLong { .. }
         | Violation::DuplicateKey { .. }
         | Violation::NonFiniteNumber { .. }
         | Violation::MalformedFrame { .. }
@@ -77,18 +79,6 @@ pub(crate) fn python_equals_integer(value: &Value, expected: i64) -> bool {
             float.get().fract() == 0.0 && format!("{:.0}", float.get()).parse::<i128>() == Ok(whole)
         }
         Value::Null | Value::String(_) | Value::Array(_) | Value::Object(_) => false,
-    }
-}
-
-pub(crate) fn python_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Integer(integer) => integer.as_str() != "0",
-        Value::Float(float) => float.get() != 0.0,
-        Value::String(text) => !text.units().is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(object) => !object.is_empty(),
     }
 }
 
@@ -182,7 +172,10 @@ mod tests {
         assert!(python_equals_integer(&float(-0.0), 0));
         assert!(!python_equals_integer(&float(4242.5), 4242));
         assert!(!python_equals_integer(&float(1e300), i64::MAX));
-        assert!(python_equals_integer(&Value::Integer(Integer::from(7)), 7));
+        assert!(python_equals_integer(
+            &Value::Integer(Integer::from(7_i64)),
+            7
+        ));
         assert!(python_equals_integer(&Value::Bool(true), 1));
         assert!(!python_equals_integer(&Value::Null, 0));
     }

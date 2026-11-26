@@ -506,8 +506,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
     def test_refs_from_read_act_on_the_marked_elements(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)
         self.fixture_url("catalog-2.html", CATALOG_TWO)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", catalog_url)
 
@@ -544,8 +543,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
 
     def test_a_snapshot_lists_a_read_ref_under_the_same_ref(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", catalog_url)
 
@@ -567,8 +565,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
     def test_scoped_read_marks_only_the_refs_within_the_element(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)
         self.fixture_url("catalog-2.html", CATALOG_TWO)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", catalog_url)
 
@@ -587,8 +584,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
         inline_url = self.fixture_url("inline.html", INLINE)
         self.fixture_url("catalog-2.html", CATALOG_TWO)
         self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", inline_url)
 
@@ -603,8 +599,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
 
     def test_icon_only_controls_read_with_their_accessible_names(self) -> None:
         format_url = self.fixture_url("format-bar.html", format_bar_page())
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", format_url)
 
@@ -629,8 +624,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
     def test_text_labelled_controls_read_byte_for_byte_as_before(self) -> None:
         buttons_url = self.fixture_url("text-buttons.html", TEXT_BUTTONS)
         self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", buttons_url)
 
@@ -644,8 +638,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
 
     def test_fields_read_with_their_current_values_not_placeholders(self) -> None:
         fields_url = self.fixture_url("fields.html", FIELDS)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", fields_url)
 
@@ -680,8 +673,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
 
     def test_text_without_interactive_elements_reads_as_before(self) -> None:
         plain_url = self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", plain_url)
             snapshot = str(self.session_result(session, "snapshot")["content"])
@@ -711,8 +703,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
             "unsaved-link.html",
             f'<html><body>{UNSAVED}<p><a href="plain.html">Next</a></p></body></html>',
         )
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", alone)
             first = self.session_result(session, "read")
@@ -744,8 +735,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
             '<img src="dot.png" alt="Home" width="40" height="40"></a></p>'
             "</body></html>",
         )
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             content = self.session_result(session, "read")
@@ -769,8 +759,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
         breaks_url = self.fixture_url("breaks.html", LINE_BREAKS)
         held_url = self.fixture_url("held.html", HELD_BLOCKS)
         self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", breaks_url)
 
@@ -789,8 +778,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
     def test_text_after_an_inline_ref_is_separated_from_it(self) -> None:
         adjacent_url = self.fixture_url("adjacent.html", ADJACENT_CONTROLS)
         self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", adjacent_url)
 
@@ -804,8 +792,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
         text_table_url = self.fixture_url(
             "text-table.html", re.sub(r"</?(?:button|a)\b[^>]*>", "", TABLE)
         )
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", table_url)
 
@@ -828,8 +815,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
         text_agenda_url = self.fixture_url(
             "text-agenda.html", AS_TEXT.sub(r"<\1span>", AGENDA)
         )
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", agenda_url)
 
@@ -859,8 +845,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
             " | ".join(" ".join(day) for day in WEEK_DAYS[3:]),
         )
         expected = "\n".join(("Week", *rows))
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", week_url)
 
@@ -878,8 +863,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
         text_slots_url = self.fixture_url(
             "text-repeated.html", AS_TEXT.sub(r"<\1span>", REPEATED_SLOTS)
         )
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", slots_url)
             marked = re.sub(
@@ -902,8 +886,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
 
     def assert_column_readings(self, cases: dict[str, tuple[str, str]]) -> None:
         plain_url = self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", plain_url)
             for name, (page, expected) in cases.items():
@@ -942,8 +925,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
             "text-layouts.html", AS_TEXT.sub(r"<\1span>", UNCHANGED_LAYOUTS)
         )
         self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", layouts_url)
             content = str(self.session_result(session, "read")["content"])
@@ -962,8 +944,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
     def test_find_text_lists_the_text_around_each_match(self) -> None:
         find_url = self.fixture_url("find.html", FIND_TEXT)
         self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", find_url)
 
@@ -999,8 +980,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
             "many.html", f"<html><body><h1>Many</h1>{links}</body></html>"
         )
         self.fixture_url("plain.html", PLAIN)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", many_url)
 
@@ -1015,8 +995,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "second paragraph")
 
     def test_refs_inside_frames_are_marked_and_act(self) -> None:
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.rich_url)
             self.session_result(session, "wait", "--text", "frames ready")
@@ -1042,8 +1021,7 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
             ".innerHTML='<iframe srcdoc=\"<button>Shadow widget</button>\"></iframe>';"
             "</script></body></html>",
         )
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", gate_url)
             self.session_result(session, "wait", "--text", "unchecked")

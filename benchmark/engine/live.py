@@ -180,11 +180,17 @@ def scratch(prefix: str) -> Iterator[Path]:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def tree_reader(app: Path) -> Callable[[], TreeUsage]:
+def tree_reader(*launched_from: Path) -> Callable[[], TreeUsage]:
     reader = MacUsageReader()
 
     def tree() -> TreeUsage:
-        return reader.read_tree(browser_pids(process_records(), os.getpid(), app))
+        records = process_records()
+        pids = {
+            pid
+            for directory in launched_from
+            for pid in browser_pids(records, os.getpid(), directory)
+        }
+        return reader.read_tree(sorted(pids))
 
     return tree
 
@@ -493,7 +499,7 @@ class Runner:
                 build,
                 broker_commands(broker),
                 server,
-                tree_reader(build.app),
+                tree_reader(broker.data_dir, build.app),
                 receiver_seconds(broker.pid),
             )
         for metric, value in found.items():

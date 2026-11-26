@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import io
@@ -13,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,7 +33,7 @@ from benchmark.efficiency.pages import (
     SEARCH_FIELD,
     LoopbackSite,
 )
-from benchmark.efficiency.usage import TreeUsage
+from benchmark.efficiency.usage import ProcessRecord, ProcessUsage, TreeUsage
 from benchmark.engine.__main__ import (
     REPOSITORY,
     TrackedOutputError,
@@ -75,7 +77,6 @@ from benchmark.engine.firefox_launch import (
 from benchmark.engine.live import (
     Recorder,
     Runner,
-    broker_commands,
     needs_binaries,
     opened_tabs,
 )
@@ -103,7 +104,7 @@ from benchmark.engine.scoring import (
     summary,
     verdict,
 )
-from benchmark.engine.stream import STREAM_PAD, STREAM_REASON, frame_is_lit, streamed
+from benchmark.engine.stream import STREAM_PAD, STREAM_REASON, frame_is_lit
 from benchmark.handoff_viewer import FRAME_HEADER, StreamedFrame
 from benchmark.isolation import RELEASE_LINE_ENV
 from tests.broker_client import run_cli
@@ -618,6 +619,61 @@ class StreamView:
         self._thread.join(5)
 
 
+class StagedFirefox:
+    BROWSER_RATE = 0.35
+    RECEIVER_RATE = 0.4
+    OUTSIDE_RATE = 3.0
+
+    def __init__(self, record_dir: Path, source_app: Path) -> None:
+        self._record_dir = record_dir
+        self._source_app = source_app
+
+    def records(self) -> tuple[ProcessRecord, ...]:
+        data_dir = launched(self._record_dir)["variables"]["BETAKE_DATA_DIR"]
+        home = f"{data_dir}/private/profile-home"
+        firefox = f"{home}/install/Nightly.app/Contents/MacOS/firefox"
+        container = (
+            "Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container"
+        )
+        broker = os.getpid() + 1
+        return (
+            ProcessRecord(broker, os.getpid(), "", "/nix/store/b-betake/bin/broker"),
+            ProcessRecord(broker + 1, broker, "", f"{firefox} -headless -profile p"),
+            ProcessRecord(
+                broker + 2, broker + 1, "", f"{home}/app/Nightly.app/{container} -tab"
+            ),
+            ProcessRecord(
+                broker + 3, broker + 1, "", f"{self._source_app}/{container} -gpu"
+            ),
+            ProcessRecord(
+                broker + 4, 1, "", "/Applications/Firefox.app/Contents/MacOS/firefox"
+            ),
+            ProcessRecord(
+                broker + 5, 1, "", f"{firefox} -headless -profile another-run"
+            ),
+        )
+
+    def rate(self, pid: int) -> float:
+        browser = os.getpid() + 1
+        return {
+            browser: 1.0,
+            browser + 1: 0.2,
+            browser + 2: 0.1,
+            browser + 3: 0.05,
+            browser + 4: self.OUTSIDE_RATE,
+            browser + 5: self.OUTSIDE_RATE,
+        }[pid]
+
+    def read_tree(self, pids: Iterable[int]) -> TreeUsage:
+        now = time.monotonic()
+        return TreeUsage(
+            tuple(ProcessUsage(pid, 0, 0, self.rate(pid) * now) for pid in pids)
+        )
+
+    def receiver(self) -> float:
+        return self.RECEIVER_RATE * time.monotonic()
+
+
 def tells_static(**changes: Any) -> dict[str, Any]:
     report: dict[str, Any] = {
         "userAgent": "Mozilla/5.0 Firefox/159.0",
@@ -1037,6 +1093,10 @@ class DrivenTests(unittest.TestCase):
     def test_the_stream_is_watched_and_clicked_through_the_handoff_view(
         self,
     ) -> None:
+        build = identify(
+            CANDIDATE, fake_app(self.root / "source", "Nightly", "firefox", True).parent
+        )
+        staged = StagedFirefox(self.root, build.app)
         with FixtureServer() as server:
             view = StreamView(server, viewers=2)
             self.addCleanup(view.close)
@@ -1048,22 +1108,25 @@ class DrivenTests(unittest.TestCase):
                 mock.patch.multiple(
                     "benchmark.engine.stream",
                     STREAM_SETTLE_SECONDS=0.0,
-                    STREAM_IDLE_SECONDS=0.05,
+                    STREAM_IDLE_SECONDS=0.3,
                     STREAM_WARM_SECONDS=0.05,
                     STREAM_SECONDS=0.3,
                     STREAM_CLICKS=3,
                     STREAM_CLICK_GAP_SECONDS=(0.1, 0.1),
                     STREAM_TAIL_SECONDS=0.2,
                 ),
-                runner.driven_broker(self.build) as broker,
+                mock.patch(
+                    "benchmark.engine.live.FixtureServer",
+                    return_value=contextlib.nullcontext(server),
+                ),
+                mock.patch("benchmark.engine.live.process_records", staged.records),
+                mock.patch("benchmark.engine.live.MacUsageReader", return_value=staged),
+                mock.patch(
+                    "benchmark.engine.live.receiver_seconds",
+                    return_value=staged.receiver,
+                ),
             ):
-                found = streamed(
-                    self.build,
-                    broker_commands(broker),
-                    server,
-                    lambda: TreeUsage(()),
-                    lambda: 0.0,
-                )
+                runner.stream(build, 0)
             page = f"{server.base_url}/stream.html"
 
         self.assertEqual(
@@ -1080,10 +1143,22 @@ class DrivenTests(unittest.TestCase):
             {"type": "up", **STREAM_PAD, "button": "left"},
         ]
         self.assertEqual([click, click * 3], view.received)
+        found = {
+            entry["metric"]: entry["value"]
+            for entry in self.recorder.results["records"]
+        }
         self.assertEqual(0.0, found["stream_unseen_clicks"])
         self.assertGreater(found["stream_fps"], 0.0)
         self.assertEqual(len(view.frames[True].jpeg) / 1000, found["stream_frame_kb"])
         self.assertLessEqual(0.0, found["stream_down_to_frame_p50"])
+        for metric in ("stream_cpu_idle", "stream_cpu_streaming"):
+            self.assertAlmostEqual(
+                100 * StagedFirefox.BROWSER_RATE, found[metric], delta=5.0
+            )
+        self.assertAlmostEqual(0.0, found["stream_cost"], delta=5.0)
+        self.assertAlmostEqual(
+            100 * StagedFirefox.RECEIVER_RATE, found["stream_receiver_cpu"], delta=5.0
+        )
 
     def test_the_stream_runs_on_the_named_binaries(self) -> None:
         self.assertTrue(needs_binaries({CANDIDATE: self.build}, [Metric.STREAM]))

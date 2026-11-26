@@ -1235,7 +1235,7 @@ class DrivenTests(unittest.TestCase):
                     STREAM_SECONDS=0.3,
                     STREAM_CLICKS=3,
                     STREAM_CLICK_GAP_SECONDS=(0.1, 0.1),
-                    STREAM_TAIL_SECONDS=0.2,
+                    STREAM_TAIL_SECONDS=0.5,
                 ),
                 mock.patch(
                     "benchmark.engine.live.FixtureServer",

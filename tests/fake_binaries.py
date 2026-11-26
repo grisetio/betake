@@ -17,7 +17,8 @@ EXECUTION_STEP_US = 1000
 JOURNAL = (
     "Path(os.environ['BETAKE_DATA_DIR']) / 'journal' / 'operational-journal.sqlite3'"
 )
-BROKER = f"""#!{sys.executable}
+PYTHON = Path(sys.executable).resolve()
+BROKER = f"""#!{PYTHON}
 import json, os, signal, socket, sqlite3
 from pathlib import Path
 
@@ -46,7 +47,7 @@ listener.bind(os.environ["BETAKE_SOCKET_PATH"])
 listener.listen()
 signal.pause()
 """
-CLI = f"""#!{sys.executable}
+CLI = f"""#!{PYTHON}
 import json, os, sqlite3, sys
 from pathlib import Path
 

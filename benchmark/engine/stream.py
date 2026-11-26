@@ -159,13 +159,15 @@ def streamed(
         stream_window = (time.time() * 1000, 0.0)
         time.sleep(STREAM_SECONDS)
         stream_window = (stream_window[0], time.time() * 1000)
+        after = tree()
+        received_after = receiver()
         elapsed = time.monotonic() - started
         streaming = cpu_percent(
             before.cpu_seconds_by_pid(),
-            tree().cpu_seconds_by_pid(),
+            after.cpu_seconds_by_pid(),
             elapsed,
         )
-        receiving = 100 * (receiver() - received_before) / elapsed
+        receiving = 100 * (received_after - received_before) / elapsed
         quiet = reader.taken()
         for _ in range(STREAM_CLICKS):
             click_pad(viewer)

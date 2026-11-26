@@ -3,13 +3,13 @@ set -euo pipefail
 
 export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
 
-step=${1:?usage: ci/tier1 lint|typecheck|unit|go|rust-lint|rust-test|advisories [arguments]}
+step=${1:?usage: ci/tier1 lint|typecheck|unit|boundary|broker-boundary|go|rust-lint|rust-test|package|advisories [arguments]}
 shift
 case "$step" in
 lint)
   status=0
-  ruff format --check --output-format concise src tests engine || status=$?
-  ruff check --output-format concise src tests engine || status=$?
+  ruff format --check --output-format concise src tests engine boundary || status=$?
+  ruff check --output-format concise src tests engine boundary || status=$?
   exit "$status"
   ;;
 typecheck)
@@ -17,7 +17,13 @@ typecheck)
   ;;
 unit)
   python -c "import betake"
-  python -m unittest discover -s tests -q -b "$@"
+  python -m tests.unit_runner "$@"
+  ;;
+boundary)
+  python -m unittest -q -b boundary.test_isolation boundary.cli.test_cases "$@"
+  ;;
+broker-boundary)
+  python -m unittest discover -s boundary/broker -t . -q -b "$@"
   ;;
 go)
   unformatted=$(gofmt -l tailnet)
@@ -38,6 +44,71 @@ rust-lint)
   ;;
 rust-test)
   cargo nextest run --locked --cargo-quiet --status-level fail "$@"
+  ;;
+package)
+  nix_build() {
+    nix --extra-experimental-features 'nix-command flakes' build --option allow-import-from-derivation false --no-link --print-out-paths "$@"
+  }
+  if [ "$#" -gt 0 ]; then
+    out=$1
+    tailnet=${2-}
+  else
+    out=$(nix_build .#default)
+    log=$(mktemp)
+    trap 'rm -f "$log"' EXIT
+    if ! tailnet=$(nix_build .#betake-tailnet 2>"$log"); then
+      got=$(awk '$1 == "got:" && $2 ~ /^sha256-/ { print $2 }' "$log")
+      if [ -n "$got" ] && grep -q "^error: hash mismatch in fixed-output derivation '[^']*-betake-tailnet-[^']*-go-modules-" "$log"; then
+        echo "package: the Go modules of tailnet/go.mod and tailnet/go.sum hash to $got; set vendorHash in nix/tailnet.nix to $got" >&2
+      else
+        cat "$log" >&2
+      fi
+      exit 1
+    fi
+  fi
+  if [ ! -d "$out" ]; then
+    echo "package: $out is not a directory; pass the package output, or no argument to build it" >&2
+    exit 2
+  fi
+  if [ -z "$tailnet" ]; then
+    echo "package: pass the betake-tailnet output after the package output, or no argument to build both" >&2
+    exit 2
+  fi
+  if [ ! -d "$tailnet" ]; then
+    echo "package: $tailnet is not a directory; pass the betake-tailnet output after the package output, or no argument to build both" >&2
+    exit 2
+  fi
+  binaries=$(
+    cargo metadata --locked --no-deps --format-version 1 |
+      python -c 'import json, sys
+for package in json.load(sys.stdin)["packages"]:
+    for target in package["targets"]:
+        if "bin" in target["kind"]:
+            print(target["name"])'
+  )
+  status=0
+  for binary in $binaries; do
+    if [ ! -x "$out/bin/$binary" ]; then
+      echo "package: the workspace has the binary target $binary and $out/bin lacks it; make nix/package.nix build and install it" >&2
+      status=1
+    fi
+  done
+  helper="$tailnet/bin/betake-tailnet"
+  if [ ! -x "$helper" ]; then
+    echo "package: $tailnet/bin lacks betake-tailnet; make nix/tailnet.nix build and install cmd/betake-tailnet" >&2
+    status=1
+  else
+    built=$(go version -m "$helper" | awk '$1 == "build" && $2 ~ /^-tags=/ { print $2 }')
+    wanted=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^-tags=/) print $i }' <<<"${GOFLAGS-}")
+    if [ "$built" != "$wanted" ]; then
+      echo "package: betake-tailnet was built with ${built:-no tags} and GOFLAGS sets ${wanted:-no tags}; give nix/tailnet.nix the tags of nix/tailnet-tags.nix" >&2
+      status=1
+    fi
+  fi
+  if [ -x "$out/bin/betake" ]; then
+    BETAKE_BIN="$out/bin/betake" "$0" boundary || status=$?
+  fi
+  exit "$status"
   ;;
 advisories)
   cargo deny --locked check advisories

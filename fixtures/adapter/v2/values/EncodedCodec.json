@@ -1,0 +1,13 @@
+{
+  "type": "EncodedCodec",
+  "cases": [
+    {
+      "value": "h264",
+      "attachments_hex": []
+    },
+    {
+      "value": "png",
+      "attachments_hex": []
+    }
+  ]
+}

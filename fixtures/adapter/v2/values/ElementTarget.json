@@ -1,0 +1,13 @@
+{
+  "type": "ElementTarget",
+  "cases": [
+    {
+      "value": "e1",
+      "attachments_hex": []
+    },
+    {
+      "value": "e2",
+      "attachments_hex": []
+    }
+  ]
+}

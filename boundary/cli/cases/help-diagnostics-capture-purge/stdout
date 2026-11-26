@@ -1,0 +1,7 @@
+Usage:
+  betake diagnostics capture purge COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake diagnostics capture purge [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Purge stored diagnostics artifacts.

@@ -15,6 +15,7 @@ _SKILL_HASH = re.compile(r"[0-9a-f]{16}")
 class ConnectionRole(Enum):
     COMMAND = "command"
     EVENTS = "events"
+    CLOCK = "clock"
 
 
 def _require_object(message: object) -> Mapping[str, object]:

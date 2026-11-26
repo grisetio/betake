@@ -1,0 +1,131 @@
+{
+  "type": "DriverFailure",
+  "cases": [
+    {
+      "value": {
+        "stage": "snapshot_capture",
+        "cause": "invalid_line_shape",
+        "code": "browser_crashed",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "parsing",
+        "cause": "invalid_string_escape",
+        "code": "browser_page",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "frame_resolution",
+        "cause": "orphan_indentation",
+        "code": "browser_state_changed",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "element_ref_resolution",
+        "cause": "missing_frame_ref",
+        "code": "identity_incompatible",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "transport",
+        "cause": "unresolved_frame",
+        "code": "invalid_target",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "request_output_bounding",
+        "cause": "unresolved_target",
+        "code": "navigation_failed",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "browser_recovery",
+        "cause": "engine_transport_failure",
+        "code": "not_found",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "navigation",
+        "cause": "engine_page_failure",
+        "code": "observation_failed",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "target_validation",
+        "cause": "navigation_failure",
+        "code": "output_too_large",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "deadline",
+        "cause": "invalid_target",
+        "code": "profile_in_use",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "snapshot_capture",
+        "cause": "deadline_expired",
+        "code": "security_update_pending",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "parsing",
+        "cause": "output_limit_exceeded",
+        "code": "stale_ref",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "frame_resolution",
+        "cause": "recovery_failure",
+        "code": "unsupported_operation",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "stage": "element_ref_resolution",
+        "cause": "invalid_line_shape",
+        "code": "wait_timeout",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

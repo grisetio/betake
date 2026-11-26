@@ -1,0 +1,862 @@
+{
+  "codes": [
+    "authentication_failed",
+    "browser_cannot_start",
+    "browser_crashed",
+    "browser_page",
+    "browser_state_changed",
+    "browser_unavailable",
+    "challenge_needs_human",
+    "covered_by_modal",
+    "identity_incompatible",
+    "import_recovery_required",
+    "incompatible_protocol",
+    "invalid_session",
+    "invalid_target",
+    "journal_failed",
+    "navigation_failed",
+    "not_found",
+    "not_running",
+    "observation_failed",
+    "output_too_large",
+    "pacing_timeout",
+    "profile_in_use",
+    "protocol_violation",
+    "queue_timeout",
+    "security_update_pending",
+    "sensitive_input",
+    "site_blocked",
+    "site_cooling_down",
+    "stale_ref",
+    "tab_handed_over",
+    "tab_limit_reached",
+    "unknown_outcome",
+    "unsupported_operation",
+    "wait_timeout"
+  ],
+  "errors": [
+    {
+      "variant": "AdmissionError::AuthenticationFailed",
+      "params": {},
+      "code": "authentication_failed",
+      "detail": "peer was not accepted"
+    },
+    {
+      "variant": "AdmissionError::NotCommandRole",
+      "params": {},
+      "code": "protocol_violation",
+      "detail": "invalid_handshake: this broker path requires a command connection"
+    },
+    {
+      "variant": "AdmissionError::MajorMismatch",
+      "params": {
+        "client": 2,
+        "broker": 1
+      },
+      "code": "incompatible_protocol",
+      "detail": "client supports protocol major 2, broker supports major 1"
+    },
+    {
+      "variant": "AdmissionError::MajorMismatch",
+      "params": {
+        "client": 1,
+        "broker": 7
+      },
+      "code": "incompatible_protocol",
+      "detail": "client supports protocol major 1, broker supports major 7"
+    },
+    {
+      "variant": "AdmissionError::NoCommonMinor",
+      "params": {
+        "client": [
+          3,
+          1
+        ],
+        "broker": [
+          0
+        ]
+      },
+      "code": "incompatible_protocol",
+      "detail": "no common protocol minor: client [1, 3], broker [0]"
+    },
+    {
+      "variant": "AdmissionError::NoCommonMinor",
+      "params": {
+        "client": [],
+        "broker": [
+          0
+        ]
+      },
+      "code": "incompatible_protocol",
+      "detail": "no common protocol minor: client [], broker [0]"
+    },
+    {
+      "variant": "AdmissionError::NoCommonMinor",
+      "params": {
+        "client": [
+          0,
+          2,
+          5
+        ],
+        "broker": [
+          1,
+          3
+        ]
+      },
+      "code": "incompatible_protocol",
+      "detail": "no common protocol minor: client [0, 2, 5], broker [1, 3]"
+    },
+    {
+      "variant": "AdmissionError::OperationMissing",
+      "params": {
+        "operation": "page.nope",
+        "negotiated": 0
+      },
+      "code": "unsupported_operation",
+      "detail": "operation 'page.nope' does not exist in protocol 1.0"
+    },
+    {
+      "variant": "AdmissionError::OperationMissing",
+      "params": {
+        "operation": "it's",
+        "negotiated": 0
+      },
+      "code": "unsupported_operation",
+      "detail": "operation \"it's\" does not exist in protocol 1.0"
+    },
+    {
+      "variant": "AdmissionError::OperationMissing",
+      "params": {
+        "operation": "say \"x\"",
+        "negotiated": 0
+      },
+      "code": "unsupported_operation",
+      "detail": "operation 'say \"x\"' does not exist in protocol 1.0"
+    },
+    {
+      "variant": "AdmissionError::OperationMissing",
+      "params": {
+        "operation": "tab\tnew",
+        "negotiated": 0
+      },
+      "code": "unsupported_operation",
+      "detail": "operation 'tab\\tnew' does not exist in protocol 1.0"
+    },
+    {
+      "variant": "AdmissionError::OperationTooNew",
+      "params": {
+        "operation": "page.read",
+        "introduced": 2,
+        "negotiated": 1
+      },
+      "code": "unsupported_operation",
+      "detail": "operation 'page.read' requires protocol 1.2, negotiated 1.1"
+    },
+    {
+      "variant": "AdmissionError::JournalFailed",
+      "params": {},
+      "code": "journal_failed",
+      "detail": "the operational journal failed; repair storage and restart the broker"
+    },
+    {
+      "variant": "AdmissionError::QueueTimeout",
+      "params": {},
+      "code": "queue_timeout",
+      "detail": "request waited past the queue deadline without starting"
+    },
+    {
+      "variant": "SessionError::Empty",
+      "params": {},
+      "code": "invalid_session",
+      "detail": "session must not be empty"
+    },
+    {
+      "variant": "RequestIdError::Empty",
+      "params": {},
+      "code": "protocol_violation",
+      "detail": "invalid_request: request_id must be a non-empty string"
+    },
+    {
+      "variant": "RequestIdError::TooLong",
+      "params": {},
+      "code": "protocol_violation",
+      "detail": "invalid_request: request_id exceeds the 4096-byte UTF-8 limit"
+    },
+    {
+      "variant": "GateError::NotRunning",
+      "params": {},
+      "code": "not_running",
+      "detail": "the browser is stopped; retry the request"
+    },
+    {
+      "variant": "GateError::Restarting",
+      "params": {
+        "retry_in_seconds": 5
+      },
+      "code": "browser_unavailable",
+      "detail": "the browser is restarting; retry in about 5 seconds"
+    },
+    {
+      "variant": "GateError::Restarting",
+      "params": {
+        "retry_in_seconds": 8
+      },
+      "code": "browser_unavailable",
+      "detail": "the browser is restarting; retry in about 8 seconds"
+    },
+    {
+      "variant": "GateError::Restarting",
+      "params": {
+        "retry_in_seconds": 65
+      },
+      "code": "browser_unavailable",
+      "detail": "the browser is restarting; retry in about 65 seconds"
+    },
+    {
+      "variant": "GateError::CannotStart",
+      "params": {
+        "cause": "profile_in_use",
+        "failures": 3
+      },
+      "code": "browser_cannot_start",
+      "detail": "the browser cannot start (profile_in_use, 3 failed launches); the user must fix this computer before browsing works"
+    },
+    {
+      "variant": "GateError::CannotStart",
+      "params": {
+        "cause": "unclassified",
+        "failures": 12
+      },
+      "code": "browser_cannot_start",
+      "detail": "the browser cannot start (unclassified, 12 failed launches); the user must fix this computer before browsing works"
+    },
+    {
+      "variant": "GateError::SecurityUpdatePending",
+      "params": {
+        "newest": "159.0",
+        "reason": "exploited_in_the_wild"
+      },
+      "code": "security_update_pending",
+      "detail": "the browser is waiting for a security update to Firefox 159.0 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
+    },
+    {
+      "variant": "GateError::TransitionConflict",
+      "params": {},
+      "code": "browser_state_changed",
+      "detail": "browser lifecycle transition conflicts with its current state"
+    },
+    {
+      "variant": "GateError::ChangedDuringRequest",
+      "params": {},
+      "code": "browser_state_changed",
+      "detail": "the browser stopped or restarted during the request; re-observe before acting"
+    },
+    {
+      "variant": "GateError::ProfileInUse",
+      "params": {},
+      "code": "profile_in_use",
+      "detail": "a browser outside this broker's control is using the profile"
+    },
+    {
+      "variant": "GateError::IdentityIncompatible",
+      "params": {},
+      "code": "identity_incompatible",
+      "detail": "installation directory is missing, unsafe, or incompatible"
+    },
+    {
+      "variant": "GateError::ImportRecoveryRequired",
+      "params": {},
+      "code": "import_recovery_required",
+      "detail": "cookie-import rollback could not be verified; browser work is blocked"
+    },
+    {
+      "variant": "TabError::NotFound",
+      "params": {},
+      "code": "not_found",
+      "detail": "tab was not found"
+    },
+    {
+      "variant": "TabError::LimitReached",
+      "params": {
+        "limit": 8
+      },
+      "code": "tab_limit_reached",
+      "detail": "session already owns the maximum of 8 tabs"
+    },
+    {
+      "variant": "TabError::LimitReached",
+      "params": {
+        "limit": 1
+      },
+      "code": "tab_limit_reached",
+      "detail": "session already owns the maximum of 1 tabs"
+    },
+    {
+      "variant": "TabError::ContextChanged",
+      "params": {},
+      "code": "browser_state_changed",
+      "detail": "browser context changed before page creation"
+    },
+    {
+      "variant": "OutcomeError::TimedOut",
+      "params": {},
+      "code": "wait_timeout",
+      "detail": "request exceeded its execution timeout"
+    },
+    {
+      "variant": "OutcomeError::TimedOutAfterInput",
+      "params": {},
+      "code": "unknown_outcome",
+      "detail": "request exceeded its execution timeout"
+    },
+    {
+      "variant": "OutcomeError::FailedUnexpectedly",
+      "params": {},
+      "code": "browser_crashed",
+      "detail": "request failed unexpectedly"
+    },
+    {
+      "variant": "OutcomeError::FailedAfterInput",
+      "params": {},
+      "code": "unknown_outcome",
+      "detail": "request failed unexpectedly"
+    },
+    {
+      "variant": "OutcomeError::FrameTooLarge",
+      "params": {},
+      "code": "output_too_large",
+      "detail": "result exceeds the 64 MiB protocol frame limit; narrow the request"
+    },
+    {
+      "variant": "OutcomeError::RequestNotFound",
+      "params": {},
+      "code": "not_found",
+      "detail": "request was not found"
+    },
+    {
+      "variant": "PageError::BrowserPage",
+      "params": {},
+      "code": "browser_page",
+      "detail": "this is a browser page, such as New Tab, that betake cannot read or drive"
+    },
+    {
+      "variant": "PageError::StaleRef",
+      "params": {},
+      "code": "stale_ref",
+      "detail": "ref is stale"
+    },
+    {
+      "variant": "PageError::InvalidInspection",
+      "params": {},
+      "code": "observation_failed",
+      "detail": "browser driver returned an invalid element inspection"
+    },
+    {
+      "variant": "PageError::SensitiveInspection",
+      "params": {},
+      "code": "sensitive_input",
+      "detail": "inspection of sensitive input is not allowed"
+    },
+    {
+      "variant": "PageError::ProtectedUpload",
+      "params": {},
+      "code": "sensitive_input",
+      "detail": "files holding betake's own state cannot be uploaded"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "name_not_resolved"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: name_not_resolved"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "connection_refused"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: connection_refused"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "connection_reset"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: connection_reset"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "connection_timed_out"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: connection_timed_out"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "connection_failed"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: connection_failed"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "tls_failed"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: tls_failed"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "aborted"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: aborted"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "redirect_loop"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: redirect_loop"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "blocked"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: blocked"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "download_started"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: download_started"
+    },
+    {
+      "variant": "PageError::NavigationFailed",
+      "params": {
+        "reason": "failed"
+      },
+      "code": "navigation_failed",
+      "detail": "navigation failed: failed"
+    },
+    {
+      "variant": "PageError::CoveredByModal",
+      "params": {
+        "target": "@e3",
+        "notice": "a dialog titled Cookies covers the page; close it with @e9"
+      },
+      "code": "covered_by_modal",
+      "detail": "@e3 is covered by the modal: a dialog titled Cookies covers the page; close it with @e9"
+    },
+    {
+      "variant": "PageError::NoDialogOpen",
+      "params": {},
+      "code": "not_found",
+      "detail": "no dialog is open"
+    },
+    {
+      "variant": "PageError::TextForPromptOnly",
+      "params": {},
+      "code": "invalid_target",
+      "detail": "only a prompt dialog takes text"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 0,
+        "caused_by_this_load": false
+      },
+      "code": "site_cooling_down",
+      "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 1970-01-01T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 0,
+        "caused_by_this_load": true
+      },
+      "code": "site_cooling_down",
+      "detail": "example.com blocked or challenged this load; automated navigation reopens at 1970-01-01T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::Blocked",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 0
+      },
+      "code": "site_blocked",
+      "detail": "example.com blocked this load and offers nothing to solve; automated navigation reopens at 1970-01-01T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 951782400,
+        "caused_by_this_load": false
+      },
+      "code": "site_cooling_down",
+      "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2000-02-29T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 951782400,
+        "caused_by_this_load": true
+      },
+      "code": "site_cooling_down",
+      "detail": "example.com blocked or challenged this load; automated navigation reopens at 2000-02-29T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::Blocked",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 951782400
+      },
+      "code": "site_blocked",
+      "detail": "example.com blocked this load and offers nothing to solve; automated navigation reopens at 2000-02-29T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 1800000000,
+        "caused_by_this_load": false
+      },
+      "code": "site_cooling_down",
+      "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 1800000000,
+        "caused_by_this_load": true
+      },
+      "code": "site_cooling_down",
+      "detail": "example.com blocked or challenged this load; automated navigation reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::Blocked",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "site_blocked",
+      "detail": "example.com blocked this load and offers nothing to solve; automated navigation reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 253402300799,
+        "caused_by_this_load": false
+      },
+      "code": "site_cooling_down",
+      "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 253402300799,
+        "caused_by_this_load": true
+      },
+      "code": "site_cooling_down",
+      "detail": "example.com blocked or challenged this load; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "variant": "SiteRefusal::Blocked",
+      "params": {
+        "site": "example.com",
+        "reopens_at": 253402300799
+      },
+      "code": "site_blocked",
+      "detail": "example.com blocked this load and offers nothing to solve; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "variant": "SiteRefusal::PacingTimeout",
+      "params": {
+        "site": "example.com"
+      },
+      "code": "pacing_timeout",
+      "detail": "example.com navigation pacing would outlast the request deadline"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 0,
+        "caused_by_this_load": false
+      },
+      "code": "site_cooling_down",
+      "detail": "b\u00fccher.example is cooling down after a block or challenge; automated navigation reopens at 1970-01-01T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 0,
+        "caused_by_this_load": true
+      },
+      "code": "site_cooling_down",
+      "detail": "b\u00fccher.example blocked or challenged this load; automated navigation reopens at 1970-01-01T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::Blocked",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 0
+      },
+      "code": "site_blocked",
+      "detail": "b\u00fccher.example blocked this load and offers nothing to solve; automated navigation reopens at 1970-01-01T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 951782400,
+        "caused_by_this_load": false
+      },
+      "code": "site_cooling_down",
+      "detail": "b\u00fccher.example is cooling down after a block or challenge; automated navigation reopens at 2000-02-29T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 951782400,
+        "caused_by_this_load": true
+      },
+      "code": "site_cooling_down",
+      "detail": "b\u00fccher.example blocked or challenged this load; automated navigation reopens at 2000-02-29T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::Blocked",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 951782400
+      },
+      "code": "site_blocked",
+      "detail": "b\u00fccher.example blocked this load and offers nothing to solve; automated navigation reopens at 2000-02-29T00:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 1800000000,
+        "caused_by_this_load": false
+      },
+      "code": "site_cooling_down",
+      "detail": "b\u00fccher.example is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 1800000000,
+        "caused_by_this_load": true
+      },
+      "code": "site_cooling_down",
+      "detail": "b\u00fccher.example blocked or challenged this load; automated navigation reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::Blocked",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 1800000000
+      },
+      "code": "site_blocked",
+      "detail": "b\u00fccher.example blocked this load and offers nothing to solve; automated navigation reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 253402300799,
+        "caused_by_this_load": false
+      },
+      "code": "site_cooling_down",
+      "detail": "b\u00fccher.example is cooling down after a block or challenge; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "variant": "SiteRefusal::CoolingDown",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 253402300799,
+        "caused_by_this_load": true
+      },
+      "code": "site_cooling_down",
+      "detail": "b\u00fccher.example blocked or challenged this load; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "variant": "SiteRefusal::Blocked",
+      "params": {
+        "site": "b\u00fccher.example",
+        "reopens_at": 253402300799
+      },
+      "code": "site_blocked",
+      "detail": "b\u00fccher.example blocked this load and offers nothing to solve; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "variant": "SiteRefusal::PacingTimeout",
+      "params": {
+        "site": "b\u00fccher.example"
+      },
+      "code": "pacing_timeout",
+      "detail": "b\u00fccher.example navigation pacing would outlast the request deadline"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": null,
+        "kind": "automatic",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "unidentified automatic did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": null,
+        "kind": "checkbox",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "unidentified checkbox did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": null,
+        "kind": "puzzle",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "unidentified puzzle did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": "",
+        "kind": "automatic",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "unidentified automatic did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": "",
+        "kind": "checkbox",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "unidentified checkbox did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": "",
+        "kind": "puzzle",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "unidentified puzzle did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": "cloudflare",
+        "kind": "automatic",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "cloudflare automatic did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": "cloudflare",
+        "kind": "checkbox",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "cloudflare checkbox did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "SiteRefusal::ChallengeNeedsHuman",
+      "params": {
+        "vendor": "cloudflare",
+        "kind": "puzzle",
+        "site": "example.com",
+        "reopens_at": 1800000000
+      },
+      "code": "challenge_needs_human",
+      "detail": "cloudflare puzzle did not clear, needs a human; example.com reopens at 2027-01-15T08:00:00Z"
+    },
+    {
+      "variant": "HandoffError::PersonStillActive",
+      "params": {
+        "tab": "tab-2",
+        "active_seconds": 5
+      },
+      "code": "tab_handed_over",
+      "detail": "the person is still using tab tab-2: they sent input to it in the last 5 seconds; do not take it back now and do not retry; end your turn and wait for their reply in chat, then take it back once"
+    },
+    {
+      "variant": "HandoffError::HandedBack",
+      "params": {},
+      "code": "browser_state_changed",
+      "detail": "the tab changed during its handoff; run betake read on it first, or act on a ref from that tab's latest read, find, or look"
+    },
+    {
+      "variant": "HandoffError::NothingToTakeBack",
+      "params": {
+        "tab": "tab-3"
+      },
+      "code": "not_found",
+      "detail": "tab tab-3 is not handed over and no handoff of it is left to take back"
+    },
+    {
+      "variant": "HandoffError::NothingToTakeBack",
+      "params": {
+        "tab": "tab-01"
+      },
+      "code": "not_found",
+      "detail": "tab tab-01 is not handed over and no handoff of it is left to take back"
+    },
+    {
+      "variant": "HandoffError::NothingToTakeBack",
+      "params": {
+        "tab": null
+      },
+      "code": "not_found",
+      "detail": "tab current is not handed over and no handoff of it is left to take back"
+    }
+  ]
+}

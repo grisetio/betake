@@ -164,7 +164,9 @@ class ChallengeHandler:
                 return signals
             return replace(signals, status=landing_load.status)
 
-        return await classify_within_budget(read, CHALLENGE_READ_BUDGET_SECONDS)
+        return await classify_within_budget(
+            read, CHALLENGE_READ_BUDGET_SECONDS, self._clock
+        )
 
     async def _click(self, tab_id: str) -> bool:
         try:

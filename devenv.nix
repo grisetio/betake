@@ -24,6 +24,14 @@ let
     '';
     dontFixup = true;
   };
+  chromeForTestingExecutable =
+    {
+      aarch64-darwin = "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+      x86_64-linux = "chrome-linux64/chrome";
+      aarch64-linux = "chrome-linux/chrome";
+    }
+    .${pkgs.stdenv.hostPlatform.system} or null;
+  chromeForTesting = "${pkgs.playwright-driver.browsers-chromium}/chromium-${pkgs.playwright-driver.browsersJSON.chromium.revision}/${chromeForTestingExecutable}";
 in
 {
   packages = [
@@ -65,12 +73,14 @@ in
 
   env.RUSTC_WRAPPER = lib.getExe pkgs.sccache;
 
-  env.GOFLAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper";
+  env.BETAKE_TZPATH = "${pkgs.tzdata}/share/zoneinfo";
+
+  env.GOFLAGS = "-tags=${lib.concatStringsSep "," (import ./nix/tailnet-tags.nix)}";
 
   env.UV_PYTHON_DOWNLOADS = "never";
 
   scripts.lint.exec = ''
-    ruff check src tests engine "$@"
+    ruff check src tests engine boundary "$@"
   '';
 
   scripts.typecheck.exec = ''
@@ -79,18 +89,25 @@ in
     PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH" ci/tier1 typecheck "$@"
   '';
 
-  enterShell = lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
-    export BETAKE_FIREFOX_MOZILLA_APP="''${BETAKE_FIREFOX_MOZILLA_APP:-${mozillaBuild}/Firefox.app}"
-  '';
+  enterShell =
+    lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
+      export BETAKE_FIREFOX_MOZILLA_APP="''${BETAKE_FIREFOX_MOZILLA_APP:-${mozillaBuild}/Firefox.app}"
+    ''
+    + lib.optionalString (chromeForTestingExecutable != null) ''
+      export BETAKE_CHROME_FOR_TESTING="''${BETAKE_CHROME_FOR_TESTING:-${chromeForTesting}}"
+    '';
 
   enterTest = ''
     uv lock --check
     ci/tier1 lint
     typecheck
     ci/tier1 unit
+    ci/tier1 boundary
+    ci/tier1 broker-boundary
     ci/tier1 go
     ci/tier1 rust-lint
     ci/tier1 rust-test
+    ci/tier1 package
     python --version
     uv --version
     cargo --version

@@ -1,0 +1,15 @@
+Usage:
+  betake snapshot COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake snapshot [-i] [@REF] [--full] [--tab TAB_ID]
+      Show the accessibility tree of the page or a ref; -i keeps interactive elements.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

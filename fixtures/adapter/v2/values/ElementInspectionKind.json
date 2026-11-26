@@ -1,0 +1,17 @@
+{
+  "type": "ElementInspectionKind",
+  "cases": [
+    {
+      "value": "text",
+      "attachments_hex": []
+    },
+    {
+      "value": "value",
+      "attachments_hex": []
+    },
+    {
+      "value": "attribute",
+      "attachments_hex": []
+    }
+  ]
+}

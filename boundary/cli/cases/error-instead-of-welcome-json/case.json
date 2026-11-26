@@ -1,0 +1,36 @@
+{
+  "args": [
+    "get",
+    "title",
+    "--json"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "error",
+            "error": {
+              "code": "incompatible_protocol",
+              "detail": "no common protocol minor: client [0], broker [1]"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

@@ -1,0 +1,41 @@
+{
+  "type": "PointerPress",
+  "cases": [
+    {
+      "value": {
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "button": "left",
+        "pressed": true,
+        "clicks": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "point": {
+          "x": -12.25,
+          "y": -12.25
+        },
+        "button": "middle",
+        "pressed": false,
+        "clicks": 7
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "button": "right",
+        "pressed": true,
+        "clicks": 0
+      },
+      "attachments_hex": []
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "args": [
+    "click",
+    "#submit"
+  ],
+  "exit": 2
+}

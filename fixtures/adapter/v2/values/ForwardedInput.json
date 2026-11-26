@@ -1,0 +1,126 @@
+{
+  "type": "ForwardedInput",
+  "cases": [
+    {
+      "value": {
+        "kind": "pointer_move",
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "pointer_path",
+        "points": []
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "pointer_press",
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "button": "left",
+        "pressed": true,
+        "clicks": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "pointer_aim",
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "pointer_tap",
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "button": "left",
+        "clicks": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "wheel_turn",
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "delta": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "pan_gesture",
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "phase": "begin",
+        "delta": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "key_press",
+        "key": "text",
+        "pressed": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "key_stroke",
+        "key": "text",
+        "count": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "text_entry",
+        "text": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "pasted_text",
+        "text": "text",
+        "chord": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "filled_login",
+        "username": null,
+        "password": null,
+        "code": null
+      },
+      "attachments_hex": []
+    }
+  ]
+}

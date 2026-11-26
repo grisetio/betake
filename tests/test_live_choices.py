@@ -6,8 +6,7 @@ import unittest
 from collections import Counter
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import LiveHarness, snapshot_ref
 
 SWATCH = (
@@ -164,15 +163,18 @@ BOOKING = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveChoiceTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def fixture_url(self, name: str, html: str) -> str:
         (self.root / "fixture-pages" / name).write_text(html, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
     def test_visually_hidden_native_choices_get_exact_targets(self) -> None:
         url = self.fixture_url("choices.html", STYLED_CHOICES)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -253,7 +255,7 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
     @quarantined(573, Platform.LINUX)
     def test_select_reaches_the_named_option_whatever_label_it_shares(self) -> None:
         url = self.fixture_url("booking.html", BOOKING)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             room, current, changes = "", None, 0
@@ -296,7 +298,7 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
 
     def test_label_presses_never_follow_a_link_inside_the_label(self) -> None:
         url = self.fixture_url("terms.html", LINKED_TERMS)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -327,7 +329,7 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
 
     def test_radios_named_by_their_content_keep_the_browser_name(self) -> None:
         url = self.fixture_url("configurator.html", CONFIGURATOR)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)

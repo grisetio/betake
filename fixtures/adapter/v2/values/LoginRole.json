@@ -1,0 +1,25 @@
+{
+  "type": "LoginRole",
+  "cases": [
+    {
+      "value": "none",
+      "attachments_hex": []
+    },
+    {
+      "value": "username",
+      "attachments_hex": []
+    },
+    {
+      "value": "current-password",
+      "attachments_hex": []
+    },
+    {
+      "value": "new-password",
+      "attachments_hex": []
+    },
+    {
+      "value": "one-time-code",
+      "attachments_hex": []
+    }
+  ]
+}

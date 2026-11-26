@@ -1,0 +1,14 @@
+Usage:
+  betake request status COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake request status REQUEST_ID
+      Get the final outcome of an earlier request.
+
+Options:
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

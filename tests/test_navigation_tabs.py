@@ -9,7 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from betake.broker import Broker
+from betake.controllable_clock import ControllableClock
 from betake.observation import BROWSER_PAGE_DETAIL
+from betake.protocol.clock import AdvanceClock, ReadClock
 from betake.protocol.errors import BROWSER_PAGE, INVALID_TARGET, ProtocolError
 from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import (
@@ -18,7 +20,9 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
     run_cli,
+    tell_clock,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class NavigationAndTabContractTests(unittest.TestCase):
@@ -89,14 +93,14 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     "https://example.test/slow",
                     "--json",
                 )
-                self.assertTrue(driver.navigation_started.wait(2))
+                self.assertTrue(driver.navigation_started.wait(HANG_GUARD_SECONDS))
                 closed_future = executor.submit(
                     self.run_cli, root, "tab", "close", "tab-1", "--json"
                 )
                 close_ran_during_navigation = driver.close_called.wait(1)
                 driver.navigation_release.set()
-                opened = opened_future.result(5)
-                closed = closed_future.result(5)
+                opened = opened_future.result(HANG_GUARD_SECONDS)
+                closed = closed_future.result(HANG_GUARD_SECONDS)
 
         self.assertFalse(close_ran_during_navigation)
         self.assertEqual(0, opened.returncode)
@@ -108,9 +112,12 @@ class NavigationAndTabContractTests(unittest.TestCase):
             root = Path(directory)
             driver = FakeDriver()
             driver.block_navigation = True
+            broker = Broker(
+                root / "broker.sock", driver=driver, clock_control=ControllableClock()
+            )
             with (
-                RunningBroker(self.broker(root, driver)),
-                ThreadPoolExecutor(max_workers=1) as executor,
+                RunningBroker(broker),
+                ThreadPoolExecutor(max_workers=2) as executor,
             ):
                 opened_future = executor.submit(
                     self.run_cli,
@@ -119,9 +126,10 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     "https://example.test/slow",
                     "--json",
                 )
-                self.assertTrue(driver.navigation_started.wait(2))
+                self.assertTrue(driver.navigation_started.wait(HANG_GUARD_SECONDS))
                 try:
-                    queued = run_cli(
+                    queued_future = executor.submit(
+                        run_cli,
                         root,
                         (
                             "tab",
@@ -131,11 +139,14 @@ class NavigationAndTabContractTests(unittest.TestCase):
                             "50ms",
                             "--json",
                         ),
-                        timeout=2,
+                        timeout=HANG_GUARD_SECONDS,
                     )
+                    tell_clock(root / "broker.sock", ReadClock(until_wait_us=50_000))
+                    tell_clock(root / "broker.sock", AdvanceClock(us=50_000))
+                    queued = queued_future.result(HANG_GUARD_SECONDS)
                 finally:
                     driver.navigation_release.set()
-                    opened = opened_future.result(5)
+                    opened = opened_future.result(HANG_GUARD_SECONDS)
 
         self.assertEqual(0, opened.returncode)
         self.assertEqual(1, queued.returncode)
@@ -166,7 +177,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     "--json",
                     session=self.first_session,
                 )
-                self.assertTrue(driver.navigation_started.wait(2))
+                self.assertTrue(driver.navigation_started.wait(HANG_GUARD_SECONDS))
                 with open_command_request(
                     root / "broker.sock",
                     session=self.first_session,
@@ -186,7 +197,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                         blocked = receive_message(connection)
                     finally:
                         driver.navigation_release.set()
-                        opened = opened_future.result(5)
+                        opened = opened_future.result(HANG_GUARD_SECONDS)
 
         self.assertEqual(0, opened.returncode)
         self.assertEqual(0, healthy.returncode)
@@ -411,10 +422,10 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 self.run_cli(root, "tab", "list", "--json")
                 openerless = asyncio.run_coroutine_threadsafe(
                     driver.emit_page(None), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 popup = asyncio.run_coroutine_threadsafe(
                     driver.emit_page("tab-1"), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 workspace_tabs = self.run_cli(root, "tab", "list", "--json")
                 open_tab_ids = set(driver.tabs)
 
@@ -439,12 +450,12 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     self.run_cli(root, "tab", "new", "--json")
                 first_popup = asyncio.run_coroutine_threadsafe(
                     driver.emit_page("tab-1"), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 plain = self.run_cli(root, "tab", "list")
                 no_repeat = self.run_cli(root, "tab", "list")
                 second_popup = asyncio.run_coroutine_threadsafe(
                     driver.emit_page("tab-1"), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 structured = self.run_cli(root, "tab", "list", "--json")
 
         self.assertNotIn(first_popup.tab_id, driver.tabs)

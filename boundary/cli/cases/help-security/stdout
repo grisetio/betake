@@ -1,0 +1,7 @@
+Usage:
+  betake security COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake security status [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Show the patched Firefox version, the newest Firefox release on its line, how long it has been behind, and whether browsing warns about a security update.

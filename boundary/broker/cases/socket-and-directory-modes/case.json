@@ -1,0 +1,37 @@
+{
+  "steps": [
+    {
+      "files": {
+        "data": "directory 0700",
+        "data/capture": "directory 0700",
+        "data/downloads": "directory 0700",
+        "data/journal": "directory 0700",
+        "data/journal/operational-journal.sqlite3": "file 0600",
+        "data/journal/operational-journal.sqlite3-shm": "file 0600",
+        "data/journal/operational-journal.sqlite3-wal": "file 0600",
+        "data/looks": "directory 0700",
+        "home": "directory 0700",
+        "run": "directory 0700",
+        "run/broker.sock": "socket 0600"
+      }
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "files": {
+        "data": "directory 0700",
+        "data/capture": "directory 0700",
+        "data/downloads": "directory 0700",
+        "data/journal": "directory 0700",
+        "data/journal/operational-journal.sqlite3": "file 0600",
+        "data/looks": "directory 0700",
+        "home": "directory 0700",
+        "run": "directory 0700"
+      }
+    }
+  ]
+}

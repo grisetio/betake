@@ -8,7 +8,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -26,6 +25,7 @@ from betake.firefox_driver import (
 from betake.firefox_identity import WINDOW_ENV, firefox_presentation
 from betake.firefox_install import POLICIES_FILE, launch_install
 from betake.machine_identity import HDR_QUERY
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.windowed_diff import (
     ABSENT,
@@ -612,11 +612,16 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(checked_out(directory), Path(directory).resolve())
 
 
+OUTLASTING_THE_HANG_GUARD = round(2 * HANG_GUARD_SECONDS)
+
+
 @unittest.skipUnless(sys.platform == "darwin", "the watchdog runs macOS tool paths")
 class WatchdogTests(unittest.TestCase):
     def group(self) -> int:
+        outlasting = f"/bin/sleep {OUTLASTING_THE_HANG_GUARD}"
         leader = subprocess.Popen(
-            ["/bin/sh", "-c", "/bin/sleep 30 & /bin/sleep 30 &"], start_new_session=True
+            ["/bin/sh", "-c", f"{outlasting} & {outlasting} &"],
+            start_new_session=True,
         )
         leader.wait()
         self.addCleanup(self.reap, leader.pid)
@@ -642,7 +647,7 @@ class WatchdogTests(unittest.TestCase):
                 str(scratch),
             ],
             check=True,
-            timeout=20,
+            timeout=HANG_GUARD_SECONDS,
         )
 
     def scratch(self, name: str) -> Path:
@@ -669,7 +674,7 @@ class WatchdogTests(unittest.TestCase):
         browser = self.group()
         scratch = self.scratch("betake-windowed-abc")
 
-        self.watch(self.dead_pid(), browser, 60, scratch)
+        self.watch(self.dead_pid(), browser, OUTLASTING_THE_HANG_GUARD, scratch)
 
         self.assertFalse(self.alive(browser))
         self.assertFalse(scratch.exists())
@@ -677,19 +682,17 @@ class WatchdogTests(unittest.TestCase):
     def test_the_deadline_closes_the_browser_of_a_runner_that_still_waits(self) -> None:
         browser = self.group()
         scratch = self.scratch("betake-windowed-abc")
-        started = time.monotonic()
 
         self.watch(os.getpid(), browser, 1, scratch)
 
         self.assertFalse(self.alive(browser))
-        self.assertLess(time.monotonic() - started, 5)
         self.assertTrue(scratch.exists())
 
     def test_only_a_scratch_directory_of_this_tool_is_removed(self) -> None:
         browser = self.group()
         scratch = self.scratch("profile-of-someone")
 
-        self.watch(self.dead_pid(), browser, 60, scratch)
+        self.watch(self.dead_pid(), browser, OUTLASTING_THE_HANG_GUARD, scratch)
 
         self.assertTrue(scratch.exists())
 

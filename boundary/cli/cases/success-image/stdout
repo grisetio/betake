@@ -1,0 +1,3 @@
+/tmp/betake/look-1.png
+image 1280x800: plain look of the page; points without a ref and look --region use this image's pixels
+@e1 link "More information" at 100,200 size 150x20

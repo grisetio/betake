@@ -1,0 +1,26 @@
+{
+  "type": "PageLoad",
+  "cases": [
+    {
+      "value": {
+        "url": "text",
+        "status": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "é ✓",
+        "status": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "text",
+        "status": 7
+      },
+      "attachments_hex": []
+    }
+  ]
+}

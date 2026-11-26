@@ -1,0 +1,32 @@
+{
+  "type": "ShownFile",
+  "cases": [
+    {
+      "value": {
+        "url": "text",
+        "media_type": "text",
+        "file_name": "text",
+        "size": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "é ✓",
+        "media_type": "é ✓",
+        "file_name": "é ✓",
+        "size": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "text",
+        "media_type": "text",
+        "file_name": "text",
+        "size": 7
+      },
+      "attachments_hex": []
+    }
+  ]
+}

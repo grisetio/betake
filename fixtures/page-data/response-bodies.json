@@ -1,0 +1,1364 @@
+{
+ "scripts": [
+  {
+   "name": "kept-in-arrival-order-without-headers",
+   "limits": {},
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/1",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "{\"a\":1}",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q2",
+     "url": "https://a.test/page",
+     "declared": "text/html",
+     "length": null,
+     "navigation": false,
+     "body": "<html>",
+     "held": false,
+     "reads": false
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q3",
+     "url": "https://a.test/2?token=abc",
+     "declared": "application/problem+json; charset=utf-8",
+     "length": null,
+     "navigation": false,
+     "body": "{\"b\":2,\"id_token\":\"t\"}",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 38,
+     "captured": [
+      {
+       "sequence": 1,
+       "url": "https://a.test/1",
+       "size": 7,
+       "content": "{\"a\":1}"
+      },
+      {
+       "sequence": 3,
+       "url": "https://a.test/2?token=[redacted]",
+       "size": 22,
+       "content": "{\"b\":2,\"id_token\":\"[redacted]\"}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "too-large-or-not-json",
+   "limits": {
+    "max_body_bytes": 16
+   },
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/big",
+     "declared": "application/json",
+     "length": 17,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": false
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q2",
+     "url": "https://a.test/exact",
+     "declared": "application/json",
+     "length": 16,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q3",
+     "url": "https://a.test/negative",
+     "declared": "application/json",
+     "length": -5,
+     "navigation": false,
+     "body": "[2]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q4",
+     "url": "https://a.test/long",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1,1,1,1,1,1,1,1,1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q5",
+     "url": "https://a.test/fits",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1,1,1,1,1,1,1,1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q6",
+     "url": "https://a.test/bad",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "{nope",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q7",
+     "url": "https://a.test/none",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": null,
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q8",
+     "url": "https://a.test/nan",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[NaN]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q9",
+     "url": "https://a.test/u",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[\"\\ud800\"]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q10",
+     "url": "https://a.test/t",
+     "declared": null,
+     "length": null,
+     "navigation": false,
+     "body": "{\"a\":1}",
+     "held": false,
+     "reads": false
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 6,
+     "captured": [
+      {
+       "sequence": 2,
+       "url": "https://a.test/exact",
+       "size": 3,
+       "content": "[1]"
+      },
+      {
+       "sequence": 3,
+       "url": "https://a.test/negative",
+       "size": 3,
+       "content": "[2]"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "entry-bound",
+   "limits": {
+    "max_entries": 2
+   },
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q0",
+     "url": "https://a.test/0",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[0]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/1",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q2",
+     "url": "https://a.test/2",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[2]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q3",
+     "url": "https://a.test/3",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[3]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 6,
+     "captured": [
+      {
+       "sequence": 3,
+       "url": "https://a.test/2",
+       "size": 3,
+       "content": "[2]"
+      },
+      {
+       "sequence": 4,
+       "url": "https://a.test/3",
+       "size": 3,
+       "content": "[3]"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "byte-bound",
+   "limits": {
+    "max_bytes": 14
+   },
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "qaaaa",
+     "url": "https://a.test/",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[\"aaaa\"]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "qbbbb",
+     "url": "https://a.test/",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[\"bbbb\"]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "qcc",
+     "url": "https://a.test/",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[\"cc\"]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 14,
+     "captured": [
+      {
+       "sequence": 2,
+       "url": "https://a.test/",
+       "size": 8,
+       "content": "[\"bbbb\"]"
+      },
+      {
+       "sequence": 3,
+       "url": "https://a.test/",
+       "size": 6,
+       "content": "[\"cc\"]"
+      }
+     ]
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "big",
+     "url": "https://a.test/big",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[\"xxxxxxxxxxxxxxxxxxxx\"]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 14,
+     "captured": [
+      {
+       "sequence": 2,
+       "url": "https://a.test/",
+       "size": 8,
+       "content": "[\"bbbb\"]"
+      },
+      {
+       "sequence": 3,
+       "url": "https://a.test/",
+       "size": 6,
+       "content": "[\"cc\"]"
+      }
+     ]
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "exact",
+     "url": "https://a.test/exact",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[\"xxxxxxxxxx\"]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 14,
+     "captured": [
+      {
+       "sequence": 5,
+       "url": "https://a.test/exact",
+       "size": 14,
+       "content": "[\"xxxxxxxxxx\"]"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tabs-bounded-separately",
+   "limits": {
+    "max_entries": 1
+   },
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "B",
+     "request": "q1",
+     "url": "https://b.test/",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[2]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 3,
+     "captured": [
+      {
+       "sequence": 1,
+       "url": "https://a.test/",
+       "size": 3,
+       "content": "[1]"
+      }
+     ]
+    },
+    {
+     "op": "observe",
+     "page": "B",
+     "loading": 0,
+     "kept_bytes": 3,
+     "captured": [
+      {
+       "sequence": 2,
+       "url": "https://b.test/",
+       "size": 3,
+       "content": "[2]"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "new-document-drops-old-bodies",
+   "limits": {},
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "old",
+     "url": "https://a.test/old",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "late",
+     "url": "https://a.test/late",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[2]",
+     "held": true,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "doc",
+     "url": "https://a.test/doc.json",
+     "declared": "application/json",
+     "length": null,
+     "navigation": true,
+     "body": "[3]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "navigated",
+     "page": "A"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 2,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "release",
+     "page": "A",
+     "request": "late"
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "new",
+     "url": "https://a.test/new",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[4]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 6,
+     "captured": [
+      {
+       "sequence": 3,
+       "url": "https://a.test/doc.json",
+       "size": 3,
+       "content": "[3]"
+      },
+      {
+       "sequence": 4,
+       "url": "https://a.test/new",
+       "size": 3,
+       "content": "[4]"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "navigation-without-new-document-keeps-bodies",
+   "limits": {},
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/1",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "navigated",
+     "page": "A"
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q2",
+     "url": "https://ads.test/frame",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[2]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "navigated",
+     "page": "A"
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 6,
+     "captured": [
+      {
+       "sequence": 1,
+       "url": "https://a.test/1",
+       "size": 3,
+       "content": "[1]"
+      },
+      {
+       "sequence": 2,
+       "url": "https://ads.test/frame",
+       "size": 3,
+       "content": "[2]"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "navigation-response-that-is-not-json",
+   "limits": {},
+   "steps": [
+    {
+     "op": "started",
+     "page": "A",
+     "request": "early"
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/1",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "doc",
+     "url": "https://a.test/next",
+     "declared": "text/html",
+     "length": null,
+     "navigation": true,
+     "body": "<p>",
+     "held": false,
+     "reads": false
+    },
+    {
+     "op": "started",
+     "page": "A",
+     "request": "later"
+    },
+    {
+     "op": "navigated",
+     "page": "A"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "navigated",
+     "page": "A"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    }
+   ]
+  },
+  {
+   "name": "closing-the-tab-drops-bodies-and-reads",
+   "limits": {},
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/1",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q2",
+     "url": "https://a.test/2",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[2]",
+     "held": true,
+     "reads": true
+    },
+    {
+     "op": "started",
+     "page": "A",
+     "request": "q3"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 2,
+     "kept_bytes": 3,
+     "captured": [
+      {
+       "sequence": 1,
+       "url": "https://a.test/1",
+       "size": 3,
+       "content": "[1]"
+      }
+     ]
+    },
+    {
+     "op": "forget",
+     "page": "A"
+    },
+    {
+     "op": "release",
+     "page": "A",
+     "request": "q2"
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q4",
+     "url": "https://a.test/4",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[4]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 3,
+     "captured": [
+      {
+       "sequence": 4,
+       "url": "https://a.test/4",
+       "size": 3,
+       "content": "[4]"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "reset-drops-every-tab",
+   "limits": {},
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "B",
+     "request": "q1",
+     "url": "https://b.test/",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[2]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "responded",
+     "page": "B",
+     "request": "q2",
+     "url": "https://b.test/2",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[3]",
+     "held": true,
+     "reads": true
+    },
+    {
+     "op": "started",
+     "page": "A",
+     "request": "q9"
+    },
+    {
+     "op": "reset"
+    },
+    {
+     "op": "release",
+     "page": "B",
+     "request": "q2"
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "observe",
+     "page": "B",
+     "loading": 0,
+     "kept_bytes": 0,
+     "captured": []
+    }
+   ]
+  },
+  {
+   "name": "concurrent-reads-bounded",
+   "limits": {
+    "max_reading": 2
+   },
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q0",
+     "url": "https://a.test/0",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[0]",
+     "held": true,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/1",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": true,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q2",
+     "url": "https://a.test/2",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[2]",
+     "held": true,
+     "reads": false
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q3",
+     "url": "https://a.test/3",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[3]",
+     "held": true,
+     "reads": false
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 2,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "release",
+     "page": "A",
+     "request": "q0"
+    },
+    {
+     "op": "release",
+     "page": "A",
+     "request": "q1"
+    },
+    {
+     "op": "release",
+     "page": "A",
+     "request": "q2"
+    },
+    {
+     "op": "release",
+     "page": "A",
+     "request": "q3"
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 6,
+     "captured": [
+      {
+       "sequence": 1,
+       "url": "https://a.test/0",
+       "size": 3,
+       "content": "[0]"
+      },
+      {
+       "sequence": 2,
+       "url": "https://a.test/1",
+       "size": 3,
+       "content": "[1]"
+      }
+     ]
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q5",
+     "url": "https://a.test/5",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[5]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 9,
+     "captured": [
+      {
+       "sequence": 1,
+       "url": "https://a.test/0",
+       "size": 3,
+       "content": "[0]"
+      },
+      {
+       "sequence": 2,
+       "url": "https://a.test/1",
+       "size": 3,
+       "content": "[1]"
+      },
+      {
+       "sequence": 5,
+       "url": "https://a.test/5",
+       "size": 3,
+       "content": "[5]"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "requests-in-flight-are-counted",
+   "limits": {},
+   "steps": [
+    {
+     "op": "started",
+     "page": "A",
+     "request": "q1"
+    },
+    {
+     "op": "started",
+     "page": "A",
+     "request": "q2"
+    },
+    {
+     "op": "started",
+     "page": "B",
+     "request": "q1"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 2,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "request_ended",
+     "page": "A",
+     "request": "q2"
+    },
+    {
+     "op": "request_ended",
+     "page": "A",
+     "request": "nobody"
+    },
+    {
+     "op": "request_ended",
+     "page": "C",
+     "request": "q1"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/late",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": true,
+     "reads": true
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "release",
+     "page": "A",
+     "request": "q1"
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 3,
+     "captured": [
+      {
+       "sequence": 4,
+       "url": "https://a.test/late",
+       "size": 3,
+       "content": "[1]"
+      }
+     ]
+    },
+    {
+     "op": "observe",
+     "page": "B",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "observe",
+     "page": "C",
+     "loading": 0,
+     "kept_bytes": 0,
+     "captured": []
+    }
+   ]
+  },
+  {
+   "name": "a-failed-body-read-is-dropped",
+   "limits": {},
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://a.test/1",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": null,
+     "held": true,
+     "reads": true
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "release",
+     "page": "A",
+     "request": "q1"
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 0,
+     "captured": []
+    }
+   ]
+  },
+  {
+   "name": "a-new-document-stops-counting-old-requests",
+   "limits": {},
+   "steps": [
+    {
+     "op": "started",
+     "page": "A",
+     "request": "q1"
+    },
+    {
+     "op": "started",
+     "page": "B",
+     "request": "q1"
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "nav",
+     "url": "https://a.test/next",
+     "declared": "text/html",
+     "length": null,
+     "navigation": true,
+     "body": "<p>",
+     "held": false,
+     "reads": false
+    },
+    {
+     "op": "navigated",
+     "page": "A"
+    },
+    {
+     "op": "started",
+     "page": "A",
+     "request": "q2"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "observe",
+     "page": "B",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "forget",
+     "page": "B"
+    },
+    {
+     "op": "reset"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 0,
+     "captured": []
+    },
+    {
+     "op": "observe",
+     "page": "B",
+     "loading": 0,
+     "kept_bytes": 0,
+     "captured": []
+    }
+   ]
+  },
+  {
+   "name": "restarted-request-keeps-its-newest-start",
+   "limits": {},
+   "steps": [
+    {
+     "op": "started",
+     "page": "A",
+     "request": "q1"
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "nav",
+     "url": "https://a.test/next",
+     "declared": "text/html",
+     "length": null,
+     "navigation": true,
+     "body": "<p>",
+     "held": false,
+     "reads": false
+    },
+    {
+     "op": "started",
+     "page": "A",
+     "request": "q1"
+    },
+    {
+     "op": "navigated",
+     "page": "A"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 1,
+     "kept_bytes": 0,
+     "captured": []
+    }
+   ]
+  },
+  {
+   "name": "urls-are-made-safe-and-bodies-redacted",
+   "limits": {},
+   "steps": [
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q1",
+     "url": "https://user:pw@a.test:443/x?access_token=s3&q=1#frag",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "{\"password\":\"pw\",\"items\":[{\"Cookie\":\"c\"}],\"v\":\"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl\"}",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q2",
+     "url": "https://a.test:99999/x",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "[1]",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "responded",
+     "page": "A",
+     "request": "q3",
+     "url": "https://a.test/\u00e9?\u00fc=\u00f6",
+     "declared": "application/json",
+     "length": null,
+     "navigation": false,
+     "body": "{\"\u00e9\":\"\u00fc\"}",
+     "held": false,
+     "reads": true
+    },
+    {
+     "op": "settle"
+    },
+    {
+     "op": "observe",
+     "page": "A",
+     "loading": 0,
+     "kept_bytes": 90,
+     "captured": [
+      {
+       "sequence": 1,
+       "url": "https://a.test:443/x?access_token=[redacted]&q=1",
+       "size": 110,
+       "content": "{\"password\":\"[redacted]\",\"items\":[{\"Cookie\":\"[redacted]\"}],\"v\":\"[redacted]\"}"
+      },
+      {
+       "sequence": 2,
+       "url": "",
+       "size": 3,
+       "content": "[1]"
+      },
+      {
+       "sequence": 3,
+       "url": "https://a.test/\u00e9?%C3%BC=%C3%B6",
+       "size": 11,
+       "content": "{\"\u00e9\":\"\u00fc\"}"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+Usage:
+  betake data COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake data [SOURCE] [--find PATTERN] [--path PATH] [--full] [--tab TAB_ID]
+      List the JSON the page received and the data it embeds, with each source's size and top-level keys; sends no request. --find PATTERN, as in fetch, lists matching keys and values in context; SOURCE prints one source, or its value at --path.
+      The page's meta tags are one source, m1, keyed by name, such as data m1 --path citation_pdf_url; a name the page repeats holds a list.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

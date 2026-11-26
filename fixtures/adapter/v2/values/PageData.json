@@ -1,0 +1,64 @@
+{
+  "type": "PageData",
+  "cases": [
+    {
+      "value": {
+        "responses": [],
+        "embedded": [],
+        "loading": 0,
+        "meta": []
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "responses": [
+          {
+            "sequence": 0,
+            "url": "text",
+            "size": 0,
+            "content": 0
+          },
+          {
+            "sequence": 7,
+            "url": "é ✓",
+            "size": 7,
+            "content": 1
+          }
+        ],
+        "embedded": [
+          {
+            "kind": "json-ld",
+            "name": "text",
+            "text": "text"
+          },
+          {
+            "kind": "json",
+            "name": "é ✓",
+            "text": "é ✓"
+          },
+          {
+            "kind": "state",
+            "name": "text",
+            "text": "text"
+          }
+        ],
+        "loading": 7,
+        "meta": [
+          {
+            "name": "text",
+            "content": "text"
+          },
+          {
+            "name": "é ✓",
+            "content": "é ✓"
+          }
+        ]
+      },
+      "attachments_hex": [
+        "",
+        "89504e470d0a"
+      ]
+    }
+  ]
+}

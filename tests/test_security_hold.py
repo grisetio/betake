@@ -8,14 +8,14 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
-from betake.protocol.errors import SECURITY_UPDATE_PENDING
+from betake.protocol.warning_codes import SECURITY_UPDATE_PENDING
 from betake.security_hold import (
     RELEASES_STALE_AFTER,
     TOLERANCE,
     AdvisoryVerdict,
-    PauseReason,
     SecurityHold,
     UnknownSource,
+    WarningReason,
     WatchedRelease,
     WatchState,
     WatchStateError,
@@ -89,7 +89,7 @@ class ToleranceTests(unittest.TestCase):
             RELEASED_AT + timedelta(hours=5),
         )
 
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
         self.assertEqual(timedelta(0), standing.behind)
         self.assertEqual(TOLERANCE, standing.tolerance_left)
         self.assertEqual(frozenset(), standing.unknown)
@@ -99,13 +99,13 @@ class ToleranceTests(unittest.TestCase):
 
         standing = evaluate(ReleaseLine.RAPID, RUNNING, BEHIND, now)
 
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
         self.assertEqual(FirefoxVersion.parse("159.0"), standing.newest)
         self.assertEqual(RELEASED_AT, standing.behind_since)
         self.assertEqual(TOLERANCE - timedelta(minutes=1), standing.behind)
         self.assertEqual(timedelta(minutes=1), standing.tolerance_left)
 
-    def test_a_late_build_pauses_at_exactly_seven_days(self) -> None:
+    def test_a_late_build_warns_at_exactly_seven_days(self) -> None:
         standing = evaluate(
             ReleaseLine.RAPID,
             RUNNING,
@@ -115,7 +115,7 @@ class ToleranceTests(unittest.TestCase):
         )
 
         self.assertEqual(timedelta(days=7), TOLERANCE)
-        self.assertIs(PauseReason.TOLERANCE_SPENT, standing.pause)
+        self.assertIs(WarningReason.TOLERANCE_SPENT, standing.warning_reason)
         self.assertEqual(timedelta(0), standing.tolerance_left)
 
     def test_the_tolerance_runs_from_the_first_release_the_build_missed(self) -> None:
@@ -133,9 +133,9 @@ class ToleranceTests(unittest.TestCase):
         )
 
         self.assertEqual(datetime(2026, 10, 21, tzinfo=UTC), standing.behind_since)
-        self.assertIs(PauseReason.TOLERANCE_SPENT, standing.pause)
+        self.assertIs(WarningReason.TOLERANCE_SPENT, standing.warning_reason)
 
-    def test_an_exploited_flaw_pauses_at_once(self) -> None:
+    def test_an_exploited_flaw_warns_at_once(self) -> None:
         exploited = state(
             watched("158.0.1", date(2026, 10, 20)),
             watched(
@@ -147,11 +147,11 @@ class ToleranceTests(unittest.TestCase):
 
         standing = evaluate(ReleaseLine.RAPID, RUNNING, exploited, RELEASED_AT)
 
-        self.assertIs(PauseReason.EXPLOITED_IN_THE_WILD, standing.pause)
+        self.assertIs(WarningReason.EXPLOITED_IN_THE_WILD, standing.warning_reason)
         self.assertEqual(("CVE-2024-9680",), standing.exploited)
         self.assertEqual(TOLERANCE, standing.tolerance_left)
 
-    def test_an_exploited_flaw_the_build_already_carries_does_not_pause(self) -> None:
+    def test_an_exploited_flaw_the_build_already_carries_does_not_warn(self) -> None:
         fixed = state(
             watched(
                 "158.0.1",
@@ -163,7 +163,7 @@ class ToleranceTests(unittest.TestCase):
 
         standing = evaluate(ReleaseLine.RAPID, RUNNING, fixed, RELEASED_AT)
 
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
 
     def test_an_esr_build_ignores_older_esr_majors(self) -> None:
         esr = state(
@@ -177,9 +177,9 @@ class ToleranceTests(unittest.TestCase):
         on_branch = evaluate(ReleaseLine.ESR, FirefoxVersion.parse("153.5.1"), esr, now)
         current = evaluate(ReleaseLine.ESR, FirefoxVersion.parse("153.6"), esr, now)
 
-        self.assertIs(PauseReason.TOLERANCE_SPENT, on_branch.pause)
+        self.assertIs(WarningReason.TOLERANCE_SPENT, on_branch.warning_reason)
         self.assertEqual(FirefoxVersion.parse("153.6"), on_branch.newest)
-        self.assertFalse(current.paused)
+        self.assertFalse(current.warning_active)
 
     def test_the_overlap_with_a_later_esr_major_changes_nothing(self) -> None:
         overlap = state(
@@ -197,7 +197,7 @@ class ToleranceTests(unittest.TestCase):
             datetime(2027, 7, 1, tzinfo=UTC),
         )
 
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
         self.assertEqual(FirefoxVersion.parse("153.12"), standing.newest)
         self.assertIsNone(standing.behind_since)
         self.assertEqual(TOLERANCE, standing.tolerance_left)
@@ -219,14 +219,14 @@ class ToleranceTests(unittest.TestCase):
             ended + TOLERANCE,
         )
 
-        self.assertFalse(inside.paused)
+        self.assertFalse(inside.warning_active)
         self.assertEqual(ended, inside.behind_since)
         self.assertEqual(FirefoxVersion.parse("175.3"), inside.newest)
         self.assertEqual(timedelta(seconds=1), inside.tolerance_left)
-        self.assertIs(PauseReason.TOLERANCE_SPENT, spent.pause)
-        self.assertIn("Firefox 175.3", spent.error().detail)
+        self.assertIs(WarningReason.TOLERANCE_SPENT, spent.warning_reason)
+        self.assertIn("Firefox 175.3", str(spent.warning()["detail"]))
 
-    def test_an_exploited_flaw_after_esr_end_of_life_pauses_at_once(self) -> None:
+    def test_an_exploited_flaw_after_esr_end_of_life_warns_at_once(self) -> None:
         standing = evaluate(
             ReleaseLine.ESR,
             LAST_ESR,
@@ -234,20 +234,23 @@ class ToleranceTests(unittest.TestCase):
             END_OF_LIFE_AT,
         )
 
-        self.assertIs(PauseReason.EXPLOITED_IN_THE_WILD, standing.pause)
+        self.assertIs(WarningReason.EXPLOITED_IN_THE_WILD, standing.warning_reason)
         self.assertEqual(("CVE-2027-0001",), standing.exploited)
         self.assertEqual(timedelta(0), standing.behind)
 
-    def test_the_pause_error_says_why_and_when_to_retry(self) -> None:
+    def test_the_warning_names_the_versions_reason_and_status_command(self) -> None:
         standing = evaluate(ReleaseLine.RAPID, RUNNING, BEHIND, RELEASED_AT + TOLERANCE)
 
-        error = standing.error()
-
-        self.assertEqual(SECURITY_UPDATE_PENDING, error.code)
         self.assertEqual(
-            "the browser is waiting for a security update to Firefox 159.0 because "
-            "the running build has been behind for 7 days; retry in about 60 minutes",
-            error.detail,
+            {
+                "code": SECURITY_UPDATE_PENDING,
+                "detail": (
+                    "a security update to Firefox 159.0 is pending "
+                    "(running 158.0.1) because the running build has been behind "
+                    "for 7 days; betake security status shows it"
+                ),
+            },
+            standing.warning(),
         )
 
     def test_status_reports_versions_hours_and_tolerance(self) -> None:
@@ -264,8 +267,8 @@ class ToleranceTests(unittest.TestCase):
                 "behind_since": "2026-10-27T00:00:00+00:00",
                 "hours_behind": 30.0,
                 "tolerance_hours_left": 138.0,
-                "paused": False,
-                "pause_reason": None,
+                "warning": False,
+                "warning_reason": None,
                 "exploited": [],
                 "unknown": ["releases"],
                 "checked_at": "2026-10-27T00:00:00+00:00",
@@ -275,10 +278,10 @@ class ToleranceTests(unittest.TestCase):
 
 
 class UnknownStateTests(unittest.TestCase):
-    def test_no_watch_state_is_unknown_and_does_not_pause(self) -> None:
+    def test_no_watch_state_is_unknown_and_does_not_warn(self) -> None:
         standing = evaluate(ReleaseLine.RAPID, RUNNING, None, RELEASED_AT)
 
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
         self.assertEqual(frozenset({UnknownSource.WATCH_STATE}), standing.unknown)
         self.assertIsNone(standing.newest)
         self.assertIsNone(standing.behind)
@@ -287,7 +290,7 @@ class UnknownStateTests(unittest.TestCase):
     def test_a_watch_state_for_the_other_line_is_unknown(self) -> None:
         standing = evaluate(ReleaseLine.ESR, RUNNING, BEHIND, RELEASED_AT + TOLERANCE)
 
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
         self.assertIn(UnknownSource.WATCH_STATE, standing.unknown)
 
     def test_failed_product_details_are_unknown_but_the_limit_still_runs(
@@ -302,7 +305,7 @@ class UnknownStateTests(unittest.TestCase):
         standing = evaluate(ReleaseLine.RAPID, RUNNING, failed, RELEASED_AT + TOLERANCE)
 
         self.assertIn(UnknownSource.RELEASES, standing.unknown)
-        self.assertIs(PauseReason.TOLERANCE_SPENT, standing.pause)
+        self.assertIs(WarningReason.TOLERANCE_SPENT, standing.warning_reason)
 
     def test_a_watcher_that_stopped_reporting_leaves_releases_unknown(self) -> None:
         now = RELEASED_AT + RELEASES_STALE_AFTER + timedelta(seconds=1)
@@ -312,7 +315,7 @@ class UnknownStateTests(unittest.TestCase):
         )
 
         self.assertEqual(frozenset({UnknownSource.RELEASES}), standing.unknown)
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
 
     def test_an_unknown_advisory_is_reported_and_waits_for_the_limit(self) -> None:
         unread = state(
@@ -324,8 +327,8 @@ class UnknownStateTests(unittest.TestCase):
         spent = evaluate(ReleaseLine.RAPID, RUNNING, unread, RELEASED_AT + TOLERANCE)
 
         self.assertEqual(frozenset({UnknownSource.ADVISORIES}), inside.unknown)
-        self.assertFalse(inside.paused)
-        self.assertIs(PauseReason.TOLERANCE_SPENT, spent.pause)
+        self.assertFalse(inside.warning_active)
+        self.assertIs(WarningReason.TOLERANCE_SPENT, spent.warning_reason)
 
     def test_a_failed_advisory_check_is_unknown_only_while_behind(self) -> None:
         failed = state(
@@ -401,7 +404,7 @@ class SecurityHoldTests(unittest.TestCase):
     def test_a_missing_state_file_is_unknown(self) -> None:
         standing = self.hold().standing(RELEASED_AT + TOLERANCE)
 
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
         self.assertEqual(frozenset({UnknownSource.WATCH_STATE}), standing.unknown)
 
     def test_a_corrupt_state_file_without_a_known_release_is_unknown(self) -> None:
@@ -409,21 +412,21 @@ class SecurityHoldTests(unittest.TestCase):
 
         standing = self.hold().standing(RELEASED_AT + TOLERANCE)
 
-        self.assertFalse(standing.paused)
+        self.assertFalse(standing.warning_active)
         self.assertIn(UnknownSource.WATCH_STATE, standing.unknown)
 
-    def test_a_corrupt_state_file_keeps_a_known_overdue_release_paused(self) -> None:
+    def test_a_corrupt_state_file_keeps_a_known_overdue_release_warning(self) -> None:
         hold = self.hold()
         write_watch_state(self.path, BEHIND)
-        self.assertFalse(hold.standing(RELEASED_AT).paused)
+        self.assertFalse(hold.standing(RELEASED_AT).warning_active)
 
         self.path.write_bytes(b"{truncated")
         standing = hold.standing(RELEASED_AT + TOLERANCE)
 
-        self.assertIs(PauseReason.TOLERANCE_SPENT, standing.pause)
+        self.assertIs(WarningReason.TOLERANCE_SPENT, standing.warning_reason)
         self.assertIn(UnknownSource.WATCH_STATE, standing.unknown)
 
-    def test_a_removed_state_file_keeps_a_known_exploited_release_paused(self) -> None:
+    def test_a_removed_state_file_keeps_a_known_exploited_release_warning(self) -> None:
         hold = self.hold()
         write_watch_state(
             self.path,
@@ -433,18 +436,19 @@ class SecurityHoldTests(unittest.TestCase):
                 )
             ),
         )
-        self.assertTrue(hold.standing(RELEASED_AT).paused)
+        self.assertTrue(hold.standing(RELEASED_AT).warning_active)
 
         self.path.unlink()
 
         self.assertIs(
-            PauseReason.EXPLOITED_IN_THE_WILD, hold.standing(RELEASED_AT).pause
+            WarningReason.EXPLOITED_IN_THE_WILD,
+            hold.standing(RELEASED_AT).warning_reason,
         )
 
     def test_a_new_state_is_read_as_soon_as_it_is_written(self) -> None:
         hold = self.hold()
         write_watch_state(self.path, state(watched("158.0.1")))
-        self.assertFalse(hold.standing(RELEASED_AT).paused)
+        self.assertFalse(hold.standing(RELEASED_AT).warning_active)
 
         write_watch_state(
             self.path,
@@ -455,17 +459,17 @@ class SecurityHoldTests(unittest.TestCase):
             ),
         )
 
-        self.assertTrue(hold.standing(RELEASED_AT).paused)
+        self.assertTrue(hold.standing(RELEASED_AT).warning_active)
 
-    def test_promoting_the_new_build_resumes(self) -> None:
+    def test_promoting_the_new_build_clears_the_warning(self) -> None:
         write_watch_state(self.path, BEHIND)
         now = RELEASED_AT + TOLERANCE + timedelta(days=1)
 
         late = self.hold("158.0.1").standing(now)
         promoted = self.hold("159.0").standing(now)
 
-        self.assertTrue(late.paused)
-        self.assertFalse(promoted.paused)
+        self.assertTrue(late.warning_active)
+        self.assertFalse(promoted.warning_active)
         self.assertEqual(timedelta(0), promoted.behind)
 
 

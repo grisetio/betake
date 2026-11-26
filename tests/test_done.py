@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
@@ -15,7 +16,10 @@ from tests.done import (
     DONE_COMMAND,
     LIVE_COMMAND,
     LIVE_GATE_PATHS,
+    PACKAGE_COMMAND,
+    PACKAGE_PATHS,
     REPOSITORY_ROOT,
+    STEP_LANES,
     STEPS,
     Worktree,
     check,
@@ -34,9 +38,11 @@ class FakeRunner:
         self.failing = failing
         self.output = output
         self.ran: list[tuple[str, ...]] = []
+        self._lock = threading.Lock()
 
     def __call__(self, command: Sequence[str]) -> tuple[int, str]:
-        self.ran.append(tuple(command))
+        with self._lock:
+            self.ran.append(tuple(command))
         if shlex.join(command) == self.failing:
             return 1, self.output
         return 0, "noise that a passing step prints\n"
@@ -117,7 +123,7 @@ class LiveGateTests(unittest.TestCase):
             live_gate_paths(changed),
         )
 
-    def test_every_live_gate_pattern_matches_a_tracked_path(self) -> None:
+    def test_every_live_gate_and_package_pattern_matches_a_tracked_path(self) -> None:
         tracked = subprocess.run(
             ["git", "ls-files"],
             cwd=REPOSITORY_ROOT,
@@ -125,7 +131,7 @@ class LiveGateTests(unittest.TestCase):
             capture_output=True,
             text=True,
         ).stdout.splitlines()
-        for pattern in LIVE_GATE_PATHS:
+        for pattern in (*LIVE_GATE_PATHS, *PACKAGE_PATHS):
             with self.subTest(pattern=pattern):
                 self.assertTrue(
                     any(fnmatch.fnmatchcase(path, pattern) for path in tracked)
@@ -161,7 +167,7 @@ class CheckTests(unittest.TestCase):
 
     def test_a_failing_step_shows_its_output_and_stops(self) -> None:
         runner = FakeRunner("typecheck", "src/betake/cli.py:3:1 - error: bad\n")
-        status, lines = check(clean, runner)
+        status, lines = check(clean, runner, max_workers=1)
         self.assertEqual(1, status)
         self.assertEqual(
             [
@@ -174,6 +180,35 @@ class CheckTests(unittest.TestCase):
             [("ci/tier1", "lint"), ("uv", "lock", "--check"), ("typecheck",)],
             runner.ran,
         )
+
+    def test_concurrent_lanes_serialize_rust_and_report_first_step_in_order(
+        self,
+    ) -> None:
+        self.assertEqual(
+            [step.name for step in STEPS],
+            [name for lane in STEP_LANES for name in lane],
+        )
+        ran_rust_test = threading.Event()
+        both_started = threading.Barrier(2, timeout=5)
+        runner = FakeRunner("ci/tier1 rust-lint", "clippy error\n")
+
+        def tracked(command: Sequence[str]) -> tuple[int, str]:
+            cmd = tuple(command)
+            if cmd == ("ci/tier1", "rust-test"):
+                ran_rust_test.set()
+            if cmd == ("ci/tier1", "rust-lint"):
+                both_started.wait()
+                return runner(command)
+            if cmd == ("ci/tier1", "unit"):
+                both_started.wait()
+                return 1, "unit error\n"
+            return runner(command)
+
+        status, lines = check(clean, tracked, max_workers=len(STEP_LANES))
+        self.assertEqual(1, status)
+        self.assertFalse(ran_rust_test.is_set())
+        self.assertEqual("clippy error", lines[0])
+        self.assertIn("rust-lint failed", lines[-1])
 
     def test_a_stale_lock_names_the_command_that_updates_it(self) -> None:
         status, lines = check(clean, FakeRunner("uv lock --check", "stale\n"))
@@ -197,6 +232,58 @@ class CheckTests(unittest.TestCase):
         self.assertIn(f"run {LIVE_COMMAND} on each engine", lines[1])
         self.assertEqual("ci/done cannot tell whether the live gate ran.", lines[2])
 
+    def test_passing_with_a_change_to_what_ships_names_the_package_step(
+        self,
+    ) -> None:
+        changed = frozenset(
+            {
+                "crates/betake-protocol/src/lib.rs",
+                "Cargo.lock",
+                "nix/package.nix",
+                "flake.nix",
+                "devenv.lock",
+                "src/betake/cli.py",
+                "tests/test_done.py",
+            }
+        )
+        status, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "package: Cargo.lock, crates/betake-protocol/src/lib.rs, devenv.lock "
+            "and 2 more change the packaged binaries; "
+            "run devenv shell -- ci/tier1 package, which needs the network.",
+            lines[1],
+        )
+        self.assertEqual(3, len(lines))
+
+    def test_a_change_to_embedded_data_names_the_package_step(self) -> None:
+        changed = frozenset({"fixtures/firefox/scripts/SCROLL_SCRIPT.js"})
+        _, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertEqual(
+            "package: fixtures/firefox/scripts/SCROLL_SCRIPT.js change the packaged binaries; "
+            "run devenv shell -- ci/tier1 package, which needs the network.",
+            lines[1],
+        )
+
+    def test_a_change_to_the_go_dependencies_names_the_package_step(self) -> None:
+        changed = frozenset({"tailnet/go.sum"})
+        _, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertEqual(
+            "package: tailnet/go.sum change the packaged binaries; "
+            "run devenv shell -- ci/tier1 package, which needs the network.",
+            lines[1],
+        )
+
+    def test_the_experiment_instructions_do_not_name_the_package_step(self) -> None:
+        changed = frozenset({"src/betake/firefox_experiment/AGENTS.md"})
+        _, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertFalse(any(line.startswith("package:") for line in lines))
+
+    def test_the_helper_instructions_do_not_name_the_package_step(self) -> None:
+        changed = frozenset({"tailnet/AGENTS.md"})
+        _, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertFalse(any(line.startswith("package:") for line in lines))
+
     def test_passing_without_a_base_says_the_live_gate_is_unknown(self) -> None:
         worktree = clean()
         unknown = Worktree(worktree.tracked, changed=None)
@@ -209,13 +296,15 @@ class StepTests(unittest.TestCase):
         output = (
             "FAIL: test_one (test_alpha.AlphaTests.test_one)\n"
             "ERROR: test_two (test_alpha.AlphaTests.test_two)\n"
+            "FAIL: test_three (tests.test_unit_runner.T.test_three)\n"
             "ERROR: setUpClass (test_gamma.GammaTests)\n"
             "ERROR: test_beta (unittest.loader._FailedTest.test_beta)\n"
         )
         _, lines = check(clean, FakeRunner("ci/tier1 unit", output))
         self.assertEqual(
             "unit failed; rerun them with devenv shell -- uv run python -m unittest "
-            f"tests.test_alpha tests.test_gamma tests.test_beta, then {DONE_COMMAND}",
+            "tests.test_alpha tests.test_unit_runner tests.test_gamma "
+            f"tests.test_beta, then {DONE_COMMAND}",
             lines[-1],
         )
 
@@ -236,7 +325,7 @@ class StepTests(unittest.TestCase):
             for line in found.group(1).splitlines()
             if line.strip() and not line.strip().endswith("--version")
         }
-        self.assertEqual(checks, {step.command for step in STEPS})
+        self.assertEqual(checks, {step.command for step in STEPS} | {PACKAGE_COMMAND})
 
 
 def run_git(root: Path, *arguments: str) -> str:

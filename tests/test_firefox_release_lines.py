@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import csv
 import importlib
 import io
@@ -12,9 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from betake.firefox_releases import ReleaseLine
-from betake.security_advisories import Advisory
-from tests.firefox_build_support import ENGINE_DIR
+from tests.firefox_build_support import ENGINE_DIR, REPOSITORY
 from tests.test_firefox_patchset import SyntheticSource
 
 
@@ -25,6 +24,8 @@ def load_release_lines() -> ModuleType:
 
 
 release_lines = load_release_lines()
+ReleaseLine: Any = release_lines.ReleaseLine
+FIXTURES = REPOSITORY / "fixtures"
 
 RELEASES = {
     "firefox-140.5.0esr": ("140.5.0", "2026-06-02", "esr"),
@@ -51,8 +52,8 @@ def product_details() -> dict[str, object]:
     }
 
 
-def advisory(name: str, *fixed_in: str, exploited: tuple[str, ...] = ()) -> Advisory:
-    return Advisory(name, None, fixed_in, exploited)
+def advisory(name: str, *fixed_in: str, exploited: tuple[str, ...] = ()) -> Any:
+    return release_lines.Advisory(name, fixed_in, exploited)
 
 
 ADVISORIES = [
@@ -71,14 +72,14 @@ def versions(releases: object) -> list[str]:
 
 class TrackedLineTests(unittest.TestCase):
     def test_esr_follows_only_the_newest_branch_from_its_first_release(self) -> None:
-        esr = release_lines.all_releases(product_details(), ReleaseLine.ESR)
+        esr = release_lines.line_releases(product_details(), ReleaseLine.ESR)
 
         tracked = release_lines.tracked_releases(esr, ReleaseLine.ESR)
 
         self.assertEqual(versions(tracked), ["140.5", "140.6", "153.0", "153.1"])
 
     def test_rapid_keeps_majors_and_dots_and_drops_betas(self) -> None:
-        rapid = release_lines.all_releases(product_details(), ReleaseLine.RAPID)
+        rapid = release_lines.line_releases(product_details(), ReleaseLine.RAPID)
 
         tracked = release_lines.tracked_releases(rapid, ReleaseLine.RAPID)
 
@@ -161,7 +162,7 @@ class AdoptionTests(unittest.TestCase):
                 }
             }
         }
-        rapid = release_lines.all_releases(product_details(), ReleaseLine.RAPID)
+        rapid = release_lines.line_releases(product_details(), ReleaseLine.RAPID)
 
         shares = release_lines.release_week_shares(
             release_lines.adoption_series(report), rapid, WHOLE
@@ -222,6 +223,56 @@ class PageviewTests(unittest.TestCase):
     def test_a_table_without_the_family_is_refused(self) -> None:
         with self.assertRaises(release_lines.ReportDataError):
             release_lines.family_shares([["Chrome 153.0", "1"]], "Firefox")
+
+
+EXPLOITED_ADVISORY = """\
+announced: October 20, 2026
+fixed_in:
+- Firefox 158.0.1
+title: Security Vulnerability fixed in Firefox 158.0.1
+advisories:
+  CVE-2026-0001:
+    title: Use-after-free in the example component
+    description: |
+      We are aware of this flaw being exploited in the wild.
+"""
+
+
+class RecordedDataTests(unittest.TestCase):
+    def test_cadence_reads_recorded_releases_and_advisory_files(self) -> None:
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "mfsa2026-200.yml").write_text(
+                EXPLOITED_ADVISORY, encoding="utf-8"
+            )
+            with contextlib.redirect_stdout(output):
+                status = release_lines.main(
+                    [
+                        "cadence",
+                        "--product-details",
+                        str(FIXTURES / "mozilla-product-details" / "firefox.json"),
+                        "--advisories",
+                        str(FIXTURES / "mozilla-security-advisories"),
+                        "--advisories",
+                        directory,
+                        "--build-minutes",
+                        "90",
+                        "--since",
+                        "2026-07-21",
+                        "--until",
+                        "2026-10-31",
+                    ]
+                )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            [
+                "line\treleases\tmajors\tsecurity\tsecurity-alone\texploited\tbuild-hours",
+                "rapid\t5\t4\t2\t1\t1\t7.5",
+                "esr\t3\t1\t1\t0\t0\t4.5",
+            ],
+            output.getvalue().splitlines(),
+        )
 
 
 class PortTests(unittest.TestCase):

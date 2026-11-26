@@ -31,6 +31,9 @@ class RequestsInFlight:
         if started is not None:
             started.pop(request, None)
 
+    def requests(self, owner: object) -> frozenset[object]:
+        return frozenset(self._started.get(owner, ()))
+
     def holding(self, owner: object) -> int:
         return self.started_within(owner, self._hold_s)
 

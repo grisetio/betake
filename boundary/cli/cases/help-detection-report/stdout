@@ -1,0 +1,7 @@
+Usage:
+  betake detection report COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake detection report [--since DURATION] [--by-launch] [--full] [--timeout DURATION] [--queue-timeout DURATION] [--json]
+      Report page load challenge and block rates per site.

@@ -13,7 +13,7 @@ from betake.firefox_driver import FirefoxDriver
 from tests.broker_test_support import RunningBroker
 from tests.handoff_live_support import EVENT_TIMEOUT, HandoffLiveHarness
 from tests.handoff_viewer_support import ScriptedViewer, wait_until
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 
 PAGE_PREFIX: Final = "touch:"
 TOUCH: Final = (
@@ -188,6 +188,7 @@ def near(rect: object, expected: tuple[float, float, float, float]) -> bool:
     )
 
 
+@parallel_live
 class TouchHarness(HandoffLiveHarness):
     @contextmanager
     def touch_handoff(self) -> Iterator[TouchHandoff]:
@@ -214,6 +215,7 @@ class TouchHarness(HandoffLiveHarness):
                 self.take_back_from(session, viewer)
 
 
+@parallel_live
 @engine_neutral
 class HandoffTouchTests(TouchHarness, unittest.TestCase):
     def test_each_gesture_reaches_the_page_as_trusted_mouse_and_scroll_input(
@@ -301,8 +303,11 @@ class HandoffTouchTests(TouchHarness, unittest.TestCase):
             self.assertEqual([], touch.viewport_changes())
 
 
+@parallel_live
 @engine_neutral
 class HandoffNativePanTests(TouchHarness, unittest.TestCase):
+    in_process = True
+
     def test_a_drag_runs_as_a_native_touchpad_pan_and_a_tap_glides_then_clicks(
         self,
     ) -> None:

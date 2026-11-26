@@ -23,7 +23,7 @@ from betake.firefox_releases import (
 from betake.security_advisories import ADVISORY_LISTING_URL, advisory_file_url
 from betake.security_hold import (
     AdvisoryVerdict,
-    PauseReason,
+    WarningReason,
     WatchState,
     evaluate,
     parse_watch_state,
@@ -158,7 +158,7 @@ class WatchTests(unittest.TestCase):
         state = watch(None, ReleaseLine.ESR, fake, now)
         standing = evaluate(ReleaseLine.ESR, FirefoxVersion.parse("115.44"), state, now)
 
-        self.assertIs(PauseReason.EXPLOITED_IN_THE_WILD, standing.pause)
+        self.assertIs(WarningReason.EXPLOITED_IN_THE_WILD, standing.warning_reason)
         self.assertEqual(("CVE-2026-0001",), standing.exploited)
         self.assertEqual(FirefoxVersion.parse("153.7"), standing.newest)
 

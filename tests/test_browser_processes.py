@@ -10,6 +10,7 @@ import time
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
+from unittest import mock
 
 from betake.browser_processes import (
     BrowserProcesses,
@@ -24,6 +25,7 @@ from tests.browser_process_fakes import (
     FAST,
     LEFTOVER_TREE,
     OWNER,
+    PATIENT,
     PINNED_EXECUTABLE,
     PROFILE,
     FakeProcessTable,
@@ -34,6 +36,7 @@ from tests.browser_process_fakes import (
     leftover_records,
     record,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
@@ -56,7 +59,7 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         table = browser_tree()
-        processes = fake_processes(table)
+        processes = fake_processes(table, policy=PATIENT)
         await processes.adopt()
 
         async def shutdown() -> None:
@@ -82,7 +85,7 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
                 cancelled.set()
                 raise
 
-        outcome = await asyncio.wait_for(processes.close(shutdown), 5)
+        outcome = await asyncio.wait_for(processes.close(shutdown), HANG_GUARD_SECONDS)
 
         self.assertTrue(outcome.exited)
         self.assertIsNone(outcome.shutdown_error)
@@ -99,7 +102,7 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
         async def shutdown() -> None:
             await asyncio.Event().wait()
 
-        outcome = await asyncio.wait_for(processes.close(shutdown), 5)
+        outcome = await asyncio.wait_for(processes.close(shutdown), HANG_GUARD_SECONDS)
 
         self.assertTrue(outcome.exited)
         self.assertIn((300, signal.SIGKILL), table.sent)
@@ -114,7 +117,7 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
         async def shutdown() -> None:
             await asyncio.Event().wait()
 
-        outcome = await asyncio.wait_for(processes.close(shutdown), 5)
+        outcome = await asyncio.wait_for(processes.close(shutdown), HANG_GUARD_SECONDS)
 
         self.assertFalse(outcome.exited)
         self.assertTrue(processes.tracking)
@@ -179,7 +182,7 @@ class BrowserIdentificationTests(unittest.IsolatedAsyncioTestCase):
         async def shutdown() -> None:
             await asyncio.Event().wait()
 
-        outcome = await asyncio.wait_for(processes.close(shutdown), 5)
+        outcome = await asyncio.wait_for(processes.close(shutdown), HANG_GUARD_SECONDS)
 
         self.assertTrue(outcome.exited)
         signalled = {pid for pid, _ in table.sent}
@@ -241,7 +244,7 @@ class BrowserIdentificationTests(unittest.IsolatedAsyncioTestCase):
         table.exit_all(200, 300)
         table.records[301] = record(301, 1, "plugin-container -contentproc")
 
-        outcome = await asyncio.wait_for(processes.close(None), 5)
+        outcome = await asyncio.wait_for(processes.close(None), HANG_GUARD_SECONDS)
 
         self.assertTrue(outcome.exited)
         self.assertIn((301, signal.SIGTERM), table.sent)
@@ -268,7 +271,8 @@ class LeftoverBrowserTests(unittest.IsolatedAsyncioTestCase):
     ) -> tuple[bool, BrowserProcesses]:
         processes = fake_processes(table, profile)
         cleared = await asyncio.wait_for(
-            processes.reap_leftovers(executable, profile_lock_held=lock_held), 5
+            processes.reap_leftovers(executable, profile_lock_held=lock_held),
+            HANG_GUARD_SECONDS,
         )
         return cleared, processes
 
@@ -513,6 +517,10 @@ class ProcessTableParsingTests(unittest.TestCase):
         self.assertEqual([False, False, False], [record.defunct for record in records])
 
 
+PORTABLE_LOCALE = {"LANG": "C", "LC_ALL": "C"}
+FRENCH_LOCALE = {"LANG": "fr_FR.UTF-8", "LC_ALL": "fr_FR.UTF-8"}
+
+
 class RealProcessTests(unittest.IsolatedAsyncioTestCase):
     def spawn(self, profile: Path, program: str) -> subprocess.Popen[bytes]:
         process = subprocess.Popen(
@@ -535,10 +543,10 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
             bystander = self.spawn(other, sleeper)
             processes = BrowserProcesses(profile, policy=FAST)
 
-            outcome = await asyncio.wait_for(processes.close(None), 10)
+            outcome = await asyncio.wait_for(processes.close(None), HANG_GUARD_SECONDS)
 
             self.assertTrue(outcome.exited)
-            self.assertEqual(-signal.SIGTERM, browser.wait(timeout=5))
+            self.assertEqual(-signal.SIGTERM, browser.wait(timeout=HANG_GUARD_SECONDS))
             self.assertIsNone(bystander.poll())
 
     async def test_kills_a_real_child_that_ignores_terminate(self) -> None:
@@ -551,10 +559,10 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
             browser = self.spawn(profile, stubborn)
             processes = BrowserProcesses(profile, policy=FAST)
 
-            outcome = await asyncio.wait_for(processes.close(None), 10)
+            outcome = await asyncio.wait_for(processes.close(None), HANG_GUARD_SECONDS)
 
             self.assertTrue(outcome.exited)
-            self.assertEqual(-signal.SIGKILL, browser.wait(timeout=5))
+            self.assertEqual(-signal.SIGKILL, browser.wait(timeout=HANG_GUARD_SECONDS))
 
     async def test_process_table_lists_this_process_with_a_stable_identity(
         self,
@@ -567,6 +575,45 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first.started, second.started)
         self.assertEqual(os.getppid(), first.parent_pid)
         self.assertFalse(first.defunct)
+
+    async def test_process_table_reads_the_same_start_under_a_french_locale(
+        self,
+    ) -> None:
+        table = PsProcessTable()
+
+        with mock.patch.dict(os.environ, PORTABLE_LOCALE):
+            portable = {item.pid: item for item in table.snapshot()}[os.getpid()]
+        with mock.patch.dict(os.environ, FRENCH_LOCALE):
+            french = {item.pid: item for item in table.snapshot()}[os.getpid()]
+
+        self.assertEqual(portable.started, french.started)
+
+    @unittest.skipUnless(sys.platform == "darwin", "pins how the macOS ps prints")
+    async def test_a_profile_outside_ascii_is_recognised_only_under_a_utf8_locale(
+        self,
+    ) -> None:
+        sleeper = "import time; print('ready', flush=True); time.sleep(60)"
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "profil\u00e9"
+            browser = self.spawn(profile, sleeper)
+
+            with mock.patch.dict(os.environ, PORTABLE_LOCALE):
+                unseen = await asyncio.wait_for(
+                    BrowserProcesses(profile, policy=FAST).close(None),
+                    HANG_GUARD_SECONDS,
+                )
+
+            self.assertTrue(unseen.exited)
+            self.assertIsNone(browser.poll())
+
+            with mock.patch.dict(os.environ, FRENCH_LOCALE):
+                seen = await asyncio.wait_for(
+                    BrowserProcesses(profile, policy=FAST).close(None),
+                    HANG_GUARD_SECONDS,
+                )
+
+            self.assertTrue(seen.exited)
+            self.assertEqual(-signal.SIGTERM, browser.wait(timeout=HANG_GUARD_SECONDS))
 
 
 ORPHAN_LAUNCHER = (
@@ -627,12 +674,12 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
             ],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=HANG_GUARD_SECONDS,
             check=True,
         )
         pid = int(launcher.stdout.strip())
         self.pids.append(pid)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while (
             next(
                 item.parent_pid
@@ -674,7 +721,8 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
         processes = BrowserProcesses(self.profile, policy=FAST)
 
         cleared = await asyncio.wait_for(
-            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True),
+            HANG_GUARD_SECONDS,
         )
 
         self.assertTrue(cleared)
@@ -699,7 +747,7 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
             ],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=HANG_GUARD_SECONDS,
             check=True,
         )
         leftover = int(started.stdout.strip())
@@ -707,7 +755,8 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
         processes = BrowserProcesses(self.profile, policy=FAST)
 
         cleared = await asyncio.wait_for(
-            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True),
+            HANG_GUARD_SECONDS,
         )
 
         self.assertTrue(cleared)
@@ -718,7 +767,8 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
         processes = BrowserProcesses(self.profile, policy=FAST, owner_pid=lambda: 2**22)
 
         cleared = await asyncio.wait_for(
-            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True),
+            HANG_GUARD_SECONDS,
         )
 
         self.assertFalse(cleared)

@@ -1,0 +1,4 @@
+browser_restarted: the browser restarted after a crash
+Try:
+  betake get url
+  betake snapshot

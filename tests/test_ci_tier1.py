@@ -244,6 +244,12 @@ esac
         problems = [line for line in stderr.splitlines() if line.startswith("package:")]
         self.assertEqual((0, []), (status, problems))
 
+    def test_a_skill_output_named_with_a_trailing_slash_passes(self) -> None:
+        out, tailnet, skill = self.linked_outputs()
+        status, stderr = self.run_package(out, tailnet, f"{skill}/")
+        problems = [line for line in stderr.splitlines() if line.startswith("package:")]
+        self.assertEqual((0, []), (status, problems))
+
     def test_the_boundary_step_runs_where_the_shebang_interpreter_is_missing(
         self,
     ) -> None:

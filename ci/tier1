@@ -94,6 +94,9 @@ print(outputs["out"], outputs["skill"])'
     echo "package: $skill is not a directory; pass the package's skill output after the betake-tailnet output, or no argument to build them" >&2
     exit 2
   fi
+  while [ "$skill" != / ] && [ "${skill%/}" != "$skill" ]; do
+    skill=${skill%/}
+  done
   binaries=$(
     cargo metadata --locked --no-deps --format-version 1 |
       python -c 'import json, sys

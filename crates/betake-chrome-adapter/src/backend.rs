@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use betake_cdp::protocol::browser;
 use betake_cdp::protocol::target::{
     self, BrowserContextId, CloseTarget, CreateBrowserContext, CreateTarget, DetachFromTarget,
     DisposeBrowserContext, SetAutoAttach, SetDiscoverTargets, TargetFilterEntry, TargetId,
-    TargetType,
+    TargetInfo, TargetType,
 };
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
 use betake_lab_adapter::{
@@ -46,8 +46,70 @@ struct AttachedNewPage {
 struct BrowserState {
     pages: HashMap<PageKey, Arc<ChromePage>>,
     targets: HashMap<TargetId, PageKey>,
-    context_pages: HashMap<BrowserContextId, usize>,
+    contexts: HashMap<BrowserContextId, HashSet<TargetId>>,
+    target_contexts: HashMap<TargetId, BrowserContextId>,
     pending_opens: HashMap<BrowserContextId, oneshot::Sender<AttachedNewPage>>,
+    closing: HashMap<TargetId, Vec<oneshot::Sender<()>>>,
+}
+
+struct Forgotten {
+    page: Option<(PageKey, Arc<ChromePage>)>,
+    dispose: Option<BrowserContextId>,
+    closers: Vec<oneshot::Sender<()>>,
+}
+
+impl BrowserState {
+    fn clear(&mut self) -> Vec<Arc<ChromePage>> {
+        self.pending_opens.clear();
+        self.closing.clear();
+        self.targets.clear();
+        self.contexts.clear();
+        self.target_contexts.clear();
+        self.pages.drain().map(|(_, page)| page).collect()
+    }
+
+    fn track(&mut self, info: &TargetInfo) {
+        if info.kind != TargetType::Page {
+            return;
+        }
+        if let Some(context_id) = &info.browser_context_id
+            && let Some(members) = self.contexts.get_mut(context_id)
+        {
+            members.insert(info.target_id.clone());
+            self.target_contexts
+                .insert(info.target_id.clone(), context_id.clone());
+        }
+    }
+
+    fn forget(&mut self, target_id: &TargetId) -> Forgotten {
+        let page = self
+            .targets
+            .remove(target_id)
+            .and_then(|key| self.pages.remove(&key).map(|page| (key, page)));
+        let closers = self.closing.remove(target_id).unwrap_or_default();
+        let dispose = self.target_contexts.remove(target_id).filter(|context_id| {
+            let emptied = self.contexts.get_mut(context_id).is_some_and(|members| {
+                members.remove(target_id);
+                members.is_empty()
+            });
+            emptied && !self.pending_opens.contains_key(context_id)
+        });
+        if let Some(context_id) = &dispose {
+            self.contexts.remove(context_id);
+        }
+        Forgotten {
+            page,
+            dispose,
+            closers,
+        }
+    }
+
+    fn abandon(&mut self, context_id: &BrowserContextId) {
+        self.pending_opens.remove(context_id);
+        for target_id in self.contexts.remove(context_id).unwrap_or_default() {
+            self.target_contexts.remove(&target_id);
+        }
+    }
 }
 
 struct Running {
@@ -78,13 +140,7 @@ impl Running {
         if let Some(handle) = lock(&self.task).take() {
             handle.abort();
         }
-        let pages: Vec<Arc<ChromePage>> = {
-            let mut state = lock(&self.state);
-            state.pending_opens.clear();
-            state.targets.clear();
-            state.context_pages.clear();
-            state.pages.drain().map(|(_, page)| page).collect()
-        };
+        let pages = lock(&self.state).clear();
         for page in pages {
             page.shutdown(Failure::Stopped);
         }
@@ -159,12 +215,8 @@ impl Drop for PendingOpenGuard {
         let Some(context_id) = self.context_id.take() else {
             return;
         };
-        let dispose = {
-            let mut state = lock(&self.state);
-            state.pending_opens.remove(&context_id);
-            !state.context_pages.contains_key(&context_id)
-        };
-        if dispose && let Ok(handle) = tokio::runtime::Handle::try_current() {
+        lock(&self.state).abandon(&context_id);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
             let browser = Arc::clone(&self.browser);
             handle.spawn(async move {
                 drop(
@@ -242,13 +294,7 @@ fn handle_browser_disconnect(
             false
         }
     };
-    let pages: Vec<Arc<ChromePage>> = {
-        let mut guard = lock(state);
-        guard.pending_opens.clear();
-        guard.targets.clear();
-        guard.context_pages.clear();
-        guard.pages.drain().map(|(_, page)| page).collect()
-    };
+    let pages = lock(state).clear();
     for page in pages {
         page.shutdown(Failure::Stopped);
     }
@@ -280,9 +326,13 @@ async fn handle_browser_event(
                 return;
             }
             let context_id = attached.target_info.browser_context_id.clone();
-            let pending = context_id
-                .as_ref()
-                .and_then(|ctx| lock(state).pending_opens.remove(ctx));
+            let pending = {
+                let mut guard = lock(state);
+                guard.track(&attached.target_info);
+                context_id
+                    .as_ref()
+                    .and_then(|ctx| guard.pending_opens.remove(ctx))
+            };
             if let Some(reply) = pending {
                 if let Ok(cdp) =
                     browser.attach_claimed(attached.target_info.target_id, attached.session_id)
@@ -305,7 +355,7 @@ async fn handle_browser_event(
                     .and_then(|id| guard.targets.get(id).copied());
                 let known_context = context_id
                     .as_ref()
-                    .is_some_and(|ctx| guard.context_pages.contains_key(ctx));
+                    .is_some_and(|ctx| guard.contexts.contains_key(ctx));
                 if opener_page.is_some() || known_context {
                     Some(opener_page)
                 } else {
@@ -338,7 +388,6 @@ async fn handle_browser_event(
             let Ok(popup_page) = ChromePage::spawn(
                 popup_key,
                 cdp,
-                context_id.clone(),
                 events.clone(),
                 initial_url.clone(),
                 initial_title.clone(),
@@ -352,9 +401,6 @@ async fn handle_browser_event(
                 guard
                     .targets
                     .insert(attached.target_info.target_id, popup_key);
-                if let Some(ctx) = context_id {
-                    *guard.context_pages.entry(ctx).or_insert(0) += 1;
-                }
             }
             events.send(BackendEvent::PageOpened {
                 page: popup_key,
@@ -377,31 +423,24 @@ async fn handle_browser_event(
                 page.update_title(changed.target_info.title);
             }
         }
+        target::Event::TargetCreated(created) => lock(state).track(&created.target_info),
         target::Event::TargetDestroyed(destroyed) => {
-            let removed = {
-                let mut guard = lock(state);
-                let Some(page_key) = guard.targets.remove(&destroyed.target_id) else {
-                    return;
-                };
-                let page = guard.pages.remove(&page_key);
-                let dispose = page
-                    .as_ref()
-                    .and_then(|page| page.context_id().cloned())
-                    .filter(|ctx| decrement_context(&mut guard, ctx));
-                Some((page_key, page, dispose))
-            };
-            if let Some((page_key, page, dispose)) = removed {
-                if let Some(page) = page {
-                    page.shutdown(Failure::Gone);
-                }
-                if let Some(browser_context_id) = dispose {
-                    drop(
-                        browser
-                            .call(DisposeBrowserContext { browser_context_id })
-                            .await,
-                    );
-                }
+            let forgotten = lock(state).forget(&destroyed.target_id);
+            if let Some((_, page)) = &forgotten.page {
+                page.shutdown(Failure::Gone);
+            }
+            if let Some(browser_context_id) = forgotten.dispose {
+                drop(
+                    browser
+                        .call(DisposeBrowserContext { browser_context_id })
+                        .await,
+                );
+            }
+            if let Some((page_key, _)) = forgotten.page {
                 events.send(BackendEvent::PageClosed { page: page_key });
+            }
+            for closer in forgotten.closers {
+                closer.send(()).ok();
             }
         }
         target::Event::TargetCrashed(crashed) => {
@@ -417,20 +456,7 @@ async fn handle_browser_event(
                 page.fail_pending(Failure::Gone);
             }
         }
-        target::Event::TargetCreated(_) | target::Event::DetachedFromTarget(_) => {}
-    }
-}
-
-fn decrement_context(state: &mut BrowserState, context_id: &BrowserContextId) -> bool {
-    let Some(count) = state.context_pages.get_mut(context_id) else {
-        return false;
-    };
-    if *count <= 1 {
-        state.context_pages.remove(context_id);
-        true
-    } else {
-        *count -= 1;
-        false
+        target::Event::DetachedFromTarget(_) => {}
     }
 }
 
@@ -541,9 +567,11 @@ impl Backend for ChromeBackend {
             .map_err(map_failure)?
             .browser_context_id;
         let (tx, rx) = oneshot::channel();
-        lock(&running.state)
-            .pending_opens
-            .insert(context_id.clone(), tx);
+        {
+            let mut state = lock(&running.state);
+            state.pending_opens.insert(context_id.clone(), tx);
+            state.contexts.insert(context_id.clone(), HashSet::new());
+        }
         let mut guard = PendingOpenGuard {
             state: Arc::clone(&running.state),
             browser: Arc::clone(&running.browser),
@@ -559,7 +587,6 @@ impl Backend for ChromeBackend {
         let page = ChromePage::spawn(
             page_key,
             attached.cdp,
-            Some(context_id.clone()),
             running.events.clone(),
             if attached.url.is_empty() {
                 "about:blank".to_owned()
@@ -571,9 +598,13 @@ impl Backend for ChromeBackend {
         )?;
         {
             let mut state = lock(&running.state);
+            if !state.target_contexts.contains_key(&target_id) {
+                drop(state);
+                page.shutdown(Failure::Gone);
+                return Err(Failure::Gone);
+            }
             state.pages.insert(page_key, Arc::clone(&page));
             state.targets.insert(target_id, page_key);
-            *state.context_pages.entry(context_id).or_insert(0) += 1;
         }
         guard.disarm();
         if let Err(error) = page.enable(attached.waiting_for_debugger).await {
@@ -586,34 +617,27 @@ impl Backend for ChromeBackend {
 
     async fn close_page(&self, page_key: PageKey) -> Result<(), Failure> {
         let running = self.current()?;
-        let (page, dispose) = {
+        let (target_id, mut closed) = {
             let mut state = lock(&running.state);
-            let page = state.pages.remove(&page_key).ok_or(Failure::Gone)?;
-            state.targets.remove(page.target_id());
-            let dispose = page
-                .context_id()
-                .cloned()
-                .filter(|ctx| decrement_context(&mut state, ctx));
-            (page, dispose)
+            let target_id = state
+                .pages
+                .get(&page_key)
+                .ok_or(Failure::Gone)?
+                .target_id()
+                .clone();
+            let (closer, closed) = oneshot::channel();
+            state
+                .closing
+                .entry(target_id.clone())
+                .or_default()
+                .push(closer);
+            (target_id, closed)
         };
-        page.shutdown(Failure::Gone);
-        drop(
-            running
-                .browser
-                .call(CloseTarget {
-                    target_id: page.target_id().clone(),
-                })
-                .await,
-        );
-        if let Some(browser_context_id) = dispose {
-            drop(
-                running
-                    .browser
-                    .call(DisposeBrowserContext { browser_context_id })
-                    .await,
-            );
+        if let Err(error) = running.browser.call(CloseTarget { target_id }).await {
+            running.sync_browser_events().await;
+            return closed.try_recv().map_err(|_| map_failure(error));
         }
-        Ok(())
+        closed.await.map_err(|_| Failure::Stopped)
     }
 
     async fn navigate(

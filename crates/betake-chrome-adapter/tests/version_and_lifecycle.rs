@@ -207,6 +207,16 @@ impl Scripted {
         Self { fake }
     }
 
+    fn sent(&self, method: &str) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(self.fake.root.join("log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|logged| logged["method"] == method)
+            .map(|logged| logged["params"].clone())
+            .collect()
+    }
+
     async fn started(&self) -> AdapterProcess {
         let mut adapter = AdapterProcess::spawn(Some(&self.fake.root));
         adapter.connect().await;
@@ -227,6 +237,77 @@ async fn open_tab(adapter: &mut AdapterProcess, name: &str) -> TabId {
         .await;
     assert_eq!(created.unwrap().tab_id, tab);
     tab
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_close_that_outlives_its_deadline_can_be_retried_and_still_disposes_the_context() {
+    let scripted = Scripted::new("close-stalls-once");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "tab-1").await;
+
+    let stalled = adapter.send(
+        ops::CloseTab {
+            tab_id: tab.clone(),
+        },
+        300,
+    );
+    let (_, expired) = adapter.finish(&stalled).await;
+    assert!(expired.is_err(), "{expired:?}");
+    assert!(scripted.sent("Target.disposeBrowserContext").is_empty());
+
+    let (_, closed) = adapter.call(ops::CloseTab { tab_id: tab }).await;
+    assert_eq!(closed, Ok(()));
+    assert_eq!(
+        scripted.sent("Target.disposeBrowserContext"),
+        [serde_json::json!({"browserContextId": "C1"})]
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_popup_attached_while_its_opener_closes_keeps_its_context() {
+    let scripted = Scripted::new("popup-while-closing");
+    let mut adapter = scripted.started().await;
+    let opener = open_tab(&mut adapter, "tab-1").await;
+
+    let (mut events, closed) = adapter
+        .call(ops::CloseTab {
+            tab_id: opener.clone(),
+        })
+        .await;
+    assert_eq!(closed, Ok(()));
+    let (more, _) = adapter.call(ops::Sync {}).await;
+    events.extend(more);
+    let popup = events
+        .iter()
+        .find_map(|event| {
+            if let Event::PageOpened { opened } = event
+                && opened.opener_tab_id.as_ref() == Some(&opener)
+            {
+                Some(opened.tab.tab_id.clone())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| panic!("the popup never opened: {events:?}"));
+    assert!(scripted.sent("Target.disposeBrowserContext").is_empty());
+    assert_eq!(
+        adapter
+            .call(ops::GetUrl {
+                tab_id: popup.clone()
+            })
+            .await
+            .1,
+        Ok("about:blank".to_owned())
+    );
+
+    let (_, closed) = adapter.call(ops::CloseTab { tab_id: popup }).await;
+    assert_eq!(closed, Ok(()));
+    assert_eq!(
+        scripted.sent("Target.disposeBrowserContext"),
+        [serde_json::json!({"browserContextId": "C1"})]
+    );
+    assert!(adapter.wait_exit().await.success());
 }
 
 async fn overlapping_reloads(scenario: &str) -> (Outcome<Tab>, Outcome<Tab>) {

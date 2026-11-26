@@ -5,7 +5,6 @@ use betake_adapter_protocol::types::{HistoryDirection, NavigationFailureReason};
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType};
 use betake_cdp::protocol::page::{self, FrameId, FrameTree, NavigationType};
 use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId};
-use betake_cdp::protocol::target::BrowserContextId;
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_lab_adapter::{
     BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
@@ -293,7 +292,6 @@ struct Owner {
 pub(crate) struct ChromePage {
     page_key: PageKey,
     cdp: Arc<CdpPage>,
-    context_id: Option<BrowserContextId>,
     events: EventSink,
     state: Arc<Mutex<PageState>>,
     navigation: AsyncMutex<()>,
@@ -305,7 +303,6 @@ impl ChromePage {
     pub(crate) fn spawn(
         page_key: PageKey,
         mut cdp: CdpPage,
-        context_id: Option<BrowserContextId>,
         events: EventSink,
         url: String,
         title: String,
@@ -324,17 +321,12 @@ impl ChromePage {
         Ok(Arc::new(Self {
             page_key,
             cdp,
-            context_id,
             events,
             state,
             navigation: AsyncMutex::new(()),
             control,
             task: Mutex::new(Some(handle)),
         }))
-    }
-
-    pub(crate) fn context_id(&self) -> Option<&BrowserContextId> {
-        self.context_id.as_ref()
     }
 
     pub(crate) fn target_id(&self) -> &betake_cdp::protocol::target::TargetId {

@@ -381,7 +381,11 @@ mod tests {
 
     fn signed_executable(directory: &Path) -> io::Result<PathBuf> {
         let executable = directory.join("signed");
-        fs::copy("/usr/bin/true", &executable)?;
+        if cfg!(target_os = "macos") {
+            fs::copy("/usr/bin/true", &executable)?;
+        } else {
+            fs::write(&executable, "#!/bin/sh\nexit 0\n")?;
+        }
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755))?;
         if cfg!(target_os = "macos") {
             let signed = Command::new("codesign")

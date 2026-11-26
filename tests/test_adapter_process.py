@@ -1164,13 +1164,21 @@ class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
                 "screen": "1440x900",
             },
         }
-        for name, record in (("valid", None), *malformed.items()):
-            with self.subTest(name):
+        cases = [
+            (name, record, sink)
+            for name, record in (("valid", None), *malformed.items())
+            for sink in ("sink", "no_sink")
+        ]
+        for name, record, sink in cases:
+            with self.subTest(name, sink=sink):
                 reports: list[SetupReport] = []
                 loopback = Loopback(
                     lambda write: cast("AdapterServer", _Scripted(write, _welcome()))
                 )
-                proxy = AdapterProxy(loopback, on_machine_report=reports.append)
+                proxy = AdapterProxy(
+                    loopback,
+                    on_machine_report=reports.append if sink == "sink" else None,
+                )
                 self.addAsyncCleanup(proxy.aclose)
                 await proxy.start()
                 scripted = cast("_Scripted", loopback.links[0].server)
@@ -1185,7 +1193,10 @@ class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
 
                 if record is None:
                     self.assertEqual(
-                        reports, [SetupReport(None, SYNTHETIC_IDENTITY, False)]
+                        reports,
+                        [SetupReport(None, SYNTHETIC_IDENTITY, False)]
+                        if sink == "sink"
+                        else [],
                     )
                     self.assertFalse(loopback.links[0].closed)
                     self.assertEqual(stderr.getvalue(), "")

@@ -360,10 +360,9 @@ class AdapterProxy:
                 "LaunchConfiguration | None", data["configuration"]
             )
         elif name == "machine_report":
+            report = setup_report(cast("Mapping[str, object]", data["report"]))
             if self._on_machine_report is not None:
-                self._on_machine_report(
-                    setup_report(cast("Mapping[str, object]", data["report"]))
-                )
+                self._on_machine_report(report)
         elif name == "page_opened":
             self._page_opened(cast("DriverPageOpened", data["opened"]))
         elif name == "tab_navigated":

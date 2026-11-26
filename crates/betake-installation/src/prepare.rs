@@ -123,6 +123,7 @@ pub fn prepare<Identity>(
     settings: &FirefoxSettings<Identity>,
     release: &Release,
     platform: Platform,
+    host: Platform,
     machine: &mut MachineSetup,
 ) -> Result<LaunchPermit, PrepareError> {
     let addons = if settings.disable_addons {
@@ -143,6 +144,7 @@ pub fn prepare<Identity>(
     let build = check_patched_build(
         &settings.browser_dir,
         platform,
+        host,
         release,
         settings.release_line,
     )?;
@@ -259,8 +261,13 @@ pub(crate) mod tests {
             build_id: "20261101031749".to_owned(),
         };
 
-        let checked =
-            check_patched_build(&browser_dir, Platform::Linux, &release, ReleaseLine::Rapid);
+        let checked = check_patched_build(
+            &browser_dir,
+            Platform::Linux,
+            Platform::Linux,
+            &release,
+            ReleaseLine::Rapid,
+        );
 
         fs::set_permissions(&browser_dir, fs::Permissions::from_mode(0o700)).unwrap();
         fs::remove_dir_all(&root).unwrap();

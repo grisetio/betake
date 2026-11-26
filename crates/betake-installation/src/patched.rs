@@ -93,6 +93,7 @@ impl PatchedRelease {
 pub fn check_patched_build(
     browser_dir: &Path,
     platform: Platform,
+    host: Platform,
     release: &Release,
     line: ReleaseLine,
 ) -> Result<PatchedRelease, PatchedBuildError> {
@@ -107,7 +108,7 @@ pub fn check_patched_build(
             source: error,
         },
     })?;
-    let top = match std::fs::read(platform.patch_manifest(&app)) {
+    let top = match std::fs::read(host.patch_manifest(&app)) {
         Ok(bytes) => json::top_level(&bytes, PYTHON_NESTING, [FORMAT, PATCHES, TAG]),
         Err(_) => Err(Unloadable::Malformed),
     };

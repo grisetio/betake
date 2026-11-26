@@ -188,8 +188,8 @@ fn measured(spec: &Value) -> Checked<MeasuredMachine> {
     })
 }
 
-fn platform(case: &Value) -> Checked<Platform> {
-    match text(case, "platform")? {
+fn platform_named(case: &Value, key: &str) -> Checked<Platform> {
+    match text(case, key)? {
         "linux" => Ok(Platform::Linux),
         "macos" => Ok(Platform::MacOs),
         other => Err(format!("unknown platform {other}").into()),
@@ -223,7 +223,8 @@ fn prepared_case(root: &Root, case: &Value, machine: &MeasuredMachine) -> Checke
     build(&root.path, case["tree"].as_array().ok_or("no tree")?)?;
     let environment = environment(root, &case["environment"])?;
     let settings = settings(&environment)?;
-    let platform = platform(case)?;
+    let platform = platform_named(case, "platform")?;
+    let host = platform_named(case, "host")?;
     let release = release(&settings, platform)?;
     assert_eq!(
         (
@@ -257,7 +258,7 @@ fn prepared_case(root: &Root, case: &Value, machine: &MeasuredMachine) -> Checke
             .clone()
             .map_or_else(|| Ok(measured.clone()), Err)
     });
-    let outcome = match prepare(&settings, &release, platform, &mut setup) {
+    let outcome = match prepare(&settings, &release, platform, host, &mut setup) {
         Ok(permit) => json!({"prepared": {
             "app": root.shown(permit.build().app()),
             "addons": permit

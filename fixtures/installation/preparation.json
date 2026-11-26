@@ -21,6 +21,7 @@
   {
    "name": "good-manifest",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -140,6 +141,7 @@
   {
    "name": "good-manifest-on-macos",
    "platform": "macos",
+   "host": "macos",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -279,6 +281,7 @@
   {
    "name": "good-manifest-for-esr-on-the-esr-line",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -399,6 +402,7 @@
   {
    "name": "manifest-missing",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -491,6 +495,7 @@
   {
    "name": "manifest-missing-on-macos",
    "platform": "macos",
+   "host": "macos",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -601,8 +606,507 @@
    ]
   },
   {
+   "name": "manifest-for-linux-on-a-macos-host",
+   "platform": "linux",
+   "host": "macos",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/ublock"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "ublock",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "ublock/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "error": {
+     "code": "browser_crashed",
+     "cause": "patch_manifest_mismatch",
+     "text": "the patched build at {root}/firefox-patched carries no readable patch manifest"
+    }
+   },
+   "after": [
+    {
+     "path": "data",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/firefox-profile",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "runtime",
+     "kind": "directory",
+     "mode": "0700"
+    }
+   ]
+  },
+  {
+   "name": "manifest-for-macos-on-a-linux-host",
+   "platform": "macos",
+   "host": "linux",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/ublock"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/MacOS",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/MacOS/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/Resources",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/Resources/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/Resources/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "ublock",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "ublock/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "error": {
+     "code": "browser_crashed",
+     "cause": "patch_manifest_mismatch",
+     "text": "the patched build at {root}/firefox-patched/Nightly.app carries no readable patch manifest"
+    }
+   },
+   "after": [
+    {
+     "path": "data",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/firefox-profile",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "runtime",
+     "kind": "directory",
+     "mode": "0700"
+    }
+   ]
+  },
+  {
+   "name": "manifest-where-a-macos-host-looks",
+   "platform": "linux",
+   "host": "macos",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/ublock"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "ublock",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "ublock/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/Contents",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Contents/Resources",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Contents/Resources/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "prepared": {
+     "app": "{root}/firefox-patched",
+     "addons": [
+      [
+       "uBlock0@raymondhill.net",
+       "{root}/ublock"
+      ]
+     ],
+     "reports": 1
+    }
+   },
+   "after": [
+    {
+     "path": "data",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/firefox-profile",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/profile",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/profile/machine-identity.json",
+     "kind": "file",
+     "mode": "0600",
+     "content": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n"
+    },
+    {
+     "path": "runtime",
+     "kind": "directory",
+     "mode": "0700"
+    }
+   ]
+  },
+  {
+   "name": "manifest-where-a-linux-host-looks",
+   "platform": "macos",
+   "host": "linux",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/ublock"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/MacOS",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/MacOS/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/Resources",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/Nightly.app/Contents/Resources/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "ublock",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "ublock/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/Nightly.app/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "prepared": {
+     "app": "{root}/firefox-patched/Nightly.app",
+     "addons": [
+      [
+       "uBlock0@raymondhill.net",
+       "{root}/ublock"
+      ]
+     ],
+     "reports": 1
+    }
+   },
+   "after": [
+    {
+     "path": "data",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/firefox-profile",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/profile",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/profile/machine-identity.json",
+     "kind": "file",
+     "mode": "0600",
+     "content": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n"
+    },
+    {
+     "path": "runtime",
+     "kind": "directory",
+     "mode": "0700"
+    }
+   ]
+  },
+  {
    "name": "tag-for-another-version",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -706,6 +1210,7 @@
   {
    "name": "tag-for-an-older-version",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -809,6 +1314,7 @@
   {
    "name": "tag-for-the-esr-line",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -912,6 +1418,7 @@
   {
    "name": "tag-for-the-rapid-line",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1016,6 +1523,7 @@
   {
    "name": "esr-build-on-the-rapid-line",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1119,6 +1627,7 @@
   {
    "name": "tag-with-trailing-zeros",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1238,6 +1747,7 @@
   {
    "name": "tag-without-a-minor-number",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1357,6 +1867,7 @@
   {
    "name": "tag-with-leading-zeros",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1476,6 +1987,7 @@
   {
    "name": "tag-in-arabic-indic-digits",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1595,6 +2107,7 @@
   {
    "name": "tag-in-fullwidth-digits",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1714,6 +2227,7 @@
   {
    "name": "tag-in-superscript-digits",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1817,6 +2331,7 @@
   {
    "name": "tag-in-lower-case",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -1920,6 +2435,7 @@
   {
    "name": "tag-with-a-trailing-newline",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2023,6 +2539,7 @@
   {
    "name": "tag-with-dots",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2126,6 +2643,7 @@
   {
    "name": "tag-with-a-doubled-underscore",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2229,6 +2747,7 @@
   {
    "name": "tag-without-numbers",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2332,6 +2851,7 @@
   {
    "name": "tag-esr-without-numbers",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2435,6 +2955,7 @@
   {
    "name": "tag-with-esr-twice",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2538,6 +3059,7 @@
   {
    "name": "tag-with-a-lone-surrogate",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2641,6 +3163,7 @@
   {
    "name": "tag-not-text",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2744,6 +3267,7 @@
   {
    "name": "tag-null",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2847,6 +3371,7 @@
   {
    "name": "tag-with-a-number-over-the-digit-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -2950,6 +3475,7 @@
   {
    "name": "tag-with-a-later-number-over-the-digit-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3053,6 +3579,7 @@
   {
    "name": "release-with-esr-in-its-version",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3172,6 +3699,7 @@
   {
    "name": "release-padded",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3291,6 +3819,7 @@
   {
    "name": "release-with-trailing-zeros",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3410,6 +3939,7 @@
   {
    "name": "release-in-arabic-indic-digits",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3529,6 +4059,7 @@
   {
    "name": "release-of-a-nightly-build",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3632,6 +4163,7 @@
   {
    "name": "release-of-a-nightly-build-without-a-manifest",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3735,6 +4267,7 @@
   {
    "name": "release-of-a-nightly-build-with-another-format",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3838,6 +4371,7 @@
   {
    "name": "release-over-the-digit-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -3941,6 +4475,7 @@
   {
    "name": "manifest-of-another-format",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4044,6 +4579,7 @@
   {
    "name": "manifest-with-format-true",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4163,6 +4699,7 @@
   {
    "name": "manifest-with-format-one-point-zero",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4282,6 +4819,7 @@
   {
    "name": "manifest-with-format-in-an-exponent",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4401,6 +4939,7 @@
   {
    "name": "manifest-with-format-as-text",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4504,6 +5043,7 @@
   {
    "name": "manifest-without-a-format",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4607,6 +5147,7 @@
   {
    "name": "manifest-without-patches",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4710,6 +5251,7 @@
   {
    "name": "manifest-with-patches-in-an-object",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4813,6 +5355,7 @@
   {
    "name": "manifest-with-patches-null",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -4916,6 +5459,7 @@
   {
    "name": "manifest-without-a-tag",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5019,6 +5563,7 @@
   {
    "name": "manifest-repeated-field-keeps-its-last-value",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5138,6 +5683,7 @@
   {
    "name": "manifest-repeated-field-ends-wrong",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5241,6 +5787,7 @@
   {
    "name": "manifest-with-an-unknown-field-of-each-kind",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5360,6 +5907,7 @@
   {
    "name": "manifest-with-a-not-a-number-elsewhere",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5479,6 +6027,7 @@
   {
    "name": "manifest-with-a-long-integer-elsewhere",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5582,6 +6131,7 @@
   {
    "name": "manifest-with-a-long-float-elsewhere",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5701,6 +6251,7 @@
   {
    "name": "manifest-a-list",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5804,6 +6355,7 @@
   {
    "name": "manifest-text",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -5907,6 +6459,7 @@
   {
    "name": "manifest-null",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6010,6 +6563,7 @@
   {
    "name": "manifest-not-json",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6113,6 +6667,7 @@
   {
    "name": "manifest-empty",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6216,6 +6771,7 @@
   {
    "name": "manifest-with-trailing-text",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6319,6 +6875,7 @@
   {
    "name": "manifest-with-surrounding-whitespace",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6438,6 +6995,7 @@
   {
    "name": "manifest-with-a-byte-order-mark",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6541,6 +7099,7 @@
   {
    "name": "manifest-not-utf8",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6644,6 +7203,7 @@
   {
    "name": "manifest-with-an-encoded-surrogate",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6747,6 +7307,7 @@
   {
    "name": "manifest-with-a-control-character-in-text",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6850,6 +7411,7 @@
   {
    "name": "manifest-deeply-nested-arrays",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -6985,6 +7547,7 @@
   {
    "name": "manifest-arrays-at-the-nesting-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -7120,6 +7683,7 @@
   {
    "name": "manifest-arrays-past-the-nesting-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -7239,6 +7803,7 @@
   {
    "name": "manifest-objects-at-the-nesting-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -7374,6 +7939,7 @@
   {
    "name": "manifest-objects-past-the-nesting-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -7493,6 +8059,7 @@
   {
    "name": "manifest-malformed-before-the-nesting-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -7604,6 +8171,7 @@
   {
    "name": "manifest-past-the-nesting-limit-before-a-malformed-end",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -7711,6 +8279,7 @@
   {
    "name": "manifest-past-the-nesting-limit-in-a-list",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -7818,6 +8387,7 @@
   {
    "name": "manifest-not-utf8-past-the-nesting-limit",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -7925,6 +8495,7 @@
   {
    "name": "manifest-is-a-directory",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -8022,6 +8593,7 @@
   {
    "name": "manifest-is-a-link-to-a-good-one",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -8146,6 +8718,7 @@
   {
    "name": "build-missing",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -8251,6 +8824,7 @@
   {
    "name": "build-missing-on-macos",
    "platform": "macos",
+   "host": "macos",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -8376,6 +8950,7 @@
   {
    "name": "build-in-one-subdirectory",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -8513,6 +9088,7 @@
   {
    "name": "build-in-two-subdirectories",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -8650,6 +9226,7 @@
   {
    "name": "build-in-two-apps-on-macos",
    "platform": "macos",
+   "host": "macos",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -8800,6 +9377,7 @@
   {
    "name": "build-in-a-directory-that-is-not-an-app-on-macos",
    "platform": "macos",
+   "host": "macos",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -8952,6 +9530,7 @@
   {
    "name": "build-missing-before-a-missing-manifest",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9046,6 +9625,7 @@
   {
    "name": "browser-directory-missing",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9154,6 +9734,7 @@
   {
    "name": "addons-two-in-their-order",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9293,6 +9874,7 @@
   {
    "name": "addons-none",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9390,6 +9972,7 @@
   {
    "name": "addons-directory-missing",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9477,6 +10060,7 @@
   {
    "name": "addons-directory-without-a-manifest",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9569,6 +10153,7 @@
   {
    "name": "addons-path-is-a-file",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9656,6 +10241,7 @@
   {
    "name": "addons-manifest-is-a-directory",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9737,6 +10323,7 @@
   {
    "name": "addons-path-is-a-link-to-an-add-on",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9861,6 +10448,7 @@
   {
    "name": "addons-path-is-a-dangling-link",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -9937,6 +10525,7 @@
   {
    "name": "addons-path-is-a-link-loop",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10013,6 +10602,7 @@
   {
    "name": "addons-path-below-a-file",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10100,6 +10690,7 @@
   {
    "name": "addons-missing-before-one-without-an-id",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10187,6 +10778,7 @@
   {
    "name": "addons-without-a-gecko-id",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10290,6 +10882,7 @@
   {
    "name": "addons-manifest-not-json",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10377,6 +10970,7 @@
   {
    "name": "addons-manifest-with-an-unrelated-nan",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10496,6 +11090,7 @@
   {
    "name": "addons-manifest-with-nan-settings-before-applications",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10583,6 +11178,7 @@
   {
    "name": "addons-manifest-is-a-list",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10670,6 +11266,7 @@
   {
    "name": "addons-manifest-is-null",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10757,6 +11354,7 @@
   {
    "name": "addons-manifest-is-nan",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10844,6 +11442,7 @@
   {
    "name": "addons-sharing-a-gecko-id",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -10947,6 +11546,7 @@
   {
    "name": "addons-missing-but-disabled",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11046,6 +11646,7 @@
   {
    "name": "addons-sharing-a-gecko-id-but-disabled",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11177,6 +11778,7 @@
   {
    "name": "addons-missing-before-a-missing-build",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11250,6 +11852,7 @@
   {
    "name": "directories-are-made-owner-only",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11384,6 +11987,7 @@
   {
    "name": "profile-directory-is-a-file",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11504,6 +12108,7 @@
   {
    "name": "data-directory-is-a-file",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11608,6 +12213,7 @@
   {
    "name": "runtime-directory-is-a-link",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11716,6 +12322,7 @@
   {
    "name": "profile-directory-is-unsafe-before-a-missing-manifest",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11825,6 +12432,7 @@
   {
    "name": "add-on-missing-before-an-unsafe-directory",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -11913,6 +12521,7 @@
   {
    "name": "identity-stored-as-measured",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -12053,6 +12662,7 @@
   {
    "name": "identity-stored-for-a-machine-that-changed",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -12193,6 +12803,7 @@
   {
    "name": "identity-stored-unusable",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -12328,6 +12939,7 @@
   {
    "name": "identity-unusable-after-a-missing-manifest",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -12452,6 +13064,7 @@
   {
    "name": "measurement-fails",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",
@@ -12555,6 +13168,7 @@
   {
    "name": "data-directory-inside-the-repository",
    "platform": "linux",
+   "host": "linux",
    "environment": {
     "BETAKE_DATA_DIR": "{root}/data",
     "BETAKE_RUNTIME_DIR": "{root}/runtime",

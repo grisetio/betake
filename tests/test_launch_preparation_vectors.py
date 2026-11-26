@@ -7,6 +7,8 @@ import io
 import json
 import os
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from collections.abc import Callable, Iterator, Mapping
@@ -37,6 +39,7 @@ WRITE_VARIABLE: Final = "BETAKE_WRITE_INSTALLATION_VECTORS"
 ROOT: Final = "{root}"
 UMASK: Final = 0o022
 PLATFORMS: Final[Mapping[str, FirefoxPlatform]] = {"linux": LINUX, "macos": MACOS}
+SYSTEMS: Final[Mapping[str, str]] = {"linux": "linux", "macos": "darwin"}
 BROWSER: Final = "firefox-patched"
 MAC_APP: Final = f"{BROWSER}/Nightly.app"
 REPOSITORY: Final = "repository"
@@ -145,6 +148,7 @@ CONSENT: Final = addon("consent", "gdpr@cavi.au.dk")
 class Preparation:
     name: str
     platform: str = "linux"
+    host: str | None = None
     version: str = VERSION
     patch_manifest: bytes | Runs | None = field(default_factory=manifest)
     line: str | None = None
@@ -216,6 +220,26 @@ PREPARATIONS: Final[tuple[Preparation, ...]] = (
     ),
     Preparation("manifest-missing", patch_manifest=None),
     Preparation("manifest-missing-on-macos", platform="macos", patch_manifest=None),
+    Preparation("manifest-for-linux-on-a-macos-host", host="macos"),
+    Preparation("manifest-for-macos-on-a-linux-host", platform="macos", host="linux"),
+    Preparation(
+        "manifest-where-a-macos-host-looks",
+        host="macos",
+        patch_manifest=None,
+        tree=(
+            *UBLOCK,
+            directory(f"{BROWSER}/Contents"),
+            directory(f"{BROWSER}/Contents/Resources"),
+            file(f"{BROWSER}/Contents/Resources/betake-patches.json", manifest()),
+        ),
+    ),
+    Preparation(
+        "manifest-where-a-linux-host-looks",
+        platform="macos",
+        host="linux",
+        patch_manifest=None,
+        tree=(*UBLOCK, file(f"{MAC_APP}/betake-patches.json", manifest())),
+    ),
     Preparation(
         "tag-for-another-version", patch_manifest=manifest("FIREFOX_159_0_1_RELEASE")
     ),
@@ -748,9 +772,15 @@ def prepared(case: Preparation, root: Path) -> dict[str, object]:
         measure=measure(case),
         repository=(root / case.repository).resolve(),
     )
-    manifest_in_app = platform.resources / PATCH_MANIFEST
+    manifest_in_app = (
+        mock.patch.object(
+            installation, "PATCH_MANIFEST_IN_APP", platform.resources / PATCH_MANIFEST
+        )
+        if case.host is None
+        else contextlib.nullcontext()
+    )
     try:
-        with mock.patch.object(installation, "PATCH_MANIFEST_IN_APP", manifest_in_app):
+        with manifest_in_app:
             asyncio.run(
                 asyncio.to_thread(
                     functools.partial(setup_firefox_installation, paths, config, setup)
@@ -779,7 +809,42 @@ def prepared(case: Preparation, root: Path) -> dict[str, object]:
     }
 
 
+def hosted(case: Preparation) -> dict[str, object]:
+    assert case.host is not None
+    script = (
+        "import ctypes, fcntl, json, shutil, sys\n"
+        "import betake.protected_fs\n"
+        f"system, sys.platform = sys.platform, {SYSTEMS[case.host]!r}\n"
+        "import betake.firefox_install\n"
+        "sys.platform = system\n"
+        "from tests.test_launch_preparation_vectors import named, recorded\n"
+        f"print(json.dumps(recorded(named({case.name!r}))))\n"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    return json.loads(ran.stdout)
+
+
+def named(name: str) -> Preparation:
+    return next(case for case in PREPARATIONS if case.name == name)
+
+
+def on_its_host(case: Preparation) -> bool:
+    host_manifest = PLATFORMS[case.host or case.platform].resources / PATCH_MANIFEST
+    return case.host is None or installation.PATCH_MANIFEST_IN_APP == host_manifest
+
+
 def preparation(case: Preparation) -> dict[str, object]:
+    return recorded(case) if on_its_host(case) else hosted(case)
+
+
+def recorded(case: Preparation) -> dict[str, object]:
+    assert on_its_host(case)
     with tempfile.TemporaryDirectory() as scratch, umask(UMASK):
         root = Path(scratch).resolve() / "root"
         root.mkdir()
@@ -789,6 +854,7 @@ def preparation(case: Preparation) -> dict[str, object]:
         return {
             "name": case.name,
             "platform": case.platform,
+            "host": case.host or case.platform,
             "environment": case.environment(),
             "repository": case.repository,
             "measure_error": case.measure_error,

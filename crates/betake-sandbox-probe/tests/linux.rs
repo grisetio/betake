@@ -79,6 +79,10 @@ fn path(path: impl AsRef<Path>) -> io::Result<SandboxPath> {
     SandboxPath::new(path).map_err(io::Error::other)
 }
 
+fn required() -> bool {
+    std::env::var_os(REQUIRED_VARIABLE).is_some_and(|value| value == "1")
+}
+
 fn public_targets() -> bool {
     std::env::var_os(PUBLIC_VARIABLE).is_some_and(|value| value == "1")
 }
@@ -156,9 +160,8 @@ impl Host {
         else {
             return Ok(Some(host));
         };
-        let required = std::env::var_os(REQUIRED_VARIABLE).is_some_and(|value| value == "1");
         match forbidding_setting() {
-            Some(setting) if !required => {
+            Some(setting) if !required() => {
                 eprintln!(
                     "skipped: this host forbids unprivileged user namespaces ({setting}), so the lab sandbox cannot start here: {unavailable}"
                 );
@@ -325,9 +328,18 @@ fn own_address() -> Option<Ipv4Addr> {
     }
 }
 
+fn canary_on_the_reserved_route() -> io::Result<Option<Canary>> {
+    let canary = own_address().and_then(|own| Canary::at(&own.to_string()).ok());
+    if canary.is_none() && required() {
+        return Err(io::Error::other(format!(
+            "this host routes {RESERVED} from no address of its own that a canary can bind, so nothing shows TCP over that route working without the sandbox; {REQUIRED_VARIABLE}=1 needs one"
+        )));
+    }
+    Ok(canary)
+}
+
 struct Lab {
     programs: PathBuf,
-    routed: bool,
     scratch: PathBuf,
     outside: PathBuf,
     proxy_socket: PathBuf,
@@ -354,12 +366,11 @@ impl Lab {
             proxy: Greeter::unix(UnixListener::bind(&proxy_socket)?, "stub-proxy"),
             loopback: Canary::at("127.0.0.1")?,
             ipv6_loopback: Canary::at("::1").ok(),
-            own_address: own_address().and_then(|own| Canary::at(&own.to_string()).ok()),
+            own_address: canary_on_the_reserved_route()?,
             unix: Greeter::unix(UnixListener::bind(outside.join("socket"))?, "canary"),
             abstract_socket: Greeter::unix(UnixListener::bind_addr(&abstract_address)?, "canary"),
             abstract_name,
             programs,
-            routed: route_to_the_reserved_address().is_some(),
             scratch,
             outside,
             proxy_socket,
@@ -455,7 +466,7 @@ impl Lab {
                 &[],
             ),
         ];
-        if self.routed {
+        if self.own_address.is_some() {
             routes.push(Route::new(
                 "reserved-route",
                 "route",
@@ -712,17 +723,14 @@ fn without_the_sandbox_every_route_is_open() {
         assert_eq!(canary.heard(), (1, 1), "{}", canary.address);
     }
     assert_eq!(std::fs::read(lab.outside.join("written")).unwrap(), PAYLOAD);
-    if lab.routed {
-        assert!(
-            outcome(&report, "reserved-route")
-                .1
-                .starts_with("routed from "),
-            "{report:?}"
-        );
-    } else {
-        eprintln!(
-            "skipped the reserved-address control: this host has no route to {RESERVED}, so it cannot show the sandbox removing one"
-        );
+    match &lab.own_address {
+        Some(canary) => assert_eq!(
+            outcome(&report, "reserved-route").1,
+            format!("routed from {}", canary.address.ip())
+        ),
+        None => eprintln!(
+            "skipped the reserved-address control: this host routes {RESERVED} from no address of its own, so no canary shows TCP over that route working"
+        ),
     }
 }
 
@@ -770,11 +778,13 @@ fn the_filter_is_what_refuses_a_vsock_socket_that_this_host_opens() {
         return;
     };
     let unsandboxed = report(Command::new(PROBE).arg("vsock=family:vsock").env_clear()).unwrap();
-    if outcome(&unsandboxed, "vsock") != ("reached", "opened") {
-        eprintln!(
-            "skipped: this host opens no vsock socket even without the sandbox ({:?}), so it cannot show the filter refusing one",
-            outcome(&unsandboxed, "vsock")
+    let unsandboxed = outcome(&unsandboxed, "vsock");
+    if unsandboxed != ("reached", "opened") {
+        let missing = format!(
+            "this host opens no vsock socket even without the sandbox ({unsandboxed:?}), so it cannot show the filter refusing one"
         );
+        assert!(!required(), "{missing}; {REQUIRED_VARIABLE}=1 needs one");
+        eprintln!("skipped: {missing}");
         return;
     }
     the_filter_is_what_refuses(&host, "vsock").unwrap();

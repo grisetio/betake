@@ -260,6 +260,15 @@ mod sequences {
         }
     }
 
+    type Job = Rc<RefCell<Option<Box<dyn FnOnce()>>>>;
+
+    fn run(job: &Job) {
+        let work = job.borrow_mut().take();
+        if let Some(work) = work {
+            work();
+        }
+    }
+
     #[derive(Default)]
     struct Script {
         closes: Cell<Option<Closes>>,
@@ -268,6 +277,7 @@ mod sequences {
         launch_hangs: Cell<bool>,
         blocking_calls: Cell<usize>,
         stalled_call: Cell<Option<usize>>,
+        queued: RefCell<Vec<Job>>,
         waits_stall: Cell<bool>,
         wait_fails: Cell<bool>,
         launches: RefCell<Vec<Rc<Browser>>>,
@@ -289,21 +299,32 @@ mod sequences {
         type Child = FakeChild;
         type Extension = FakeExtension;
 
-        fn blocking<T, W>(&self, work: W) -> impl Future<Output = T>
+        fn blocking<T, W>(&self, work: W) -> impl Future<Output = T> + 'static
         where
             T: Send + 'static,
             W: FnOnce() -> T + Send + 'static,
         {
             let call = self.script.blocking_calls.get();
             self.script.blocking_calls.set(call + 1);
-            let stalls = self.script.stalled_call.get() == Some(call);
-            let output = work();
-            async move {
-                if stalls {
-                    std::future::pending::<()>().await;
-                }
-                output
+            let queued = self.script.stalled_call.get() == Some(call);
+            let output = Rc::new(Cell::new(None));
+            let filled = Rc::clone(&output);
+            let job: Job = Rc::new(RefCell::new(Some(Box::new(move || {
+                filled.set(Some(work()));
+            }))));
+            if queued {
+                self.script.queued.borrow_mut().push(Rc::clone(&job));
+            } else {
+                run(&job);
             }
+            let mut paused = queued;
+            std::future::poll_fn(move |_| {
+                if std::mem::take(&mut paused) {
+                    return Poll::Pending;
+                }
+                run(&job);
+                output.take().map_or(Poll::Pending, Poll::Ready)
+            })
         }
 
         fn within<F: Future>(
@@ -453,6 +474,13 @@ mod sequences {
         fn stall_blocking_call(&self, call: usize) {
             let calls = self.script.blocking_calls.get();
             self.script.stalled_call.set(Some(calls + call));
+        }
+
+        fn run_queued(&self) {
+            let queued = std::mem::take(&mut *self.script.queued.borrow_mut());
+            for job in &queued {
+                run(job);
+            }
         }
 
         fn launches(&self) -> usize {
@@ -782,18 +810,19 @@ mod sequences {
     }
 
     #[test]
-    fn a_start_dropped_while_claiming_leaves_the_claim_for_stop_to_release() {
+    fn stop_settles_the_claim_of_a_dropped_start_before_it_returns() {
         let fixture = Fixture::new();
         let mut driver = fixture.driver(fast());
         fixture.stall_blocking_call(0);
 
         abandon(driver.start());
 
-        assert!(fixture.claimed());
-        assert_eq!(0, fixture.launches());
+        assert!(!fixture.claimed());
         assert_eq!(Phase::Stuck, driver.phase());
         finish(driver.stop()).unwrap();
+        fixture.run_queued();
         assert!(!fixture.claimed());
+        assert_eq!(0, fixture.launches());
         assert_eq!(Phase::Stopped, driver.phase());
     }
 
@@ -876,6 +905,23 @@ mod sequences {
         assert_eq!(Phase::Stuck, driver.phase());
         finish(driver.start()).unwrap();
         assert_eq!(2, fixture.launches());
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Running, driver.phase());
+    }
+
+    #[test]
+    fn the_exit_confirmation_of_a_dropped_stop_never_signals_the_replacement_browser() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        finish(driver.start()).unwrap();
+        fixture.stall_blocking_call(1);
+        abandon(driver.stop());
+
+        finish(driver.start()).unwrap();
+        fixture.run_queued();
+
+        assert_eq!(BTreeSet::from(browser_pids(600)), fixture.survivors(2));
+        assert_eq!(BTreeSet::new(), fixture.sent());
         assert!(fixture.claimed());
         assert_eq!(Phase::Running, driver.phase());
     }

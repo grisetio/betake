@@ -1,5 +1,6 @@
 mod error;
 mod guard;
+mod pending;
 mod seam;
 
 use std::io;
@@ -11,6 +12,7 @@ use betake_profile_guard::CloseOutcome;
 pub use error::LifecycleError;
 pub use guard::BrowserProfile;
 use guard::Guard;
+use pending::Pending;
 pub use seam::{Child, Extension, Launched, Shell, Unlaunched};
 
 use crate::wire::command::Command;
@@ -28,6 +30,7 @@ pub enum Phase {
 pub struct Lifecycle<S: Shell> {
     shell: S,
     guard: Guard<S::Table, S::Probe, S::Clock>,
+    pending: Pending,
     child: Option<S::Child>,
     extension: Option<S::Extension>,
     running: bool,
@@ -44,6 +47,7 @@ impl<S: Shell> Lifecycle<S> {
         Self {
             shell,
             guard: Guard::new(profile, table, probe, clock),
+            pending: Pending::default(),
             child: None,
             extension: None,
             running: false,
@@ -53,7 +57,7 @@ impl<S: Shell> Lifecycle<S> {
     pub fn phase(&self) -> Phase {
         if self.running {
             Phase::Running
-        } else if self.guard.holds_lease() {
+        } else if !self.pending.is_empty() || self.guard.holds_lease() {
             Phase::Stuck
         } else {
             Phase::Stopped
@@ -104,6 +108,7 @@ impl<S: Shell> Lifecycle<S> {
 
     async fn teardown(&mut self) -> Result<Option<io::Error>, LifecycleError> {
         self.running = false;
+        self.pending.settle().await;
         if !self.guard.holds_lease() {
             self.forget_browser();
             return Ok(None);
@@ -164,12 +169,13 @@ impl<S: Shell> Lifecycle<S> {
         self.shell.within(limit, step).await?.err()
     }
 
-    async fn guarded<T, W>(&self, work: W) -> T
+    async fn guarded<T, W>(&mut self, work: W) -> T
     where
         T: Send + 'static,
         W: FnOnce(&Guard<S::Table, S::Probe, S::Clock>) -> T + Send + 'static,
     {
         let guard = self.guard.clone();
-        self.shell.blocking(move || work(&guard)).await
+        let blocked = self.shell.blocking(move || work(&guard));
+        self.pending.run(blocked).await
     }
 }

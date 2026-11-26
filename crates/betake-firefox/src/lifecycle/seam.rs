@@ -41,7 +41,7 @@ pub trait Shell {
     type Child: Child;
     type Extension: Extension;
 
-    fn blocking<T, W>(&self, work: W) -> impl Future<Output = T>
+    fn blocking<T, W>(&self, work: W) -> impl Future<Output = T> + 'static
     where
         T: Send + 'static,
         W: FnOnce() -> T + Send + 'static;

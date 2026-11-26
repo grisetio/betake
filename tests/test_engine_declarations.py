@@ -23,6 +23,7 @@ from tests.live_engines import (
     DEFAULT_ENGINE,
     ENGINE_DRIVERS,
     ENGINE_ENV,
+    FIREFOX_BUILDS,
     LIVE_ALTERNATIVES,
     LIVE_DISPLAY_AWAKE,
     LIVE_LANES,
@@ -31,6 +32,7 @@ from tests.live_engines import (
     LIVE_QUARANTINES,
     LIVE_SUITE_ENV,
     TESTS_DIR,
+    BrowsingSettings,
     Engine,
     EngineNeutral,
     EngineSpecific,
@@ -47,6 +49,7 @@ from tests.live_engines import (
     browser_output_dir,
     declaration_of,
     display_awake_only,
+    firefox_config,
     lane_of,
     live_engine,
     live_modules,
@@ -58,6 +61,7 @@ from tests.live_engines import (
     serial_live,
     skip_reason,
 )
+from tests.live_firefox_adapter import firefox_config_from, live_adapter_config
 from tests.live_gate import (
     EngineResult,
     GateOutcome,
@@ -78,6 +82,7 @@ from tests.live_gate import (
     verdict,
     write_json_report,
 )
+from tests.test_installation import make_patched_build
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 LIVE_ENVIRONMENT = (
@@ -221,6 +226,35 @@ class EngineSelectionTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(LiveEngineSetupError, "no firefox-signed driver"):
             live_engine(environ, drivers)
+
+
+class LiveAdapterConfigTests(unittest.TestCase):
+    def test_the_adapter_process_runs_the_firefox_the_suite_configured(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = BrowsingSettings(
+                profile_dir=root / "profile",
+                profile_authority_path=root / "profile-authority.json",
+                ignore_https_errors=False,
+                disable_addons=True,
+                idle_stop_seconds=7.5,
+                firefox_prefs={"example.count": 3, "example.name": "live"},
+                outside_network=True,
+                browser_output=root / "browser-output.log",
+                addon_paths=(root / "addon",),
+                phishing_list=root / "phishing.txt",
+            )
+            config = firefox_config(
+                FIREFOX_BUILDS[Engine.FIREFOX_PATCHED],
+                make_patched_build(root),
+                settings,
+            )
+            fields = json.loads(json.dumps(live_adapter_config(config, 7.5)))
+
+            self.assertEqual(firefox_config_from(fields), config)
+            self.assertEqual(fields["idle_stop_seconds"], 7.5)
 
 
 class BrowserOutputTests(unittest.TestCase):
@@ -1404,6 +1438,7 @@ class LaneDeclarationTests(unittest.TestCase):
                         self.journal_path.parent
                     ),
                     serve_view_on_loopback=True,
+                    harness_control=True,
                 )
                 self.serving = RunningBroker(
                     self.broker, start_browser=self.start_browser
@@ -1431,6 +1466,7 @@ class LaneDeclarationTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(case)
         result = unittest.TestResult()
         with (
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
             mock.patch.object(live_support, "BrokerProcess", serving),
             mock.patch.object(live_engines, "live_engine", return_value=object()),
             mock.patch.object(
@@ -1540,6 +1576,7 @@ class LaneDeclarationTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(TwoBrokerCase)
         result = unittest.TestResult()
         with (
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
             mock.patch.object(
                 in_process_broker, "RunningBroker", TrackingRunningBroker
             ),
@@ -1555,15 +1592,19 @@ class LaneDeclarationTests(unittest.TestCase):
         self.assertEqual(2, len(launches))
         self.assertIsNot(launches[0], launches[1])
 
-    def test_shared_live_harness_closes_a_finished_sessions_tabs_to_one_blank_tab(
+    def test_shared_live_harness_ends_sessions_without_leaking_blank_tabs(
         self,
     ) -> None:
         from tests import live_support
         from tests.broker_test_support import FakeDriver
+        from tests.test_look import blank_png
 
         fake_driver = FakeDriver()
+        fake_driver.view_png = blank_png(320, 200)
+        fake_driver.view_size = (320, 200)
         serving, processes = self.serving_brokers(fake_driver)
         urls_after_tests: list[list[str]] = []
+        looks_after_tests: list[tuple[int, int]] = []
 
         class RealBrokerSharedCase(live_support.LiveHarness, unittest.TestCase):
             shared_broker = True
@@ -1576,12 +1617,17 @@ class LaneDeclarationTests(unittest.TestCase):
                 urls_after_tests.append(
                     sorted(tab.url for tab in fake_driver.tabs.values())
                 )
+                broker = processes[0].broker
+                looks_after_tests.append(
+                    (len(broker._look_frames), len(broker._look_history))
+                )
 
             def test_1_opens_tabs(self) -> None:
                 with self.broker():
                     session = self.session_name()
                     self.session_result(session, "tab", "new", self.pages.index_url)
                     self.session_result(session, "tab", "new", self.pages.next_url)
+                    self.session_result(session, "look")
 
             def test_2_opens_a_tab_after_the_reset(self) -> None:
                 with self.broker():
@@ -1591,10 +1637,40 @@ class LaneDeclarationTests(unittest.TestCase):
         result = self.run_live_case(RealBrokerSharedCase, serving)
 
         self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
-        self.assertEqual(
-            [["about:blank"], ["about:blank", "about:blank"]], urls_after_tests
-        )
+        self.assertEqual([[], []], urls_after_tests)
+        self.assertEqual([(0, 0), (0, 0)], looks_after_tests)
         self.assertEqual(1, len(processes))
+
+    def test_shared_live_harness_discards_broker_whose_browser_fails_its_probe(
+        self,
+    ) -> None:
+        from tests import live_support
+        from tests.broker_test_support import FakeDriver
+
+        fake_driver = FakeDriver()
+        serving, processes = self.serving_brokers(fake_driver)
+
+        class WedgedSharedCase(live_support.LiveHarness, unittest.TestCase):
+            shared_broker = True
+
+            def launch_environment(self) -> dict[str, str]:
+                return {}
+
+            def test_1_wedges_the_browser_without_a_session(self) -> None:
+                with self.broker():
+                    fake_driver.crash()
+
+            def test_2_runs_on_a_fresh_broker(self) -> None:
+                fake_driver.healthy = True
+                with self.broker():
+                    self.assertEqual(2, len(processes))
+                    session = self.session_name()
+                    self.session_result(session, "tab", "new", self.pages.index_url)
+
+        result = self.run_live_case(WedgedSharedCase, serving)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual([1, 1], [process.stops for process in processes])
 
     def test_shared_live_harness_discards_broker_on_open_cooldown(self) -> None:
         import asyncio
@@ -1667,6 +1743,7 @@ class LaneDeclarationTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(FailingSetupCase)
         result = unittest.TestResult()
         with (
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
             mock.patch.object(live_engines, "live_engine", return_value=object()),
             mock.patch.object(live_engines, "assert_no_outside_requests"),
         ):
@@ -1795,7 +1872,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
         import time
 
-        delayed_sweeps: list[float] = []
+        delayed_sweeps: list[bool] = []
+        finally_completed = False
 
         class DelayCancelDriver:
             def __init__(self, config: object) -> None:
@@ -1812,10 +1890,12 @@ class LaneDeclarationTests(unittest.TestCase):
                 raise RuntimeError("wedged")
 
             async def stop(self) -> None:
+                nonlocal finally_completed
                 try:
                     await asyncio.Event().wait()
                 finally:
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(5.0)
+                    finally_completed = True
 
         class DelayCancelCase(firefox_live_support.FirefoxCase):
             shared_driver = True
@@ -1833,7 +1913,7 @@ class LaneDeclarationTests(unittest.TestCase):
         started_at = time.monotonic()
 
         def record_timed_sweep(root: Path) -> list[object]:
-            delayed_sweeps.append(time.monotonic() - started_at)
+            delayed_sweeps.append(finally_completed)
             return []
 
         delay_suite = unittest.TestLoader().loadTestsFromTestCase(DelayCancelCase)
@@ -1861,8 +1941,9 @@ class LaneDeclarationTests(unittest.TestCase):
             delay_result.wasSuccessful(), (delay_result.errors, delay_result.failures)
         )
         self.assertTrue(delayed_sweeps)
-        self.assertLess(delayed_sweeps[0], 0.15)
-        self.assertLess(elapsed, 0.2)
+        self.assertFalse(delayed_sweeps[0])
+        self.assertFalse(finally_completed)
+        self.assertLess(elapsed, 4.0)
 
         failing_roots: list[Path] = []
         failing_cleanups: list[str] = []

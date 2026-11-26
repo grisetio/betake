@@ -1,0 +1,1 @@
+betake: broker sent an invalid protocol message: invalid_request: result status must be 'succeeded' or 'failed'; request_id=<request-id>

@@ -47,7 +47,7 @@ impl Pipe {
         C::Output: std::fmt::Debug,
     {
         let deadline = DeadlineMs::new(30_000).ok_or("deadline")?;
-        let ticket = self.session.send(call, deadline)?;
+        let ticket = self.session.send(call, Some(deadline))?;
         println!("-> request {} {}", ticket.id(), C::OPERATION);
         self.flush()?;
         self.until(&ticket)?;
@@ -141,7 +141,7 @@ fn main() -> Result<(), Failure> {
             quiet_ms: 500,
             timeout_ms: 10_000,
         },
-        DeadlineMs::new(30_000).ok_or("deadline")?,
+        Some(DeadlineMs::new(30_000).ok_or("deadline")?),
     )?;
     println!("-> request {} settle", settle.id());
     pipe.session.cancel(&settle)?;

@@ -1,0 +1,9 @@
+{
+  "args": [
+    "help",
+    "find",
+    "--help",
+    "role"
+  ],
+  "exit": 0
+}

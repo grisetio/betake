@@ -1,0 +1,9 @@
+{
+  "args": [
+    "setup"
+  ],
+  "env": {
+    "BETAKE_SESSION": ""
+  },
+  "exit": 2
+}

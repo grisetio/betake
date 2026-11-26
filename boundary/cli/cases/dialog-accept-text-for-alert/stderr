@@ -1,0 +1,6 @@
+invalid_target: only a prompt dialog takes text
+Try:
+  betake snapshot -i
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

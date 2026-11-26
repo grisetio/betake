@@ -12,6 +12,7 @@ FRAME_TOO_LARGE: Final[str] = "frame_too_large"
 INVALID_HANDSHAKE: Final[str] = "invalid_handshake"
 
 PROTOCOL_VIOLATION: Final[str] = "protocol_violation"
+UNEXPECTED_FAILURE_DETAIL: Final[str] = "request failed unexpectedly"
 
 STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
     {

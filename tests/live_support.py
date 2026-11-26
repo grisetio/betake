@@ -31,6 +31,7 @@ from betake.protected_fs import ensure_private_directory, replace_private_file
 from betake.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
 from tests.broker_client import (
     project_cli,
+    tell_harness,
 )
 from tests.live_engines import (
     BROKER_BIN_ENV,
@@ -44,6 +45,7 @@ from tests.live_engines import (
     kill_browsers_launched_under,
     launch_prefs,
     release_tree_acls,
+    shared_app_copy_for,
 )
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
@@ -53,7 +55,10 @@ START_BROWSER_ENV = "BETAKE_START_BROWSER"
 PROCESS_TIMEOUT = 180.0
 BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
 ISOLATED_TEST_ROOT_ENV = "BETAKE_ISOLATED_TEST_ROOT"
+END_SESSION_OPERATION = "harness.end_session"
+CHECK_BROWSER_OPERATION = "harness.check_browser"
 SYSTEM_TEMPORARY_DIR = Path("/tmp")
+HARNESS_TEMPORARY_PREFIX = "betake-live-"
 BROKER_READY_SECONDS = 30.0
 BROKER_STOP_SECONDS = 60.0
 BROKER_LOG_TAIL_BYTES = 4000
@@ -1151,13 +1156,36 @@ def account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
 
 
 def harness_temporary_dir(environ: Mapping[str, str]) -> Path:
-    temporary = Path(tempfile.gettempdir()).resolve()
-    if any(
-        temporary.is_relative_to(home) or home.is_relative_to(temporary)
-        for home in account_homes(environ)
-    ):
-        return SYSTEM_TEMPORARY_DIR.resolve()
-    return temporary
+    homes = account_homes(environ)
+    for candidate in (environ.get("TMPDIR"), SYSTEM_TEMPORARY_DIR):
+        if not candidate:
+            continue
+        temporary = Path(candidate).resolve()
+        if not any(temporary.is_relative_to(home) for home in homes):
+            return temporary
+    raise RuntimeError(
+        "no temporary directory outside HOME is available for the live harness"
+    )
+
+
+def harness_temporary_directory(
+    environ: Mapping[str, str],
+) -> tempfile.TemporaryDirectory[str]:
+    homes = account_homes(environ)
+    base = harness_temporary_dir(environ)
+    for _ in range(16):
+        temporary = tempfile.TemporaryDirectory(
+            prefix=HARNESS_TEMPORARY_PREFIX, dir=base
+        )
+        root = Path(temporary.name).resolve()
+        if not any(
+            root.is_relative_to(home) or home.is_relative_to(root) for home in homes
+        ):
+            return temporary
+        temporary.cleanup()
+    raise RuntimeError(
+        f"could not create a temporary directory outside HOME under {base}"
+    )
 
 
 def isolated_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -1363,9 +1391,7 @@ class LiveHarness(LiveEngineCase):
     def _ensure_shared_root(cls) -> Path:
         root = cls.__dict__.get("_shared_root")
         if root is None:
-            temporary = tempfile.TemporaryDirectory(
-                dir=harness_temporary_dir(os.environ)
-            )
+            temporary = harness_temporary_directory(os.environ)
             cls._shared_temporary = temporary
             root = Path(temporary.name).resolve()
             cls._shared_root = root
@@ -1415,9 +1441,7 @@ class LiveHarness(LiveEngineCase):
             cls._shared_test_counter += 1
             self._shared_index = cls._shared_test_counter
         else:
-            self._temporary = tempfile.TemporaryDirectory(
-                dir=harness_temporary_dir(os.environ)
-            )
+            self._temporary = harness_temporary_directory(os.environ)
             self.root = Path(self._temporary.name).resolve()
             self.addCleanup(self._cleanup_temporary)
         self.data_dir = self.root / "broker-data"
@@ -1448,16 +1472,16 @@ class LiveHarness(LiveEngineCase):
         process = type(self).__dict__.get("_shared_process")
         if process is None:
             return True
-        if not process.alive or self.browser_state() != "running":
+        if not process.alive:
             return False
         for session in dict.fromkeys(self._created_sessions):
-            tabs = self.session_result(session, "tab", "list")["tabs"]
-            for tab in cast("list[dict[str, object]]", tabs):
-                self.session_result(session, "tab", "close", str(tab["tab_id"]))
+            tell_harness(self.socket_path, END_SESSION_OPERATION, session=session)
         report = self.cli(None, "detection", "report", "--json")
         if report.returncode != 0 or json.loads(report.stdout)["result"]["cooldowns"]:
             return False
-        return self.browser_state() == "running"
+        return tell_harness(self.socket_path, CHECK_BROWSER_OPERATION) == {
+            "healthy": True
+        }
 
     def tearDown(self) -> None:
         cls = type(self)
@@ -1544,6 +1568,7 @@ class LiveHarness(LiveEngineCase):
         prefs = write_private_json(
             self.root / "launch" / "firefox-prefs.json", launch_prefs(settings)
         )
+        app_copy = shared_app_copy_for(self.engine.browser_dir)
         return {
             **isolated_environment(os.environ),
             ISOLATED_TEST_ROOT_ENV: str(self.root),
@@ -1575,6 +1600,11 @@ class LiveHarness(LiveEngineCase):
                 {RELEASE_LINE_ENV: os.environ[RELEASE_LINE_ENV]}
                 if os.environ.get(RELEASE_LINE_ENV)
                 else {}
+            ),
+            **(
+                {}
+                if app_copy is None
+                else {"BETAKE_FIREFOX_APP_COPY_DIR": str(app_copy)}
             ),
             **(
                 {}

@@ -16,6 +16,7 @@ from tests.live_engines import (
     LiveEngineCase,
     Platform,
     platform_specific,
+    release_driver,
     release_tree_acls,
 )
 from tests.presented_device import (
@@ -93,7 +94,10 @@ class PresentedDeviceCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(SETTLE_SECONDS)
                 report = await driver.run_page_script(tab, DUMP_SCRIPT)
             finally:
-                await driver.stop()
+                try:
+                    await driver.stop()
+                finally:
+                    await release_driver(driver)
         return cast("dict[str, Any]", report), float(idle["now"])
 
     async def move(self, driver: Any, tab: str) -> None:

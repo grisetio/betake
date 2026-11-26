@@ -1,0 +1,8 @@
+{
+  "args": [
+    "scroll",
+    "@e1",
+    "down"
+  ],
+  "exit": 2
+}

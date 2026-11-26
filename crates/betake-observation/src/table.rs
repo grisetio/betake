@@ -237,6 +237,10 @@ impl RefTable {
         }
     }
 
+    pub fn issued(&self, token: LifecycleToken) -> bool {
+        token.table == self.id
+    }
+
     pub fn held_query(&self, found: &[ElementTarget]) -> Option<HeldQuery> {
         if self.active.is_empty() || found.is_empty() {
             return None;

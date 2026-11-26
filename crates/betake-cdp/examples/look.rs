@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use betake_cdp::protocol::accessibility::{AxNode, AxNodeId, GetFullAxTree};
 use betake_cdp::protocol::page::{self, CaptureScreenshot, ImageFormat, Navigate};
-use betake_cdp::{Browser, EXECUTABLE_VARIABLE, Event, Executable};
+use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event, Executable};
 use tokio::signal::unix::{SignalKind, signal};
 
 fn print_tree(nodes: &HashMap<&AxNodeId, &AxNode>, id: &AxNodeId, depth: usize) {
@@ -38,7 +38,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let hold = arguments.next().as_deref() == Some("--hold");
     let Some(executable) = Executable::from_environment()? else {
-        println!("{EXECUTABLE_VARIABLE} names no browser");
+        println!("{DIRECTORY_VARIABLE} names no Chrome for Testing");
         return Ok(());
     };
     let browser = Browser::launch(&executable).await?;

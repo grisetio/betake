@@ -1,0 +1,25 @@
+{
+  "type": "MediaKind",
+  "cases": [
+    {
+      "value": "image",
+      "attachments_hex": []
+    },
+    {
+      "value": "svg",
+      "attachments_hex": []
+    },
+    {
+      "value": "background",
+      "attachments_hex": []
+    },
+    {
+      "value": "poster",
+      "attachments_hex": []
+    },
+    {
+      "value": "canvas",
+      "attachments_hex": []
+    }
+  ]
+}

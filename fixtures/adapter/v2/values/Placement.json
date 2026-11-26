@@ -1,0 +1,45 @@
+{
+  "type": "Placement",
+  "cases": [
+    {
+      "value": {
+        "box": {
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.5,
+          "height": 0.5
+        },
+        "view": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "scrolled_within": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "shown": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "box": {
+          "x": -12.25,
+          "y": -12.25,
+          "width": -12.25,
+          "height": -12.25
+        },
+        "view": {
+          "x": -12.25,
+          "y": -12.25
+        },
+        "scrolled_within": {
+          "x": -12.25,
+          "y": -12.25
+        },
+        "shown": false
+      },
+      "attachments_hex": []
+    }
+  ]
+}

@@ -52,6 +52,7 @@ from tests.live_engines import (
     Platform,
     engine_neutral,
     engine_specific,
+    parallel_live,
     quarantined,
 )
 from tests.live_support import looked_refs, snapshot_ref
@@ -281,6 +282,7 @@ def paced(index: int, start: float) -> None:
         time.sleep(min(0.001, left))
 
 
+@parallel_live
 @engine_neutral
 class LiveHandoffTests(HandoffLiveHarness, unittest.TestCase):
     def opened_sign_in(self) -> tuple[str, str]:
@@ -525,11 +527,14 @@ class LiveHandoffTests(HandoffLiveHarness, unittest.TestCase):
             )
 
 
+@parallel_live
 @engine_specific(
     Engine.FIREFOX_PATCHED,
     covered_by="tests.test_firefox_handoff.ForwardedInputTests",
 )
 class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
+    in_process = True
+
     def browser_clipboard(self, tab_id: str) -> None:
         driver = cast(
             "FirefoxDriver", cast("PrivateBrowsing", self.running._driver)._main
@@ -594,6 +599,7 @@ class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
             )
 
 
+@parallel_live
 @engine_specific(
     Engine.FIREFOX_PATCHED,
     covered_by="the 0005 behaviour test on Mozilla's build",
@@ -631,6 +637,7 @@ class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
             self.take_back_from(session, viewer)
 
 
+@parallel_live
 @engine_neutral
 class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
     def count(self, event: str) -> int:
@@ -762,8 +769,11 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
             self.assertEqual("A", result["title"])
 
 
+@parallel_live
 @engine_neutral
 class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
+    in_process = True
+
     def opened_pointer(self) -> str:
         session, _tab_id = self.opened("pointer.html", POINTER, READY_PREFIX)
         return session

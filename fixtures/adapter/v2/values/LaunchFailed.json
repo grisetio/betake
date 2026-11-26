@@ -1,0 +1,159 @@
+{
+  "type": "LaunchFailed",
+  "cases": [
+    {
+      "value": {
+        "cause": "read_only_filesystem",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "permission_denied",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "file_missing",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "no_space",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "resources_exhausted",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "address_in_use",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "profile_in_use",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "identity_incompatible",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "security_update_pending",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "timeout",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "experiment_unavailable",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "experiments_disabled",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "updater_enabled",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "remote_protocol_active",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "automation_flagged",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "not_headless",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "patch_manifest_mismatch",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "browser_version_mismatch",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "channel_refused",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "driver_protocol_incompatible",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "os_error",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "unclassified",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

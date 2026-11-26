@@ -33,6 +33,7 @@ from tests.live_engines import (
     engine_neutral,
     platform_specific,
     quarantined,
+    serial_live,
 )
 
 DISPLAY_ASLEEP: Final = (
@@ -63,6 +64,7 @@ def ticks_of(events: list[str]) -> list[Tick]:
     return [tick for event in events if (tick := tick_of(event)) is not None]
 
 
+@serial_live("measures frame cadence and requires awake display")
 @engine_neutral
 class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
     def streamed_after_idle(
@@ -146,6 +148,7 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
     def test_the_stream_takes_composited_frames_when_the_build_carries_them(
         self,
     ) -> None:
+        self.in_process = True
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, tab_id = self.opened("animating.html", ANIMATING, READY_PREFIX)
             browsing = self.running._driver

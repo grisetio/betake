@@ -1,0 +1,29 @@
+{
+  "type": "ObservationFailure",
+  "cases": [
+    {
+      "value": "transport",
+      "attachments_hex": []
+    },
+    {
+      "value": "accessibility_capture",
+      "attachments_hex": []
+    },
+    {
+      "value": "malformed_capture",
+      "attachments_hex": []
+    },
+    {
+      "value": "target_detached",
+      "attachments_hex": []
+    },
+    {
+      "value": "browser_page",
+      "attachments_hex": []
+    },
+    {
+      "value": "file_viewer",
+      "attachments_hex": []
+    }
+  ]
+}

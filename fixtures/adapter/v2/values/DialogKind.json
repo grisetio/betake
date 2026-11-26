@@ -1,0 +1,17 @@
+{
+  "type": "DialogKind",
+  "cases": [
+    {
+      "value": "alert",
+      "attachments_hex": []
+    },
+    {
+      "value": "confirm",
+      "attachments_hex": []
+    },
+    {
+      "value": "prompt",
+      "attachments_hex": []
+    }
+  ]
+}

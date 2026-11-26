@@ -1,0 +1,26 @@
+{
+  "type": "ValueInspection",
+  "cases": [
+    {
+      "value": {
+        "input_type": null,
+        "value": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "input_type": "text",
+        "value": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "input_type": "é ✓",
+        "value": "text"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

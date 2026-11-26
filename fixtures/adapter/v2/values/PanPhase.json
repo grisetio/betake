@@ -1,0 +1,17 @@
+{
+  "type": "PanPhase",
+  "cases": [
+    {
+      "value": "begin",
+      "attachments_hex": []
+    },
+    {
+      "value": "update",
+      "attachments_hex": []
+    },
+    {
+      "value": "end",
+      "attachments_hex": []
+    }
+  ]
+}

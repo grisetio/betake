@@ -1,0 +1,13 @@
+{
+  "type": "BrowserMode",
+  "cases": [
+    {
+      "value": "headed",
+      "attachments_hex": []
+    },
+    {
+      "value": "headless",
+      "attachments_hex": []
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "type": "ElementMatch",
+  "cases": [
+    {
+      "value": {
+        "role": "text",
+        "name": null,
+        "target": null,
+        "text": null,
+        "name_mismatch": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "role": "é ✓",
+        "name": "text",
+        "target": "e1",
+        "text": "text",
+        "name_mismatch": false
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "role": "text",
+        "name": "é ✓",
+        "target": "e2",
+        "text": "é ✓",
+        "name_mismatch": true
+      },
+      "attachments_hex": []
+    }
+  ]
+}

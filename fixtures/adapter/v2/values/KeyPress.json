@@ -1,0 +1,19 @@
+{
+  "type": "KeyPress",
+  "cases": [
+    {
+      "value": {
+        "key": "text",
+        "pressed": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "key": "é ✓",
+        "pressed": false
+      },
+      "attachments_hex": []
+    }
+  ]
+}

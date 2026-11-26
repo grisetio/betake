@@ -1,0 +1,50 @@
+{
+  "type": "EncodedMessage",
+  "cases": [
+    {
+      "value": {
+        "header": {
+          "type": "frame",
+          "stream": 0,
+          "codec": "h264",
+          "composite": 0,
+          "timestamp_us": 0,
+          "key": true,
+          "width": 0,
+          "height": 0,
+          "profile": "text",
+          "source": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "device_pixel_ratio": 0.5
+        },
+        "payload": 0
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "header": {
+          "type": "still",
+          "stream": 0,
+          "codec": "h264",
+          "composite": 0,
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "device_pixel_ratio": 0.5
+        },
+        "payload": 0
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "args": [
+    "help",
+    "unknown"
+  ],
+  "streams": {
+    "stderr": "broken"
+  },
+  "exit": 1
+}

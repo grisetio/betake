@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import hashlib
 import importlib
 import itertools
+import json
 import os
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping
@@ -15,8 +18,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path, PurePath
 from types import ModuleType
-from typing import TYPE_CHECKING, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
+from betake.adapter.process import ProcessLauncher
+from betake.adapter.proxy import AdapterProxy
 from betake.browser_processes import ProcessRecord, PsProcessTable
 from betake.firefox_driver import (
     EXECUTABLE_IN_APP,
@@ -28,6 +33,7 @@ from betake.firefox_driver import (
 from betake.firefox_install import LAUNCH_INSTALL_DIRECTORY
 from betake.private_browsing import firefox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
+from tests.live_firefox_adapter import live_adapter_command, live_adapter_config
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.outside_requests import outside_requests
 
@@ -39,6 +45,7 @@ LIVE_PATTERN = "test_live_*.py"
 LIVE_SUITE_ENV = "BETAKE_LIVE_SUITE"
 ENGINE_ENV = "BETAKE_ENGINE"
 BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
+APP_COPY_HOME_ENV = "BETAKE_TEST_APP_COPY_HOME"
 
 
 class Engine(StrEnum):
@@ -71,9 +78,13 @@ class BrowsingSettings:
     phishing_list: Path | None = None
 
 
+type Browsing = Callable[[Path, BrowsingSettings], SemanticDriver]
+
+
 @dataclass(frozen=True)
 class EngineDriver:
-    browsing: Callable[[Path, BrowsingSettings], SemanticDriver]
+    browsing: Browsing
+    in_process: Browsing | None = None
 
 
 UNRESOLVABLE_DOMAIN = ".invalid"
@@ -122,11 +133,12 @@ def firefox_config(
     build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
 ) -> FirefoxDriverConfig:
     loopback_only = not settings.outside_network
+    app = find_app(browser_dir)
     return FirefoxDriverConfig(
         profile_dir=settings.profile_dir,
         browser_dir=browser_dir,
         build=build,
-        release=read_release(find_app(browser_dir)),
+        release=read_release(app),
         profile_authority_path=settings.profile_authority_path,
         extra_prefs={
             **QUIET_SERVICE_PREFS,
@@ -138,6 +150,7 @@ def firefox_config(
         disable_addons=settings.disable_addons,
         phishing_list=settings.phishing_list,
         browser_output=settings.browser_output,
+        app_copy_home=app_copy_home_for(app),
         machine_identity=(
             SYNTHETIC_IDENTITY if build is FirefoxBuild.PATCHED else None
         ),
@@ -160,8 +173,33 @@ def _firefox_driver(engine: Engine) -> EngineDriver:
     return EngineDriver(browsing)
 
 
+def adapter_config_path(settings: BrowsingSettings) -> Path:
+    profile = settings.profile_dir
+    return profile.with_name(f"{profile.name}-adapter.json")
+
+
+def _firefox_adapter_driver(engine: Engine) -> EngineDriver:
+    def browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
+        config = firefox_config(FIREFOX_BUILDS[engine], browser_dir, settings)
+        fields = live_adapter_config(config, settings.idle_stop_seconds)
+        path = adapter_config_path(settings)
+
+        def write_config() -> Path:
+            path.write_text(json.dumps(fields), encoding="utf-8")
+            return path
+
+        return AdapterProxy(ProcessLauncher(live_adapter_command(), write_config))
+
+    return EngineDriver(browsing, _firefox_driver(engine).browsing)
+
+
+async def release_driver(driver: SemanticDriver) -> None:
+    if isinstance(driver, AdapterProxy):
+        await driver.aclose()
+
+
 ENGINE_DRIVERS: Mapping[Engine, EngineDriver] = {
-    Engine.FIREFOX_PATCHED: _firefox_driver(Engine.FIREFOX_PATCHED),
+    Engine.FIREFOX_PATCHED: _firefox_adapter_driver(Engine.FIREFOX_PATCHED),
     Engine.FIREFOX_SIGNED: _firefox_driver(Engine.FIREFOX_SIGNED),
 }
 
@@ -177,8 +215,13 @@ class LiveEngine:
         installed = (LAUNCH_INSTALL_DIRECTORY, *EXECUTABLE_IN_APP.parts)
         return program[-len(installed) :] == installed
 
-    def browsing(self, settings: BrowsingSettings) -> SemanticDriver:
-        return self.driver.browsing(self.browser_dir, settings)
+    def browsing(
+        self, settings: BrowsingSettings, *, in_process: bool = False
+    ) -> SemanticDriver:
+        browsing = self.driver.browsing
+        if in_process and self.driver.in_process is not None:
+            browsing = self.driver.in_process
+        return browsing(self.browser_dir, settings)
 
 
 def live_suite_enabled(environ: Mapping[str, str]) -> bool:
@@ -203,6 +246,31 @@ def browser_output_dir(environ: Mapping[str, str] = os.environ) -> Path | None:
     directory = Path(value)
     if not directory.is_dir():
         raise LiveEngineSetupError(f"{BROWSER_OUTPUT_ENV}={value} is not a directory")
+    return directory
+
+
+def app_copy_home_dir(environ: Mapping[str, str] = os.environ) -> Path | None:
+    value = environ.get(APP_COPY_HOME_ENV)
+    if not value:
+        return None
+    directory = Path(value)
+    if not directory.is_dir():
+        raise LiveEngineSetupError(f"{APP_COPY_HOME_ENV}={value} is not a directory")
+    return directory
+
+
+def app_copy_home_for(
+    app: Path,
+    base: Path | None = None,
+    environ: Mapping[str, str] = os.environ,
+) -> Path | None:
+    root = app_copy_home_dir(environ) if base is None else base
+    if root is None:
+        return None
+    digest = hashlib.sha256(str(app.resolve()).encode("utf-8")).hexdigest()[:12]
+    directory = root / digest
+    directory.mkdir(parents=True, exist_ok=True)
+    directory.chmod(0o700)
     return directory
 
 
@@ -246,8 +314,20 @@ class PublicTarget:
     opt_in_env: str
 
 
+@dataclass(frozen=True)
+class ParallelLane:
+    pass
+
+
+@dataclass(frozen=True)
+class SerialLane:
+    reason: str
+
+
 LiveDeclaration = EngineNeutral | EngineSpecific | PublicTarget
+ExecutionLane = ParallelLane | SerialLane
 LIVE_DECLARATIONS: dict[type, LiveDeclaration] = {}
+LIVE_LANES: dict[type, ExecutionLane] = {}
 
 
 class CaseDecorator(Protocol):
@@ -346,6 +426,27 @@ def engine_specific(*engines: Engine, covered_by: str) -> CaseDecorator:
 
 def public_target(opt_in_env: str) -> CaseDecorator:
     return _declared(PublicTarget(opt_in_env))
+
+
+def parallel_live[Case: type](case: Case) -> Case:
+    LIVE_LANES[case] = ParallelLane()
+    return case
+
+
+def serial_live(reason: str) -> CaseDecorator:
+    def declare[Case: type](case: Case) -> Case:
+        LIVE_LANES[case] = SerialLane(reason)
+        return case
+
+    return declare
+
+
+def lane_of(case: type) -> ExecutionLane | None:
+    for ancestor in case.__mro__:
+        lane = LIVE_LANES.get(ancestor)
+        if lane is not None:
+            return lane
+    return None
 
 
 class Platform(StrEnum):
@@ -462,6 +563,41 @@ def assert_no_outside_requests(case: type) -> None:
 
 class LiveEngineCase(_CaseBase):
     engine: ClassVar[LiveEngine]
+    _gate_setup_seconds: float = 0.0
+    _gate_teardown_seconds: float = 0.0
+
+    def _callSetUp(self) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callSetUp()
+        finally:
+            self._gate_setup_seconds = (
+                getattr(self, "_gate_setup_seconds", 0.0) + time.monotonic() - started
+            )
+
+    def _callTearDown(self) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callTearDown()
+        finally:
+            self._gate_teardown_seconds = (
+                getattr(self, "_gate_teardown_seconds", 0.0)
+                + time.monotonic()
+                - started
+            )
+
+    def _callCleanup(
+        self, function: Callable[..., Any], /, *args: Any, **kwargs: Any
+    ) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callCleanup(function, *args, **kwargs)
+        finally:
+            self._gate_teardown_seconds = (
+                getattr(self, "_gate_teardown_seconds", 0.0)
+                + time.monotonic()
+                - started
+            )
 
     def assert_no_browser_left(self, root: Path) -> None:
         left = [record.command for record in kill_browsers_launched_under(root)]

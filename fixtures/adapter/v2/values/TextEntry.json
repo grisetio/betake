@@ -1,0 +1,17 @@
+{
+  "type": "TextEntry",
+  "cases": [
+    {
+      "value": {
+        "text": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "text": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

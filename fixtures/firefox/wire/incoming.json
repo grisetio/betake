@@ -1,0 +1,392 @@
+{
+  "cases": [
+    {
+      "name": "result",
+      "message": {
+        "type": "response",
+        "id": 1,
+        "result": {
+          "url": "u",
+          "n": [
+            1,
+            2.5
+          ]
+        }
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "result",
+        "id": 1,
+        "value": {
+          "url": "u",
+          "n": [
+            1,
+            2.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "null-result",
+      "message": {
+        "type": "response",
+        "id": 1,
+        "result": null
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "result",
+        "id": 1,
+        "value": null
+      }
+    },
+    {
+      "name": "no-result",
+      "message": {
+        "type": "response",
+        "id": 1
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "result",
+        "id": 1,
+        "value": null
+      }
+    },
+    {
+      "name": "error",
+      "message": {
+        "type": "response",
+        "id": 1,
+        "error": {
+          "class": "navigation_failed",
+          "status": "NS_ERROR_UNKNOWN_HOST"
+        }
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "error",
+        "id": 1,
+        "error": {
+          "kind": "navigation_failed",
+          "reason": "name_not_resolved"
+        }
+      }
+    },
+    {
+      "name": "error-beside-a-result",
+      "message": {
+        "type": "response",
+        "id": 1,
+        "result": 5,
+        "error": {
+          "class": "stale"
+        }
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "error",
+        "id": 1,
+        "error": {
+          "kind": "failed",
+          "code": "stale_ref",
+          "detail": "element is detached"
+        }
+      }
+    },
+    {
+      "name": "null-error",
+      "message": {
+        "type": "response",
+        "id": 1,
+        "error": null
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "error",
+        "id": 1,
+        "error": {
+          "kind": "driver_failure",
+          "stage": "transport",
+          "cause": "engine_page_failure",
+          "code": "browser_crashed",
+          "detail": "the browser failed the request"
+        }
+      }
+    },
+    {
+      "name": "unknown-id",
+      "message": {
+        "type": "response",
+        "id": 2,
+        "result": 5
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      }
+    },
+    {
+      "name": "zero-id",
+      "message": {
+        "type": "response",
+        "id": 0,
+        "result": 5
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      }
+    },
+    {
+      "name": "negative-id",
+      "message": {
+        "type": "response",
+        "id": -1,
+        "result": 5
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      }
+    },
+    {
+      "name": "float-id",
+      "message": {
+        "type": "response",
+        "id": 1.0,
+        "result": 5
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      }
+    },
+    {
+      "name": "string-id",
+      "message": {
+        "type": "response",
+        "id": "1",
+        "result": 5
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      }
+    },
+    {
+      "name": "missing-id",
+      "message": {
+        "type": "response",
+        "result": 5
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      }
+    },
+    {
+      "name": "boolean-id",
+      "message": {
+        "type": "response",
+        "id": true,
+        "result": 5
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      },
+      "python": {
+        "kind": "result",
+        "id": 1,
+        "value": 5
+      },
+      "divergence": "Python counts true as request 1 because bool is an int; the extension echoes the number it was sent, so Rust ignores a response whose id is not a number"
+    },
+    {
+      "name": "request",
+      "message": {
+        "type": "request",
+        "id": 1,
+        "method": "ping",
+        "params": {}
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      }
+    },
+    {
+      "name": "no-type",
+      "message": {
+        "id": 1,
+        "result": 5
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "ignored"
+      }
+    },
+    {
+      "name": "event",
+      "message": {
+        "type": "event",
+        "name": "tab_closed",
+        "tab": "t2"
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "event"
+      }
+    },
+    {
+      "name": "event-without-a-tab",
+      "message": {
+        "type": "event",
+        "name": "tab_closed"
+      },
+      "pending": [
+        1
+      ],
+      "outcome": {
+        "kind": "event"
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "event",
+      "name": "tab_opened",
+      "tab": "t1",
+      "url": "https://example.test/",
+      "title": "Example é",
+      "opener": "t0",
+      "jar": 7
+    },
+    {
+      "type": "event",
+      "name": "tab_navigated",
+      "tab": "t1",
+      "url": "https://example.test/next"
+    },
+    {
+      "type": "event",
+      "name": "tab_closed",
+      "tab": "t1"
+    },
+    {
+      "type": "event",
+      "name": "file_chooser_opened",
+      "tab": "t1"
+    },
+    {
+      "type": "event",
+      "name": "print_requested",
+      "tab": "t1"
+    },
+    {
+      "type": "event",
+      "name": "external_app_requested",
+      "tab": "t1",
+      "scheme": "mailto"
+    },
+    {
+      "type": "event",
+      "name": "page_load",
+      "tab": "t1",
+      "url": "https://example.test/",
+      "status": 200
+    },
+    {
+      "type": "event",
+      "name": "data_request",
+      "tab": "t1",
+      "request": "r1"
+    },
+    {
+      "type": "event",
+      "name": "data_request_ended",
+      "tab": "t1",
+      "request": "r1"
+    },
+    {
+      "type": "event",
+      "name": "data_response",
+      "tab": "t1",
+      "request": "r1",
+      "url": "https://example.test/api",
+      "declared": "application/json",
+      "length": 12,
+      "body": true
+    },
+    {
+      "type": "event",
+      "name": "data_body",
+      "tab": "t1",
+      "request": "r1",
+      "body": "eyJhIjoxfQ=="
+    },
+    {
+      "type": "event",
+      "name": "dialog_opened",
+      "tab": "t1",
+      "dialog": "d1",
+      "kind": "prompt",
+      "message": "Name?",
+      "default": ""
+    },
+    {
+      "type": "event",
+      "name": "dialog_closed",
+      "tab": "t1",
+      "dialog": "d1"
+    },
+    {
+      "type": "event",
+      "name": "download_started",
+      "tab": "t1",
+      "download": "download-4",
+      "filename": "report.pdf",
+      "declared": "application/pdf"
+    },
+    {
+      "type": "event",
+      "name": "download_finished",
+      "tab": "t1",
+      "download": "download-4",
+      "path": "/tmp/download-4"
+    }
+  ]
+}

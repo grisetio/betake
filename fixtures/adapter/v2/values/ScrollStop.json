@@ -1,0 +1,17 @@
+{
+  "type": "ScrollStop",
+  "cases": [
+    {
+      "value": "edge",
+      "attachments_hex": []
+    },
+    {
+      "value": "stalled",
+      "attachments_hex": []
+    },
+    {
+      "value": "unscrollable",
+      "attachments_hex": []
+    }
+  ]
+}

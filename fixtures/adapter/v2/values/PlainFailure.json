@@ -1,0 +1,103 @@
+{
+  "type": "PlainFailure",
+  "cases": [
+    {
+      "value": {
+        "code": "browser_crashed",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "browser_page",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "browser_state_changed",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "identity_incompatible",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "invalid_target",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "navigation_failed",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "not_found",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "observation_failed",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "output_too_large",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "profile_in_use",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "security_update_pending",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "stale_ref",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "unsupported_operation",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "wait_timeout",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

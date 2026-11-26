@@ -252,12 +252,18 @@ impl EngineDriver {
 }
 
 async fn read(shared: &Shared, stdout: &mut ChildStdout, chunk: &mut [u8]) -> LinkEnd {
+    if let Err(end) = shared.apply_received() {
+        return end;
+    }
     loop {
-        if let Err(end) = shared.apply_received() {
-            return end;
-        }
         match stdout.read(chunk).await {
-            Ok(read) if read > 0 => shared.extend(chunk.get(..read).unwrap_or_default()),
+            Ok(read) if read > 0 => {
+                shared.extend(chunk.get(..read).unwrap_or_default());
+                if let Err(end) = shared.apply_received() {
+                    return end;
+                }
+                tokio::task::yield_now().await;
+            }
             Ok(_) | Err(_) => return LinkEnd::Lost,
         }
     }

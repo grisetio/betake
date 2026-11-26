@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import configparser
 import json
+import re
 import sys
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Final, cast
 
@@ -24,6 +26,14 @@ RESOURCES_IN_APP: Final = Path("Contents") / "Resources" if MACOS else Path()
 APP_PATTERN: Final = "*.app" if MACOS else "*"
 APPLICATION_INI_IN_APP: Final = RESOURCES_IN_APP / "application.ini"
 PATCH_MANIFEST_IN_APP: Final = RESOURCES_IN_APP / "betake-patches.json"
+RELEASE_TAG: Final = re.compile(
+    r"FIREFOX_(?P<numbers>\d+(?:_\d+)*)(?P<esr>esr)?_RELEASE"
+)
+
+
+class ReleaseLine(StrEnum):
+    RAPID = "rapid"
+    ESR = "esr"
 
 
 class BenchmarkError(RuntimeError):
@@ -63,6 +73,7 @@ class Build:
     role: str
     browser_dir: Path
     engine: Engine
+    release_line: ReleaseLine | None = None
 
     @property
     def app(self) -> Path:
@@ -85,15 +96,23 @@ class Build:
         return record
 
 
+def declared_line(manifest: Path) -> ReleaseLine | None:
+    try:
+        tag = json.loads(manifest.read_text(encoding="utf-8")).get("tag")
+    except (OSError, UnicodeError, ValueError, AttributeError):
+        return None
+    match = RELEASE_TAG.fullmatch(tag) if isinstance(tag, str) else None
+    if match is None:
+        return None
+    return ReleaseLine.ESR if match["esr"] else ReleaseLine.RAPID
+
+
 def identify(role: str, browser_dir: Path) -> Build:
     browser_dir = browser_dir.resolve()
-    app = find_app(browser_dir)
-    patched = (app / PATCH_MANIFEST_IN_APP).is_file()
-    return Build(
-        role,
-        browser_dir,
-        Engine.FIREFOX_PATCHED if patched else Engine.FIREFOX_SIGNED,
-    )
+    manifest = find_app(browser_dir) / PATCH_MANIFEST_IN_APP
+    if not manifest.is_file():
+        return Build(role, browser_dir, Engine.FIREFOX_SIGNED)
+    return Build(role, browser_dir, Engine.FIREFOX_PATCHED, declared_line(manifest))
 
 
 def identity_record() -> dict[str, object]:

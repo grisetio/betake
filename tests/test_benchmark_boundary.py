@@ -18,6 +18,7 @@ from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from betake import firefox_driver, installation
 from betake.diagnostics import DiagnosticStage
 from betake.firefox_identity import firefox_presentation
+from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
 from betake.registry import HANDOFF_PERSON_ACTIVE_SECONDS
 from betake.session import SESSION_ENVIRONMENT_VARIABLE
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
@@ -250,6 +251,22 @@ class ParityTests(unittest.TestCase):
             (browser_dir / "Other.app" / builds.EXECUTABLE_IN_APP).write_text("")
             with self.assertRaises(builds.BenchmarkError):
                 builds.find_app(browser_dir)
+
+    def test_a_build_s_release_line_is_the_one_the_broker_checks_it_against(
+        self,
+    ) -> None:
+        self.assertEqual(
+            (
+                installation.RELEASE_TAG.pattern,
+                RELEASE_LINE_ENV,
+                {line.name: line.value for line in ReleaseLine},
+            ),
+            (
+                builds.RELEASE_TAG.pattern,
+                isolation.RELEASE_LINE_ENV,
+                {line.name: line.value for line in builds.ReleaseLine},
+            ),
+        )
 
     def test_undriven_launches_present_what_the_driver_presents(self) -> None:
         current = recorded(launch_identity_from_the_driver())

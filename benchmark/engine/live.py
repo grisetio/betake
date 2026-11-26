@@ -515,6 +515,7 @@ class Runner:
             disable_addons=True,
             refuse_nonlocal_connections=True,
             firefox_prefs={**QUIET_SERVICE_PREFS, **loopback_only_prefs()},
+            release_line=build.release_line,
         )
 
     def commands(self, build: Build, round_index: int, site: LoopbackSite) -> None:

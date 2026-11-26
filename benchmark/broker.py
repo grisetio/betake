@@ -19,6 +19,7 @@ from benchmark.isolation import (
     FIREFOX_PREFS_ENV,
     MACHINE_IDENTITY_ENV,
     REFUSE_NONLOCAL_CONNECTIONS_ENV,
+    RELEASE_LINE_ENV,
     SESSION_ENV,
     guarded_paths,
     isolated_variables,
@@ -88,6 +89,7 @@ class IsolatedBroker:
         disable_addons: bool = False,
         refuse_nonlocal_connections: bool = False,
         firefox_prefs: Mapping[str, object] | None = None,
+        release_line: str | None = None,
     ) -> None:
         self._binaries = binaries
         self._inherited = dict(os.environ if inherited is None else inherited)
@@ -113,6 +115,8 @@ class IsolatedBroker:
                 self.variables[DISABLE_ADDONS_ENV] = "1"
             if refuse_nonlocal_connections:
                 self.variables[REFUSE_NONLOCAL_CONNECTIONS_ENV] = "1"
+            if release_line is not None:
+                self.variables[RELEASE_LINE_ENV] = release_line
             self._executable_dir.mkdir()
             (self._executable_dir / CLI_NAME).symlink_to(binaries.cli)
         except Exception:

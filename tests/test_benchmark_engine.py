@@ -7,7 +7,6 @@ import itertools
 import json
 import math
 import os
-import sys
 import tempfile
 import time
 import unittest
@@ -39,11 +38,13 @@ from benchmark.engine.__main__ import (
     render,
 )
 from benchmark.engine.builds import (
+    APPLICATION_INI_IN_APP,
     BENCHMARK_IDENTITY,
     EXECUTABLE_IN_APP,
     PATCH_MANIFEST_IN_APP,
     BenchmarkError,
     Build,
+    ReleaseLine,
     identify,
     launch_identity,
 )
@@ -732,23 +733,28 @@ class TellsTests(unittest.TestCase):
         self.assertEqual(1, found.count)
 
 
-def fake_app(root: Path, name: str, executable: str, patched: bool) -> Path:
+ESR_TAG = "FIREFOX_140_5_0esr_RELEASE"
+RAPID_TAG = "FIREFOX_159_0_RELEASE"
+
+
+def fake_app(
+    root: Path, name: str, executable: str, patched: bool, tag: str | None = None
+) -> Path:
     app = root / f"{name}.app"
-    (app / "Contents" / "MacOS").mkdir(parents=True)
-    (app / "Contents" / "MacOS" / executable).write_text("")
-    resources = app / "Contents" / "Resources"
-    resources.mkdir()
-    (resources / "application.ini").write_text(
+    (app / EXECUTABLE_IN_APP).parent.mkdir(parents=True)
+    (app / EXECUTABLE_IN_APP).with_name(executable).write_text("")
+    (app / APPLICATION_INI_IN_APP).parent.mkdir(parents=True, exist_ok=True)
+    (app / APPLICATION_INI_IN_APP).write_text(
         "[App]\nVersion=159.0\nBuildID=20261102114232\n"
     )
     if patched:
-        (app / PATCH_MANIFEST_IN_APP).write_text(
-            json.dumps({"format": 1, "patches": [{"name": "0001-Report"}]})
-        )
+        manifest: dict[str, object] = {"format": 1, "patches": [{"name": "0001-Report"}]}
+        if tag is not None:
+            manifest["tag"] = tag
+        (app / PATCH_MANIFEST_IN_APP).write_text(json.dumps(manifest))
     return app
 
 
-@unittest.skipUnless(sys.platform == "darwin", "the fake builds are macOS apps")
 class BuildTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -769,6 +775,18 @@ class BuildTests(unittest.TestCase):
         build = identify(BASELINE, self.root / "signed")
         self.assertIs(Engine.FIREFOX_SIGNED, build.engine)
         self.assertEqual("20261102114232", build.record()["build_id"])
+
+    def test_a_patched_build_declares_its_release_line_by_its_tag(self) -> None:
+        for name, tag, line in (
+            ("esr", ESR_TAG, ReleaseLine.ESR),
+            ("rapid", RAPID_TAG, ReleaseLine.RAPID),
+            ("untagged", None, None),
+        ):
+            with self.subTest(name=name):
+                fake_app(self.root / name, "Nightly", "firefox", True, tag)
+                self.assertIs(line, identify(CANDIDATE, self.root / name).release_line)
+        fake_app(self.root / "signed", "Firefox", "firefox", patched=False)
+        self.assertIsNone(identify(BASELINE, self.root / "signed").release_line)
 
     def test_a_build_role_keeps_its_directory(self) -> None:
         app = fake_app(self.root / "signed", "Firefox", "firefox", patched=False)
@@ -882,6 +900,20 @@ class DrivenTests(unittest.TestCase):
             {entry["metric"] for entry in self.recorder.results["records"]},
         )
         self.assertFalse(Path(str(variables["BETAKE_DATA_DIR"])).exists())
+
+    def test_each_build_s_broker_checks_it_against_its_own_release_line(
+        self,
+    ) -> None:
+        runner = self.runner({})
+        for line, tag in ((ReleaseLine.ESR, ESR_TAG), (ReleaseLine.RAPID, RAPID_TAG)):
+            with self.subTest(line=line):
+                fake_app(self.root / line, "Nightly", "firefox", True, tag)
+                with runner.driven_broker(identify(CANDIDATE, self.root / line)):
+                    pass
+                self.assertEqual(
+                    line.value,
+                    launched(self.root)["variables"]["BETAKE_FIREFOX_RELEASE_LINE"],
+                )
 
     def test_driven_tells_reach_the_page_through_the_named_cli(self) -> None:
         runner = self.runner(

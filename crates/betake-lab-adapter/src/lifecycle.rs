@@ -153,27 +153,30 @@ pub(crate) async fn get_title<B: Backend>(
 
 struct Closing<B: Backend> {
     core: Arc<Shared<B>>,
-    tab: Option<(TabId, PageKey)>,
+    page: Option<PageKey>,
 }
 
 impl<B: Backend> Drop for Closing<B> {
     fn drop(&mut self) {
-        let Some((tab_id, page)) = self.tab.take() else {
-            return;
-        };
-        let mut tabs = self.core.tabs();
-        if let Some((_, state)) = tabs.on_page(page) {
-            state.closing -= 1;
-            if state.closing == 0
-                && state.paused
-                && let Ok(runtime) = Handle::try_current()
-            {
-                runtime.spawn(resume(Arc::clone(&self.core), page));
-            }
-        } else if tabs.take_withheld_close(page) {
-            self.core.mirror.emit(Event::PageClosed { tab_id });
+        if let Some(page) = self.page.take()
+            && close_ended(&self.core, page)
+            && let Ok(runtime) = Handle::try_current()
+        {
+            runtime.spawn(resume(Arc::clone(&self.core), page));
         }
     }
+}
+
+fn close_ended<B: Backend>(core: &Shared<B>, page: PageKey) -> bool {
+    let mut tabs = core.tabs();
+    if let Some((_, state)) = tabs.on_page(page) {
+        state.closing -= 1;
+        return state.closing == 0 && state.paused;
+    }
+    if let Some(tab_id) = tabs.end_withheld_close(page) {
+        core.mirror.emit(Event::PageClosed { tab_id });
+    }
+    false
 }
 
 async fn resume<B: Backend>(core: Arc<Shared<B>>, page: PageKey) {
@@ -211,7 +214,7 @@ pub(crate) async fn close_tab<B: Backend>(
     };
     let mut closing = Closing {
         core: Arc::clone(&core),
-        tab: Some((call.tab_id, page)),
+        page: Some(page),
     };
     if streaming {
         let _serial = core.streaming.lock().await;
@@ -221,9 +224,9 @@ pub(crate) async fn close_tab<B: Backend>(
         drop(core.backend.stop_frames(page).await);
     }
     core.backend.close_page(page).await?;
-    closing.tab = None;
+    closing.page = None;
     let mut tabs = core.tabs();
-    tabs.take_withheld_close(page);
+    tabs.forget_withheld_close(page);
     if let Some((_, state)) = tabs.close_page(page) {
         for stream in state.streams {
             core.mirror.emit(Event::StreamEnded {

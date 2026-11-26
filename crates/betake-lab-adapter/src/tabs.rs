@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use betake_adapter_protocol::types::{Dialog, Tab};
@@ -119,7 +119,7 @@ impl TabState {
 pub(crate) struct Tabs {
     tabs: HashMap<TabId, TabState>,
     pages: HashMap<PageKey, TabId>,
-    withheld: HashSet<PageKey>,
+    withheld: HashMap<PageKey, (TabId, usize)>,
     minted: u64,
 }
 
@@ -163,21 +163,39 @@ impl Tabs {
         Some((tab, state))
     }
 
-    pub(crate) fn withhold_close(&mut self, page: PageKey) {
-        self.withheld.insert(page);
+    pub(crate) fn withhold_close(&mut self, page: PageKey, tab: TabId, closing: usize) {
+        self.withheld.insert(page, (tab, closing));
     }
 
-    pub(crate) fn take_withheld_close(&mut self, page: PageKey) -> bool {
-        self.withheld.remove(&page)
-    }
-
-    pub(crate) fn drain(&mut self) -> Vec<(TabId, TabState)> {
-        self.pages.clear();
-        let mut closed: Vec<_> = self.tabs.drain().collect();
-        closed.sort_by(|(left, _), (right, _)| left.cmp(right));
-        for (_, state) in &closed {
-            state.touch();
+    pub(crate) fn end_withheld_close(&mut self, page: PageKey) -> Option<TabId> {
+        let (_, closing) = self.withheld.get_mut(&page)?;
+        *closing -= 1;
+        if *closing > 0 {
+            return None;
         }
+        self.withheld.remove(&page).map(|(tab, _)| tab)
+    }
+
+    pub(crate) fn forget_withheld_close(&mut self, page: PageKey) {
+        self.withheld.remove(&page);
+    }
+
+    pub(crate) fn drain(&mut self) -> Vec<(TabId, BTreeSet<StreamId>)> {
+        self.pages.clear();
+        let mut closed: Vec<_> = self
+            .tabs
+            .drain()
+            .map(|(tab, state)| {
+                state.touch();
+                (tab, state.streams)
+            })
+            .collect();
+        closed.extend(
+            self.withheld
+                .drain()
+                .map(|(_, (tab, _))| (tab, BTreeSet::new())),
+        );
+        closed.sort_by(|(left, _), (right, _)| left.cmp(right));
         closed
     }
 

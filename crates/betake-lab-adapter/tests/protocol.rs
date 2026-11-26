@@ -816,6 +816,65 @@ async fn a_close_cut_short_by_engine_shutdown_adds_no_second_page_closed() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_engine_close_during_two_closes_is_reported_once_after_both_end() {
+    let mut lab = Lab::started().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let first = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    let second = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.close_pages();
+    lab.quiet().await;
+
+    assert!(lab.session.cancel(&first).unwrap());
+    assert_eq!(
+        lab.finish(&first).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    lab.quiet().await;
+    assert!(lab.session.cancel(&second).unwrap());
+    assert_eq!(
+        lab.finish(&second).await,
+        (
+            vec![Event::PageClosed { tab_id: tab() }],
+            Err(AdapterError::Cancelled)
+        )
+    );
+    lab.quiet().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_close_withheld_for_a_closing_tab_is_reported_when_the_engine_stops() {
+    let mut lab = Lab::started().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.close_pages();
+    lab.quiet().await;
+    assert_eq!(
+        lab.call(ops::Stop {}).await,
+        (
+            vec![
+                Event::PageClosed { tab_id: tab() },
+                Event::LaunchConfiguration {
+                    configuration: None
+                },
+            ],
+            Ok(())
+        )
+    );
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    assert_eq!(lab.call(ops::Sync {}).await.0, []);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_close_cancelled_after_it_paused_a_stream_resumes_its_frames() {
     let mut lab = Lab::started().await;
     let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);

@@ -148,8 +148,8 @@ impl Mirror {
 
     pub(crate) fn stopped(&self) {
         let mut tabs = self.tabs();
-        for (tab_id, state) in tabs.drain() {
-            for stream in state.streams {
+        for (tab_id, streams) in tabs.drain() {
+            for stream in streams {
                 self.emit(Event::StreamEnded {
                     stream,
                     reason: StreamEndReason::EngineStopped,
@@ -209,7 +209,7 @@ impl Mirror {
                 if state.closing == 0 {
                     self.emit(Event::PageClosed { tab_id });
                 } else {
-                    tabs.withhold_close(page);
+                    tabs.withhold_close(page, tab_id, state.closing);
                 }
             }
             BackendEvent::Navigated { page, url } => {

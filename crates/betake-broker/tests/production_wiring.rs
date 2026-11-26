@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod wiring {
     use std::fs::{self, DirBuilder};
-    use std::io::Read;
+    use std::io::{ErrorKind, Read};
     use std::net::Shutdown;
     use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt, symlink};
     use std::os::unix::net::UnixStream;
@@ -135,33 +135,48 @@ mod wiring {
         fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_socket())
     }
 
-    fn closes_an_ended_connection(socket: &Path) -> bool {
-        let Ok(mut connection) = UnixStream::connect(socket) else {
-            return false;
-        };
-        if connection.shutdown(Shutdown::Write).is_err()
-            || connection.set_read_timeout(Some(POLL)).is_err()
-        {
-            return false;
+    struct Running(Child);
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
         }
-        let mut received = Vec::new();
-        connection
-            .read_to_end(&mut received)
-            .is_ok_and(|_| received.is_empty())
+    }
+
+    fn ended_probe(socket: &Path) -> Option<UnixStream> {
+        let connection = UnixStream::connect(socket).ok()?;
+        connection.shutdown(Shutdown::Write).ok()?;
+        connection.set_read_timeout(Some(POLL)).ok()?;
+        Some(connection)
     }
 
     fn wait_until_ready(child: &mut Child, socket: &Path) {
+        let mut probe: Option<UnixStream> = None;
         for _ in 0..ATTEMPTS {
             assert!(
                 child.try_wait().unwrap().is_none(),
                 "the broker exited before it was ready"
             );
-            if closes_an_ended_connection(socket) {
-                return;
+            let Some(mut connection) = probe.take() else {
+                probe = ended_probe(socket);
+                if probe.is_none() {
+                    pause();
+                }
+                continue;
+            };
+            let mut byte = [0_u8; 1];
+            match connection.read(&mut byte) {
+                Ok(0) => return,
+                Ok(_) => panic!("the broker answered a connection that sent no hello"),
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                {
+                    probe = Some(connection);
+                }
+                Err(_) => pause(),
             }
-            pause();
         }
-        let _ = child.kill();
         panic!("the broker never closed a connection that sent no hello");
     }
 
@@ -172,7 +187,6 @@ mod wiring {
             }
             pause();
         }
-        let _ = child.kill();
         panic!("the broker did not stop after SIGTERM");
     }
 
@@ -290,6 +304,44 @@ mod wiring {
     }
 
     #[test]
+    fn a_data_directory_another_user_owns_is_refused_in_one_line() {
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let root = Root::new();
+        root.place_browser();
+        assert_eq!(
+            (
+                1,
+                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker can write: /\n"
+                    .to_owned()
+            ),
+            root.refusal(&[], &[("BETAKE_DATA_DIR", Some("/"))])
+        );
+        assert_eq!(vec!["browser"], root.entries());
+    }
+
+    #[test]
+    fn a_journal_that_cannot_open_is_refused_in_one_line_where_python_shows_a_traceback() {
+        let root = Root::new();
+        root.place_browser();
+        DirBuilder::new()
+            .mode(0o700)
+            .create(root.path("data"))
+            .unwrap();
+        fs::write(root.path("data/journal"), "").unwrap();
+        assert_eq!(
+            (
+                1,
+                "betake-broker: journal directory has unsafe type, ownership, or permissions\n"
+                    .to_owned()
+            ),
+            root.refusal(&[], &[])
+        );
+        assert!(!is_socket(&root.path("run/broker.sock")));
+    }
+
+    #[test]
     fn a_linked_data_directory_is_refused_before_its_target_is_touched() {
         let root = Root::new();
         root.place_browser();
@@ -329,13 +381,14 @@ mod wiring {
             fs::write(data.join(name), "leftover\n").unwrap();
         }
         let socket = root.path("run/broker.sock");
-        let mut child = root
+        let mut running = root
             .command(&[], &[])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
+            .map(Running)
             .unwrap();
-        wait_until_ready(&mut child, &socket);
+        wait_until_ready(&mut running.0, &socket);
 
         let modes: Vec<(&str, String)> = [
             "data",
@@ -355,9 +408,9 @@ mod wiring {
             .collect();
         let kept = fs::read_to_string(data.join("kept.json"));
         let runtime_made = root.path("runtime").exists();
-        let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
+        let pid = Pid::from_raw(i32::try_from(running.0.id()).unwrap()).unwrap();
         kill_process(pid, Signal::TERM).unwrap();
-        let status = wait_for_exit(&mut child);
+        let status = wait_for_exit(&mut running.0);
 
         assert_eq!(
             vec![

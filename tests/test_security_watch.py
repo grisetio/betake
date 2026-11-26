@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import http.client
 import io
 import json
+import socket
 import tempfile
 import unittest
 import urllib.request
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Self
+from typing import Self, cast
 from unittest import mock
 
 from betake import security_watch
@@ -271,7 +273,8 @@ class RunWatchTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.data_dir = Path(directory.name) / "data"
         offline = mock.patch(
-            "urllib.request.urlopen", side_effect=AssertionError("tests stay offline")
+            "urllib.request.OpenerDirector.open",
+            side_effect=AssertionError("tests stay offline"),
         )
         offline.start()
         self.addCleanup(offline.stop)
@@ -330,15 +333,87 @@ class _Response(io.BytesIO):
         self.close()
 
 
+class _Wire:
+    def __init__(self, raw: bytes) -> None:
+        self.raw = raw
+
+    def makefile(self, mode: str) -> io.BytesIO:
+        return io.BytesIO(self.raw)
+
+
+def _answer(raw: bytes, opened: list[str]):
+    def open_(
+        handler: object, request: urllib.request.Request
+    ) -> http.client.HTTPResponse:
+        opened.append(request.full_url)
+        response = http.client.HTTPResponse(cast("socket.socket", _Wire(raw)))
+        response.begin()
+        return response
+
+    return open_
+
+
 class FetchTests(unittest.TestCase):
+    def test_a_redirect_away_from_https_is_refused_with_its_status(self) -> None:
+        for location in (
+            b"http://product-details.mozilla.org/plain",
+            b"ftp://product-details.mozilla.org/plain",
+        ):
+            opened: list[str] = []
+            moved = (
+                b"HTTP/1.1 302 Found\r\nLocation: "
+                + location
+                + b"\r\nContent-Length: 0\r\n\r\n"
+            )
+            with (
+                mock.patch.object(
+                    urllib.request.HTTPSHandler, "https_open", _answer(moved, opened)
+                ),
+                mock.patch.object(
+                    urllib.request.HTTPHandler,
+                    "http_open",
+                    side_effect=AssertionError("plain HTTP is never opened"),
+                ),
+                mock.patch.object(
+                    urllib.request.FTPHandler,
+                    "ftp_open",
+                    side_effect=AssertionError("FTP is never opened"),
+                ),
+                self.assertRaises(FetchError) as refused,
+            ):
+                fetch_public(PRODUCT_DETAILS_URL)
+
+            self.assertEqual(302, refused.exception.status)
+            self.assertEqual([PRODUCT_DETAILS_URL], opened)
+
+    def test_a_redirect_to_https_is_followed(self) -> None:
+        opened: list[str] = []
+        moved = b"HTTP/1.1 301 Moved\r\nLocation: /moved\r\nContent-Length: 0\r\n\r\n"
+        done = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+        answers = iter([moved, done])
+
+        def open_(
+            handler: object, request: urllib.request.Request
+        ) -> http.client.HTTPResponse:
+            return _answer(next(answers), opened)(handler, request)
+
+        with mock.patch.object(urllib.request.HTTPSHandler, "https_open", open_):
+            self.assertEqual(b"ok", fetch_public(PRODUCT_DETAILS_URL))
+
+        self.assertEqual(
+            [PRODUCT_DETAILS_URL, "https://product-details.mozilla.org/moved"], opened
+        )
+
     def test_requests_carry_only_a_generic_user_agent(self) -> None:
         sent: list[urllib.request.Request] = []
 
-        def urlopen(request: urllib.request.Request, timeout: float) -> _Response:
+        def open_(
+            opener: object, request: urllib.request.Request, timeout: float
+        ) -> _Response:
             sent.append(request)
             return _Response(b"{}")
 
-        with mock.patch("urllib.request.urlopen", urlopen):
+        with mock.patch.object(urllib.request.OpenerDirector, "open", open_):
             self.assertEqual(b"{}", fetch_public(PRODUCT_DETAILS_URL))
 
         request = sent[0]
@@ -351,11 +426,11 @@ class FetchTests(unittest.TestCase):
             fetch_public("http://product-details.mozilla.org/1.0/firefox.json")
 
     def test_oversized_responses_are_refused(self) -> None:
-        def urlopen(request: object, timeout: float) -> _Response:
+        def open_(opener: object, request: object, timeout: float) -> _Response:
             return _Response(b"x" * (security_watch.MAX_RESPONSE_BYTES + 1))
 
         with (
-            mock.patch("urllib.request.urlopen", urlopen),
+            mock.patch.object(urllib.request.OpenerDirector, "open", open_),
             self.assertRaises(FetchError),
         ):
             fetch_public(PRODUCT_DETAILS_URL)

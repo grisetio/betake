@@ -25,6 +25,7 @@ tests.live_engines	stays-python	stays	open	declares the live engines and starts 
 tests.live_firefox_adapter	stays-python	stays	open	serves the patched Firefox to the live cases with their settings over the adapter protocol; needs the Firefox adapter to read those settings from its --config file; loses betake.adapter.firefox, betake.adapter.server, betake.firefox_driver, betake.firefox_private, betake.machine_identity, betake.private_browsing
 tests.live_support	stays-python	stays	open	serves the live suite; spawns BETAKE_BROKER_BIN and reads the journal as its SQLite file; needs BETAKE_BIN; loses betake.protected_fs, betake.registry
 tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test_wording_evidence
+tests.navigation_oracle	broker-core	dropped	open	drives the Python broker on a controllable clock and records what each navigation asks, answers and journals, for tests.test_navigation_vectors; goes with betake.broker
 tests.network_fingerprint_fixture	stays-python	stays	open	serves the network fingerprint cases; needs the presented identity from the Firefox adapter; loses betake.firefox_identity, betake.protected_fs
 tests.presented_device_case	stays-python	stays	open	serves the presented device case; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.driver
 tests.protocol_vectors	cli	dropped	open	writes fixtures/protocol/v1/v1.0/reserialized from the Python protocol package; the checked-in vectors stay as the Rust messages' contract and the generator goes with the Python package
@@ -79,7 +80,7 @@ tests.test_capture_store	broker-core	rust-unit	open	ported to crates/betake-arti
 tests.test_challenge_input	firefox-adapter	rust-unit	open	
 tests.test_challenges.AutomaticChallengeTests	broker-core	broker-boundary	open	
 tests.test_challenges.BlockedLandingTests	broker-core	dropped	open	duplicates the blocked landing and landing status cases of tests.test_challenges_broker
-tests.test_challenges.ChallengeNeedsHumanTests	broker-core	rust-unit	open	
+tests.test_challenges.ChallengeNeedsHumanTests	broker-core	rust-unit	open	covered: both cases are scenarios in fixtures/core/navigation.json that crates/betake-core replays; goes with betake.challenges
 tests.test_challenges.CheckboxChallengeTests	broker-core	broker-boundary	open	
 tests.test_challenges.ConsentWallTests	broker-core	broker-boundary	open	
 tests.test_challenges.PuzzleChallengeTests	broker-core	dropped	open	duplicates the puzzle cases of tests.test_challenges_broker and the undeclared kind cases of tests.test_classifier_rules and ChallengeNeedsHumanTests
@@ -322,6 +323,7 @@ tests.test_modal_broker	broker-core	broker-boundary	open
 tests.test_modals.ModalGuardTests	broker-core	broker-boundary	open	
 tests.test_modals.ModalNoticeTests	broker-core	rust-unit	open	covered by fixtures/core/wording/modal-notices.json, which betake-core replays
 tests.test_navigation_tabs	broker-core	broker-boundary	open	
+tests.test_navigation_vectors	broker-core	dropped	open	records what the Python broker's navigations do in fixtures/core/navigation.json, which the Rust navigation machine replays; goes with betake.broker, and the file stays as the record
 tests.test_observation_engine.ObservationEngineTests.test_a_browser_page_reaches_the_caller_with_its_own_code	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_a_listing_beyond_the_kept_limit_keeps_all_it_lists	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_adapter_failures_are_closed_and_not_protocol_errors	broker-core	dropped	open	pins the Python exception hierarchy; the code an adapter failure reaches the agent with is pinned by test_closed_adapter_failures_map_to_closed_engine_codes
@@ -447,6 +449,7 @@ tests.test_security_warning_broker.PromotionTests	security-watch	broker-boundary
 tests.test_security_warning_broker.SecurityStatusTests	security-watch	broker-boundary	open	
 tests.test_security_warning_broker.WarningBrowsingTests	security-watch	broker-boundary	open	
 tests.test_security_watch	security-watch	rust-unit	open	
+tests.test_security_watch_vectors	security-watch	dropped	open	records what the Python watch does in fixtures/security-watch/vectors.json, which the Rust security watch replays; goes with betake.security_watch, and the file stays as the record
 tests.test_semantic_find	broker-core	broker-boundary	open	
 tests.test_session_reclaim	broker-core	broker-boundary	open	
 tests.test_sessions	broker-core	broker-boundary	open	

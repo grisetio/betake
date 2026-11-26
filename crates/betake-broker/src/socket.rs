@@ -143,7 +143,8 @@ impl Staging {
             if !on_device {
                 continue;
             }
-            match Self::create_directory(&anchor, bytes.min(STAGING_DIRECTORY_BYTES), &mut name) {
+            let bytes = bytes.min(STAGING_DIRECTORY_BYTES);
+            match Self::create_directory(&anchor, bytes, beside, &mut name) {
                 Ok(directory) => return Self::bind_inside(directory),
                 Err(error) => refused = Some(error),
             }
@@ -158,12 +159,18 @@ impl Staging {
     fn create_directory(
         anchor: &Path,
         bytes: usize,
+        beside: &Path,
         name: &mut impl FnMut(usize) -> io::Result<String>,
     ) -> io::Result<PathBuf> {
         let mut attempts = 1;
         loop {
             let directory = anchor.join(name(bytes)?);
-            match DirBuilder::new().mode(DIRECTORY_MODE).create(&directory) {
+            let created = if directory == beside {
+                Err(io::Error::from(ErrorKind::AlreadyExists))
+            } else {
+                DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)
+            };
+            match created {
                 Err(error)
                     if attempts < STAGING_ATTEMPTS && error.kind() == ErrorKind::AlreadyExists =>
                 {
@@ -451,6 +458,34 @@ mod tests {
         }
         drop(staged);
         fs::set_permissions(&locked, Permissions::from_mode(0o700)).expect("unlocked mode");
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn a_staging_name_that_matches_the_public_name_is_drawn_again() {
+        let directory = scratch("public");
+        let parent = directory.join("d".repeat(room(&directory) - 1 - 3));
+        fs::create_dir(&parent).expect("parent");
+        assert_eq!(3, room(&parent));
+        let path = parent.join("s");
+        let mut drawn = ["s", "t"].into_iter();
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        let (staging, listener) = runtime
+            .block_on(async {
+                Staging::bind_among(&path, [parent.clone()], |bytes| {
+                    assert_eq!(1, bytes);
+                    Ok(drawn.next().expect("name").to_owned())
+                })
+            })
+            .expect("staged");
+        assert_eq!(parent.join("t"), staging.directory);
+        fs::hard_link(&staging.socket, &path).expect("linked");
+        drop(staging);
+        assert_eq!(vec![path.clone()], entries(&parent));
+        drop(listener);
         std::fs::remove_dir_all(&directory).expect("cleanup");
     }
 }

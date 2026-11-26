@@ -1816,6 +1816,44 @@ class LeftoverCredentialTests(unittest.TestCase):
             )
             serve.assert_not_called()
 
+    def test_a_data_directory_another_user_owns_is_refused_before_it_is_touched(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir(mode=0o700)
+            for name in LEFTOVER_CREDENTIAL_FILES:
+                (data_dir / name).write_text("leftover\n", encoding="utf-8")
+            environment = {
+                "BETAKE_DATA_DIR": str(data_dir),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            }
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch("betake.installation._serve_broker") as serve,
+                mock.patch(
+                    "betake.installation.os.geteuid", return_value=os.geteuid() + 1
+                ),
+                contextlib.redirect_stderr(stderr),
+            ):
+                status = serve_installation_from_environment(())
+
+            self.assertEqual(1, status)
+            self.assertEqual(
+                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker "
+                f"can write: {data_dir}\n",
+                stderr.getvalue(),
+            )
+            serve.assert_not_called()
+            self.assertEqual(
+                sorted(LEFTOVER_CREDENTIAL_FILES),
+                sorted(path.name for path in data_dir.iterdir()),
+            )
+
     def test_a_linked_data_directory_is_refused_before_its_target_is_touched(
         self,
     ) -> None:

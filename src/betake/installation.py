@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import functools
 import json
 import os
@@ -591,6 +592,8 @@ def remove_leftover_credentials(data_dir: Path) -> None:
     except FileNotFoundError:
         return
     try:
+        if os.fstat(descriptor).st_uid != os.geteuid():
+            raise PermissionError(errno.EPERM, os.strerror(errno.EPERM), str(data_dir))
         for name in LEFTOVER_CREDENTIAL_FILES:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(name, dir_fd=descriptor)

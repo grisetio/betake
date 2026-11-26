@@ -7,7 +7,7 @@ use betake_firefox::launch::{
 };
 use betake_protocol::JsonString;
 
-use crate::json::{self, JsonContainer, Member, TopLevel, Unloadable};
+use betake_firefox::python_json::{self as json, JsonContainer, Member, TopLevel, Unloadable};
 use crate::settings::ReleaseLine;
 use crate::version::{FirefoxVersion, VersionError, tag_release};
 

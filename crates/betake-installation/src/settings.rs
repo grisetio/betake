@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use betake_protocol::JsonString;
 
 use crate::environment::{Environment, Variable};
-use crate::json::{self, Json};
 use crate::python;
+use betake_firefox::python_json::{self as json, Json};
 
 const ADDON_SEPARATOR: u8 = b':';
 const QUERY_PLACE: &str = "{query}";

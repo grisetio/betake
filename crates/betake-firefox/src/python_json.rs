@@ -4,7 +4,7 @@ const MAX_NESTING: usize = 1000;
 const INTEGER_DIGIT_LIMIT: usize = 4300;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Json {
+pub enum Json {
     Null,
     Bool(bool),
     Integer(String),
@@ -37,13 +37,13 @@ impl JsonContainer {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Unloadable {
+pub enum Unloadable {
     Malformed,
     TooDeep(JsonContainer),
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Member {
+pub enum Member {
     Null,
     Bool(bool),
     Integer(String),
@@ -54,12 +54,12 @@ pub(crate) enum Member {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum TopLevel {
+pub enum TopLevel {
     Object(Vec<(JsonString, Member)>),
     Other,
 }
 
-pub(crate) fn top_level(bytes: &[u8], nesting: usize) -> Result<TopLevel, Unloadable> {
+pub fn top_level(bytes: &[u8], nesting: usize) -> Result<TopLevel, Unloadable> {
     let text = std::str::from_utf8(bytes).map_err(|_| Unloadable::Malformed)?;
     let mut reader = Reader {
         bytes: text.as_bytes(),
@@ -80,7 +80,7 @@ pub(crate) fn top_level(bytes: &[u8], nesting: usize) -> Result<TopLevel, Unload
     }
 }
 
-pub(crate) fn loads(bytes: &[u8]) -> Option<Json> {
+pub fn loads(bytes: &[u8]) -> Option<Json> {
     let mut reader = Reader {
         bytes: std::str::from_utf8(bytes).ok()?.as_bytes(),
         position: 0,

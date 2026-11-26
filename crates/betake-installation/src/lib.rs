@@ -1,5 +1,4 @@
 mod environment;
-mod json;
 mod leftover;
 mod patched;
 mod prepare;
@@ -7,8 +6,8 @@ mod python;
 mod settings;
 mod version;
 
+pub use betake_firefox::python_json::JsonContainer;
 pub use environment::{Environment, Variable};
-pub use json::JsonContainer;
 pub use leftover::{LEFTOVER_CREDENTIAL_FILES, LeftoverError, remove_leftover_credentials};
 pub use patched::{PatchedBuildError, PatchedRelease, check_patched_build};
 pub use prepare::{LaunchPermit, PrepareError, prepare};

@@ -10,15 +10,15 @@ use betake_adapter_protocol::{Event, Operation, TabId, ops};
 use betake_firefox::state::Effect;
 use betake_firefox::state::responses::Redacted;
 use betake_firefox::state::standin::{
-    Command as StateCommand, DialogKind as StateDialogKind, Event as StateEvent, NetworkRequest,
+    DialogHandle as StateDialogHandle, DialogKind as StateDialogKind,
+    DownloadHandle as StateDownloadHandle, Event as StateEvent, Finished, NetworkRequest,
     PageEvent, Response as StateResponse, TabId as StateTabId,
 };
-use betake_firefox::wire::command::Command as FirefoxCommand;
 use betake_firefox::wire::error::ExtensionError;
-use betake_firefox::wire::event::Event as FirefoxEvent;
-use betake_firefox::wire::ids::{
-    DialogHandle as WireDialogHandle, DownloadHandle as WireDownloadHandle, TabHandle,
+use betake_firefox::wire::event::{
+    DialogKind as WireDialogKind, DownloadOutcome, Event as FirefoxEvent,
 };
+use betake_firefox::wire::ids::TabHandle;
 use betake_firefox::wire::json::{Json as WireJson, Object as WireObject};
 use betake_page_data::redaction::{redacted_json, safe_url};
 use betake_protocol::Object;
@@ -26,6 +26,7 @@ use tokio::sync::watch;
 
 use crate::adapter::{Adapter, admitted, budgeted};
 use crate::channel::{ExtensionChannel, Pending};
+use crate::dialogs::wire_command;
 use crate::extension_wire::{failure, string};
 use crate::failure::Failure;
 use crate::input::Input;
@@ -180,10 +181,6 @@ impl Drop for Reservation<'_> {
     }
 }
 
-fn state_tab_id(tab_id: &TabId) -> StateTabId {
-    StateTabId::new(tab_id.as_str())
-}
-
 fn from_state_event(event: StateEvent) -> Event {
     match event {
         StateEvent::DialogOpened {
@@ -234,6 +231,25 @@ fn from_state_event(event: StateEvent) -> Event {
             tab_id: TabId::new(tab_id.as_str()),
             request: request.as_str().to_owned(),
         },
+    }
+}
+
+fn finished(outcome: DownloadOutcome) -> Finished {
+    let failed = |failure: &str| Finished {
+        path: None,
+        failure: Some(failure.to_owned()),
+    };
+    match outcome {
+        DownloadOutcome::Saved { path } => Finished {
+            path: Some(path),
+            failure: None,
+        },
+        DownloadOutcome::NoPath => Finished {
+            path: None,
+            failure: None,
+        },
+        DownloadOutcome::TooLarge => failed("too_large"),
+        DownloadOutcome::Failed => failed("failed"),
     }
 }
 
@@ -630,28 +646,6 @@ impl Adapter {
         }
     }
 
-    fn send_state_command(&self, command: StateCommand) {
-        let wire_command = match command {
-            StateCommand::DialogAnswer {
-                dialog,
-                accept,
-                text,
-            } => FirefoxCommand::DialogAnswer {
-                dialog: WireDialogHandle::new(dialog.as_str()),
-                accept,
-                text,
-            },
-            StateCommand::DownloadDiscard { download } => FirefoxCommand::DownloadDiscard {
-                download: WireDownloadHandle::new(download.as_str()),
-            },
-        };
-        if let Ok(channel) = self.channel()
-            && let Ok(pending) = channel.request_command(&wire_command)
-        {
-            pending.abandon();
-        }
-    }
-
     fn route_page_event(self: &Rc<Self>, tab: &TabHandle, event: PageEvent) {
         let Some(tab_id) = self.tabs.borrow().id(tab.as_str()) else {
             return;
@@ -731,12 +725,13 @@ impl Adapter {
                         }
                     });
                 }
-                Effect::Send(command) => self.send_state_command(command),
+                Effect::Send(command) => self.send_unasked(&wire_command(command)),
             }
         }
         if notifies_responses && !reading_spawned {
             self.responses_changed.notify_waiters();
         }
+        self.activity.notify_waiters();
     }
 
     pub(crate) fn extension_event(self: &Rc<Self>, event: FirefoxEvent) {
@@ -846,10 +841,63 @@ impl Adapter {
             FirefoxEvent::PrintRequested { tab } => {
                 self.route_page_event(&tab, PageEvent::PrintRequested);
             }
-            FirefoxEvent::DialogOpened { .. }
-            | FirefoxEvent::DialogClosed { .. }
-            | FirefoxEvent::DownloadStarted { .. }
-            | FirefoxEvent::DownloadFinished { .. } => {}
+            FirefoxEvent::DialogOpened {
+                tab,
+                dialog,
+                kind,
+                message,
+                default,
+            } => {
+                self.route_page_event(
+                    &tab,
+                    PageEvent::DialogOpened {
+                        dialog: StateDialogHandle::new(dialog.as_str()),
+                        kind: match kind {
+                            WireDialogKind::Alert => StateDialogKind::Alert,
+                            WireDialogKind::Confirm => StateDialogKind::Confirm,
+                            WireDialogKind::Prompt => StateDialogKind::Prompt,
+                        },
+                        message,
+                        default,
+                    },
+                );
+            }
+            FirefoxEvent::DialogClosed { tab, dialog } => {
+                self.route_page_event(
+                    &tab,
+                    PageEvent::DialogClosed {
+                        dialog: StateDialogHandle::new(dialog.as_str()),
+                    },
+                );
+            }
+            FirefoxEvent::DownloadStarted {
+                tab,
+                download,
+                filename,
+                declared,
+            } => {
+                self.route_page_event(
+                    &tab,
+                    PageEvent::DownloadStarted {
+                        download: StateDownloadHandle::new(download.as_str()),
+                        filename,
+                        declared,
+                    },
+                );
+            }
+            FirefoxEvent::DownloadFinished {
+                tab,
+                download,
+                outcome,
+            } => {
+                self.route_page_event(
+                    &tab,
+                    PageEvent::DownloadFinished {
+                        download: StateDownloadHandle::new(download.as_str()),
+                        outcome: finished(outcome),
+                    },
+                );
+            }
         }
     }
 }
@@ -1272,7 +1320,7 @@ mod tests {
                         .bookkeeping
                         .borrow()
                         .responses
-                        .holding(&StateTabId::new("tab-2"), harness.adapter.now()),
+                        .holding(&state_tab_id(&TabId::new("tab-2")), harness.adapter.now()),
                     0
                 );
                 let _ = harness.finish().await;

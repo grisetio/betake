@@ -1,0 +1,306 @@
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+use betake_adapter_protocol::types::{
+    DownloadFailure as ProtocolFailure, DownloadWait as ProtocolWait, DownloadedFile,
+};
+use betake_adapter_protocol::{Bytes, ops};
+use betake_core::downloads::{DOWNLOAD_MAX_BYTES, download_name, download_type};
+use betake_firefox::state::downloads::{AwaitPlan, Collected, Outcome, Pending};
+use betake_firefox::state::standin::DownloadFailure;
+use betake_firefox::wire::command::Command as FirefoxCommand;
+use betake_firefox::wire::ids::TabHandle;
+use rustix::fs::{Mode, OFlags, openat};
+
+use crate::adapter::Adapter;
+use crate::clock::within;
+use crate::dialogs::{state_tab_id, wire_command};
+use crate::failure::Failure;
+use crate::request::Request;
+
+pub const DOWNLOAD_FOLDER: &str = "betake-downloads";
+
+fn protocol_failure(failure: DownloadFailure) -> ProtocolFailure {
+    match failure {
+        DownloadFailure::TooLarge => ProtocolFailure::TooLarge,
+        DownloadFailure::Failed => ProtocolFailure::Failed,
+        DownloadFailure::Unfinished => ProtocolFailure::Unfinished,
+    }
+}
+
+fn bounded_count(ms: i64) -> Duration {
+    Duration::from_millis(ms.max(0).unsigned_abs())
+}
+
+pub fn read_download(
+    folder: &Path,
+    reported: &Path,
+    max_bytes: usize,
+) -> io::Result<Option<Vec<u8>>> {
+    let refused = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let parent = reported.parent().ok_or_else(refused)?;
+    let folder = folder.canonicalize()?;
+    if parent.canonicalize()? != folder {
+        return Err(refused());
+    }
+    let name = reported.file_name().ok_or_else(refused)?;
+    let directory = File::open(&folder)?;
+    let opened = openat(
+        &directory,
+        name,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let file = File::from(opened);
+    if !file.metadata()?.is_file() {
+        return Err(refused());
+    }
+    let mut content = Vec::new();
+    file.take(
+        u64::try_from(max_bytes)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1),
+    )
+    .read_to_end(&mut content)?;
+    Ok((content.len() <= max_bytes).then_some(content))
+}
+
+async fn read_reported(folder: PathBuf, reported: String) -> Result<Vec<u8>, DownloadFailure> {
+    let read = tokio::task::spawn_blocking(move || {
+        read_download(&folder, Path::new(&reported), DOWNLOAD_MAX_BYTES)
+    })
+    .await;
+    match read {
+        Ok(Ok(Some(content))) => Ok(content),
+        Ok(Ok(None)) => Err(DownloadFailure::TooLarge),
+        Ok(Err(_)) | Err(_) => Err(DownloadFailure::Failed),
+    }
+}
+
+impl Adapter {
+    fn download_folder(&self) -> PathBuf {
+        self.config.profile_dir().join(DOWNLOAD_FOLDER)
+    }
+
+    fn all_finished(&self, taken: &[Pending]) -> bool {
+        self.bookkeeping.borrow().downloads.all_finished(taken)
+    }
+
+    async fn discard(&self, request: &Request, command: FirefoxCommand) -> Result<(), Failure> {
+        let budget = request.deadline().remaining_ms();
+        let Ok(mut pending) = self
+            .channel()
+            .and_then(|channel| Ok(channel.request_command_with_timeout(&command, Some(budget))?))
+        else {
+            return Ok(());
+        };
+        self.awaited(request, &mut pending).await.map(drop)
+    }
+
+    fn abandon_downloads(&self, taken: impl IntoIterator<Item = Pending>) {
+        for pending in taken {
+            let collected = self.bookkeeping.borrow_mut().downloads.collect(pending);
+            if let Some(discard) = collected.discard {
+                self.send_unasked(&wire_command(discard));
+            }
+        }
+    }
+
+    async fn hand_over(
+        &self,
+        request: &Request,
+        filename: &str,
+        declared: &str,
+        outcome: Outcome,
+    ) -> Result<DownloadedFile, Failure> {
+        let name = download_name(filename);
+        let mime_type = download_type(Some(declared), &name);
+        let read = match outcome {
+            Outcome::Failed(failure) => Err(failure),
+            Outcome::Stored { path } => {
+                self.bounded(request, async {
+                    Ok(read_reported(self.download_folder(), path).await)
+                })
+                .await?
+            }
+        };
+        let (content, failure) = match read {
+            Ok(content) => (Bytes::from(content), None),
+            Err(failure) => (Bytes::new(), Some(protocol_failure(failure))),
+        };
+        Ok(DownloadedFile {
+            name: name.as_str().to_owned(),
+            mime_type,
+            content,
+            failure,
+        })
+    }
+}
+
+pub async fn take_downloads(
+    adapter: Rc<Adapter>,
+    request: Rc<Request>,
+    call: ops::TakeDownloads,
+) -> Result<Vec<DownloadedFile>, Failure> {
+    let taken = adapter
+        .bookkeeping
+        .borrow_mut()
+        .downloads
+        .take(&state_tab_id(&call.tab_id));
+    if taken.is_empty() {
+        return Ok(Vec::new());
+    }
+    let waited = adapter
+        .bounded(&request, async {
+            within(
+                bounded_count(call.timeout_ms),
+                adapter.changed_until(|adapter| adapter.all_finished(&taken)),
+            )
+            .await;
+            Ok(())
+        })
+        .await;
+    if let Err(failure) = waited {
+        adapter.abandon_downloads(taken);
+        return Err(failure);
+    }
+    let mut files = Vec::with_capacity(taken.len());
+    let mut remaining = taken.into_iter();
+    while let Some(pending) = remaining.next() {
+        let Collected {
+            filename,
+            declared,
+            outcome,
+            discard,
+        } = adapter.bookkeeping.borrow_mut().downloads.collect(pending);
+        let discard = discard.map(wire_command);
+        let handed = adapter
+            .hand_over(&request, &filename, &declared, outcome)
+            .await;
+        let discarded = match (&handed, discard) {
+            (Err(_), Some(discard)) => {
+                adapter.send_unasked(&discard);
+                Ok(())
+            }
+            (Ok(_), Some(discard)) => adapter.discard(&request, discard).await,
+            (_, None) => Ok(()),
+        };
+        match handed.and_then(|file| discarded.map(|()| file)) {
+            Ok(file) => files.push(file),
+            Err(failure) => {
+                adapter.abandon_downloads(remaining);
+                return Err(failure);
+            }
+        }
+    }
+    Ok(files)
+}
+
+pub async fn await_download(
+    adapter: Rc<Adapter>,
+    request: Rc<Request>,
+    call: ops::AwaitDownload,
+) -> Result<ProtocolWait, Failure> {
+    let tab = state_tab_id(&call.tab_id);
+    let plan =
+        adapter
+            .bookkeeping
+            .borrow()
+            .downloads
+            .await_plan(&tab, call.since_ms, call.timeout_ms);
+    let AwaitPlan::Ask { since_ms, wait_ms } = plan else {
+        return Ok(ProtocolWait {
+            started: true,
+            loading: None,
+        });
+    };
+    let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
+    let waited = adapter
+        .call_command(
+            &request,
+            &FirefoxCommand::DownloadAwait {
+                tab: TabHandle::new(handle),
+                since_ms,
+                wait_ms,
+            },
+        )
+        .await?;
+    let loading = waited
+        .as_object()
+        .and_then(|waited| waited.text("loading"))
+        .map(str::to_owned);
+    let wait = adapter
+        .bookkeeping
+        .borrow()
+        .downloads
+        .awaited(&tab, loading);
+    Ok(ProtocolWait {
+        started: wait.started,
+        loading: wait.loading,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("bt-dl-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join(DOWNLOAD_FOLDER)).unwrap();
+            Self(root)
+        }
+
+        fn folder(&self) -> PathBuf {
+            self.0.join(DOWNLOAD_FOLDER)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_download_in_the_folder_is_read_up_to_its_limit() {
+        let root = Folder::new("read");
+        std::fs::write(root.folder().join("a.txt"), b"hello").unwrap();
+        let reported = root.folder().join("a.txt");
+        assert_eq!(
+            read_download(&root.folder(), &reported, 5).unwrap(),
+            Some(b"hello".to_vec())
+        );
+        assert_eq!(read_download(&root.folder(), &reported, 4).unwrap(), None);
+    }
+
+    #[test]
+    fn a_download_outside_the_folder_or_behind_a_link_is_refused() {
+        let root = Folder::new("refuse");
+        std::fs::write(root.0.join("secret"), b"secret").unwrap();
+        let outside = root.0.join("secret");
+        assert!(read_download(&root.folder(), &outside, 64).is_err());
+        let linked = root.folder().join("linked");
+        symlink(&outside, &linked).unwrap();
+        assert!(read_download(&root.folder(), &linked, 64).is_err());
+        let escaped = root.folder().join("..").join("secret");
+        assert!(read_download(&root.folder(), &escaped, 64).is_err());
+        std::fs::create_dir(root.folder().join("nested")).unwrap();
+        assert!(read_download(&root.folder(), &root.folder().join("nested"), 64).is_err());
+        let moved = root.0.join("elsewhere");
+        std::fs::create_dir(&moved).unwrap();
+        std::fs::write(moved.join("b.txt"), b"b").unwrap();
+        symlink(&moved, root.folder().join("hop")).unwrap();
+        assert!(
+            read_download(&root.folder(), &root.folder().join("hop").join("b.txt"), 64).is_err()
+        );
+    }
+}

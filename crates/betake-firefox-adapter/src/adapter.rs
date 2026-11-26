@@ -36,6 +36,7 @@ use crate::request::Request;
 use crate::tabs::Tabs;
 
 const MAX_CONCURRENT_REDACTIONS: usize = 8;
+const UNASKED_TIMEOUT_MS: u64 = 30_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flow {
@@ -59,6 +60,7 @@ pub struct Adapter {
     pub(crate) input_gate: InputGate,
     pub(crate) responses_changed: Notify,
     pub(crate) redactions: Arc<Semaphore>,
+    pub(crate) activity: Notify,
     clock: Stopwatch,
     last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
     stopped_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
@@ -98,6 +100,7 @@ impl Adapter {
             input_gate: InputGate::default(),
             responses_changed: Notify::new(),
             redactions: Arc::new(Semaphore::new(MAX_CONCURRENT_REDACTIONS)),
+            activity: Notify::new(),
             clock: Stopwatch::start(),
             last_configuration: RefCell::new(None),
             stopped_configuration: RefCell::new(stopped_configuration),
@@ -237,6 +240,17 @@ impl Adapter {
         );
     }
 
+    pub(crate) fn run_now<C: Call>(
+        &self,
+        incoming: Incoming<C>,
+        operation: impl FnOnce(&Self, C, RequestId) -> Result<C::Output, Failure>,
+    ) {
+        let Incoming { call, responder } = incoming;
+        let id = responder.id();
+        let outcome = operation(self, call, id);
+        self.finish(responder, outcome.map_err(AdapterError::from));
+    }
+
     pub(crate) fn run<C, Operation, Running>(
         self: &Rc<Self>,
         incoming: Incoming<C>,
@@ -315,6 +329,12 @@ impl Adapter {
             .ok_or(Failure::NotRunning)
     }
 
+    pub(crate) fn send_unasked(&self, command: &FirefoxCommand) {
+        if let Ok(channel) = self.channel() {
+            let _ = channel.request_command_with_timeout(command, Some(UNASKED_TIMEOUT_MS));
+        }
+    }
+
     pub(crate) fn post(&self, method: &str, params: Object) -> Result<Pending, Failure> {
         Ok(self.channel()?.request(method, params)?)
     }
@@ -364,6 +384,16 @@ impl Adapter {
             pending.abandon();
         }
         answered
+    }
+
+    pub(crate) async fn changed_until(&self, mut reached: impl FnMut(&Self) -> bool) {
+        loop {
+            let changed = self.activity.notified();
+            if reached(self) {
+                return;
+            }
+            changed.await;
+        }
     }
 
     pub(crate) fn now(&self) -> Duration {

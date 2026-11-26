@@ -4,6 +4,8 @@ pub enum Crash {
     AdvisoryError,
     #[error("AttributeError")]
     AttributeError,
+    #[error("BadStatusLine")]
+    BadStatusLine,
     #[error("HTTPException")]
     HTTPException,
     #[error("IndexError")]
@@ -22,6 +24,8 @@ pub enum Crash {
     RecursionError,
     #[error("TypeError")]
     TypeError,
+    #[error("UnknownProtocol")]
+    UnknownProtocol,
     #[error("ValueError")]
     ValueError,
 }

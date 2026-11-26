@@ -4,10 +4,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTimeout, Transport};
 
 use crate::fetch::REDIRECT_STATUSES;
+use crate::pynum::parse_int;
+use crate::pytext;
 
 const CONTINUE: u16 = 100;
 const MAX_INTERIM_RESPONSES: usize = 100;
 const INTERIM_STATUSES: std::ops::Range<u16> = 101..200;
+const STATUS_CODES: std::ops::RangeInclusive<u16> = 100..=999;
+const STATUS_VERSION_START: &str = "HTTP/";
+const HTTP1_VERSION_START: &str = "HTTP/1.";
+const OLD_VERSIONS: [&str; 2] = ["HTTP/1.0", "HTTP/0.9"];
+const HEAD_ENDS: [&[u8]; 2] = [b"\r\n", b"\n"];
 const HOST_FIELD: &[u8] = b"host: ";
 const FRAMING_HEADERS: [&str; 2] = ["transfer-encoding", "content-length"];
 const HIDDEN_HEADER_START: u8 = b'X';
@@ -19,6 +26,10 @@ pub enum Stop {
     Interim(u16),
     #[error("more 100 Continue heads arrived than http.client reads")]
     TooManyContinues,
+    #[error("the status line is one http.client refuses")]
+    BadStatusLine,
+    #[error("the status line names a protocol http.client refuses")]
+    UnknownProtocol,
 }
 
 #[derive(Debug, Default)]
@@ -27,6 +38,7 @@ struct Exchange {
     head: Vec<u8>,
     head_read: bool,
     continues: usize,
+    stop: Option<Stop>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -43,6 +55,7 @@ impl Wire {
         exchange.head.clear();
         exchange.head_read = false;
         exchange.continues = 0;
+        exchange.stop = None;
     }
 
     pub fn header(&self, name: &str) -> Option<Vec<u8>> {
@@ -55,29 +68,26 @@ impl Wire {
 }
 
 impl Exchange {
-    fn status(&self) -> Option<u16> {
-        self.head_read.then(|| status_code(&self.head)).flatten()
-    }
-
     fn stop(&self) -> Option<Stop> {
-        if self.continues >= MAX_INTERIM_RESPONSES {
-            return Some(Stop::TooManyContinues);
-        }
-        self.status()
-            .filter(|status| INTERIM_STATUSES.contains(status))
-            .map(Stop::Interim)
+        self.stop
     }
 
     fn capture(&mut self, input: &mut Vec<u8>) {
-        while !self.head_read && self.continues < MAX_INTERIM_RESPONSES {
-            let Some(length) = head_length(input) else {
-                self.head.clone_from(input);
-                return;
+        while !self.head_read && self.stop.is_none() {
+            let (length, status) = match read_head(input) {
+                Ok(Some(head)) => head,
+                Ok(None) => return,
+                Err(stop) => {
+                    self.stop = Some(stop);
+                    return;
+                }
             };
-            let status = status_code(input);
-            if status == Some(CONTINUE) {
+            if status == CONTINUE {
                 input.drain(..length);
                 self.continues += 1;
+                if self.continues >= MAX_INTERIM_RESPONSES {
+                    self.stop = Some(Stop::TooManyContinues);
+                }
                 continue;
             }
             let Some(head) = input.get_mut(..length) else {
@@ -85,7 +95,10 @@ impl Exchange {
             };
             self.head = head.to_vec();
             self.head_read = true;
-            if status.is_some_and(|status| REDIRECT_STATUSES.contains(&status)) {
+            if INTERIM_STATUSES.contains(&status) {
+                self.stop = Some(Stop::Interim(status));
+            }
+            if REDIRECT_STATUSES.contains(&status) {
                 hide_framing(head);
             }
         }
@@ -106,6 +119,7 @@ impl Connector<Box<dyn Transport>> for Wire {
                     inner,
                     wire: self.clone(),
                     input: Vec::new(),
+                    held: Vec::new(),
                     consumed: 0,
                     progress: false,
                     spare: Vec::new(),
@@ -122,6 +136,7 @@ pub struct WireTransport {
     inner: Box<dyn Transport>,
     wire: Wire,
     input: Vec<u8>,
+    held: Vec<u8>,
     consumed: usize,
     progress: bool,
     spare: Vec<u8>,
@@ -150,29 +165,48 @@ fn with_request(prelude: &[u8], target: &[u8], host: &[u8]) -> Option<Vec<u8>> {
     host_written.then_some(written)
 }
 
-fn head_length(input: &[u8]) -> Option<usize> {
-    let mut length = 0;
-    let mut status_line = true;
-    for line in input.split_inclusive(|byte| *byte == b'\n') {
-        if !line.ends_with(b"\n") {
-            return None;
-        }
-        length += line.len();
-        if !status_line && matches!(line, b"\n" | b"\r\n") {
-            return Some(length);
-        }
-        status_line = false;
-    }
-    None
+fn line_end(input: &[u8], start: usize) -> Option<usize> {
+    let rest = input.get(start..)?;
+    let newline = rest.iter().position(|byte| *byte == b'\n')?;
+    Some(start + newline + 1)
 }
 
-fn status_code(head: &[u8]) -> Option<u16> {
-    let status_line = head.split(|byte| *byte == b'\n').next()?;
-    let code = status_line.split(|byte| *byte == b' ').nth(1)?;
-    if code.len() != 3 || !code.iter().all(u8::is_ascii_digit) {
-        return None;
+fn status_line(line: &[u8]) -> Result<u16, Stop> {
+    let text: String = line.iter().copied().map(char::from).collect();
+    let mut fields = pytext::split(&text).into_iter();
+    let (Some(version), Some(code)) = (fields.next(), fields.next()) else {
+        return Err(Stop::BadStatusLine);
+    };
+    if !version.starts_with(STATUS_VERSION_START) {
+        return Err(Stop::BadStatusLine);
     }
-    std::str::from_utf8(code).ok()?.parse().ok()
+    let status = parse_int(code, 10)
+        .ok()
+        .and_then(|code| code.as_u16())
+        .filter(|status| STATUS_CODES.contains(status))
+        .ok_or(Stop::BadStatusLine)?;
+    let known = OLD_VERSIONS.contains(&version) || version.starts_with(HTTP1_VERSION_START);
+    if status != CONTINUE && !known {
+        return Err(Stop::UnknownProtocol);
+    }
+    Ok(status)
+}
+
+fn read_head(input: &[u8]) -> Result<Option<(usize, u16)>, Stop> {
+    let Some(mut end) = line_end(input, 0) else {
+        return Ok(None);
+    };
+    let status = status_line(input.get(..end).unwrap_or_default())?;
+    loop {
+        let Some(next) = line_end(input, end) else {
+            return Ok(None);
+        };
+        let line = input.get(end..next).unwrap_or_default();
+        end = next;
+        if HEAD_ENDS.contains(&line) {
+            return Ok(Some((end, status)));
+        }
+    }
 }
 
 fn hide_framing(head: &mut [u8]) {
@@ -288,10 +322,17 @@ impl Transport for WireTransport {
         let arrived = buffers.input().len();
         self.input.drain(..self.consumed);
         self.consumed = 0;
-        self.input.extend_from_slice(buffers.input());
-        buffers.input_consume(arrived);
         let mut exchange = self.wire.exchange();
-        exchange.capture(&mut self.input);
+        if exchange.head_read {
+            self.input.extend_from_slice(buffers.input());
+        } else {
+            self.held.extend_from_slice(buffers.input());
+            exchange.capture(&mut self.held);
+            if exchange.head_read {
+                self.input.append(&mut self.held);
+            }
+        }
+        buffers.input_consume(arrived);
         match exchange.stop() {
             Some(stop) => Err(ureq::Error::Io(io::Error::other(stop))),
             None => Ok(progress),
@@ -309,7 +350,7 @@ impl Transport for WireTransport {
 
 #[cfg(test)]
 mod tests {
-    use super::{Exchange, Stop, head_length, hide_framing, raw_header, status_code, with_request};
+    use super::{Exchange, Stop, hide_framing, raw_header, read_head, status_line, with_request};
 
     #[test]
     fn the_request_carries_the_target_and_host_urllib_sends() {
@@ -330,9 +371,60 @@ mod tests {
 
     #[test]
     fn a_head_ends_at_its_first_empty_line() {
-        assert_eq!(Some(19), head_length(b"HTTP/1.1 200 OK\r\n\r\nbody"));
-        assert_eq!(Some(22), head_length(b"HTTP/1.1 200 OK\na: b\n\n"));
-        assert_eq!(None, head_length(b"HTTP/1.1 200 OK\r\na: b\r\n"));
+        assert_eq!(
+            Ok(Some((19, 200))),
+            read_head(b"HTTP/1.1 200 OK\r\n\r\nbody")
+        );
+        assert_eq!(Ok(Some((22, 200))), read_head(b"HTTP/1.1 200 OK\na: b\n\n"));
+        assert_eq!(Ok(None), read_head(b"HTTP/1.1 200 OK\r\na: b\r\n"));
+        assert_eq!(Ok(None), read_head(b"HTTP/1.1 200 OK"));
+    }
+
+    #[test]
+    fn a_status_line_is_read_as_http_client_reads_it() {
+        for (line, read) in [
+            (&b"HTTP/1.1 103\r\n"[..], Ok(103)),
+            (b"HTTP/1.1\xa0103\x85\r\n", Ok(103)),
+            (b"HTTP/1.1 1_00 Continue\r\n", Ok(100)),
+            (b"HTTP/1.1 +0302 Found\r\n", Ok(302)),
+            (b"HTTP/2 100 Continue\r\n", Ok(100)),
+            (b"HTTP/1.5 103 Early Hints\r\n", Ok(103)),
+            (b"HTTP/0.9 200 OK\r\n", Ok(200)),
+            (b"HTTP/2 302 Found\r\n", Err(Stop::UnknownProtocol)),
+            (b"XTTP/1.1 100 Continue\r\n", Err(Stop::BadStatusLine)),
+            (b"HTTP/1.1\r\n", Err(Stop::BadStatusLine)),
+            (b"\r\n", Err(Stop::BadStatusLine)),
+            (b"HTTP/1.1 99 Low\r\n", Err(Stop::BadStatusLine)),
+            (b"HTTP/1.1 1000 High\r\n", Err(Stop::BadStatusLine)),
+            (b"HTTP/1.1 -100 Negative\r\n", Err(Stop::BadStatusLine)),
+            (b"HTTP/1.1 1__00 Continue\r\n", Err(Stop::BadStatusLine)),
+        ] {
+            assert_eq!(read, status_line(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_status_line_is_refused_wherever_the_read_splits() {
+        let invalid = b"XTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\n\r\n";
+        let mut whole = Exchange::default();
+        whole.capture(&mut invalid.to_vec());
+        assert_eq!(Some(Stop::BadStatusLine), whole.stop());
+        for split in 1..invalid.len() {
+            let mut exchange = Exchange::default();
+            let mut input = invalid.get(..split).unwrap().to_vec();
+            exchange.capture(&mut input);
+            input.extend_from_slice(invalid.get(split..).unwrap());
+            exchange.capture(&mut input);
+            assert_eq!(Some(Stop::BadStatusLine), exchange.stop(), "{split}");
+            assert!(!exchange.head_read, "{split}");
+        }
+    }
+
+    #[test]
+    fn a_103_without_a_reason_stops_the_exchange() {
+        let mut exchange = Exchange::default();
+        exchange.capture(&mut b"HTTP/1.1 103\r\n\r\n".to_vec());
+        assert_eq!(Some(Stop::Interim(103)), exchange.stop());
     }
 
     #[test]
@@ -344,12 +436,16 @@ mod tests {
             &mut b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n"
                 .to_vec(),
         );
-        assert_eq!(Some(302), status_code(&exchange.head));
+        assert!(exchange.head.starts_with(b"HTTP/1.1 302 Found\r\n"));
         assert_eq!(Some(&b"/x"[..]), raw_header(&exchange.head, "location"));
         let mut early_hints = Exchange::default();
         early_hints
             .capture(&mut b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 302 Found\r\n\r\n".to_vec());
-        assert_eq!(Some(103), status_code(&early_hints.head));
+        assert_eq!(
+            b"HTTP/1.1 103 Early Hints\r\n\r\n".to_vec(),
+            early_hints.head
+        );
+        assert_eq!(Some(Stop::Interim(103)), early_hints.stop());
     }
 
     #[test]
@@ -369,7 +465,7 @@ mod tests {
         input.extend_from_slice(b"HTTP/1.1 302 Found\r\n\r\n");
         fewer.capture(&mut input);
         assert_eq!(b"HTTP/1.1 302 Found\r\n\r\n".to_vec(), input);
-        assert_eq!(Some(302), fewer.status());
+        assert!(fewer.head_read);
         assert_eq!(None, fewer.stop());
     }
 

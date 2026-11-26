@@ -176,6 +176,17 @@ fn drain_error(error: BodyError) -> FetchError {
     }
 }
 
+fn stop_error(stop: Stop) -> FetchError {
+    match stop {
+        Stop::Interim(status) => FetchError::Refused {
+            status: Some(status),
+        },
+        Stop::TooManyContinues => FetchError::Crash(Crash::HTTPException),
+        Stop::BadStatusLine => FetchError::Crash(Crash::BadStatusLine),
+        Stop::UnknownProtocol => FetchError::Crash(Crash::UnknownProtocol),
+    }
+}
+
 fn request_target(selector: &str) -> Result<&str, FetchError> {
     let target = if selector.is_empty() { "/" } else { selector };
     if has_control_character(target) {
@@ -324,13 +335,7 @@ impl Fetch for PublicFetch {
                 .get(&uri)
                 .header(HOST, HOST_PLACEHOLDER)
                 .call()
-                .map_err(|_| match self.wire.stop() {
-                    Some(Stop::Interim(status)) => FetchError::Refused {
-                        status: Some(status),
-                    },
-                    Some(Stop::TooManyContinues) => FetchError::Crash(Crash::HTTPException),
-                    None => refused,
-                })?;
+                .map_err(|_| self.wire.stop().map_or(refused, stop_error))?;
             let status = response.status().as_u16();
             if !REDIRECT_STATUSES.contains(&status) {
                 break (response, status);
@@ -679,6 +684,71 @@ mod tests {
             Err(FetchError::Refused { status: Some(103) }),
             fetch_then_stall(EARLY_HINTS.to_vec())
         );
+        let unreasoned = b"HTTP/1.1 103\r\n\r\n";
+        assert_eq!(
+            Err(FetchError::Refused { status: Some(103) }),
+            fetch_then_stall(unreasoned.to_vec())
+        );
+        let (result, paths) = fetch_through(vec![unreasoned.to_vec()]);
+        assert_eq!(Err(FetchError::Refused { status: Some(103) }), result);
+        assert_eq!(vec!["/start"], paths);
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "each part reaches the fetch as a read of its own"
+    )]
+    fn fetch_in_parts(parts: Vec<Vec<u8>>) -> Result<Vec<u8>, FetchError> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let mut stream = accept_tls(socket);
+            read_head(&mut stream);
+            for part in parts {
+                if stream
+                    .write_all(&part)
+                    .and_then(|()| stream.flush())
+                    .is_err()
+                {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            stream.conn.send_close_notify();
+            stream.flush().ok();
+        });
+        let result = direct_fetch().fetch(&format!("https://127.0.0.1:{port}/start"));
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn an_invalid_status_line_ends_the_fetch_wherever_the_read_splits() {
+        let invalid = [
+            b"XTTP/1.1 100 Continue\r\n\r\n".to_vec(),
+            redirect(302, "/done"),
+        ]
+        .concat();
+        let (result, paths) = fetch_through(vec![invalid.clone()]);
+        assert_eq!(Err(FetchError::Crash(Crash::BadStatusLine)), result);
+        assert_eq!(vec!["/start"], paths);
+        for split in [1, 10, 25] {
+            let (first, second) = invalid.split_at(split);
+            assert_eq!(
+                Err(FetchError::Crash(Crash::BadStatusLine)),
+                fetch_in_parts(vec![first.to_vec(), second.to_vec()]),
+                "{split}"
+            );
+        }
+        let continued = [b"HTTP/1.1 100 Continue\r\n\r\n".to_vec(), ok()].concat();
+        let (first, second) = continued.split_at(11);
+        assert_eq!(
+            Ok(b"ok".to_vec()),
+            fetch_in_parts(vec![first.to_vec(), second.to_vec()])
+        );
+        let (result, _) = fetch_through(vec![b"HTTP/2 302 Found\r\n\r\n".to_vec()]);
+        assert_eq!(Err(FetchError::Crash(Crash::UnknownProtocol)), result);
     }
 
     fn continued(heads: usize) -> Vec<u8> {

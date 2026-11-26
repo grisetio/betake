@@ -1114,3 +1114,39 @@ async fn a_request_read_while_the_output_is_full_keeps_the_deadline_it_arrived_w
         (200, Err(AdapterError::DeadlineExpired), 200)
     );
 }
+
+async fn overwhelmed(lab: &mut Lab) {
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(
+        matches!(served, Ok(Ok(Err(ServeError::Overwhelmed(_))))),
+        "{served:?}"
+    );
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_falls_behind_while_the_output_is_full_is_dropped_without_draining_it() {
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_requests(20_000);
+
+    overwhelmed(&mut lab).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn output_counts_against_the_backlog_until_it_is_written() {
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(8_000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_requests(8_000);
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!((events.len(), synced), (16_000, Ok(())));
+
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(10_000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_requests(10_000);
+    overwhelmed(&mut lab).await;
+}

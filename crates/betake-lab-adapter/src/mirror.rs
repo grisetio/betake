@@ -4,7 +4,7 @@ use betake_adapter_protocol::types::{
     DialogKind, LaunchConfiguration, PageLoad, PageOpened, StreamEndReason,
 };
 use betake_adapter_protocol::{AdapterSession, Event, RequestId, SendError};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::backend::{BackendEvent, PageKey, PageKeys};
@@ -24,7 +24,21 @@ pub(crate) enum Timeline {
         opens_stream: bool,
         answer: Answer,
     },
-    Overflowed,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Charge {
+    frame_bytes: Option<usize>,
+}
+
+impl Charge {
+    pub(crate) fn of(event: Option<&Event>) -> Self {
+        let mut charge = Self::default();
+        if let Some(Event::StreamFrame { frame, .. }) = event {
+            charge.frame_bytes = Some(frame.jpeg.len());
+        }
+        charge
+    }
 }
 
 impl Timeline {
@@ -50,6 +64,7 @@ pub(crate) struct Mirror {
     tabs: Mutex<Tabs>,
     backlog: Mutex<Backlog>,
     timeline: mpsc::UnboundedSender<Timeline>,
+    overflowed: watch::Sender<bool>,
     pub(crate) pages: PageKeys,
 }
 
@@ -59,7 +74,6 @@ impl std::fmt::Debug for Timeline {
             Self::Emit(event) => write!(formatter, "Emit({})", event.name()),
             Self::Dismiss(page) => write!(formatter, "Dismiss({page:?})"),
             Self::Answer { id, .. } => write!(formatter, "Answer({id})"),
-            Self::Overflowed => write!(formatter, "Overflowed"),
         }
     }
 }
@@ -70,8 +84,13 @@ impl Mirror {
             tabs: Mutex::new(Tabs::default()),
             backlog: Mutex::new(Backlog::default()),
             timeline,
+            overflowed: watch::Sender::new(false),
             pages: PageKeys::default(),
         }
+    }
+
+    pub(crate) fn overflowed(&self) -> watch::Receiver<bool> {
+        self.overflowed.subscribe()
     }
 
     pub(crate) fn tabs(&self) -> MutexGuard<'_, Tabs> {
@@ -94,7 +113,7 @@ impl Mirror {
         if backlog.items >= QUEUED_ITEMS {
             if !backlog.overflowed {
                 backlog.overflowed = true;
-                drop(self.timeline.send(Timeline::Overflowed));
+                self.overflowed.send_replace(true);
             }
             return;
         }
@@ -106,12 +125,12 @@ impl Mirror {
         drop(self.timeline.send(item));
     }
 
-    pub(crate) fn delivered(&self, event: Option<&Event>) {
+    pub(crate) fn delivered(&self, charge: Charge) {
         let mut backlog = self.backlog();
         backlog.items = backlog.items.saturating_sub(1);
-        if let Some(Event::StreamFrame { frame, .. }) = event {
+        if let Some(bytes) = charge.frame_bytes {
             backlog.frames = backlog.frames.saturating_sub(1);
-            backlog.frame_bytes = backlog.frame_bytes.saturating_sub(frame.jpeg.len());
+            backlog.frame_bytes = backlog.frame_bytes.saturating_sub(bytes);
         }
     }
 

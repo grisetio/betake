@@ -10,12 +10,12 @@ use betake_adapter_protocol::{
     Received, RequestId, StreamId, TabId, Violation, ops,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::backend::{Backend, EventSink, PageKey};
-use crate::mirror::{Answer, Mirror, QUEUED_ITEMS, Timeline};
+use crate::mirror::{Answer, Charge, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
 use crate::{lifecycle, observe, reads};
@@ -107,6 +107,7 @@ struct Server<B> {
     opening: HashSet<StreamId>,
     held: VecDeque<Out>,
     staged: VecDeque<Staged>,
+    overflowed: watch::Receiver<bool>,
     requests: JoinSet<()>,
 }
 
@@ -114,6 +115,7 @@ struct Staged {
     encoded: Encoded,
     chunk: usize,
     offset: usize,
+    charge: Option<Charge>,
 }
 
 impl Staged {
@@ -122,6 +124,7 @@ impl Staged {
             encoded,
             chunk: 0,
             offset: 0,
+            charge: None,
         };
         staged.advance(0);
         staged
@@ -143,6 +146,10 @@ impl Staged {
             self.offset = 0;
         }
     }
+}
+
+async fn overflow(overflowed: &mut watch::Receiver<bool>) -> bool {
+    overflowed.wait_for(|overflowed| *overflowed).await.is_ok()
 }
 
 async fn write_or_flush(
@@ -168,6 +175,13 @@ enum Out {
 }
 
 impl Out {
+    fn charge(&self) -> Charge {
+        Charge::of(match self {
+            Self::Event(event) => Some(event),
+            Self::Answer { .. } => None,
+        })
+    }
+
     fn stream(&self) -> Option<StreamId> {
         match self {
             Self::Event(
@@ -376,9 +390,8 @@ impl<B: Backend> Server<B> {
     fn timeline(&mut self, item: Timeline) -> Result<(), ServeError> {
         match item {
             Timeline::Emit(event) => self.queue(Out::Event(event)),
-            Timeline::Overflowed => return Err(ServeError::Overwhelmed(QUEUED_ITEMS)),
             Timeline::Dismiss(page) => {
-                self.core.mirror.delivered(None);
+                self.core.mirror.delivered(Charge::default());
                 let core = Arc::clone(&self.core);
                 self.requests.spawn(async move {
                     drop(core.backend.answer_dialog(page, false, None).await);
@@ -439,14 +452,11 @@ impl<B: Backend> Server<B> {
     }
 
     fn unqueue(&self, out: &Out) {
-        self.core.mirror.delivered(match out {
-            Out::Event(event) => Some(event),
-            Out::Answer { .. } => None,
-        });
+        self.core.mirror.delivered(out.charge());
     }
 
     fn send(&mut self, out: Out) {
-        self.unqueue(&out);
+        let charge = out.charge();
         match out {
             Out::Event(event) => drop(self.session.event(event)),
             Out::Answer {
@@ -471,6 +481,7 @@ impl<B: Backend> Server<B> {
                 }
             }
         }
+        self.stage(Some(charge));
     }
 
     fn message(&mut self, message: FromBroker) -> Result<(), ServeError> {
@@ -499,9 +510,18 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    fn stage(&mut self) {
+    fn stage(&mut self, charge: Option<Charge>) {
+        let before = self.staged.len();
         self.staged
             .extend(std::iter::from_fn(|| self.session.poll_transmit()).map(Staged::new));
+        let Some(charge) = charge else {
+            return;
+        };
+        let produced = self.staged.len() > before;
+        match self.staged.back_mut() {
+            Some(last) if produced => last.charge = Some(charge),
+            Some(_) | None => self.core.mirror.delivered(charge),
+        }
     }
 
     fn wrote(&mut self, written: usize) {
@@ -513,7 +533,9 @@ impl<B: Backend> Server<B> {
             .front()
             .is_some_and(|front| front.rest().is_none())
         {
-            self.staged.pop_front();
+            if let Some(charge) = self.staged.pop_front().and_then(|done| done.charge) {
+                self.core.mirror.delivered(charge);
+            }
         }
     }
 
@@ -530,7 +552,7 @@ impl<B: Backend> Server<B> {
         output: &mut (impl AsyncWrite + Unpin),
         reading: Reading,
     ) -> Result<Flushed, ServeError> {
-        self.stage();
+        self.stage(None);
         self.wrote(0);
         if self.staged.is_empty() {
             return Ok(Flushed::Written);
@@ -541,6 +563,9 @@ impl<B: Backend> Server<B> {
             buffer.reserve(READ_BYTES);
             tokio::select! {
                 biased;
+                true = overflow(&mut self.overflowed) => {
+                    return Err(ServeError::Overwhelmed(QUEUED_ITEMS));
+                }
                 written = write_or_flush(output, rest) => match written? {
                     Some(written) => self.wrote(written),
                     None => return Ok(Flushed::Written),
@@ -553,7 +578,7 @@ impl<B: Backend> Server<B> {
                         Reading::Dispatch => self.receive()?,
                         Reading::Discard => self.session.buffer_mut().clear(),
                     }
-                    self.stage();
+                    self.stage(None);
                     self.wrote(0);
                 }
             }
@@ -573,6 +598,9 @@ impl<B: Backend> Server<B> {
             }
             self.session.buffer_mut().reserve(READ_BYTES);
             tokio::select! {
+                true = overflow(&mut self.overflowed) => {
+                    return Err(ServeError::Overwhelmed(QUEUED_ITEMS));
+                }
                 read = input.read_buf(self.session.buffer_mut()) => {
                     if read? == 0 {
                         return Ok(());
@@ -614,6 +642,7 @@ pub async fn serve<B: Backend>(
         opening: HashSet::new(),
         held: VecDeque::new(),
         staged: VecDeque::new(),
+        overflowed: core.mirror.overflowed(),
         requests: JoinSet::new(),
     };
     let served = server.serve(items, &mut input, &mut output).await;

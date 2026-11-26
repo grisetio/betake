@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::time::{Duration, SystemTime};
 
 use betake_firefox::clock::Clock as WallClock;
+use betake_firefox::plan::Clock as PlanClock;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
@@ -24,6 +25,12 @@ impl Stopwatch {
 
     pub fn elapsed(self) -> Duration {
         Instant::now().saturating_duration_since(self.0)
+    }
+}
+
+impl PlanClock for Stopwatch {
+    fn seconds(&self) -> f64 {
+        self.elapsed().as_secs_f64()
     }
 }
 
@@ -116,6 +123,14 @@ impl Deadline {
             .unwrap_or(u64::MAX)
             .max(1)
     }
+}
+
+pub async fn pause(duration: Duration) {
+    tokio::time::sleep(duration).await;
+}
+
+pub async fn within<T>(budget: Duration, work: impl Future<Output = T>) -> Option<T> {
+    tokio::time::timeout(budget, work).await.ok()
 }
 
 #[expect(

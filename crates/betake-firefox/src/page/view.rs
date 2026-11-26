@@ -526,7 +526,7 @@ impl<H: Host> Page<'_, H> {
     pub async fn capture_pixels(&mut self, area: &Bounds) -> Result<Option<Bytes>, AdapterError> {
         match self.pixels(Area::from_bounds(area)).await {
             Ok(found) => Ok(found),
-            Err(fault) if fault.is_deadline() => Err(fault.into_error()),
+            Err(fault) if fault.is_deadline() || fault.is_cancelled() => Err(fault.into_error()),
             Err(_) => Ok(None),
         }
     }

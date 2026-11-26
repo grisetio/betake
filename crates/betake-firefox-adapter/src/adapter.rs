@@ -29,9 +29,9 @@ use crate::clock::Stopwatch;
 use crate::config::Config;
 use crate::extension_wire::failure;
 use crate::failure::Failure;
+use crate::input::{InputGate, InputState};
 use crate::lifecycle::{Browser, find_app_checked};
 use crate::outbox::Outbox;
-use crate::reading::InputState;
 use crate::request::Request;
 use crate::tabs::Tabs;
 
@@ -55,7 +55,8 @@ pub struct Adapter {
     pub(crate) browser: RefCell<Browser>,
     pub(crate) tabs: RefCell<Tabs>,
     pub(crate) bookkeeping: RefCell<Bookkeeping>,
-    pub(crate) input: InputState,
+    pub(crate) input: RefCell<InputState>,
+    pub(crate) input_gate: InputGate,
     pub(crate) responses_changed: Notify,
     pub(crate) redactions: Arc<Semaphore>,
     clock: Stopwatch,
@@ -93,7 +94,8 @@ impl Adapter {
             browser: RefCell::new(browser),
             tabs: RefCell::new(Tabs::default()),
             bookkeeping: RefCell::new(Bookkeeping::default()),
-            input: InputState::default(),
+            input: RefCell::new(InputState::default()),
+            input_gate: InputGate::default(),
             responses_changed: Notify::new(),
             redactions: Arc::new(Semaphore::new(MAX_CONCURRENT_REDACTIONS)),
             clock: Stopwatch::start(),
@@ -301,7 +303,7 @@ impl Adapter {
             done = work => done,
             () = request.cancel.observed() => Err(Failure::Cancelled),
             () = self.closed() => Err(Failure::Cancelled),
-            () = request.deadline.elapsed() => Err(Failure::DeadlineExpired),
+            () = request.deadline().elapsed() => Err(Failure::DeadlineExpired),
         }
     }
 
@@ -368,10 +370,14 @@ impl Adapter {
         self.clock.elapsed()
     }
 
+    pub(crate) fn clock(&self) -> Stopwatch {
+        self.clock
+    }
+
     pub(crate) fn reset_tabs(&self) {
         self.tabs.borrow_mut().clear();
         self.bookkeeping.borrow_mut().reset();
-        self.input.clear();
+        self.input.borrow_mut().reset();
         self.responses_changed.notify_waiters();
     }
 
@@ -385,7 +391,7 @@ impl Adapter {
         if !channel.is_open() {
             return Err(Failure::NotRunning);
         }
-        let budget = request.deadline.remaining_ms();
+        let budget = request.deadline().remaining_ms();
         let mut pending = channel.request_command_with_timeout(command, Some(budget))?;
         let answered = self.answer(request, &mut pending).await;
         if answered.is_err() {
@@ -446,7 +452,7 @@ fn initial_installation(
 }
 
 pub(crate) fn budgeted(request: &Request, mut params: Object) -> Object {
-    let budget = request.deadline.remaining_ms();
+    let budget = request.deadline().remaining_ms();
     params.insert(
         "timeoutMs",
         Value::Integer(Integer::from(i64::try_from(budget).unwrap_or(i64::MAX))),
@@ -458,7 +464,7 @@ pub(crate) fn admitted(request: &Request) -> Result<(), Failure> {
     if request.cancel.observe() {
         return Err(Failure::Cancelled);
     }
-    if request.deadline.expired() {
+    if request.deadline().expired() {
         return Err(Failure::DeadlineExpired);
     }
     Ok(())

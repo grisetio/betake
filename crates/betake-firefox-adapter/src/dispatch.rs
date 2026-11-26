@@ -3,7 +3,7 @@ use std::rc::Rc;
 use betake_adapter_protocol::Received;
 
 use crate::adapter::Adapter;
-use crate::{lifecycle, reading, tabs};
+use crate::{input, lifecycle, reading, tabs};
 
 impl Adapter {
     pub(crate) fn dispatch(self: &Rc<Self>, received: Received) {
@@ -49,23 +49,25 @@ impl Adapter {
             Received::ReadCurrentPageSignals(incoming) => {
                 self.run(incoming, reading::read_current_page_signals)
             }
-            Received::ClickChallengeCheckbox(incoming) => self.refuse(incoming),
+            Received::ClickChallengeCheckbox(incoming) => {
+                self.run(incoming, input::click_challenge_checkbox)
+            }
             Received::CaptureView(incoming) => self.run(incoming, reading::capture_view),
             Received::CapturePixels(incoming) => self.run(incoming, reading::capture_pixels),
-            Received::Click(incoming) => self.refuse(incoming),
-            Received::ClickAt(incoming) => self.refuse(incoming),
-            Received::DragAt(incoming) => self.refuse(incoming),
-            Received::Drag(incoming) => self.refuse(incoming),
-            Received::DragHeld(incoming) => self.refuse(incoming),
-            Received::ReleaseDrag(incoming) => self.refuse(incoming),
-            Received::Hover(incoming) => self.refuse(incoming),
-            Received::Check(incoming) => self.refuse(incoming),
-            Received::Uncheck(incoming) => self.refuse(incoming),
-            Received::Fill(incoming) => self.refuse(incoming),
-            Received::TypeText(incoming) => self.refuse(incoming),
-            Received::Press(incoming) => self.refuse(incoming),
-            Received::Select(incoming) => self.refuse(incoming),
-            Received::Scroll(incoming) => self.refuse(incoming),
+            Received::Click(incoming) => self.run(incoming, input::click),
+            Received::ClickAt(incoming) => self.run(incoming, input::click_at),
+            Received::DragAt(incoming) => self.run(incoming, input::drag_at),
+            Received::Drag(incoming) => self.run(incoming, input::drag),
+            Received::DragHeld(incoming) => self.run(incoming, input::drag_held),
+            Received::ReleaseDrag(incoming) => self.run(incoming, input::release_drag),
+            Received::Hover(incoming) => self.run(incoming, input::hover),
+            Received::Check(incoming) => self.run(incoming, input::check),
+            Received::Uncheck(incoming) => self.run(incoming, input::uncheck),
+            Received::Fill(incoming) => self.run(incoming, input::fill),
+            Received::TypeText(incoming) => self.run(incoming, input::type_text),
+            Received::Press(incoming) => self.run(incoming, input::press),
+            Received::Select(incoming) => self.run(incoming, input::select),
+            Received::Scroll(incoming) => self.run(incoming, input::scroll),
             Received::Upload(incoming) => self.refuse(incoming),
             Received::HoldDialogs(incoming) => self.refuse(incoming),
             Received::ReleaseDialogs(incoming) => self.refuse(incoming),

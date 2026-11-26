@@ -128,3 +128,42 @@ pub fn widget_checkbox(frame: &Rect) -> Option<Rect> {
         WIDGET_CHECKBOX_SIDE,
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIDGET: Rect = Rect {
+        x: 8.0,
+        y: 100.0,
+        width: 300.0,
+        height: 65.0,
+    };
+
+    #[test]
+    fn the_checkbox_sits_at_the_widgets_inset_centred_vertically() {
+        assert_eq!(
+            widget_checkbox(&WIDGET),
+            Some(Rect::new(
+                WIDGET.x + WIDGET_CHECKBOX_INSET,
+                WIDGET.y + (WIDGET.height - WIDGET_CHECKBOX_SIDE) / 2.0,
+                WIDGET_CHECKBOX_SIDE,
+                WIDGET_CHECKBOX_SIDE,
+            ))
+        );
+    }
+
+    #[test]
+    fn a_widget_too_small_to_hold_the_checkbox_has_none() {
+        let narrow = Rect {
+            width: WIDGET_CHECKBOX_INSET + WIDGET_CHECKBOX_SIDE - 1.0,
+            ..WIDGET
+        };
+        let short = Rect {
+            height: WIDGET_CHECKBOX_SIDE - 1.0,
+            ..WIDGET
+        };
+        assert_eq!(widget_checkbox(&narrow), None);
+        assert_eq!(widget_checkbox(&short), None);
+    }
+}

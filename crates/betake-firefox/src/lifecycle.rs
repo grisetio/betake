@@ -136,7 +136,7 @@ impl<S: Shell> Lifecycle<S> {
             extension.close().await;
         }
         let Ok(CloseOutcome::Exited { proof, .. }) = outcome else {
-            self.forget_browser();
+            self.extension = None;
             return Err(LifecycleError::NotExited);
         };
         if let Some(child) = self.child.as_mut() {

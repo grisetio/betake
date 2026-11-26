@@ -278,6 +278,7 @@ mod sequences {
         blocking_calls: Cell<usize>,
         stalled_call: Cell<Option<usize>>,
         queued: RefCell<Vec<Job>>,
+        table_fails_after_launch: Cell<bool>,
         waits_stall: Cell<bool>,
         wait_fails: Cell<bool>,
         launches: RefCell<Vec<Rc<Browser>>>,
@@ -358,6 +359,9 @@ mod sequences {
             let base = 300 * (i64::try_from(script.launches.borrow().len()).unwrap() + 1);
             script.alive_at_launch.borrow_mut().push(self.table.pids());
             self.table.put(browser_records(&self.profile_dir, base));
+            if script.table_fails_after_launch.get() {
+                self.table.fail(true);
+            }
             let browser = Rc::new(Browser {
                 table: Arc::clone(&self.table),
                 base,
@@ -924,6 +928,26 @@ mod sequences {
         assert_eq!(BTreeSet::new(), fixture.sent());
         assert!(fixture.claimed());
         assert_eq!(Phase::Running, driver.phase());
+    }
+
+    #[test]
+    fn a_partial_launch_whose_close_was_unsurveyed_is_terminated_by_its_child_on_the_next_stop() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        fixture.script.launch_failure.set(true);
+        fixture.script.table_fails_after_launch.set(true);
+
+        let failure = finish(driver.start()).unwrap_err();
+
+        assert!(matches!(failure, LifecycleError::LaunchNotExited(_)));
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Stuck, driver.phase());
+        fixture.table.fail(false);
+        finish(driver.stop()).unwrap();
+        assert_eq!(BTreeSet::new(), fixture.survivors(1));
+        assert_eq!(BTreeSet::new(), fixture.sent());
+        assert!(!fixture.claimed());
+        assert_eq!(Phase::Stopped, driver.phase());
     }
 
     #[test]

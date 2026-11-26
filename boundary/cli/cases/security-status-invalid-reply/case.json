@@ -53,12 +53,23 @@
             "request_id": "<request-id>",
             "status": "succeeded",
             "result": {
-              "applies": false
+              "line": "release",
+              "running_version": "145.0",
+              "newest_version": "145.0.1",
+              "behind_since": "2026-11-19T08:00:00Z",
+              "hours_behind": 26,
+              "tolerance_hours_left": 46,
+              "warning": true,
+              "warning_reason": "exploited_in_the_wild",
+              "exploited": [
+                "CVE-2026-0001"
+              ],
+              "unknown": []
             }
           }
         ]
       }
     ]
   ],
-  "exit": 0
+  "exit": 1
 }

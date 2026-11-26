@@ -84,6 +84,7 @@
     "treegrid",
     "treeitem"
   ],
+  "clickable_scan_budget": 20000,
   "dialog_roles": [
     "alertdialog",
     "dialog"
@@ -125,6 +126,11 @@
     "switch",
     "textbox"
   ],
+  "look_clickable_limit": 60,
+  "look_frame_limit": 16,
+  "look_quiet_ms": 120,
+  "look_settle_ms": 1500,
+  "min_mark_side": 4.0,
   "named_ref_roles": [
     "article",
     "cell",

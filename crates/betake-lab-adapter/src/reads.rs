@@ -35,7 +35,7 @@ fn all_scoped(tokens: &[ElementTarget]) -> Result<Vec<Target>, Refusal> {
     tokens.iter().map(scoped).collect()
 }
 
-async fn element_failure<B: Backend>(
+pub(crate) async fn element_failure<B: Backend>(
     runner: &Runner<'_, B>,
     ran: Ran,
     target: Option<&Target>,

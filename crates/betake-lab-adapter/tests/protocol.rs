@@ -8,23 +8,25 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Capabilities, Capability, Dialog, DialogKind, ElementMatch, ErrorCode, Frame,
-    HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState, LookupKind, ObservationFailed,
-    ObservationFailure, PageLoad, PageOpened, PlainFailure, ShownDocument, ShownFile,
-    SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab, WindowRoom, WindowSize,
+    AdapterError, Bounds, Capabilities, Capability, Dialog, DialogKind, ElementMatch, ErrorCode,
+    Frame, HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState, LookupKind,
+    ObservationFailed, ObservationFailure, PageLoad, PageOpened, PlainFailure, Point,
+    ShownDocument, ShownFile, SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab,
+    WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
-    ElementTarget, Encoded, Event, FrameReader, FromAdapter, HoldId, Json, MINORS, Operation,
-    Outcome, Reply, Request, RequestId, StreamId, TabId, Ticket, decode_from_adapter, ops,
+    ElementTarget, Encoded, Event, FiniteF64, FrameReader, FromAdapter, HoldId, Json, MINORS,
+    Operation, Outcome, Reply, Request, RequestId, StreamId, TabId, Ticket, decode_from_adapter,
+    ops,
 };
 use betake_lab_adapter::fake::{
     CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, OPENED_PAGE,
-    OPENS_A_PAGE, REFUSES, SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
+    OPENS_A_PAGE, PNG, REFUSES, SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
 };
 use betake_lab_adapter::{
-    Backend, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, NavigateFailure,
-    PageKey, ServeError, declared, serve,
+    Backend, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent,
+    MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
 };
 use serde_json::Value;
 use tokio::io::{
@@ -1490,6 +1492,34 @@ macro_rules! delegate_backend {
             ) -> Result<(), Failure> {
                 self.0.size_window(page, size).await
             }
+
+            async fn capture_screenshot(
+                &self,
+                page: PageKey,
+                clip: ScreenshotClip,
+            ) -> Result<Bytes, Failure> {
+                self.0.capture_screenshot(page, clip).await
+            }
+
+            async fn dispatch_mouse(
+                &self,
+                page: PageKey,
+                events: Vec<MouseEvent>,
+            ) -> Result<(), Failure> {
+                self.0.dispatch_mouse(page, events).await
+            }
+
+            async fn dispatch_key(
+                &self,
+                page: PageKey,
+                event: KeyEvent,
+            ) -> Result<(), Failure> {
+                self.0.dispatch_key(page, event).await
+            }
+
+            async fn insert_text(&self, page: PageKey, text: &str) -> Result<(), Failure> {
+                self.0.insert_text(page, text).await
+            }
         }
     };
 }
@@ -1498,15 +1528,26 @@ delegate_backend!(CoreOnly, "core-only", &[Capability::Core]);
 delegate_backend!(
     UnservedBackend,
     "unserved",
-    &[Capability::Core, Capability::Input]
+    &[Capability::Core, Capability::Uploads]
 );
 delegate_backend!(CorelessBackend, "coreless", &[Capability::Observe]);
+delegate_backend!(
+    ViewAndInputBackend,
+    "view-input",
+    &[
+        Capability::Core,
+        Capability::Observe,
+        Capability::PageScript,
+        Capability::View,
+        Capability::Input,
+    ]
+);
 
 #[tokio::test(start_paused = true)]
 async fn an_undeclared_capability_gets_unsupported_operation_and_invalid_sets_are_refused() {
     assert!(matches!(
         declared::<UnservedBackend>(),
-        Err(ServeError::Unserved(Capability::Input))
+        Err(ServeError::Unserved(Capability::Uploads))
     ));
     assert!(matches!(
         declared::<CorelessBackend>(),
@@ -1915,5 +1956,155 @@ async fn a_document_the_engine_replaces_is_reported_for_its_tab() {
     assert_eq!(
         lab.call(ops::Sync {}).await,
         (vec![Event::DocumentChanged { tab_id: tab() }], Ok(()))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn view_and_input_serve_pictures_emit_input_visible_before_results_and_track_held_drag() {
+    let (pipe, theirs) = tokio::io::duplex(1 << 20);
+    let (input, output) = tokio::io::split(theirs);
+    let backend = ViewAndInputBackend::default();
+    let served = tokio::spawn(serve(backend.clone(), input, output));
+    let mut lab = Lab {
+        session: BrokerSession::new(MINORS.to_vec()).unwrap(),
+        pipe,
+        backend: backend.0,
+        served,
+    };
+    lab.flush().await;
+    assert!(matches!(lab.next().await, FromAdapter::Welcomed(_)));
+    let mut lab = lab.start().await;
+
+    let (events, view) = lab
+        .call(ops::CaptureView {
+            tab_id: tab(),
+            target: None,
+            marks: vec![ElementTarget::new("0:main:e2").unwrap()],
+            media: Vec::new(),
+            region: None,
+        })
+        .await;
+    assert!(events.is_empty());
+    let view = view.unwrap();
+    assert_eq!(view.png.as_ref(), PNG);
+    assert_eq!(view.width, 1280);
+    assert_eq!(view.height, 800);
+    assert_eq!(view.clickables.len(), 1);
+    assert_eq!(view.clickables[0].name.as_deref(), Some("More"));
+
+    let (_, pixels) = lab
+        .call(ops::CapturePixels {
+            tab_id: tab(),
+            r#box: Bounds {
+                x: FiniteF64::new(10.0).unwrap(),
+                y: FiniteF64::new(20.0).unwrap(),
+                width: FiniteF64::new(50.0).unwrap(),
+                height: FiniteF64::new(40.0).unwrap(),
+            },
+        })
+        .await;
+    assert_eq!(pixels.unwrap().unwrap().as_ref(), PNG);
+
+    let click_ticket = lab.send(
+        ops::Click {
+            tab_id: tab(),
+            target: ElementTarget::new("0:main:e2").unwrap(),
+            point: None,
+        },
+        30_000,
+    );
+    let click_id = click_ticket.id();
+    let (events, result) = lab.finish(&click_ticket).await;
+    assert_eq!(result, Ok(()));
+    assert_eq!(events, vec![Event::InputVisible { request_id: click_id }]);
+
+    let fill_ticket = lab.send(
+        ops::Fill {
+            tab_id: tab(),
+            text: "hello".to_owned(),
+            target: ElementTarget::new("0:main:e3").unwrap(),
+        },
+        30_000,
+    );
+    let fill_id = fill_ticket.id();
+    let (events, result) = lab.finish(&fill_ticket).await;
+    assert_eq!(result, Ok(None));
+    assert_eq!(events, vec![Event::InputVisible { request_id: fill_id }]);
+
+    let press_bad = lab.send(
+        ops::Press {
+            tab_id: tab(),
+            key: "Meta+l".to_owned(),
+            target: None,
+        },
+        30_000,
+    );
+    let (events, result) = lab.finish(&press_bad).await;
+    assert!(events.is_empty());
+    assert!(matches!(
+        result,
+        Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::InvalidTarget,
+            ..
+        }))
+    ));
+
+    let end = Point {
+        x: FiniteF64::new(200.0).unwrap(),
+        y: FiniteF64::new(150.0).unwrap(),
+    };
+    let drag_ticket = lab.send(
+        ops::DragAt {
+            tab_id: tab(),
+            start: Point {
+                x: FiniteF64::new(50.0).unwrap(),
+                y: FiniteF64::new(50.0).unwrap(),
+            },
+            end: end.clone(),
+            scroll: Point {
+                x: FiniteF64::new(0.0).unwrap(),
+                y: FiniteF64::new(0.0).unwrap(),
+            },
+            hold: true,
+        },
+        30_000,
+    );
+    let drag_id = drag_ticket.id();
+    let (events, result) = lab.finish(&drag_ticket).await;
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        events,
+        vec![
+            Event::InputVisible {
+                request_id: drag_id
+            },
+            Event::PointerHeld {
+                tab_id: tab(),
+                point: Some(end),
+            },
+        ]
+    );
+
+    let release_ticket = lab.send(
+        ops::ReleaseDrag {
+            tab_id: tab(),
+            watch: None,
+        },
+        30_000,
+    );
+    let release_id = release_ticket.id();
+    let (events, result) = lab.finish(&release_ticket).await;
+    assert_eq!(result, Ok(None));
+    assert_eq!(
+        events,
+        vec![
+            Event::InputVisible {
+                request_id: release_id
+            },
+            Event::PointerHeld {
+                tab_id: tab(),
+                point: None,
+            },
+        ]
     );
 }

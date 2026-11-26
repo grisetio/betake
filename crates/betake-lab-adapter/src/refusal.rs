@@ -25,6 +25,8 @@ pub(crate) enum Refusal {
     NotFound(&'static str),
     #[error("{0}")]
     InvalidTarget(&'static str),
+    #[error("{0}")]
+    InvalidTargetDetail(String),
     #[error("{0} wait timed out")]
     WaitTimedOut(&'static str),
     #[error("the navigation failed: {0}")]
@@ -73,9 +75,9 @@ impl From<Refusal> for AdapterError {
         let detail = refusal.to_string();
         match refusal {
             Refusal::TabNotFound | Refusal::NotFound(_) => failed(ErrorCode::NotFound, detail),
-            Refusal::TabIdTaken(_) | Refusal::InvalidTarget(_) => {
-                failed(ErrorCode::InvalidTarget, detail)
-            }
+            Refusal::TabIdTaken(_)
+            | Refusal::InvalidTarget(_)
+            | Refusal::InvalidTargetDetail(_) => failed(ErrorCode::InvalidTarget, detail),
             Refusal::Detached => failed(ErrorCode::StaleRef, detail),
             Refusal::Observation(failure) => Self::ObservationFailed(ObservationFailed { failure }),
             Refusal::Page(_) => Self::DriverFailure(DriverFailure {

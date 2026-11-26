@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use betake_adapter_protocol::types::{Dialog, Tab};
+use betake_adapter_protocol::types::{Dialog, Point, Tab};
 use betake_adapter_protocol::{HoldId, StreamId, TabId};
 use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
@@ -76,6 +76,8 @@ pub(crate) struct TabState {
     pub(crate) dialog: Option<Dialog>,
     pub(crate) holds: BTreeSet<HoldId>,
     pub(crate) streams: BTreeSet<StreamId>,
+    pub(crate) pointer: Option<(f64, f64)>,
+    pub(crate) held: Option<Point>,
     pub(crate) closing: usize,
     pub(crate) paused: bool,
     changed: watch::Sender<u64>,
@@ -92,6 +94,8 @@ impl TabState {
             dialog: None,
             holds: BTreeSet::new(),
             streams: BTreeSet::new(),
+            pointer: None,
+            held: None,
             closing: 0,
             paused: false,
             changed: watch::Sender::new(0),

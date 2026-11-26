@@ -14,9 +14,11 @@ use tokio::time::Instant;
 
 use crate::backend::{
     Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    NavigateFailure, PageKey,
+    KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use crate::scripts;
+
+pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfake png";
 
 pub const NEVER_LOADS: &str = "https://fake.test/never";
 pub const REFUSES: &str = "https://fake.test/refused";
@@ -342,6 +344,86 @@ impl FakeBackend {
             json!(true)
         } else if source == scripts::LINK_URL {
             json!("https://fake.test/more")
+        } else if source == scripts::LOOK_SETTLE {
+            Value::Null
+        } else if source == scripts::VIEWPORT {
+            json!([1280, 800])
+        } else if source == scripts::SCROLL {
+            json!([0, 0])
+        } else if source == scripts::SCALE {
+            json!(1.0)
+        } else if source == scripts::BOX {
+            json!([10.0, 20.0, 100.0, 40.0])
+        } else if source == scripts::UNCOVERED {
+            json!(true)
+        } else if source == scripts::SAME_ELEMENT || source == scripts::FRAME_BOXES {
+            json!([])
+        } else if source == scripts::CLICKABLES {
+            json!({
+                "found": [{ "$element": "e2", "$document": document }],
+                "described": {
+                    "details": [[10.0, 20.0, 80.0, 30.0, "More"]],
+                    "absorbed": [],
+                }
+            })
+        } else if source == scripts::SAVEABLE_MEDIA {
+            let count = argument
+                .pointer("/arg/media")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            Value::Array(vec![Value::Bool(true); count])
+        } else if source == scripts::INPUT_VIEWPORT {
+            json!({
+                "width": 1280,
+                "height": 800,
+                "clientWidth": 1280,
+                "clientHeight": 800,
+                "scrollX": 0,
+                "scrollY": 0,
+            })
+        } else if source == scripts::INPUT_ACTIONABLE {
+            json!({
+                "ready": true,
+                "box": [10.0, 20.0, 100.0, 40.0],
+                "view": {
+                    "width": 1280,
+                    "height": 800,
+                    "clientWidth": 1280,
+                    "clientHeight": 800,
+                    "scrollX": 0,
+                    "scrollY": 0,
+                }
+            })
+        } else if source == scripts::INPUT_COVERING || source == scripts::INPUT_FRAME_COVERING {
+            Value::Null
+        } else if source == scripts::INPUT_REVEAL {
+            json!({ "stranded": false })
+        } else if source == scripts::INPUT_CHOICE {
+            json!({
+                "checkable": false,
+                "type": null,
+                "hidden": null,
+                "labelled": false,
+                "checked": null,
+                "focused": false,
+            })
+        } else if source == scripts::INPUT_CONTROL {
+            json!({
+                "tag": "input",
+                "type": "text",
+                "select": false,
+                "multiple": false,
+                "focused": true,
+                "documentFocused": true,
+                "value": "",
+                "text": null,
+            })
+        } else if source == scripts::INPUT_TYPABLE {
+            json!("line")
+        } else if source == scripts::INPUT_FOCUSED_ELEMENT {
+            Value::Null
+        } else if source == scripts::INPUT_TYPING_FOCUS {
+            json!({ "focused": true })
         } else if source == TITLE_SCRIPT {
             let title = self
                 .state()
@@ -596,5 +678,31 @@ impl Backend for FakeBackend {
 
     async fn size_window(&self, _: PageKey, size: Option<WindowSize>) -> Result<(), Failure> {
         self.started(&format!("size_window {size:?}")).map(drop)
+    }
+
+    async fn capture_screenshot(
+        &self,
+        _: PageKey,
+        clip: ScreenshotClip,
+    ) -> Result<Bytes, Failure> {
+        self.started(&format!(
+            "capture_screenshot {},{} {}x{} @{}",
+            clip.x, clip.y, clip.width, clip.height, clip.scale
+        ))?;
+        Ok(Bytes::from_static(PNG))
+    }
+
+    async fn dispatch_mouse(&self, _: PageKey, events: Vec<MouseEvent>) -> Result<(), Failure> {
+        self.started(&format!("dispatch_mouse {}", events.len()))
+            .map(drop)
+    }
+
+    async fn dispatch_key(&self, _: PageKey, event: KeyEvent) -> Result<(), Failure> {
+        self.started(&format!("dispatch_key {:?} {}", event.kind, event.key))
+            .map(drop)
+    }
+
+    async fn insert_text(&self, _: PageKey, text: &str) -> Result<(), Failure> {
+        self.started(&format!("insert_text {text}")).map(drop)
     }
 }

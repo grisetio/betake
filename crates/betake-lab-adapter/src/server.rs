@@ -15,16 +15,19 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::backend::{Backend, EventSink, PageKey};
+use crate::input::VisibleInput;
 use crate::mirror::{Answer, Charge, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
-use crate::{lifecycle, observe, reads};
+use crate::{input, lifecycle, observe, reads, view};
 
 pub const SERVED: &[Capability] = &[
     Capability::Core,
     Capability::Observe,
     Capability::PageScript,
     Capability::PageActivity,
+    Capability::View,
+    Capability::Input,
     Capability::Dialogs,
     Capability::FrameStream,
     Capability::Window,
@@ -66,6 +69,7 @@ pub(crate) struct Shared<B> {
     pub(crate) backend: B,
     pub(crate) mirror: Arc<Mirror>,
     pub(crate) streaming: Mutex<()>,
+    pub(crate) input: Mutex<()>,
     pub(crate) lifecycle: Arc<Mutex<()>>,
     cleanups: std::sync::Mutex<JoinSet<()>>,
 }
@@ -294,6 +298,19 @@ impl<B: Backend> Server<B> {
         });
     }
 
+    fn run_input<C, F>(
+        &mut self,
+        incoming: Incoming<C>,
+        work: impl FnOnce(Arc<Shared<B>>, C, VisibleInput) -> F,
+    ) where
+        C: Call + Send + 'static,
+        C::Output: Send + 'static,
+        F: Future<Output = Result<C::Output, Refusal>> + Send + 'static,
+    {
+        let visible = VisibleInput::new(Arc::clone(&self.core.mirror), incoming.responder.id());
+        self.run(incoming, move |core, call| work(core, call, visible));
+    }
+
     fn settled<C>(&mut self, incoming: Incoming<C>, outcome: Result<C::Output, Refusal>)
     where
         C: Call + Send + 'static,
@@ -390,22 +407,22 @@ impl<B: Backend> Server<B> {
             Received::ReadPageSignals(incoming) => self.unserved(incoming),
             Received::ReadCurrentPageSignals(incoming) => self.unserved(incoming),
             Received::ClickChallengeCheckbox(incoming) => self.unserved(incoming),
-            Received::CaptureView(incoming) => self.unserved(incoming),
-            Received::CapturePixels(incoming) => self.unserved(incoming),
-            Received::Click(incoming) => self.unserved(incoming),
-            Received::ClickAt(incoming) => self.unserved(incoming),
-            Received::DragAt(incoming) => self.unserved(incoming),
-            Received::Drag(incoming) => self.unserved(incoming),
-            Received::DragHeld(incoming) => self.unserved(incoming),
-            Received::ReleaseDrag(incoming) => self.unserved(incoming),
-            Received::Hover(incoming) => self.unserved(incoming),
-            Received::Check(incoming) => self.unserved(incoming),
-            Received::Uncheck(incoming) => self.unserved(incoming),
-            Received::Fill(incoming) => self.unserved(incoming),
-            Received::TypeText(incoming) => self.unserved(incoming),
-            Received::Press(incoming) => self.unserved(incoming),
-            Received::Select(incoming) => self.unserved(incoming),
-            Received::Scroll(incoming) => self.unserved(incoming),
+            Received::CaptureView(incoming) => self.run(incoming, view::capture_view),
+            Received::CapturePixels(incoming) => self.run(incoming, view::capture_pixels),
+            Received::Click(incoming) => self.run_input(incoming, input::click),
+            Received::ClickAt(incoming) => self.run_input(incoming, input::click_at),
+            Received::DragAt(incoming) => self.run_input(incoming, input::drag_at),
+            Received::Drag(incoming) => self.run_input(incoming, input::drag),
+            Received::DragHeld(incoming) => self.run_input(incoming, input::drag_held),
+            Received::ReleaseDrag(incoming) => self.run_input(incoming, input::release_drag),
+            Received::Hover(incoming) => self.run_input(incoming, input::hover),
+            Received::Check(incoming) => self.run_input(incoming, input::check),
+            Received::Uncheck(incoming) => self.run_input(incoming, input::uncheck),
+            Received::Fill(incoming) => self.run_input(incoming, input::fill),
+            Received::TypeText(incoming) => self.run_input(incoming, input::type_text),
+            Received::Press(incoming) => self.run_input(incoming, input::press),
+            Received::Select(incoming) => self.run_input(incoming, input::select),
+            Received::Scroll(incoming) => self.run_input(incoming, input::scroll),
             Received::Upload(incoming) => self.unserved(incoming),
             Received::TakeDownloads(incoming) => self.unserved(incoming),
             Received::AwaitDownload(incoming) => self.unserved(incoming),
@@ -674,6 +691,7 @@ pub async fn serve<B: Backend>(
         backend,
         mirror: Arc::new(Mirror::new(timeline)),
         streaming: Mutex::new(()),
+        input: Mutex::new(()),
         lifecycle: Arc::new(Mutex::new(())),
         cleanups: std::sync::Mutex::new(JoinSet::new()),
     });

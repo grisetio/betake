@@ -291,7 +291,7 @@ pub(crate) fn budgeted(request: &Request, mut params: Object) -> Object {
     params
 }
 
-fn admitted(request: &Request) -> Result<(), Failure> {
+pub(crate) fn admitted(request: &Request) -> Result<(), Failure> {
     if request.cancel.observe() {
         return Err(Failure::Cancelled);
     }

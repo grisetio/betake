@@ -14,7 +14,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::{sleep, timeout};
 
-use crate::adapter::Adapter;
+use crate::adapter::{Adapter, admitted};
 use crate::channel::{ChannelListener, ExtensionChannel, HandshakeFailure, handshake};
 use crate::extension_wire::{CHANNEL_ENV, FrameDecoder};
 use crate::failure::Failure;
@@ -250,9 +250,11 @@ impl Adapter {
 
 async fn lifecycle_turn(adapter: &Adapter, request: &Request) -> Result<Turn, Failure> {
     let lifecycle = Arc::clone(&adapter.lifecycle);
-    adapter
+    let turn = adapter
         .bounded(request, async { Ok(lifecycle.lock_owned().await) })
-        .await
+        .await?;
+    admitted(request)?;
+    Ok(turn)
 }
 
 pub async fn start(
@@ -301,5 +303,71 @@ pub async fn sync(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Sync) -> R
         Ok(_) => Ok(()),
         Err(failure) if failure.answered_by_the_browser() => Ok(()),
         Err(failure) => Err(failure),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use betake_adapter_protocol::{DeadlineMs, RequestId};
+    use tokio::task::LocalSet;
+
+    use super::*;
+    use crate::config::Config;
+    use crate::outbox::Outbox;
+
+    fn running_adapter() -> (Rc<Adapter>, UnixStream) {
+        let config = Config {
+            data_dir: PathBuf::new(),
+            runtime_dir: PathBuf::new(),
+            browser_dir: PathBuf::new(),
+            addon_paths: Vec::new(),
+            disable_addons: true,
+            phishing_list: None,
+            engine: "firefox-patched".into(),
+            release_line: "esr".into(),
+            scripted_browser: None,
+        };
+        let adapter = Adapter::new(config, Outbox::start(io::sink()).unwrap());
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (channel, _) = ExtensionChannel::establish(ours, FrameDecoder::default());
+        adapter.browser.borrow_mut().channel = Some(channel);
+        (adapter, theirs)
+    }
+
+    async fn cancelled_as_its_turn_comes<Running>(
+        operation: impl FnOnce(Rc<Adapter>, Rc<Request>) -> Running,
+    ) where
+        Running: Future<Output = Result<(), Failure>> + 'static,
+    {
+        let (adapter, _browser) = running_adapter();
+        let held = Arc::clone(&adapter.lifecycle).lock_owned().await;
+        let request = Rc::new(Request::received(
+            RequestId::new(1).unwrap(),
+            DeadlineMs::new(30_000).unwrap(),
+        ));
+        let queued = tokio::task::spawn_local(operation(Rc::clone(&adapter), Rc::clone(&request)));
+        tokio::task::yield_now().await;
+        drop(held);
+        request.cancel.raise();
+        assert_eq!(queued.await.unwrap(), Err(Failure::Cancelled));
+        assert!(adapter.channel().is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_queued_stop_or_recover_cancelled_as_its_turn_comes_leaves_the_browser_running() {
+        LocalSet::new()
+            .run_until(async {
+                cancelled_as_its_turn_comes(|adapter, request| {
+                    stop(adapter, request, ops::Stop {})
+                })
+                .await;
+                cancelled_as_its_turn_comes(|adapter, request| {
+                    recover(adapter, request, ops::Recover {})
+                })
+                .await;
+            })
+            .await;
     }
 }

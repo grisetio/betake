@@ -316,6 +316,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-webkit"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "betake-pipe",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -652,3 +652,23 @@ with its license, source repository, pinned version, and local changes.
     `engine/chrome/fontconfig.nix`, `WEBKIT_EXEC_PATH`,
     `WEBKIT_INJECTED_BUNDLE_PATH`, `WEBKIT_INSPECTOR_RESOURCES_PATH`,
     `WEBKIT_FORCE_COMPLEX_TEXT`, `GIO_EXTRA_MODULES` and `LD_LIBRARY_PATH`.
+
+## WebKit and microsoft/playwright inspector protocol definition
+
+- Source repositories: https://github.com/WebKit/WebKit and
+  https://github.com/microsoft/playwright
+- Licenses: BSD-2-Clause for WebKit's inspector protocol definitions, copied
+  at `licenses/webkit-BSD-2-Clause.txt`; Apache-2.0 for Playwright's added
+  domains (`Dialog`, `Emulation`, `Input`, `Playwright`, `Screencast`), copied
+  at `licenses/playwright-Apache-2.0.txt`. Neither is included in the wheel,
+  because the generated protocol types ship only in the Rust workspace.
+- Pinned version: Playwright WebKit build revision 2336 (browser version 26.5,
+  from Playwright `v1.62.0`, WebKit base commit
+  `343e13bf22dca9d0ec227801419aab0f9001a32f`), pinned in
+  `engine/webkit/pin.json`
+- Copied unchanged: `protocol.json` from `webkit-ubuntu-24.04-arm64.zip` as
+  `crates/betake-webkit/data/protocol.json`, SHA-256
+  `448bdfe4851c841182a686d85cf3080672adbebf5dfc54d516eb3e3cd967e5fe`.
+  `crates/betake-webkit/build.rs` generates the Rust protocol types from this
+  copy, and `crates/betake-webkit/tests/pin.rs` fails when the installed
+  build's `protocol.json` differs from it.

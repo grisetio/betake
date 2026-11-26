@@ -299,11 +299,9 @@ impl Custodies {
             return Err(HandoffError::NothingToTakeBack { tab: None });
         };
         self.change(owner, id, |custody| custody.take_back(tab))
-            .unwrap_or_else(|| {
-                Err(HandoffError::NothingToTakeBack {
-                    tab: Some(RequestedTab::Tab(id)),
-                })
-            })
+            .unwrap_or(Err(HandoffError::NothingToTakeBack {
+                tab: Some(RequestedTab::Tab(id)),
+            }))
     }
 
     pub fn require_look(&self, owner: SessionId, tab: TabId) -> Result<(), HandoffError> {

@@ -11,17 +11,15 @@ pub use check::{Unavailable, read_start_check, start_check};
 pub use seccomp::{Architecture, filter};
 pub use values::{
     HostRoots, PathRefused, ProxySocket, ReadOnlySource, SandboxPath, ScratchDirectory,
+    SeccompFilter,
 };
 
-use crate::SandboxedCommand;
+use crate::{Descriptor, SandboxedCommand};
 
-pub const SHELL: &str = "/bin/sh";
 pub const PROXY: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3128);
 pub const SCRATCH: &str = "/scratch";
 
-const OPEN_THE_FILTER_THEN_RUN: &str = r#"exec 9<"$1" && shift && exec "$@""#;
-const SHELL_NAME: &str = "betake-lab-sandbox";
-const WALLS: [&str; 15] = [
+const WALLS: [&str; 13] = [
     "--unshare-user",
     "--unshare-pid",
     "--unshare-net",
@@ -35,9 +33,9 @@ const WALLS: [&str; 15] = [
     "--cap-drop",
     "ALL",
     "--clearenv",
-    "--seccomp",
-    "9",
 ];
+const SECCOMP: &str = "--seccomp";
+const FILTER_DESCRIPTOR: RawFd = 9;
 const EMPTY_ROOT: [&str; 8] = [
     "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/run",
 ];
@@ -49,26 +47,31 @@ const FIRST_MOUNT_DESCRIPTOR: RawFd = 10;
 
 fn behind_the_walls<'a>(
     launcher: &SandboxPath,
-    filter: &SandboxPath,
+    filter: &'a SeccompFilter,
     inside: Vec<OsString>,
-    descriptors: Vec<(RawFd, BorrowedFd<'a>)>,
+    mounts: Vec<(RawFd, BorrowedFd<'a>)>,
 ) -> SandboxedCommand<'a> {
-    let mut arguments = vec![
-        OsString::from("-c"),
-        OsString::from(OPEN_THE_FILTER_THEN_RUN),
-        OsString::from(SHELL_NAME),
-        filter.as_os_str().to_owned(),
-        launcher.as_os_str().to_owned(),
-    ];
-    arguments.extend(WALLS.map(OsString::from));
+    let mut arguments: Vec<OsString> = WALLS.map(OsString::from).to_vec();
+    arguments.extend([
+        OsString::from(SECCOMP),
+        OsString::from(FILTER_DESCRIPTOR.to_string()),
+    ]);
     arguments.extend(inside);
-    SandboxedCommand::new(SHELL, arguments, descriptors)
+    let descriptors =
+        std::iter::once((FILTER_DESCRIPTOR, Descriptor::ReadFromStart(filter.as_fd())))
+            .chain(
+                mounts
+                    .into_iter()
+                    .map(|(number, mount)| (number, Descriptor::Shared(mount))),
+            )
+            .collect();
+    SandboxedCommand::new(launcher.as_path(), arguments, descriptors)
 }
 
 #[derive(Debug)]
 pub struct LabSandbox {
     pub launcher: SandboxPath,
-    pub filter: SandboxPath,
+    pub filter: SeccompFilter,
     pub init: SandboxPath,
     pub adapter: SandboxPath,
     pub adapter_arguments: Vec<OsString>,
@@ -130,8 +133,11 @@ mod tests {
     use std::ffi::OsString;
     use std::os::fd::{AsFd, AsRawFd, RawFd};
 
+    use crate::Descriptor;
+
     use super::{
         LabSandbox, PROXY, ProxySocket, ReadOnlySource, SCRATCH, SandboxPath, ScratchDirectory,
+        SeccompFilter,
     };
 
     fn path(text: &str) -> SandboxPath {
@@ -145,7 +151,7 @@ mod tests {
     fn chrome() -> LabSandbox {
         LabSandbox {
             launcher: path("/nix/store/bubblewrap/bin/bwrap"),
-            filter: path("/run/user/1000/betake/lab/filter"),
+            filter: SeccompFilter::unchecked(),
             init: path("/nix/store/betake/bin/betake-lab-init"),
             adapter: path("/nix/store/betake/bin/betake-chrome-adapter"),
             adapter_arguments: vec![OsString::from("--engine"), OsString::from("chrome")],
@@ -162,15 +168,13 @@ mod tests {
     fn the_command_for_a_fixed_sandbox_is_pinned() {
         let sandbox = chrome();
         let command = sandbox.command();
-        assert_eq!(command.program().to_str(), Some("/bin/sh"));
+        assert_eq!(
+            command.program().to_str(),
+            Some("/nix/store/bubblewrap/bin/bwrap")
+        );
         assert_eq!(
             command.arguments(),
             [
-                "-c",
-                r#"exec 9<"$1" && shift && exec "$@""#,
-                "betake-lab-sandbox",
-                "/run/user/1000/betake/lab/filter",
-                "/nix/store/bubblewrap/bin/bwrap",
                 "--unshare-user",
                 "--unshare-pid",
                 "--unshare-net",
@@ -238,6 +242,7 @@ mod tests {
         let raw = |source: &dyn AsFd| source.as_fd().as_raw_fd();
         let fonts = sandbox.fonts.as_ref().unwrap();
         let sources = [
+            raw(&sandbox.filter),
             raw(&sandbox.engine_directory),
             raw(&sandbox.readable[0]),
             raw(&sandbox.readable[1]),
@@ -248,13 +253,24 @@ mod tests {
         let mapped: Vec<(RawFd, RawFd)> = command
             .descriptors()
             .iter()
-            .map(|(child, parent)| (*child, parent.as_raw_fd()))
+            .map(|(child, parent)| (*child, parent.as_fd().as_raw_fd()))
             .collect();
-        assert_eq!(mapped, (10..).zip(sources).collect::<Vec<_>>());
+        assert_eq!(mapped, (9..).zip(sources).collect::<Vec<_>>());
+        assert!(matches!(
+            command.descriptors()[0].1,
+            Descriptor::ReadFromStart(_)
+        ));
+        assert!(
+            command.descriptors()[1..]
+                .iter()
+                .all(|(_, mount)| matches!(mount, Descriptor::Shared(_)))
+        );
         let named: Vec<String> = command
             .arguments()
             .windows(2)
-            .filter(|window| window[0] == "--ro-bind-fd" || window[0] == "--bind-fd")
+            .filter(|window| {
+                ["--seccomp", "--ro-bind-fd", "--bind-fd"].contains(&window[0].to_str().unwrap())
+            })
             .map(|window| window[1].to_string_lossy().into_owned())
             .collect();
         let children: Vec<String> = mapped.iter().map(|(child, _)| child.to_string()).collect();

@@ -3,4 +3,4 @@
 mod command;
 pub mod linux;
 
-pub use command::SandboxedCommand;
+pub use command::{Descriptor, SandboxedCommand};

@@ -3,7 +3,7 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{FileType, Mode, OFlags, fstat, open};
+use rustix::fs::{FileType, Mode, OFlags, SealFlags, fcntl_get_seals, fstat, open};
 
 const HOST_ROOTS: [&str; 14] = [
     "/run",
@@ -25,6 +25,13 @@ const HOST_ROOT_VARIABLES: [&str; 2] = ["HOME", "XDG_RUNTIME_DIR"];
 const SHARED_ROOTS: [&str; 1] = ["/tmp"];
 const SHARED_ROOT_VARIABLES: [&str; 1] = ["TMPDIR"];
 const UNLINKED: &str = "the path was unlinked";
+const FILTER_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::NOCTTY);
+const CONTENTS_SEALED: SealFlags = SealFlags::WRITE
+    .union(SealFlags::GROW)
+    .union(SealFlags::SHRINK);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PathRefused {
@@ -52,6 +59,8 @@ pub enum PathRefused {
     ScratchNotEmpty { path: PathBuf },
     #[error("the proxy socket {path:?} is not a Unix socket")]
     NotASocket { path: PathBuf },
+    #[error("the seccomp filter {path:?} is not a regular file")]
+    NotARegularFile { path: PathBuf },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -304,6 +313,43 @@ impl AsFd for ProxySocket {
     }
 }
 
+#[derive(Debug)]
+pub struct SeccompFilter(OwnedFd);
+
+impl SeccompFilter {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, PathRefused> {
+        let requested = SandboxPath::new(path)?;
+        let unresolved = |reason: String| PathRefused::Unresolved {
+            path: requested.0.clone(),
+            reason,
+        };
+        let descriptor = open(requested.as_path(), FILTER_FLAGS, Mode::empty())
+            .map_err(|errno| unresolved(io::Error::from(errno).to_string()))?;
+        let stat =
+            fstat(&descriptor).map_err(|errno| unresolved(io::Error::from(errno).to_string()))?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(PathRefused::NotARegularFile { path: requested.0 });
+        }
+        let sealed =
+            || fcntl_get_seals(&descriptor).is_ok_and(|seals| seals.contains(CONTENTS_SEALED));
+        if stat.st_nlink == 0 && !sealed() {
+            return Err(unresolved(UNLINKED.to_owned()));
+        }
+        Ok(Self(descriptor))
+    }
+
+    #[cfg(test)]
+    pub(super) fn unchecked() -> Self {
+        Self(Pinned::unchecked().descriptor)
+    }
+}
+
+impl AsFd for SeccompFilter {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
@@ -314,10 +360,11 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use rustix::fs::{MemfdFlags, memfd_create};
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 
     use super::{
         HostRoots, PathRefused, ProxySocket, ReadOnlySource, SandboxPath, ScratchDirectory,
+        SeccompFilter,
     };
 
     static NAMES: AtomicUsize = AtomicUsize::new(0);
@@ -626,6 +673,51 @@ mod tests {
                 .outside(),
             kept
         );
+    }
+
+    #[test]
+    fn the_seccomp_filter_is_a_linked_regular_file_or_sealed_memory() {
+        let host = Host::new();
+        let file = host.at("tmp/lab/filter");
+        std::fs::write(&file, [0_u8; 8]).unwrap();
+        let filter = SeccompFilter::open(&file).unwrap();
+        assert_eq!(pinned_identity(&filter), identity(&file));
+        assert_eq!(
+            SeccompFilter::open(host.at("tmp/lab/store")).err(),
+            Some(PathRefused::NotARegularFile {
+                path: host.at("tmp/lab/store")
+            })
+        );
+        assert!(matches!(
+            SeccompFilter::open(host.at("tmp/lab/missing")),
+            Err(PathRefused::Unresolved { .. })
+        ));
+        assert!(matches!(
+            SeccompFilter::open("filter"),
+            Err(PathRefused::NotAbsolute { .. })
+        ));
+        let opened = std::fs::File::open(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let memory = memfd_create(
+            "betake-sandbox",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap();
+        let named = |descriptor: &dyn AsRawFd| format!("/proc/self/fd/{}", descriptor.as_raw_fd());
+        for unlinked in [named(&opened), named(&memory)] {
+            assert_eq!(
+                SeccompFilter::open(&unlinked).err(),
+                Some(PathRefused::Unresolved {
+                    path: PathBuf::from(&unlinked),
+                    reason: "the path was unlinked".to_owned(),
+                })
+            );
+        }
+        fcntl_add_seals(&memory, SealFlags::WRITE).unwrap();
+        assert!(SeccompFilter::open(named(&memory)).is_err());
+        fcntl_add_seals(&memory, SealFlags::GROW | SealFlags::SHRINK).unwrap();
+        let sealed = SeccompFilter::open(named(&memory)).unwrap();
+        assert_eq!(pinned_identity(&sealed), pinned_identity(&memory));
     }
 
     #[test]

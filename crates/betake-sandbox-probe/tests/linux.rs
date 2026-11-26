@@ -16,8 +16,9 @@ use std::time::Duration;
 
 use betake_sandbox::SandboxedCommand;
 use betake_sandbox::linux::{
-    Architecture, HostRoots, LabSandbox, PROXY, ProxySocket, ReadOnlySource, SCRATCH, SHELL,
-    SandboxPath, ScratchDirectory, Unavailable, filter, read_start_check, start_check,
+    Architecture, HostRoots, LabSandbox, PROXY, PathRefused, ProxySocket, ReadOnlySource, SCRATCH,
+    SandboxPath, ScratchDirectory, SeccompFilter, Unavailable, filter, read_start_check,
+    start_check,
 };
 
 const PROBE: &str = env!("CARGO_BIN_EXE_betake-sandbox-probe");
@@ -39,6 +40,7 @@ const SETTINGS_THAT_FORBID_USER_NAMESPACES: [(&str, &str); 3] = [
         "1",
     ),
 ];
+const SHELL: &str = "/bin/sh";
 const OPEN_THE_FILTER_THEN_RUN: &str = r#"exec 9<"$1" && shift && exec "$@""#;
 const FAMILY_NOT_SUPPORTED: &str = "(os error 97)";
 const PAYLOAD: &[u8] = b"betake-sandbox-probe";
@@ -173,10 +175,17 @@ fn run(command: &SandboxedCommand) -> io::Result<Command> {
     Ok(process)
 }
 
+fn checked(launcher: &SandboxPath, filter: &SeccompFilter) -> Result<(), Unavailable> {
+    read_start_check(
+        launcher,
+        run(&start_check(launcher, filter)).and_then(|mut check| check.output()),
+    )
+}
+
 struct Host {
     directory: Directory,
     launcher: SandboxPath,
-    filter: SandboxPath,
+    filter_file: PathBuf,
 }
 
 impl Host {
@@ -190,11 +199,9 @@ impl Host {
         let host = Self {
             directory,
             launcher: launcher()?,
-            filter: path(filter_file)?,
+            filter_file,
         };
-        let check = start_check(&host.launcher, &host.filter);
-        let Err(unavailable) = read_start_check(run(&check).and_then(|mut check| check.output()))
-        else {
+        let Err(unavailable) = checked(&host.launcher, &host.filter()?) else {
             return Ok(Some(host));
         };
         match forbidding_setting() {
@@ -208,6 +215,10 @@ impl Host {
         }
     }
 
+    fn filter(&self) -> io::Result<SeccompFilter> {
+        SeccompFilter::open(&self.filter_file).map_err(io::Error::other)
+    }
+
     fn sandbox(&self, lab: &Lab, routes: &[Route]) -> io::Result<LabSandbox> {
         let roots = HostRoots::of_this_host();
         let refused = io::Error::other;
@@ -218,7 +229,7 @@ impl Host {
         };
         Ok(LabSandbox {
             launcher: self.launcher.clone(),
-            filter: self.filter.clone(),
+            filter: self.filter()?,
             init: path(lab.programs().join(INIT))?,
             adapter: path(lab.programs().join(PROBE_NAME))?,
             adapter_arguments: routes.iter().map(|route| route.argument().into()).collect(),
@@ -244,7 +255,7 @@ impl Host {
         };
         command
             .args(["-c", open, "betake-sandbox-probe"])
-            .arg(self.filter.as_path())
+            .arg(&self.filter_file)
             .arg(self.launcher.as_path())
             .args([
                 "--unshare-user",
@@ -880,19 +891,52 @@ fn ending_the_launcher_leaves_no_process() {
 }
 
 #[test]
-fn a_missing_launcher_and_a_missing_filter_are_each_named_in_one_line() {
+fn one_filter_starts_every_sandbox_from_its_whole_program() {
     let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
         return;
     };
+    let filter = host.filter().unwrap();
+    for _ in 0..3 {
+        assert_eq!(checked(&host.launcher, &filter), Ok(()));
+    }
+}
+
+#[test]
+fn a_launcher_or_filter_that_cannot_serve_is_named_in_one_line() {
+    let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
+        return;
+    };
+    let filter = host.filter().unwrap();
     let nowhere = host.directory.0.join("nowhere");
-    let no_launcher = start_check(&path(&nowhere).unwrap(), &host.filter);
+    let not_runnable = host.directory.0.join("not-runnable");
+    std::fs::write(&not_runnable, b"").unwrap();
+    for launcher in [&nowhere, &not_runnable] {
+        let refused = checked(&path(launcher).unwrap(), &filter).unwrap_err();
+        assert!(
+            matches!(refused, Unavailable::LauncherMissing { .. }),
+            "{refused}"
+        );
+        assert!(
+            refused
+                .to_string()
+                .contains(&launcher.display().to_string()),
+            "{refused}"
+        );
+        assert_eq!(refused.to_string().lines().count(), 1);
+    }
     assert!(matches!(
-        read_start_check(run(&no_launcher).and_then(|mut check| check.output())),
-        Err(Unavailable::LauncherMissing { .. })
+        SeccompFilter::open(&nowhere),
+        Err(PathRefused::Unresolved { .. })
     ));
-    let no_filter = start_check(&host.launcher, &path(&nowhere).unwrap());
-    let refused =
-        read_start_check(run(&no_filter).and_then(|mut check| check.output())).unwrap_err();
+    let empty = host.directory.0.join("empty-filter");
+    std::fs::write(&empty, b"").unwrap();
+    let refused = checked(
+        &host.launcher,
+        &SeccompFilter::open(&empty)
+            .map_err(io::Error::other)
+            .unwrap(),
+    )
+    .unwrap_err();
     assert!(matches!(refused, Unavailable::Refused { .. }), "{refused}");
     assert_eq!(refused.to_string().lines().count(), 1);
 }

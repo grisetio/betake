@@ -6,10 +6,17 @@ use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTi
 use crate::fetch::REDIRECT_STATUSES;
 
 const CONTINUE: u16 = 100;
+const INTERIM_STATUSES: std::ops::Range<u16> = 101..200;
 const HOST_FIELD: &[u8] = b"host: ";
 const FRAMING_HEADERS: [&str; 2] = ["transfer-encoding", "content-length"];
 const HIDDEN_HEADER_START: u8 = b'X';
 const SPARE_INPUT_BYTES: usize = 10 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Stop {
+    #[error("the response head is an interim {0} that urllib returns as the response")]
+    Interim(u16),
+}
 
 #[derive(Debug, Default)]
 struct Exchange {
@@ -37,16 +44,22 @@ impl Wire {
         raw_header(&self.exchange().head, name).map(<[u8]>::to_vec)
     }
 
-    pub fn status(&self) -> Option<u16> {
-        let exchange = self.exchange();
-        exchange
-            .head_read
-            .then(|| status_code(&exchange.head))
-            .flatten()
+    pub fn stop(&self) -> Option<Stop> {
+        self.exchange().stop()
     }
 }
 
 impl Exchange {
+    fn status(&self) -> Option<u16> {
+        self.head_read.then(|| status_code(&self.head)).flatten()
+    }
+
+    fn stop(&self) -> Option<Stop> {
+        self.status()
+            .filter(|status| INTERIM_STATUSES.contains(status))
+            .map(Stop::Interim)
+    }
+
     fn capture(&mut self, input: &mut [u8]) {
         if self.head_read {
             return;
@@ -270,8 +283,12 @@ impl Transport for WireTransport {
         self.consumed = 0;
         self.input.extend_from_slice(buffers.input());
         buffers.input_consume(arrived);
-        self.wire.exchange().capture(&mut self.input);
-        Ok(progress)
+        let mut exchange = self.wire.exchange();
+        exchange.capture(&mut self.input);
+        match exchange.stop() {
+            Some(stop) => Err(ureq::Error::Io(io::Error::other(stop))),
+            None => Ok(progress),
+        }
     }
 
     fn is_open(&mut self) -> bool {

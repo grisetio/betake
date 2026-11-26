@@ -20,7 +20,7 @@ use crate::pyhttp::{self, BodyError};
 use crate::pyurl::{
     Endpoint, Port, Redirect, Request, connection_host, has_control_character, redirect_url,
 };
-use crate::wire::Wire;
+use crate::wire::{Stop, Wire};
 
 pub const USER_AGENT: &str = "betake";
 const ACCEPT_ENCODING: &str = "identity";
@@ -324,11 +324,13 @@ impl Fetch for PublicFetch {
                 .get(&uri)
                 .header(HOST, HOST_PLACEHOLDER)
                 .call()
-                .map_err(|_| refused)?;
-            let status = match self.wire.status() {
-                Some(interim @ 101..200) => interim,
-                Some(_) | None => response.status().as_u16(),
-            };
+                .map_err(|_| match self.wire.stop() {
+                    Some(Stop::Interim(status)) => FetchError::Refused {
+                        status: Some(status),
+                    },
+                    None => refused,
+                })?;
+            let status = response.status().as_u16();
             if !REDIRECT_STATUSES.contains(&status) {
                 break (response, status);
             }
@@ -395,8 +397,9 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::path::PathBuf;
-    use std::sync::Arc;
+    use std::sync::{Arc, mpsc};
     use std::thread;
+    use std::time::Duration;
 
     fn tls_fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -414,7 +417,7 @@ mod tests {
         head.into_iter().map(char::from).collect()
     }
 
-    fn serve_tls(socket: TcpStream, response: &[u8]) -> String {
+    fn accept_tls(socket: TcpStream) -> StreamOwned<ServerConnection, TcpStream> {
         let certificates = CertificateDer::pem_file_iter(tls_fixture("certificate.pem"))
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
@@ -428,7 +431,11 @@ mod tests {
                 .with_single_cert(certificates, key)
                 .unwrap();
         let connection = ServerConnection::new(Arc::new(config)).unwrap();
-        let mut stream = StreamOwned::new(connection, socket);
+        StreamOwned::new(connection, socket)
+    }
+
+    fn serve_tls(socket: TcpStream, response: &[u8]) -> String {
+        let mut stream = accept_tls(socket);
         let head = read_head(&mut stream);
         stream.write_all(response).unwrap();
         stream.flush().unwrap();
@@ -462,6 +469,8 @@ mod tests {
         )
         .into_bytes()
     }
+
+    const EARLY_HINTS: &[u8] = b"HTTP/1.1 103 Early Hints\r\nLink: </x>\r\n\r\n";
 
     fn ok() -> Vec<u8> {
         b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_vec()
@@ -640,6 +649,28 @@ mod tests {
         let (result, paths) = fetch_through(vec![early_hints.to_vec()]);
         assert_eq!(Err(FetchError::Refused { status: Some(103) }), result);
         assert_eq!(vec!["/start"], paths);
+        let (result, paths) = fetch_through(vec![EARLY_HINTS.to_vec()]);
+        assert_eq!(Err(FetchError::Refused { status: Some(103) }), result);
+        assert_eq!(vec!["/start"], paths);
+    }
+
+    #[test]
+    fn a_standalone_interim_head_ends_the_fetch_without_waiting_for_another() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (fetched, stalled) = mpsc::channel::<()>();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let mut stream = accept_tls(socket);
+            read_head(&mut stream);
+            stream.write_all(EARLY_HINTS).unwrap();
+            stream.flush().unwrap();
+            stalled.recv_timeout(Duration::from_secs(60)).ok();
+        });
+        let result = direct_fetch().fetch(&format!("https://127.0.0.1:{port}/start"));
+        fetched.send(()).unwrap();
+        server.join().unwrap();
+        assert_eq!(Err(FetchError::Refused { status: Some(103) }), result);
     }
 
     #[test]

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from betake.adapter import AdapterCodec, AdapterFrameDecoder, Hello, encode_message
+from betake.adapter.schema import load_schema
 from betake.firefox_driver import PLATFORM, plan_launch
 from betake.firefox_install import MACOS
 from betake.installation import InstallationPaths, firefox_driver_config
@@ -223,7 +224,7 @@ class AsyncioFrameTests(unittest.IsolatedAsyncioTestCase):
                         if raw.message.get("type") == "result"
                     )
 
-            process.stdin.write(AdapterCodec().encode(Hello((0,))))
+            process.stdin.write(AdapterCodec().encode(Hello((0,), load_schema().major)))
             process.stdin.write(encode_message(request(1, "start", {})))
             self.assertEqual("succeeded", (await result(1))["status"])
 

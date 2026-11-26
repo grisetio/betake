@@ -12,8 +12,8 @@ use betake_adapter_protocol::types::{
     PlainFailure, SanitizedCause, Tab, UploadFile,
 };
 use betake_adapter_protocol::{
-    BrokerSession, Bytes, Call, DeadlineMs, ElementTarget, Event, FromAdapter, MAX_FRAME_BYTES,
-    MINORS, Outcome, TabId, Ticket, ops,
+    BrokerSession, Bytes, Call, DeadlineMs, ElementTarget, Event, FromAdapter, MAJOR,
+    MAX_FRAME_BYTES, MINORS, Outcome, TabId, Ticket, ops,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -165,7 +165,7 @@ impl Driven {
         };
         assert_eq!(welcome.engine.name, "firefox-patched");
         assert_eq!(welcome.capabilities, Capabilities::all());
-        assert_eq!(welcome.capabilities.iter().count(), 16);
+        assert_eq!(welcome.capabilities.iter().count(), 17);
         driven
     }
 
@@ -203,7 +203,7 @@ impl Driven {
     fn send_within<C: Call>(&mut self, call: C, deadline_ms: i64) -> Ticket<C> {
         let ticket = self
             .session
-            .send(call, DeadlineMs::new(deadline_ms).unwrap())
+            .send(call, Some(DeadlineMs::new(deadline_ms).unwrap()))
             .unwrap();
         self.flush();
         ticket
@@ -364,7 +364,7 @@ fn another_major_is_refused_and_the_adapter_exits() {
     let mut child = scene.command(None).spawn().unwrap();
     let hello = json!({
         "type": "hello",
-        "protocol": {"name": "betake-adapter", "major": 2, "minors": [0]},
+        "protocol": {"name": "betake-adapter", "major": MAJOR + 1, "minors": [0]},
     });
     let mut input = child.stdin.take().unwrap();
     input.write_all(&raw(&hello)).unwrap();
@@ -536,7 +536,7 @@ fn an_event_written_with_its_response_always_precedes_the_result() {
     assert!(created.is_ok());
     let first_ping = 2;
 
-    let deadline = DeadlineMs::new(60_000).unwrap();
+    let deadline = Some(DeadlineMs::new(60_000).unwrap());
     let ids: Vec<_> = (0..ROUNDS)
         .map(|round| {
             if round % 7 == 0 {
@@ -760,7 +760,7 @@ impl Pumped {
     async fn call<C: Call>(&mut self, call: C) -> Outcome<C::Output> {
         let ticket = self
             .session
-            .send(call, DeadlineMs::new(30_000).unwrap())
+            .send(call, Some(DeadlineMs::new(30_000).unwrap()))
             .unwrap();
         self.flush().await;
         self.result(&ticket).await
@@ -991,11 +991,11 @@ fn two_creates_for_the_same_tab_id_open_one_tab() {
     };
     let first = adapter
         .session
-        .send(create(), DeadlineMs::new(30_000).unwrap())
+        .send(create(), Some(DeadlineMs::new(30_000).unwrap()))
         .unwrap();
     let second = adapter
         .session
-        .send(create(), DeadlineMs::new(30_000).unwrap())
+        .send(create(), Some(DeadlineMs::new(30_000).unwrap()))
         .unwrap();
     adapter.flush();
 
@@ -1043,7 +1043,7 @@ fn a_close_cancelled_before_it_runs_keeps_the_tab() {
             ops::CloseTab {
                 tab_id: tab_id.clone(),
             },
-            DeadlineMs::new(30_000).unwrap(),
+            Some(DeadlineMs::new(30_000).unwrap()),
         )
         .unwrap();
     assert!(adapter.session.cancel(&closing).unwrap());

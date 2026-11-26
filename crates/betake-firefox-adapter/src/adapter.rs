@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use betake_adapter_protocol::types::{AdapterError, Capabilities, EngineInfo};
 use betake_adapter_protocol::{
-    AdapterSession, Call, Event, FromBroker, Incoming, MINORS, Outcome, RequestId, Responder,
+    AdapterSession, Call, DeadlineMs, Event, FromBroker, Incoming, MINORS, Outcome, RequestId,
+    Responder,
 };
 use betake_protocol::{Integer, Object, Value};
 use tokio::sync::{Mutex, Notify};
@@ -149,7 +150,10 @@ impl Adapter {
         Running: Future<Output = Result<C::Output, Failure>> + 'static,
     {
         let Incoming { call, responder } = incoming;
-        let request = Rc::new(Request::received(responder.id(), responder.deadline()));
+        let request = Rc::new(Request::received(
+            responder.id(),
+            responder.deadline().unwrap_or(DeadlineMs::UNDATED_CLEANUP),
+        ));
         self.requests
             .borrow_mut()
             .insert(request.id, Rc::clone(&request));

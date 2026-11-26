@@ -81,6 +81,14 @@ def record(name: str, executable: Path) -> list[str] | date:
     if waiting is not None:
         return waiting
     outcome: Outcome = run(case, executable)
+    where = case.directory / CASE_FILE
+    data = json.loads(where.read_text(encoding="utf-8"))
+    data["exit"] = outcome.exit
+    if outcome.connections or "connections" in data:
+        data["connections"] = _recorded_connections(
+            case, data, outcome.connections, outcome.values
+        )
+    text = canonical(data)
     changed = [
         stream
         for stream in STREAMS
@@ -93,14 +101,6 @@ def record(name: str, executable: Path) -> list[str] | date:
             ),
         )
     ]
-    where = case.directory / CASE_FILE
-    data = json.loads(where.read_text(encoding="utf-8"))
-    data["exit"] = outcome.exit
-    if outcome.connections or "connections" in data:
-        data["connections"] = _recorded_connections(
-            case, data, outcome.connections, outcome.values
-        )
-    text = canonical(data)
     if text != where.read_text(encoding="utf-8"):
         where.write_text(text, encoding="utf-8")
         changed.append(CASE_FILE)

@@ -219,6 +219,31 @@ class RecordTests(unittest.TestCase):
             printed.getvalue().splitlines()[-1],
         )
 
+    def test_a_case_error_while_recording_frames_leaves_streams_unchanged(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch) / "broken"
+            directory.mkdir()
+            case_file = directory / CASE_FILE
+            case_text = canonical({"args": ["get", "title"], "exit": 0})
+            case_file.write_text(case_text, encoding="utf-8")
+            stdout_file = directory / "stdout"
+            stdout_file.write_bytes(b"original stdout\n")
+            stderr_file = directory / "stderr"
+            stderr_file.write_bytes(b"original stderr\n")
+            loaded = replace(load("help"), name="broken", directory=directory)
+            outcome = Outcome(1, b"new stdout\n", b"new stderr\n", (("not json",),), {})
+            with (
+                mock.patch.object(record, "load", return_value=loaded),
+                mock.patch.object(record, "run", return_value=outcome),
+                self.assertRaises(CaseError),
+            ):
+                record.record("broken", Path("betake"))
+            self.assertEqual(b"original stdout\n", stdout_file.read_bytes())
+            self.assertEqual(b"original stderr\n", stderr_file.read_bytes())
+            self.assertEqual(case_text, case_file.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

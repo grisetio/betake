@@ -13,7 +13,7 @@ use super::details::{RUNTIME_ERROR, UNROUTED_SCROLL_DETAIL};
 use super::reply::{scroll_state, wheel_spot};
 use super::{HOVER_STATES, Input, Run, scoped, target_args};
 use crate::adapter::Adapter;
-use crate::clock::{Stopwatch, pause};
+use crate::clock::Stopwatch;
 use crate::failure::Failure;
 use crate::request::Request;
 
@@ -80,7 +80,7 @@ impl Input {
             {
                 return Ok(state);
             }
-            pause(SCROLL_POLL).await;
+            self.sleep(SCROLL_POLL).await?;
             let current = self.scroll_state(scroller, horizontal).await?;
             if current != state {
                 changed = begun.elapsed().as_secs_f64();
@@ -212,17 +212,6 @@ impl Input {
             .ok_or(Failure::Unexpected("AssertionError"))
     }
 
-    async fn forget_scroller(&self, target: &Target, route: &Object) -> Result<(), Failure> {
-        let token = route.get("token").cloned().unwrap_or_default();
-        self.read(
-            target.frame(),
-            "forgetScroller",
-            Object::new().with("token", token),
-        )
-        .await
-        .map(drop)
-    }
-
     async fn scroll_target(
         &self,
         target: &Target,
@@ -237,7 +226,8 @@ impl Input {
             .as_ref()
             .filter(|route| route.get("wheel").is_none_or(Json::is_null))
         {
-            self.forget_scroller(target, unrouted).await?;
+            let token = unrouted.get("token").cloned().unwrap_or_default();
+            self.forget_scroller(target.frame(), token, true).await?;
             self.reveal(target).await?;
             route = self.scroll_route(target, horizontal, sign, pixels).await?;
         }
@@ -267,7 +257,9 @@ impl Input {
             .await
         }
         .await;
-        self.forget_scroller(target, &route).await?;
+        let token = route.get("token").cloned().unwrap_or_default();
+        self.forget_scroller(target.frame(), token, scrolled.is_ok())
+            .await?;
         scrolled
     }
 }

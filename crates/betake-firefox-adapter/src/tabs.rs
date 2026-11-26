@@ -551,7 +551,7 @@ pub async fn close_tab(
     call: ops::CloseTab,
 ) -> Result<(), Failure> {
     let input = Input::open(&adapter, &request, &call.tab_id)?;
-    input.let_go().await;
+    input.let_go().await?;
     close(&adapter, &request, &call.tab_id).await
 }
 

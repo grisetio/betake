@@ -24,7 +24,7 @@ use super::{
     frame_id, point_json, scoped, target_args, truthy,
 };
 use crate::adapter::Adapter;
-use crate::clock::{Stopwatch, pause};
+use crate::clock::Stopwatch;
 use crate::failure::Failure;
 use crate::request::Request;
 
@@ -336,7 +336,7 @@ impl Input {
             if waiting.elapsed() >= DROPDOWN_OPEN {
                 return Err(invalid(DROPDOWN_UNOPENED_DETAIL));
             }
-            pause(WAIT_POLL).await;
+            self.sleep(WAIT_POLL).await?;
         }
     }
 
@@ -588,6 +588,6 @@ pub async fn select(
         if waiting.elapsed() >= DROPDOWN_COMMIT {
             return Err(invalid(UNCHANGED_CHOICE_DETAIL));
         }
-        pause(WAIT_POLL).await;
+        input.sleep(WAIT_POLL).await?;
     }
 }

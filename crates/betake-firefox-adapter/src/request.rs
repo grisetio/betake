@@ -36,6 +36,13 @@ impl Cancel {
         }
     }
 
+    pub fn pass_on(&self) {
+        if self.state.get() == CancelState::Observed {
+            self.state.set(CancelState::Raised);
+            self.raised.notify_waiters();
+        }
+    }
+
     pub fn observe(&self) -> bool {
         let raised = self.state.get() == CancelState::Raised;
         if raised {

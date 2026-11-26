@@ -129,10 +129,6 @@ pub async fn pause(duration: Duration) {
     tokio::time::sleep(duration).await;
 }
 
-pub async fn pause_seconds(seconds: f64) {
-    pause(Duration::try_from_secs_f64(seconds).unwrap_or_default()).await;
-}
-
 pub async fn within<T>(budget: Duration, work: impl Future<Output = T>) -> Option<T> {
     tokio::time::timeout(budget, work).await.ok()
 }

@@ -29,7 +29,7 @@ use tokio::sync::{Mutex, MutexGuard};
 
 use self::details::{COVERED_REF_DETAIL, FIXED_OUT_OF_VIEW_DETAIL, UNREVEALABLE_DETAIL};
 use self::reply::{content_value, python_text, rect, view, wheel_spot, whole};
-use crate::adapter::Adapter;
+use crate::adapter::{Adapter, admitted};
 use betake_firefox::plan::Clock as _;
 
 use crate::channel::ExtensionChannel;
@@ -278,6 +278,32 @@ impl Input {
         }
     }
 
+    fn still_bound(&self) -> bool {
+        self.adapter.is_active_channel(&self.channel)
+            && self
+                .adapter
+                .tabs
+                .borrow()
+                .handle(&self.tab_id)
+                .ok()
+                .as_deref()
+                == Some(self.tab.as_str())
+    }
+
+    async fn sleep(&self, duration: Duration) -> Result<(), Failure> {
+        self.adapter
+            .bounded(&self.request, async {
+                pause(duration).await;
+                Ok(())
+            })
+            .await
+    }
+
+    async fn sleep_seconds(&self, seconds: f64) -> Result<(), Failure> {
+        self.sleep(Duration::try_from_secs_f64(seconds).unwrap_or_default())
+            .await
+    }
+
     fn clock(&self) -> Stopwatch {
         self.adapter.clock()
     }
@@ -319,6 +345,9 @@ impl Input {
     }
 
     fn note_wheel(&self) {
+        if !self.still_bound() {
+            return;
+        }
         let now = self.clock().seconds();
         self.adapter
             .input
@@ -329,6 +358,9 @@ impl Input {
     }
 
     fn hold(&self, point: Option<ProtocolPoint>) {
+        if !self.still_bound() {
+            return;
+        }
         let before = {
             let mut state = self.adapter.input.borrow_mut();
             match &point {
@@ -413,14 +445,23 @@ impl Input {
     }
 
     async fn turn(&self) -> Result<InputTurn<'_>, Failure> {
+        admitted(&self.request)?;
         let _paused = self.request.deadline().pause();
         let held = tokio::select! {
             biased;
-            held = self.adapter.input_gate.0.lock() => held,
             () = self.request.cancel.observed() => return Err(Failure::Cancelled),
             () = self.adapter.closed() => return Err(Failure::Cancelled),
+            held = self.adapter.input_gate.0.lock() => held,
         };
         Ok(InputTurn { _held: held })
+    }
+
+    async fn cleanup_turn(&self) -> Option<InputTurn<'_>> {
+        tokio::select! {
+            biased;
+            () = self.adapter.closed() => None,
+            held = self.adapter.input_gate.0.lock() => Some(InputTurn { _held: held }),
+        }
     }
 
     async fn activate(&self, _turn: &InputTurn<'_>) -> Result<(), Failure> {
@@ -438,19 +479,19 @@ impl Input {
         self.activate(&turn).await
     }
 
-    async fn input_allowed(&self, frames: &[i64]) {
-        if self.bring_forward().await.is_err() {
-            return;
-        }
-        let frames: BTreeSet<i64> = frames.iter().copied().chain([0]).collect();
-        for frame in frames {
-            if self
-                .read(frame, "inputAllowed", Object::new())
-                .await
-                .is_err()
-            {
-                return;
+    async fn input_allowed(&self, frames: &[i64]) -> Result<(), Failure> {
+        let allowed = async {
+            self.bring_forward().await?;
+            let frames: BTreeSet<i64> = frames.iter().copied().chain([0]).collect();
+            for frame in frames {
+                self.read(frame, "inputAllowed", Object::new()).await?;
             }
+            Ok(())
+        }
+        .await;
+        match allowed {
+            Err(Failure::Cancelled) => Err(Failure::Cancelled),
+            Ok(()) | Err(_) => Ok(()),
         }
     }
 
@@ -467,12 +508,20 @@ impl Input {
             tokio::select! {
                 biased;
                 done = &mut work => break done,
-                () = &mut guard, if !guarded => guarded = true,
+                allowed = &mut guard, if !guarded => {
+                    guarded = true;
+                    if allowed.is_err() {
+                        self.request.cancel.pass_on();
+                        (&mut work).await?;
+                        self.request.cancel.observe();
+                        return Err(Failure::Cancelled);
+                    }
+                }
             }
         };
         let done = done?;
         if !guarded {
-            guard.await;
+            guard.await?;
         }
         Ok(done)
     }
@@ -489,7 +538,7 @@ impl Input {
             };
             Some(Point::new(reply::number(x)?, reply::number(y)?))
         });
-        if let Some(point) = recovered {
+        if let Some(point) = recovered.filter(|_| self.still_bound()) {
             self.adapter
                 .input
                 .borrow_mut()
@@ -556,7 +605,7 @@ impl Input {
         let command = self.command(&plan, budget_ms, run)?;
         match self.call(command).await {
             Ok(ran) => {
-                if let Some(pointer) = plan.pointer() {
+                if let Some(pointer) = plan.pointer().filter(|_| self.still_bound()) {
                     self.adapter
                         .input
                         .borrow_mut()
@@ -582,22 +631,24 @@ impl Input {
         self.send(&turn, plan, run).await
     }
 
-    async fn release(&self) {
-        if let Ok(turn) = self.turn().await {
-            self.cleanup(Command::InputRelease {
-                tab: self.tab.clone(),
-            })
-            .await;
-            drop(turn);
-        }
+    async fn release(&self, _turn: &InputTurn<'_>) {
+        self.cleanup(Command::InputRelease {
+            tab: self.tab.clone(),
+        })
+        .await;
     }
 
-    pub(crate) async fn let_go(&self) {
-        let held = self.adapter.input.borrow().held(&self.tab_id);
-        if held.is_some() {
-            self.hold(None);
-            self.release().await;
+    pub(crate) async fn let_go(&self) -> Result<(), Failure> {
+        if self.adapter.input.borrow().held(&self.tab_id).is_none() {
+            return Ok(());
         }
+        self.hold(None);
+        match self.turn().await {
+            Ok(turn) => self.release(&turn).await,
+            Err(Failure::Cancelled) => return Err(Failure::Cancelled),
+            Err(_) => {}
+        }
+        Ok(())
     }
 
     async fn send_holding(
@@ -610,14 +661,24 @@ impl Input {
             hold: true,
             ..Run::on(frames)
         };
-        match self.send_alone(plan, run).await {
+        let turn = match self.turn().await {
+            Ok(turn) => turn,
+            Err(failure) => {
+                self.hold(None);
+                if let Some(turn) = self.cleanup_turn().await {
+                    self.release(&turn).await;
+                }
+                return Err(failure);
+            }
+        };
+        match self.send(&turn, plan, run).await {
             Ok(_) => {
                 self.hold(holding);
                 Ok(())
             }
             Err(failure) => {
                 self.hold(None);
-                self.release().await;
+                self.release(&turn).await;
                 Err(failure)
             }
         }
@@ -693,7 +754,7 @@ impl Input {
             if grace.expired(&clock) {
                 return Err(grace_failure(grace.failure()));
             }
-            pause(WAIT_POLL).await;
+            self.sleep(WAIT_POLL).await?;
         }
     }
 
@@ -780,16 +841,27 @@ impl Input {
             let token = route.get("token").cloned().unwrap_or_default();
             let scrolled = self.reveal_round(target, route, &token).await;
             if !token.is_null() {
-                self.read(
-                    target.frame(),
-                    "forgetScroller",
-                    Object::new().with("token", token),
-                )
-                .await?;
+                self.forget_scroller(target.frame(), token, scrolled.is_ok())
+                    .await?;
             }
             scrolled?;
         }
         Err(Failure::InvalidTarget(UNREVEALABLE_DETAIL.to_owned()))
+    }
+
+    async fn forget_scroller(&self, frame: i64, token: Json, read: bool) -> Result<(), Failure> {
+        let args = Object::new().with("token", token);
+        if read {
+            return self.read(frame, "forgetScroller", args).await.map(drop);
+        }
+        self.cleanup(Command::InputRead {
+            tab: self.tab.clone(),
+            frame: frame_id(frame)?,
+            name: "forgetScroller".to_owned(),
+            args,
+        })
+        .await;
+        Ok(())
     }
 
     async fn reveal_round(

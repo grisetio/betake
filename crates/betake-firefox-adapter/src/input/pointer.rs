@@ -23,7 +23,6 @@ use super::{
     client_point, protocol_point, scoped, target_args, target_check, truthy,
 };
 use crate::adapter::Adapter;
-use crate::clock::pause_seconds;
 use crate::failure::Failure;
 use crate::request::Request;
 
@@ -503,7 +502,8 @@ pub async fn click_challenge_checkbox(
     let mut aimed = None;
     for (frame, value) in ordered {
         if let Some(fields) = value.as_object() {
-            aimed = Some((rect(fields.get("box"))?, *frame));
+            let found = fields.get("box").ok_or(Failure::Unexpected("KeyError"))?;
+            aimed = Some((rect(Some(found))?, *frame));
             break;
         }
     }
@@ -522,7 +522,9 @@ pub async fn click_challenge_checkbox(
             ))?;
             if let Some(inner) = widget_checkbox(&frame_box) {
                 let (low, high) = WIDGET_READY_DELAY_SECONDS;
-                pause_seconds(input.draw(|draws| draws.uniform(low, high))?).await;
+                input
+                    .sleep_seconds(input.draw(|draws| draws.uniform(low, high))?)
+                    .await?;
                 aimed = Some((inner, 0));
                 break;
             }

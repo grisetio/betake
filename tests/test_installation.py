@@ -852,8 +852,12 @@ class LiveHarnessLaunchTests(unittest.TestCase):
         )
 
     def test_the_harness_leaves_a_build_sandbox_home_for_the_system_tmp(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            tempfile.TemporaryDirectory() as system_directory,
+        ):
             sandbox = Path(directory).resolve()
+            system_tmp = Path(system_directory).resolve()
             browser_dir = make_signed_build(sandbox)
 
             class SignedHarness(LiveHarness, unittest.TestCase):
@@ -868,6 +872,8 @@ class LiveHarnessLaunchTests(unittest.TestCase):
                     os.environ, {"TMPDIR": str(sandbox), "HOME": "/homeless-shelter"}
                 ),
                 mock.patch.object(tempfile, "tempdir", None),
+                mock.patch.object(live_support, "SYSTEM_TEMPORARY_DIR", system_tmp),
+                mock.patch("betake.installation.SYSTEM_TEMPORARY_DIR", str(system_tmp)),
                 mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=str(sandbox))),
             ):
                 harness = SignedHarness()
@@ -875,8 +881,42 @@ class LiveHarnessLaunchTests(unittest.TestCase):
                 self.addCleanup(harness.doCleanups)
                 paths = InstallationPaths.from_environment(harness.launch_environment())
 
-            self.assertEqual(Path("/tmp").resolve(), harness.root.parent)
+            self.assertEqual(system_tmp, harness.root.parent)
             self.assertFalse(harness.root.is_relative_to(sandbox))
+            self.assertEqual(harness.data_dir, paths.data_dir)
+            self.assertEqual(harness.socket_path, paths.socket_path)
+
+    def test_the_harness_keeps_tmpdir_when_home_is_only_inside_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory).resolve()
+            home = tmp / "home"
+            home.mkdir()
+            browser_dir = make_signed_build(tmp)
+
+            class SignedHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_SIGNED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_SIGNED],
+                )
+
+            with (
+                mock.patch.dict(os.environ, {"TMPDIR": str(tmp), "HOME": str(home)}),
+                mock.patch.object(tempfile, "tempdir", None),
+                mock.patch.object(
+                    live_support, "SYSTEM_TEMPORARY_DIR", Path("/nonexistent-tmp")
+                ),
+                mock.patch(
+                    "betake.installation.SYSTEM_TEMPORARY_DIR", "/nonexistent-tmp"
+                ),
+            ):
+                harness = SignedHarness()
+                harness.setUp()
+                self.addCleanup(harness.doCleanups)
+                paths = InstallationPaths.from_environment(harness.launch_environment())
+
+            self.assertEqual(tmp, harness.root.parent)
+            self.assertFalse(harness.root.is_relative_to(home))
             self.assertEqual(harness.data_dir, paths.data_dir)
             self.assertEqual(harness.socket_path, paths.socket_path)
 
@@ -1688,6 +1728,7 @@ class HarnessRoleLaunchTests(unittest.TestCase):
                 return 0
 
             environment = {
+                "TMPDIR": str(root.parent),
                 "BETAKE_DATA_DIR": str(root / "data"),
                 "BETAKE_RUNTIME_DIR": str(root / "runtime"),
                 "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),

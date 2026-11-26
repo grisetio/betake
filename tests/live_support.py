@@ -1155,10 +1155,7 @@ def account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
 
 def harness_temporary_dir(environ: Mapping[str, str]) -> Path:
     temporary = Path(tempfile.gettempdir()).resolve()
-    if any(
-        temporary.is_relative_to(home) or home.is_relative_to(temporary)
-        for home in account_homes(environ)
-    ):
+    if any(temporary.is_relative_to(home) for home in account_homes(environ)):
         return SYSTEM_TEMPORARY_DIR.resolve()
     return temporary
 

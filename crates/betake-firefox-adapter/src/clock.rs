@@ -13,6 +13,19 @@ impl WallClock for SystemWallClock {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct Stopwatch(Instant);
+
+impl Stopwatch {
+    pub fn start() -> Self {
+        Self(Instant::now())
+    }
+
+    pub fn elapsed(self) -> Duration {
+        Instant::now().saturating_duration_since(self.0)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct Deadline(Instant);
 
 impl Deadline {

@@ -23,9 +23,9 @@ use betake_firefox::wire::command::Command as FirefoxCommand;
 use betake_firefox::wire::json::Json as WireJson;
 use betake_protocol::{Integer, Object, Value};
 use tokio::sync::{Mutex, Notify};
-use tokio::time::Instant;
 
 use crate::channel::{ExtensionChannel, Pending};
+use crate::clock::Stopwatch;
 use crate::config::Config;
 use crate::extension_wire::{failure, value_to_wire_json};
 use crate::failure::Failure;
@@ -52,7 +52,7 @@ pub struct Adapter {
     pub(crate) browser: RefCell<Browser>,
     pub(crate) tabs: RefCell<Tabs>,
     pub(crate) bookkeeping: RefCell<Bookkeeping>,
-    started_at: Instant,
+    clock: Stopwatch,
     last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
     stopped_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
     running_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
@@ -87,7 +87,7 @@ impl Adapter {
             browser: RefCell::new(browser),
             tabs: RefCell::new(Tabs::default()),
             bookkeeping: RefCell::new(Bookkeeping::default()),
-            started_at: Instant::now(),
+            clock: Stopwatch::start(),
             last_configuration: RefCell::new(None),
             stopped_configuration: RefCell::new(stopped_configuration),
             running_configuration: RefCell::new(None),
@@ -356,22 +356,12 @@ impl Adapter {
     }
 
     pub(crate) fn now(&self) -> Duration {
-        Instant::now().saturating_duration_since(self.started_at)
+        self.clock.elapsed()
     }
 
     pub(crate) fn reset_tabs(&self) {
         self.tabs.borrow_mut().clear();
         self.bookkeeping.borrow_mut().reset();
-    }
-
-    pub(crate) async fn call(
-        &self,
-        request: &Request,
-        method: &str,
-        params: Object,
-    ) -> Result<Value, Failure> {
-        self.exchange(request, method, budgeted(request, params))
-            .await
     }
 
     pub(crate) async fn call_command(

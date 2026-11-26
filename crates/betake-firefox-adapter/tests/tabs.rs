@@ -101,16 +101,22 @@ impl Scene {
             .collect()
     }
 
-    fn await_request(&self, method: &str) {
+    fn await_requests(&self, method: &str, count: usize) {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()
             .unwrap();
         let give_up = Instant::now() + Duration::from_secs(10);
-        while !self.methods().iter().any(|seen| seen == method) {
+        while self
+            .methods()
+            .iter()
+            .filter(|seen| seen.as_str() == method)
+            .count()
+            < count
+        {
             assert!(
                 Instant::now() < give_up,
-                "the browser never received {method}"
+                "the browser never received {count} {method} requests"
             );
             runtime.block_on(async { tokio::time::sleep(Duration::from_millis(5)).await });
         }
@@ -471,6 +477,9 @@ fn failed_create_tab_leaves_no_tab_and_emits_no_network_events() {
             open_tab_reply("h1"),
             {"method": "navigate", "params": {"tab": "h1"},
              "send": [
+                 {"event": {"name": "file_chooser_opened", "tab": "h1"}},
+                 {"event": {"name": "external_app_requested", "tab": "h1", "scheme": "mailto"}},
+                 {"event": {"name": "print_requested", "tab": "h1"}},
                  {"event": {"name": "data_request", "tab": "h1", "request": "r1"}},
              ],
              "error": {"class": "navigation_failed", "status": "NS_ERROR_CONNECTION_REFUSED"}},
@@ -478,6 +487,20 @@ fn failed_create_tab_leaves_no_tab_and_emits_no_network_events() {
             open_tab_reply("h2"),
             {"method": "navigate", "params": {"tab": "h2"},
              "send": [
+                 {"event": {"name": "print_requested", "tab": "h2"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s1"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s1"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "Bad"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s2"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s3"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s4"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s5"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s6"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s7"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s8"}},
+                 {"event": {"name": "external_app_requested", "tab": "h2", "scheme": "s9"}},
+                 {"event": {"name": "file_chooser_opened", "tab": "h2"}},
+                 {"event": {"name": "file_chooser_opened", "tab": "h2"}},
                  {"event": {"name": "data_request", "tab": "h2", "request": "r-short"}},
                  {"event": {"name": "data_request_ended", "tab": "h2", "request": "r-short"}},
                  {"event": {"name": "data_request", "tab": "h2", "request": "r-live"}},
@@ -521,10 +544,50 @@ fn failed_create_tab_leaves_no_tab_and_emits_no_network_events() {
     );
     assert_eq!(
         adapter.events,
-        [Event::NetworkRequestStarted {
-            tab_id: tab("mine"),
-            request: "r-live".into(),
-        }]
+        [
+            Event::FileChooserOpened {
+                tab_id: tab("mine"),
+            },
+            Event::ExternalAppRequested {
+                tab_id: tab("mine"),
+                scheme: "s1".into(),
+            },
+            Event::ExternalAppRequested {
+                tab_id: tab("mine"),
+                scheme: "s2".into(),
+            },
+            Event::ExternalAppRequested {
+                tab_id: tab("mine"),
+                scheme: "s3".into(),
+            },
+            Event::ExternalAppRequested {
+                tab_id: tab("mine"),
+                scheme: "s4".into(),
+            },
+            Event::ExternalAppRequested {
+                tab_id: tab("mine"),
+                scheme: "s5".into(),
+            },
+            Event::ExternalAppRequested {
+                tab_id: tab("mine"),
+                scheme: "s6".into(),
+            },
+            Event::ExternalAppRequested {
+                tab_id: tab("mine"),
+                scheme: "s7".into(),
+            },
+            Event::ExternalAppRequested {
+                tab_id: tab("mine"),
+                scheme: "s8".into(),
+            },
+            Event::PrintRequested {
+                tab_id: tab("mine"),
+            },
+            Event::NetworkRequestStarted {
+                tab_id: tab("mine"),
+                request: "r-live".into(),
+            },
+        ]
     );
     adapter.events.clear();
 
@@ -891,7 +954,7 @@ fn settle_waits_for_requests_retries_gone_and_honours_cancel_and_deadline() {
         quiet_ms: 40,
         timeout_ms: 5_000,
     });
-    scene.await_request("page_run");
+    scene.await_requests("page_run", 3);
     assert_eq!(adapter.call(ops::Sync {}), Ok(()));
     assert!(adapter.session.cancel(&cancelled).unwrap());
     adapter.flush();

@@ -12,7 +12,7 @@ use betake_firefox::page::{Host as PageHost, Page, Target as PageTarget};
 use betake_firefox::state::Effect;
 use betake_firefox::state::standin::{
     DialogKind as StateDialogKind, Event as StateEvent, NetworkRequest, PageEvent,
-    Response as StateResponse, TabId as StateTabId,
+    TabId as StateTabId,
 };
 use betake_firefox::wire::command::Command as FirefoxCommand;
 use betake_firefox::wire::error::ExtensionError;
@@ -30,6 +30,25 @@ use crate::request::Request;
 
 type Closed = Result<(), Failure>;
 
+const MAX_EXTERNAL_APP_SCHEMES_PER_TAB: usize = 8;
+
+#[derive(Debug, Default)]
+struct HeldActivity {
+    file_chooser_opened: bool,
+    external_app_schemes: Vec<String>,
+    print_requested: bool,
+}
+
+impl HeldActivity {
+    fn record_external_app(&mut self, scheme: String) {
+        if self.external_app_schemes.len() < MAX_EXTERNAL_APP_SCHEMES_PER_TAB
+            && !self.external_app_schemes.contains(&scheme)
+        {
+            self.external_app_schemes.push(scheme);
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Closing {
     channel: Rc<ExtensionChannel>,
@@ -41,7 +60,7 @@ pub struct Tabs {
     handles: BTreeMap<TabId, String>,
     ids: BTreeMap<String, TabId>,
     reserved: BTreeSet<TabId>,
-    creating: BTreeSet<TabId>,
+    creating: BTreeMap<TabId, HeldActivity>,
     closing: BTreeMap<String, Closing>,
     last_number: u64,
 }
@@ -67,22 +86,26 @@ impl Tabs {
     }
 
     fn mark_creating(&mut self, id: TabId) {
-        self.creating.insert(id);
+        self.creating.insert(id, HeldActivity::default());
     }
 
-    fn finish_creating(&mut self, id: &TabId) -> bool {
-        self.creating.remove(id)
+    fn finish_creating(&mut self, id: &TabId, handle: &str) -> Option<HeldActivity> {
+        if self.handles.get(id).is_some_and(|bound| bound == handle) {
+            self.creating.remove(id)
+        } else {
+            None
+        }
     }
 
-    fn is_creating(&self, id: &TabId) -> bool {
-        self.creating.contains(id)
+    fn held_activity_mut(&mut self, id: &TabId) -> Option<&mut HeldActivity> {
+        self.creating.get_mut(id)
     }
 
     fn forget(&mut self, id: &TabId) -> bool {
         if let Some(handle) = self.handles.remove(id) {
             self.ids.remove(&handle);
         }
-        self.creating.remove(id)
+        self.creating.remove(id).is_some()
     }
 
     fn forget_bound(&mut self, id: &TabId, handle: &str) -> Option<bool> {
@@ -248,20 +271,39 @@ fn history_direction(direction: HistoryDirection) -> &'static str {
     }
 }
 
-async fn tab_call(
+async fn tab_call_on(
     adapter: &Adapter,
     request: &Request,
+    channel: &Rc<ExtensionChannel>,
     tab_id: &TabId,
+    handle: &str,
     method: &str,
     params: Object,
 ) -> Result<Tab, Failure> {
-    let described = adapter.call(request, method, params).await;
+    admitted(request)?;
+    let mut pending = channel.request(method, budgeted(request, params))?;
+    let described = adapter.answer(request, &mut pending).await;
+    if described.is_err() {
+        pending.abandon();
+    }
     if described == Err(Failure::TabNotFound) {
-        adapter.forget_tab(tab_id);
+        forget_closed(adapter, &pending, tab_id, handle);
     }
     object(&described?)
         .map(|described| described_tab(tab_id.clone(), described))
         .ok_or(Failure::TabNotDescribed)
+}
+
+async fn tab_call(
+    adapter: &Adapter,
+    request: &Request,
+    tab_id: &TabId,
+    handle: &str,
+    method: &str,
+    params: Object,
+) -> Result<Tab, Failure> {
+    let channel = adapter.channel()?;
+    tab_call_on(adapter, request, &channel, tab_id, handle, method, params).await
 }
 
 async fn navigate_tab(
@@ -273,17 +315,12 @@ async fn navigate_tab(
     let handle = adapter.tabs.borrow().handle(tab_id)?;
     let mut params = of_tab(&handle);
     params.insert("url", string(url));
-    tab_call(adapter, request, tab_id, "navigate", params).await
+    tab_call(adapter, request, tab_id, &handle, "navigate", params).await
 }
 
 fn forget_closed(adapter: &Adapter, pending: &Pending, tab_id: &TabId, handle: &str) {
-    let same_browser = adapter
-        .channel()
-        .is_ok_and(|channel| Rc::ptr_eq(&channel, pending.channel()));
-    if same_browser
-        && let Some(was_creating) = adapter.tabs.borrow_mut().forget_bound(tab_id, handle)
-    {
-        adapter.finish_forgetting_tab(tab_id, was_creating);
+    if adapter.is_active_channel(pending.channel()) {
+        adapter.forget_bound_tab(tab_id, handle);
     }
 }
 
@@ -373,25 +410,33 @@ async fn close_when_opened(mut pending: Pending) {
     }
 }
 
-async fn discard(adapter: &Adapter, request: &Request, tab_id: &TabId) {
-    let handle = adapter.tabs.borrow().handle(tab_id);
-    adapter.forget_tab(tab_id);
-    let Ok(handle) = handle else {
-        return;
-    };
-    if let Ok(mut pending) = adapter.post("close_tab", budgeted(request, of_tab(&handle))) {
+async fn discard(
+    adapter: &Adapter,
+    request: &Request,
+    channel: &Rc<ExtensionChannel>,
+    tab_id: &TabId,
+    handle: &str,
+) {
+    if adapter.is_active_channel(channel) {
+        adapter.forget_bound_tab(tab_id, handle);
+    }
+    if let Ok(mut pending) = channel.request("close_tab", budgeted(request, of_tab(handle))) {
         let _ = adapter.answer(request, &mut pending).await;
         pending.abandon();
     }
 }
 
-async fn open(adapter: &Adapter, request: &Request) -> Result<Value, Failure> {
+async fn open(
+    adapter: &Adapter,
+    request: &Request,
+) -> Result<(Value, Rc<ExtensionChannel>), Failure> {
     let mut pending = adapter.send(request, "open_tab", budgeted(request, Object::new()))?;
+    let channel = Rc::clone(pending.channel());
     let opened = adapter.awaited(request, &mut pending).await;
     if opened.is_err() {
         tokio::task::spawn_local(close_when_opened(pending));
     }
-    opened?
+    Ok((opened??, channel))
 }
 
 pub async fn create_tab(
@@ -403,20 +448,25 @@ pub async fn create_tab(
         return Err(Failure::Unsupported(Operation::CreateTab));
     }
     let reservation = Reservation::claim(&adapter.tabs, call.tab_id)?;
-    let opened = open(&adapter, &request).await?;
+    let (opened, channel) = open(&adapter, &request).await?;
     let described = object(&opened).ok_or(Failure::TabNotCreated)?;
     let handle = opened_handle(&opened).ok_or(Failure::TabNotCreated)?;
-    let tab_id = reservation.bind(handle);
+    let tab_id = reservation.bind(handle.clone());
     let Some(url) = call.url else {
         return Ok(described_tab(tab_id, described));
     };
     adapter.tabs.borrow_mut().mark_creating(tab_id.clone());
-    let navigated = navigate_tab(&adapter, &request, &tab_id, &url).await;
+    let mut params = of_tab(&handle);
+    params.insert("url", string(&url));
+    let navigated = tab_call_on(
+        &adapter, &request, &channel, &tab_id, &handle, "navigate", params,
+    )
+    .await;
     if navigated.is_err() {
-        discard(&adapter, &request, &tab_id).await;
+        discard(&adapter, &request, &channel, &tab_id, &handle).await;
         return navigated;
     }
-    adapter.finish_creating_tab(&tab_id);
+    adapter.finish_creating_tab(&tab_id, &handle);
     navigated
 }
 
@@ -436,7 +486,15 @@ pub async fn traverse_history(
     let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
     let mut params = of_tab(&handle);
     params.insert("direction", string(history_direction(call.direction)));
-    tab_call(&adapter, &request, &call.tab_id, "traverse", params).await
+    tab_call(
+        &adapter,
+        &request,
+        &call.tab_id,
+        &handle,
+        "traverse",
+        params,
+    )
+    .await
 }
 
 pub async fn reload(
@@ -445,7 +503,15 @@ pub async fn reload(
     call: ops::Reload,
 ) -> Result<Tab, Failure> {
     let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
-    tab_call(&adapter, &request, &call.tab_id, "reload", of_tab(&handle)).await
+    tab_call(
+        &adapter,
+        &request,
+        &call.tab_id,
+        &handle,
+        "reload",
+        of_tab(&handle),
+    )
+    .await
 }
 
 pub async fn get_url(
@@ -458,6 +524,7 @@ pub async fn get_url(
         &adapter,
         &request,
         &call.tab_id,
+        &handle,
         "describe_tab",
         of_tab(&handle),
     )
@@ -475,6 +542,7 @@ pub async fn get_title(
         &adapter,
         &request,
         &call.tab_id,
+        &handle,
         "describe_tab",
         of_tab(&handle),
     )
@@ -551,9 +619,11 @@ pub async fn settle(
 }
 
 impl Adapter {
-    pub(crate) fn forget_tab(&self, tab_id: &TabId) {
-        let was_creating = self.tabs.borrow_mut().forget(tab_id);
-        self.finish_forgetting_tab(tab_id, was_creating);
+    pub(crate) fn forget_bound_tab(&self, tab_id: &TabId, handle: &str) {
+        let forgotten = self.tabs.borrow_mut().forget_bound(tab_id, handle);
+        if let Some(was_creating) = forgotten {
+            self.finish_forgetting_tab(tab_id, was_creating);
+        }
     }
 
     fn finish_forgetting_tab(&self, tab_id: &TabId, was_creating: bool) {
@@ -580,9 +650,25 @@ impl Adapter {
         }
     }
 
-    fn finish_creating_tab(&self, tab_id: &TabId) {
-        if !self.tabs.borrow_mut().finish_creating(tab_id) {
+    fn finish_creating_tab(&self, tab_id: &TabId, handle: &str) {
+        let Some(held) = self.tabs.borrow_mut().finish_creating(tab_id, handle) else {
             return;
+        };
+        if held.file_chooser_opened {
+            self.emit(Event::FileChooserOpened {
+                tab_id: tab_id.clone(),
+            });
+        }
+        for scheme in held.external_app_schemes {
+            self.emit(Event::ExternalAppRequested {
+                tab_id: tab_id.clone(),
+                scheme,
+            });
+        }
+        if held.print_requested {
+            self.emit(Event::PrintRequested {
+                tab_id: tab_id.clone(),
+            });
         }
         let state_id = state_tab_id(tab_id);
         let active: Vec<String> = self
@@ -604,31 +690,53 @@ impl Adapter {
         let Some(tab_id) = self.tabs.borrow().id(tab.as_str()) else {
             return;
         };
-        let creating = self.tabs.borrow().is_creating(&tab_id);
         let effects =
             self.bookkeeping
                 .borrow_mut()
                 .event(&state_tab_id(&tab_id), event, self.now());
         for effect in effects {
-            if let Effect::Emit(state_event) = effect {
-                if creating
-                    && matches!(
-                        state_event,
-                        StateEvent::NetworkRequestStarted { .. }
-                            | StateEvent::NetworkRequestEnded { .. }
-                            | StateEvent::FileChooserOpened { .. }
-                            | StateEvent::ExternalAppRequested { .. }
-                            | StateEvent::PrintRequested { .. }
-                    )
-                {
-                    continue;
+            match effect {
+                Effect::Emit(state_event) => {
+                    let deferred = {
+                        let mut tabs = self.tabs.borrow_mut();
+                        if let Some(held) = tabs.held_activity_mut(&tab_id) {
+                            match state_event {
+                                StateEvent::NetworkRequestStarted { .. }
+                                | StateEvent::NetworkRequestEnded { .. } => None,
+                                StateEvent::FileChooserOpened { .. } => {
+                                    held.file_chooser_opened = true;
+                                    None
+                                }
+                                StateEvent::ExternalAppRequested { scheme, .. } => {
+                                    held.record_external_app(scheme);
+                                    None
+                                }
+                                StateEvent::PrintRequested { .. } => {
+                                    held.print_requested = true;
+                                    None
+                                }
+                                other @ (StateEvent::DialogOpened { .. }
+                                | StateEvent::DialogClosed { .. }
+                                | StateEvent::DownloadStarted { .. }
+                                | StateEvent::PageLoaded { .. }) => Some(other),
+                            }
+                        } else {
+                            Some(state_event)
+                        }
+                    };
+                    if let Some(state_event) = deferred {
+                        self.emit(from_state_event(state_event));
+                    }
                 }
-                self.emit(from_state_event(state_event));
+                Effect::Read(read) => {
+                    self.bookkeeping.borrow_mut().responses.finish(read, None);
+                }
+                Effect::Send(_) => {}
             }
         }
     }
 
-    pub(crate) fn extension_event(&self, event: &FirefoxEvent) {
+    pub(crate) fn extension_event(&self, event: FirefoxEvent) {
         match event {
             FirefoxEvent::TabOpened {
                 tab,
@@ -645,11 +753,7 @@ impl Adapter {
                     let tab_id = tabs.next_id();
                     tabs.bind(tab_id.clone(), tab.as_str().to_owned());
                     PageOpened {
-                        tab: Tab {
-                            tab_id,
-                            url: url.clone(),
-                            title: title.clone(),
-                        },
+                        tab: Tab { tab_id, url, title },
                         opener_tab_id: opener.as_ref().and_then(|opener| tabs.id(opener.as_str())),
                         private: false,
                     }
@@ -666,7 +770,7 @@ impl Adapter {
                 if let Some(url) = url {
                     self.emit(Event::TabNavigated {
                         tab_id: tab_id.clone(),
-                        url: url.clone(),
+                        url,
                     });
                     self.emit(Event::DocumentChanged { tab_id });
                 }
@@ -675,21 +779,15 @@ impl Adapter {
                 let Some(tab_id) = self.tabs.borrow().id(tab.as_str()) else {
                     return;
                 };
-                self.forget_tab(&tab_id);
+                self.forget_bound_tab(&tab_id, tab.as_str());
                 self.emit(Event::PageClosed { tab_id });
             }
             FirefoxEvent::PageLoad { tab, url, status } => {
-                self.route_page_event(
-                    tab,
-                    PageEvent::PageLoad {
-                        url: url.clone(),
-                        status: *status,
-                    },
-                );
+                self.route_page_event(&tab, PageEvent::PageLoad { url, status });
             }
             FirefoxEvent::DataRequest { tab, request } => {
                 self.route_page_event(
-                    tab,
+                    &tab,
                     PageEvent::DataRequest {
                         request: NetworkRequest::new(request.as_str()),
                     },
@@ -697,59 +795,24 @@ impl Adapter {
             }
             FirefoxEvent::DataRequestEnded { tab, request } => {
                 self.route_page_event(
-                    tab,
+                    &tab,
                     PageEvent::DataRequestEnded {
                         request: NetworkRequest::new(request.as_str()),
                     },
                 );
             }
-            FirefoxEvent::DataResponse {
-                tab,
-                request,
-                url,
-                declared,
-                length,
-                body,
-                navigation,
-            } => {
-                self.route_page_event(
-                    tab,
-                    PageEvent::DataResponse {
-                        request: NetworkRequest::new(request.as_str()),
-                        response: StateResponse {
-                            url: url.clone(),
-                            declared: declared.clone(),
-                            length: *length,
-                            body: *body,
-                            navigation: *navigation,
-                        },
-                    },
-                );
-            }
-            FirefoxEvent::DataBody { tab, request, body } => {
-                self.route_page_event(
-                    tab,
-                    PageEvent::DataBody {
-                        request: NetworkRequest::new(request.as_str()),
-                        body: body.clone(),
-                    },
-                );
-            }
             FirefoxEvent::FileChooserOpened { tab } => {
-                self.route_page_event(tab, PageEvent::FileChooserOpened);
+                self.route_page_event(&tab, PageEvent::FileChooserOpened);
             }
             FirefoxEvent::ExternalAppRequested { tab, scheme } => {
-                self.route_page_event(
-                    tab,
-                    PageEvent::ExternalAppRequested {
-                        scheme: scheme.clone(),
-                    },
-                );
+                self.route_page_event(&tab, PageEvent::ExternalAppRequested { scheme });
             }
             FirefoxEvent::PrintRequested { tab } => {
-                self.route_page_event(tab, PageEvent::PrintRequested);
+                self.route_page_event(&tab, PageEvent::PrintRequested);
             }
-            FirefoxEvent::DialogOpened { .. }
+            FirefoxEvent::DataResponse { .. }
+            | FirefoxEvent::DataBody { .. }
+            | FirefoxEvent::DialogOpened { .. }
             | FirefoxEvent::DialogClosed { .. }
             | FirefoxEvent::DownloadStarted { .. }
             | FirefoxEvent::DownloadFinished { .. } => {}
@@ -761,7 +824,7 @@ impl Adapter {
 mod tests {
     use std::io::{self, Write};
     use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Condvar, Mutex};
 
     use betake_adapter_protocol::types::{ErrorCode, PlainFailure};
     use betake_adapter_protocol::{BrokerSession, DeadlineMs, FromAdapter, MINORS, RequestId};
@@ -782,11 +845,12 @@ mod tests {
     const SIGNED_IN_URL: &str = "http://127.0.0.1/signed-in";
 
     #[derive(Clone, Default)]
-    struct Sink(Arc<Mutex<Vec<u8>>>);
+    struct Sink(Arc<(Mutex<Vec<u8>>, Condvar)>);
 
     impl Write for Sink {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
+            self.0.0.lock().unwrap().extend_from_slice(buf);
+            self.0.1.notify_all();
             Ok(buf.len())
         }
 
@@ -801,7 +865,7 @@ mod tests {
         written: Sink,
         broker: BrokerSession,
         cursor: usize,
-        _peer: UnixStream,
+        peer: UnixStream,
     }
 
     impl Harness {
@@ -839,10 +903,15 @@ mod tests {
             if let Browser::Scripted(browser) = &mut *adapter.browser.borrow_mut() {
                 browser.channel = Some(Rc::clone(&channel));
             }
+            let reader_channel = Rc::clone(&channel);
             let reader_adapter = Rc::clone(&adapter);
             tokio::task::spawn_local(async move {
                 reader
-                    .run(&channel, |event| reader_adapter.extension_event(&event))
+                    .run(&reader_channel, |event| {
+                        if reader_adapter.is_active_channel(&reader_channel) {
+                            reader_adapter.extension_event(event);
+                        }
+                    })
                     .await;
             });
             let mut broker = BrokerSession::new(MINORS.to_vec()).unwrap();
@@ -863,16 +932,20 @@ mod tests {
                 written,
                 broker,
                 cursor: 0,
-                _peer: peer,
+                peer,
             };
-            let _ = harness.drain_events(1).await;
+            let startup = harness.drain_events(1).await;
+            assert!(
+                matches!(startup.as_slice(), [Event::LaunchConfiguration { .. }]),
+                "unexpected startup events: {startup:?}"
+            );
             harness
         }
 
         fn send_event(&self, raw: &str) {
             match decode_message(raw.as_bytes()).unwrap() {
                 crate::extension_wire::FromExtension::Event(event) => {
-                    self.adapter.extension_event(&event);
+                    self.adapter.extension_event(event);
                 }
                 crate::extension_wire::FromExtension::Ignored => {}
                 crate::extension_wire::FromExtension::Response { .. } => {
@@ -883,18 +956,33 @@ mod tests {
 
         async fn drain_events(&mut self, expected: usize) -> Vec<Event> {
             let mut events = Vec::new();
-            for _ in 0..100 {
-                let chunk = {
-                    let bytes = self.written.0.lock().unwrap();
-                    if bytes.len() > self.cursor {
-                        let slice = bytes[self.cursor..].to_vec();
-                        self.cursor = bytes.len();
-                        Some(slice)
+            let deadline = crate::clock::wall_ms() + 10_000;
+            while events.len() < expected {
+                let remaining_ms = deadline.saturating_sub(crate::clock::wall_ms());
+                assert!(
+                    remaining_ms > 0,
+                    "timed out waiting for {expected} events, got {events:?}"
+                );
+                let remaining =
+                    Duration::from_millis(u64::try_from(remaining_ms).unwrap_or(u64::MAX));
+                let sink = Arc::clone(&self.written.0);
+                let cursor = self.cursor;
+                let chunk = tokio::task::spawn_blocking(move || {
+                    let mut bytes = sink.0.lock().unwrap();
+                    if bytes.len() <= cursor {
+                        let (guard, _) = sink.1.wait_timeout(bytes, remaining).unwrap();
+                        bytes = guard;
+                    }
+                    if bytes.len() > cursor {
+                        Some((bytes[cursor..].to_vec(), bytes.len()))
                     } else {
                         None
                     }
-                };
-                if let Some(chunk) = chunk {
+                })
+                .await
+                .unwrap();
+                if let Some((chunk, next_cursor)) = chunk {
+                    self.cursor = next_cursor;
                     self.broker.extend(&chunk);
                     while let Some(message) = self.broker.poll_message().unwrap() {
                         if let FromAdapter::Event(event) = message {
@@ -902,19 +990,18 @@ mod tests {
                         }
                     }
                 }
-                if events.len() >= expected {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(2)).await;
             }
             events
         }
 
-        async fn finish(mut self) -> Vec<Event> {
+        async fn finish_with_peer(mut self) -> (Vec<Event>, Vec<u8>) {
+            if let Ok(channel) = self.adapter.channel() {
+                channel.close();
+            }
             self.outbox.close();
             self.outbox.drained().await;
             let chunk = {
-                let bytes = self.written.0.lock().unwrap();
+                let bytes = self.written.0.0.lock().unwrap();
                 let slice = bytes[self.cursor..].to_vec();
                 self.cursor = bytes.len();
                 slice
@@ -926,8 +1013,35 @@ mod tests {
                     events.push(event);
                 }
             }
-            events
+            let mut sent = Vec::new();
+            self.peer.read_to_end(&mut sent).await.unwrap();
+            (events, sent)
         }
+
+        async fn finish(self) -> Vec<Event> {
+            self.finish_with_peer().await.0
+        }
+    }
+
+    async fn read_peer_request(
+        peer: &mut UnixStream,
+        decoder: &mut FrameDecoder,
+    ) -> serde_json::Value {
+        let body = loop {
+            if let Some(crate::extension_wire::Frame::Message(body)) = decoder.next_frame().unwrap()
+            {
+                break body;
+            }
+            let read = peer.read_buf(decoder.buffer_mut()).await.unwrap();
+            assert!(read > 0);
+        };
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    async fn write_peer_message(peer: &mut UnixStream, message: &serde_json::Value) {
+        peer.write_all(&encode_message(&serde_json::to_vec(message).unwrap()).unwrap())
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -1075,7 +1189,8 @@ mod tests {
                     harness.adapter.tabs.borrow().handle(&TabId::new("tab-2")),
                     Err(Failure::TabNotFound)
                 );
-                let events = harness.finish().await;
+                let (events, sent) = harness.finish_with_peer().await;
+                assert!(sent.is_empty(), "expected no commands sent to peer");
                 assert_eq!(
                     events,
                     [
@@ -1136,6 +1251,7 @@ mod tests {
                 let harness = Harness::new().await;
                 for event in [
                     r#"{"type":"event","name":"external_app_requested","tab":"1","scheme":"mailto"}"#,
+                    r#"{"type":"event","name":"external_app_requested","tab":"1","scheme":"mailto"}"#,
                     r#"{"type":"event","name":"external_app_requested","tab":"1","scheme":"Mailto"}"#,
                     r#"{"type":"event","name":"external_app_requested","tab":"1","scheme":"tel"}"#,
                     r#"{"type":"event","name":"external_app_requested","tab":"1","scheme":7}"#,
@@ -1153,6 +1269,10 @@ mod tests {
                 assert_eq!(
                     events,
                     [
+                        Event::ExternalAppRequested {
+                            tab_id: TabId::new("tab-1"),
+                            scheme: "mailto".into(),
+                        },
                         Event::ExternalAppRequested {
                             tab_id: TabId::new("tab-1"),
                             scheme: "mailto".into(),
@@ -1212,12 +1332,12 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn settle_waits_for_holding_request_and_releases_after_hold_window() {
         LocalSet::new()
             .run_until(async {
                 let mut harness = Harness::new().await;
-                harness.adapter.extension_event(&FirefoxEvent::DataRequest {
+                harness.adapter.extension_event(FirefoxEvent::DataRequest {
                     tab: TabHandle::new("1"),
                     request: DataRequest::new("req-1"),
                 });
@@ -1225,28 +1345,20 @@ mod tests {
                     RequestId::new(1).unwrap(),
                     DeadlineMs::new(30_000).unwrap(),
                 ));
-                let mut peer = std::mem::replace(&mut harness._peer, UnixStream::pair().unwrap().0);
+                let mut peer = std::mem::replace(&mut harness.peer, UnixStream::pair().unwrap().0);
                 let responder = tokio::task::spawn_local(async move {
                     let mut decoder = FrameDecoder::default();
-                    let body = loop {
-                        if let Some(crate::extension_wire::Frame::Message(body)) =
-                            decoder.next_frame().unwrap()
-                        {
-                            break body;
-                        }
-                        let read = peer.read_buf(decoder.buffer_mut()).await.unwrap();
-                        assert!(read > 0);
-                    };
-                    let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    let request = read_peer_request(&mut peer, &mut decoder).await;
                     assert_eq!(request["method"], "page_run");
-                    let reply = serde_json::json!({
-                        "type": "response",
-                        "id": request["id"],
-                        "result": {"value": null},
-                    });
-                    peer.write_all(&encode_message(&serde_json::to_vec(&reply).unwrap()).unwrap())
-                        .await
-                        .unwrap();
+                    write_peer_message(
+                        &mut peer,
+                        &serde_json::json!({
+                            "type": "response",
+                            "id": request["id"],
+                            "result": {"value": null},
+                        }),
+                    )
+                    .await;
                 });
 
                 let started = harness.adapter.now();
@@ -1275,33 +1387,23 @@ mod tests {
         LocalSet::new()
             .run_until(async {
                 let mut harness = Harness::new().await;
-                let mut peer = std::mem::replace(&mut harness._peer, UnixStream::pair().unwrap().0);
+                let mut peer = std::mem::replace(&mut harness.peer, UnixStream::pair().unwrap().0);
                 let responder = tokio::task::spawn_local(async move {
                     let mut decoder = FrameDecoder::default();
                     for result in [
                         serde_json::json!({"viewer": true}),
                         serde_json::json!({"unavailable": true}),
                     ] {
-                        let body = loop {
-                            if let Some(crate::extension_wire::Frame::Message(body)) =
-                                decoder.next_frame().unwrap()
-                            {
-                                break body;
-                            }
-                            let read = peer.read_buf(decoder.buffer_mut()).await.unwrap();
-                            assert!(read > 0);
-                        };
-                        let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                        let reply = serde_json::json!({
-                            "type": "response",
-                            "id": request["id"],
-                            "result": result,
-                        });
-                        peer.write_all(
-                            &encode_message(&serde_json::to_vec(&reply).unwrap()).unwrap(),
+                        let request = read_peer_request(&mut peer, &mut decoder).await;
+                        write_peer_message(
+                            &mut peer,
+                            &serde_json::json!({
+                                "type": "response",
+                                "id": request["id"],
+                                "result": result,
+                            }),
                         )
-                        .await
-                        .unwrap();
+                        .await;
                     }
                 });
 
@@ -1347,6 +1449,146 @@ mod tests {
                     }))
                 );
                 responder.await.unwrap();
+                let _ = harness.finish().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn discard_and_tab_call_do_not_forget_or_close_a_reused_tab_id() {
+        LocalSet::new()
+            .run_until(async {
+                let mut harness = Harness::new().await;
+                let mut peer = std::mem::replace(&mut harness.peer, UnixStream::pair().unwrap().0);
+                let first_request = Rc::new(Request::received(
+                    RequestId::new(1).unwrap(),
+                    DeadlineMs::new(5_000).unwrap(),
+                ));
+                let first_create = tokio::task::spawn_local(create_tab(
+                    Rc::clone(&harness.adapter),
+                    first_request,
+                    ops::CreateTab {
+                        url: Some("https://failing.test/".into()),
+                        tab_id: Some(TabId::new("reused")),
+                        jar: None,
+                    },
+                ));
+
+                let mut decoder = FrameDecoder::default();
+                let opened = read_peer_request(&mut peer, &mut decoder).await;
+                assert_eq!(opened["method"], "open_tab");
+                write_peer_message(
+                    &mut peer,
+                    &serde_json::json!({
+                        "type": "response",
+                        "id": opened["id"],
+                        "result": {"tab": "h1", "url": "about:blank", "title": ""},
+                    }),
+                )
+                .await;
+
+                let first_nav = read_peer_request(&mut peer, &mut decoder).await;
+                assert_eq!(first_nav["method"], "navigate");
+                assert_eq!(first_nav["params"]["tab"], "h1");
+
+                harness.send_event(r#"{"type":"event","name":"tab_closed","tab":"h1"}"#);
+
+                let replacement_request = Rc::new(Request::received(
+                    RequestId::new(2).unwrap(),
+                    DeadlineMs::new(5_000).unwrap(),
+                ));
+                let replacement = tokio::task::spawn_local(create_tab(
+                    Rc::clone(&harness.adapter),
+                    replacement_request,
+                    ops::CreateTab {
+                        url: None,
+                        tab_id: Some(TabId::new("reused")),
+                        jar: None,
+                    },
+                ));
+                let second_open = read_peer_request(&mut peer, &mut decoder).await;
+                assert_eq!(second_open["method"], "open_tab");
+                write_peer_message(
+                    &mut peer,
+                    &serde_json::json!({
+                        "type": "response",
+                        "id": second_open["id"],
+                        "result": {"tab": "h2", "url": "about:blank", "title": ""},
+                    }),
+                )
+                .await;
+                assert_eq!(
+                    replacement.await.unwrap(),
+                    Ok(Tab {
+                        tab_id: TabId::new("reused"),
+                        url: "about:blank".into(),
+                        title: String::new(),
+                    })
+                );
+
+                write_peer_message(
+                    &mut peer,
+                    &serde_json::json!({
+                        "type": "response",
+                        "id": first_nav["id"],
+                        "error": {"class": "navigation_failed", "status": "NS_ERROR_CONNECTION_REFUSED"},
+                    }),
+                )
+                .await;
+                let discarded = read_peer_request(&mut peer, &mut decoder).await;
+                assert_eq!(discarded["method"], "close_tab");
+                assert_eq!(discarded["params"]["tab"], "h1");
+                write_peer_message(
+                    &mut peer,
+                    &serde_json::json!({
+                        "type": "response",
+                        "id": discarded["id"],
+                        "result": {},
+                    }),
+                )
+                .await;
+                assert!(first_create.await.unwrap().is_err());
+                assert_eq!(
+                    harness.adapter.tabs.borrow().handle(&TabId::new("reused")),
+                    Ok("h2".to_owned())
+                );
+
+                let stale_request = Rc::new(Request::received(
+                    RequestId::new(3).unwrap(),
+                    DeadlineMs::new(5_000).unwrap(),
+                ));
+                let stale_read = tokio::task::spawn_local(get_url(
+                    Rc::clone(&harness.adapter),
+                    stale_request,
+                    ops::GetUrl {
+                        tab_id: TabId::new("reused"),
+                    },
+                ));
+                let stale_describe = read_peer_request(&mut peer, &mut decoder).await;
+                assert_eq!(stale_describe["method"], "describe_tab");
+                assert_eq!(stale_describe["params"]["tab"], "h2");
+
+                harness.send_event(r#"{"type":"event","name":"tab_closed","tab":"h2"}"#);
+                harness
+                    .adapter
+                    .tabs
+                    .borrow_mut()
+                    .bind(TabId::new("reused"), "h3".to_owned());
+
+                write_peer_message(
+                    &mut peer,
+                    &serde_json::json!({
+                        "type": "response",
+                        "id": stale_describe["id"],
+                        "error": {"class": "no_tab"},
+                    }),
+                )
+                .await;
+                assert_eq!(stale_read.await.unwrap(), Err(Failure::TabNotFound));
+                assert_eq!(
+                    harness.adapter.tabs.borrow().handle(&TabId::new("reused")),
+                    Ok("h3".to_owned())
+                );
                 let _ = harness.finish().await;
             })
             .await;

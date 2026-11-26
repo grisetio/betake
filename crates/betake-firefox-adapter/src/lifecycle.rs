@@ -523,7 +523,7 @@ where
             reader
                 .run(&reader_channel, |event| {
                     if reader_adapter.is_active_channel(&reader_channel) {
-                        reader_adapter.extension_event(&event);
+                        reader_adapter.extension_event(event);
                     }
                 })
                 .await;
@@ -1295,10 +1295,15 @@ impl Adapter {
                 if let Browser::Scripted(browser) = &mut *self.browser.borrow_mut() {
                     browser.channel = Some(Rc::clone(&channel));
                 }
+                let reader_channel = Rc::clone(&channel);
                 let adapter = Rc::clone(self);
                 tokio::task::spawn_local(async move {
                     reader
-                        .run(&channel, |event| adapter.extension_event(&event))
+                        .run(&reader_channel, |event| {
+                            if adapter.is_active_channel(&reader_channel) {
+                                adapter.extension_event(event);
+                            }
+                        })
                         .await;
                 });
                 Ok(())

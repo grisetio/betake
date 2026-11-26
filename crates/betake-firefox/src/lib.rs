@@ -6,6 +6,7 @@ pub mod keys;
 pub mod launch;
 pub mod page;
 pub mod plan;
+pub mod preparation;
 pub mod scripts;
 pub mod state;
 pub mod wire;

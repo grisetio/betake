@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::command::{BrowserScope, command};
+use crate::command::{BrowserScope, PageScope, command};
 use crate::event::events;
 use crate::protocol::Empty;
 
@@ -206,6 +206,12 @@ pub struct SetAutoAttach {
 }
 
 command!(SetAutoAttach => "Target.setAutoAttach", BrowserScope, Empty);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct SetSessionAutoAttach(pub SetAutoAttach);
+
+command!(SetSessionAutoAttach => "Target.setAutoAttach", PageScope, Empty);
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -170,4 +170,14 @@ impl Page {
         let events = self.events.as_mut().ok_or(Error::Detached)?;
         next(events, &self.connection).await
     }
+
+    pub fn attach_claimed(&self, target: TargetId, session: SessionId) -> Result<Self, Error> {
+        let events = self.connection.claim(&session).ok_or(Error::Detached)?;
+        Ok(Self {
+            connection: self.connection.clone(),
+            target,
+            session,
+            events: Some(events),
+        })
+    }
 }

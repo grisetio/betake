@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import os
@@ -583,8 +584,18 @@ def setup_firefox_installation(
 
 
 def remove_leftover_credentials(data_dir: Path) -> None:
-    for name in LEFTOVER_CREDENTIAL_FILES:
-        (data_dir / name).unlink(missing_ok=True)
+    try:
+        descriptor = os.open(
+            data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        )
+    except FileNotFoundError:
+        return
+    try:
+        for name in LEFTOVER_CREDENTIAL_FILES:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(name, dir_fd=descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def _open_journal(

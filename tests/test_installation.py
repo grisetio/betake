@@ -1816,6 +1816,43 @@ class LeftoverCredentialTests(unittest.TestCase):
             )
             serve.assert_not_called()
 
+    def test_a_linked_data_directory_is_refused_before_its_target_is_touched(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "elsewhere"
+            target.mkdir(mode=0o700)
+            for name in LEFTOVER_CREDENTIAL_FILES:
+                (target / name).write_text("leftover\n", encoding="utf-8")
+            data_link = root / "data"
+            data_link.symlink_to(target)
+            environment = {
+                "BETAKE_DATA_DIR": str(data_link),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            }
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch("betake.installation._serve_broker") as serve,
+                contextlib.redirect_stderr(stderr),
+            ):
+                status = serve_installation_from_environment(())
+
+            self.assertEqual(1, status)
+            self.assertEqual(
+                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker "
+                f"can write: {data_link}\n",
+                stderr.getvalue(),
+            )
+            serve.assert_not_called()
+            self.assertEqual(
+                sorted(LEFTOVER_CREDENTIAL_FILES),
+                sorted(path.name for path in target.iterdir()),
+            )
+
 
 class ClockRoleLaunchTests(unittest.TestCase):
     def answer(self, arguments: tuple[str, ...]) -> ClockReading | ClockRefused:

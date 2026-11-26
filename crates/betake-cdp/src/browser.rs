@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use betake_pipe::ChannelClosed;
+
 use crate::command::{BrowserScope, Command, PageScope};
 use crate::connection::{Connection, EVENT_BACKLOG_BYTES, Events, Pending};
 use crate::error::{Disconnect, Error};
@@ -22,7 +24,7 @@ impl EventStream {
     pub fn try_next(&mut self) -> Result<Option<Event>, Error> {
         match self.events.try_recv() {
             Ok(event) => Ok(event),
-            Err(()) => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
+            Err(ChannelClosed) => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
         }
     }
 }

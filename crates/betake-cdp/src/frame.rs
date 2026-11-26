@@ -1,63 +1,9 @@
+use betake_pipe::{CallId, Malformed, ReplyError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::error::Malformed;
 use crate::event::Event;
 use crate::protocol::target::SessionId;
-
-pub(crate) const MAX_MESSAGE_BYTES: usize = 256 * 1024 * 1024;
-const DELIMITER: u8 = 0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub(crate) struct CallId(u64);
-
-impl CallId {
-    pub(crate) const FIRST: Self = Self(1);
-
-    pub(crate) fn following(self) -> Self {
-        Self(self.0.wrapping_add(1))
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct Splitter {
-    limit: usize,
-    buffer: Vec<u8>,
-}
-
-impl Splitter {
-    pub(crate) fn new(limit: usize) -> Self {
-        Self {
-            limit,
-            buffer: Vec::new(),
-        }
-    }
-
-    pub(crate) fn feed(&mut self, data: &[u8]) -> Result<Vec<Vec<u8>>, Malformed> {
-        let mut messages = Vec::new();
-        for piece in data.split_inclusive(|byte| *byte == DELIMITER) {
-            let (part, complete) = match piece.split_last() {
-                Some((&DELIMITER, part)) => (part, true),
-                Some(_) | None => (piece, false),
-            };
-            self.buffer.extend_from_slice(part);
-            if self.buffer.len() > self.limit {
-                return Err(Malformed::TooLarge { limit: self.limit });
-            }
-            if complete {
-                messages.push(std::mem::take(&mut self.buffer));
-            }
-        }
-        Ok(messages)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub(crate) struct ReplyError {
-    pub(crate) code: i64,
-    pub(crate) message: String,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Incoming {
@@ -119,40 +65,21 @@ pub(crate) fn encode<P: Serialize>(
     session: Option<&SessionId>,
     params: &P,
 ) -> Result<Vec<u8>, serde_json::Error> {
-    let mut message = serde_json::to_vec(&Outgoing {
+    betake_pipe::encode(&Outgoing {
         id,
         method,
         params,
         session_id: session,
-    })?;
-    message.push(DELIMITER);
-    Ok(message)
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CallId, Incoming, ReplyError, Splitter};
-    use crate::error::Malformed;
+    use betake_pipe::{CallId, ReplyError};
+
+    use super::Incoming;
     use crate::event::{Event, Unrecognized};
     use crate::protocol::page;
-
-    #[test]
-    fn a_message_split_across_reads_is_whole_once_its_delimiter_arrives() {
-        let mut splitter = Splitter::new(64);
-        assert_eq!(Ok(vec![]), splitter.feed(b"{\"id\":1,"));
-        assert_eq!(
-            Ok(vec![
-                b"{\"id\":1,\"result\":{}}".to_vec(),
-                b"{\"id\"".to_vec()
-            ]),
-            splitter.feed(b"\"result\":{}}\0{\"id\"\0{\"me")
-        );
-        assert_eq!(Ok(vec![b"{\"me}".to_vec()]), splitter.feed(b"}\0"));
-        assert_eq!(
-            Err(Malformed::TooLarge { limit: 64 }),
-            splitter.feed(&[b' '; 65])
-        );
-    }
 
     #[test]
     fn an_error_reply_carries_the_browsers_code_and_message() {

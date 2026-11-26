@@ -28,8 +28,7 @@ pub async fn processes() -> Vec<Listed> {
         .output()
         .await
         .unwrap();
-    String::from_utf8(listing.stdout)
-        .unwrap()
+    String::from_utf8_lossy(&listing.stdout)
         .lines()
         .filter_map(|line| {
             let (pid, rest) = field(line)?;

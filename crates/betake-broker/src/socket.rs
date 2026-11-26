@@ -1,7 +1,7 @@
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
-use std::os::unix::net::UnixStream as ProbeStream;
+use std::os::unix::net::{SocketAddr, UnixStream as ProbeStream};
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
@@ -9,8 +9,10 @@ use tokio::net::UnixListener;
 
 const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
-const STAGING_BYTES: usize = 4;
+const STAGING_DIRECTORY_BYTES: usize = 9;
+const STAGING_ATTEMPTS: usize = 16;
 const STAGED_NAME: &str = "s";
+const NAME_ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
 #[derive(Debug, Error)]
 pub enum SocketError {
@@ -54,6 +56,7 @@ pub fn claim(path: &Path) -> Result<(), SocketError> {
         path: path.to_owned(),
         source,
     };
+    addressable(path).map_err(unavailable)?;
     if let Some(parent) = path.parent() {
         create_directory(parent).map_err(unavailable)?;
     }
@@ -64,32 +67,94 @@ pub fn claim(path: &Path) -> Result<(), SocketError> {
     Ok(())
 }
 
+fn addressable(path: &Path) -> io::Result<()> {
+    SocketAddr::from_pathname(path).map(drop)
+}
+
+fn room(directory: &Path) -> usize {
+    (1..)
+        .take_while(|&bytes| addressable(&directory.join("x".repeat(bytes))).is_ok())
+        .last()
+        .unwrap_or(0)
+}
+
+fn staging_name(bytes: usize) -> io::Result<String> {
+    let mut drawn = vec![0; bytes];
+    getrandom::fill(&mut drawn).map_err(io::Error::other)?;
+    let mut name: String = drawn
+        .iter()
+        .filter_map(|byte| {
+            NAME_ALPHABET
+                .get(usize::from(*byte) % NAME_ALPHABET.len())
+                .copied()
+                .map(char::from)
+        })
+        .collect();
+    if bytes > 1 {
+        name.replace_range(..1, ".");
+    }
+    Ok(name)
+}
+
 struct Staging {
-    directory: PathBuf,
+    directory: Option<PathBuf>,
+    socket: PathBuf,
 }
 
 impl Staging {
-    fn create(beside: &Path) -> io::Result<Self> {
-        let mut bytes = [0; STAGING_BYTES];
-        getrandom::fill(&mut bytes).map_err(io::Error::other)?;
-        let name: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        let directory = beside
-            .parent()
-            .unwrap_or_else(|| Path::new(""))
-            .join(format!(".{name}"));
-        DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)?;
-        Ok(Self { directory })
+    fn bind(beside: &Path) -> io::Result<(Self, UnixListener)> {
+        let parent = beside.parent().unwrap_or_else(|| Path::new(""));
+        let room = room(parent);
+        let mut attempts = 1;
+        loop {
+            match Self::bind_once(parent, room, beside) {
+                Err(error)
+                    if attempts < STAGING_ATTEMPTS
+                        && [ErrorKind::AlreadyExists, ErrorKind::AddrInUse]
+                            .contains(&error.kind()) =>
+                {
+                    attempts += 1;
+                }
+                bound => return bound,
+            }
+        }
     }
 
-    fn socket(&self) -> PathBuf {
-        self.directory.join(STAGED_NAME)
+    fn bind_once(parent: &Path, room: usize, beside: &Path) -> io::Result<(Self, UnixListener)> {
+        let Some(directory_bytes) = room
+            .checked_sub(STAGED_NAME.len() + 1)
+            .filter(|&bytes| bytes > 0)
+        else {
+            let socket = parent.join(staging_name(room)?);
+            if socket == beside {
+                return Err(io::Error::from(ErrorKind::AlreadyExists));
+            }
+            let listener = UnixListener::bind(&socket)?;
+            return Ok((
+                Self {
+                    directory: None,
+                    socket,
+                },
+                listener,
+            ));
+        };
+        let directory = parent.join(staging_name(directory_bytes.min(STAGING_DIRECTORY_BYTES))?);
+        DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)?;
+        let staging = Self {
+            socket: directory.join(STAGED_NAME),
+            directory: Some(directory),
+        };
+        let listener = UnixListener::bind(&staging.socket)?;
+        Ok((staging, listener))
     }
 }
 
 impl Drop for Staging {
     fn drop(&mut self) {
-        let _ = fs::remove_file(self.socket());
-        let _ = fs::remove_dir(&self.directory);
+        let _ = fs::remove_file(&self.socket);
+        if let Some(directory) = &self.directory {
+            let _ = fs::remove_dir(directory);
+        }
     }
 }
 
@@ -121,12 +186,12 @@ impl Listening {
             path: path.to_owned(),
             source,
         };
-        let staging = Staging::create(path).map_err(unavailable)?;
-        let staged = staging.socket();
-        let listener = UnixListener::bind(&staged).map_err(unavailable)?;
-        restrict(&staged).map_err(unavailable)?;
-        let metadata = fs::symlink_metadata(&staged).map_err(unavailable)?;
-        fs::hard_link(&staged, path).map_err(|error| {
+        addressable(path).map_err(unavailable)?;
+        let (staging, listener) = Staging::bind(path).map_err(unavailable)?;
+        let staged = &staging.socket;
+        restrict(staged).map_err(unavailable)?;
+        let metadata = fs::symlink_metadata(staged).map_err(unavailable)?;
+        fs::hard_link(staged, path).map_err(|error| {
             if error.kind() == ErrorKind::AlreadyExists {
                 SocketError::InUse(path.to_owned())
             } else {
@@ -167,7 +232,7 @@ mod tests {
 
     use tokio::runtime::Builder;
 
-    use super::{Listening, SocketError};
+    use super::{Listening, STAGED_NAME, STAGING_DIRECTORY_BYTES, SocketError, claim, room};
 
     fn scratch(name: &str) -> PathBuf {
         let directory =
@@ -276,6 +341,52 @@ mod tests {
             b"other".as_slice(),
             std::fs::read(&path).expect("kept").as_slice()
         );
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn a_path_too_long_for_clients_is_refused_before_anything_is_made() {
+        let directory = scratch("long");
+        let parent = directory.join("nested");
+        let name = "x".repeat(room(&parent) + 1);
+        assert!(name.len() > STAGING_DIRECTORY_BYTES + 1 + STAGED_NAME.len());
+        let path = parent.join(name);
+        assert!(matches!(claim(&path), Err(SocketError::Unavailable { .. })));
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        let bound = runtime.block_on(async { Listening::bind(&path) });
+        assert!(matches!(bound, Err(SocketError::Unavailable { .. })));
+        assert!(entries(&directory).is_empty());
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn a_path_at_the_client_limit_binds_and_answers_whatever_its_name() {
+        let directory = scratch("limit");
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        for name in ["s", "ab", "abc", "broker.socket"] {
+            let parent = directory.join("d".repeat(room(&directory) - 1 - name.len()));
+            fs::create_dir(&parent).expect("parent");
+            let path = parent.join(name);
+            assert_eq!(name.len(), room(&parent));
+            claim(&path).expect("claimed");
+            let (listener, file) = runtime
+                .block_on(async { Listening::bind(&path) })
+                .expect("bound")
+                .split();
+            assert_eq!(vec![path.clone()], entries(&parent));
+            assert_eq!(0o600, mode(&path));
+            UnixStream::connect(&path).expect("connected");
+            drop(listener);
+            drop(file);
+            assert!(entries(&parent).is_empty());
+            fs::remove_dir(&parent).expect("parent removed");
+        }
         std::fs::remove_dir_all(&directory).expect("cleanup");
     }
 }

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::command::{BrowserScope, Command, PageScope};
-use crate::connection::{Connection, EVENT_BACKLOG_BYTES, Events};
+use crate::connection::{Connection, EVENT_BACKLOG_BYTES, Events, Pending};
 use crate::error::{Disconnect, Error};
 use crate::event::Event;
 use crate::process::{self, Executable, Owner};
@@ -149,6 +149,10 @@ impl Page {
 
     pub fn session(&self) -> &SessionId {
         &self.session
+    }
+
+    pub fn send<C: Command<Scope = PageScope>>(&self, command: &C) -> Result<Pending<C>, Error> {
+        self.connection.send(Some(&self.session), command)
     }
 
     pub async fn call<C: Command<Scope = PageScope>>(

@@ -115,7 +115,12 @@ mod live {
                 kind,
                 at: model.content.center(),
                 button: MouseButton::Left,
+                buttons: None,
                 click_count: 1,
+                modifiers: None,
+                force: None,
+                delta_x: None,
+                delta_y: None,
             })
             .await
             .unwrap();
@@ -126,15 +131,29 @@ mod live {
         for key in text.chars().map(String::from) {
             page.call(DispatchKeyEvent {
                 kind: KeyEventType::Down,
+                modifiers: None,
                 key: key.clone(),
                 text: Some(key.clone()),
+                unmodified_text: None,
+                code: None,
+                windows_virtual_key_code: None,
+                native_virtual_key_code: None,
+                location: None,
+                commands: None,
             })
             .await
             .unwrap();
             page.call(DispatchKeyEvent {
                 kind: KeyEventType::Up,
+                modifiers: None,
                 key,
                 text: None,
+                unmodified_text: None,
+                code: None,
+                windows_virtual_key_code: None,
+                native_virtual_key_code: None,
+                location: None,
+                commands: None,
             })
             .await
             .unwrap();
@@ -244,6 +263,7 @@ mod live {
         let screenshot = page
             .call(CaptureScreenshot {
                 format: ImageFormat::Png,
+                clip: None,
             })
             .await
             .unwrap();

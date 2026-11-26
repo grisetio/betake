@@ -132,12 +132,24 @@ with its license, source repository, pinned version, and local changes.
   `HTTPConnection._get_hostport`, `_validate_host`, `_validate_path` and
   `putrequest` in `Lib/http/client.py`; `src/wire.rs` reads a response
   header as `Compat32.header_source_parse` in `Lib/email/_policybase.py`
-  does.
+  does, and skips `100 Continue` heads up to `_MAXINTERIMRESPONSES` and
+  returns any other interim status as `HTTPResponse.begin` in
+  `Lib/http/client.py` does; `src/pyhttp.rs` drains a redirect body with
+  the framing `HTTPResponse.begin` chooses and the chunk, chunk size and
+  trailer reading of `_read_next_chunk_size`, `_read_and_discard_trailer`,
+  `_get_chunk_left`, `_read_chunked` and `_safe_read`, and refuses a
+  negative chunk size as `BufferedReader.read` in `Modules/_io/bufferedio.c`
+  refuses its read length.
 - Local changes: only the behaviour the security watch reaches is ported;
   macOS proxy settings come from `scutil --proxy` instead of the
   SystemConfiguration framework; a redirect away from HTTPS is refused with
   its status, as `fetch_public` in `src/betake/security_watch.py` refuses
-  it.
+  it; the response head is read from the bytes ureq receives, so a redirect
+  head hides its framing headers from ureq, `100 Continue` heads are removed
+  before ureq reads them, and an interim status or too many `100 Continue`
+  heads end the request through a transport error; a redirect body is
+  drained and discarded instead of read into memory; Python exceptions
+  become `Crash` values.
 
 ## HowardHinnant/HowardHinnant.github.io civil date algorithms
 

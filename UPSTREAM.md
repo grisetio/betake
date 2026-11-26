@@ -105,6 +105,20 @@ with its license, source repository, pinned version, and local changes.
   link, the empty advert comments and the inline image data are dropped; the
   remaining markup and text are unchanged.
 
+## IANA tz database compiled zone files
+
+- Source: https://www.iana.org/time-zones, as compiled by the nixpkgs
+  `tzdata` package the dev shell pins, which is also the tzdata Python's
+  zoneinfo reads there.
+- License: public domain, as each file's source declares.
+- Pinned version: 2026c.
+- Copied: under `fixtures/machine/zoneinfo/`, the TZif files of the zones
+  `fixtures/machine/identity.json`, `fixtures/machine/setup.json` and
+  `fixtures/machine-measure/cases.json` record as known, and the first four lines
+  of `zone.tab` and `tzdata.zi`, test data only.
+- Local changes: linked zones are copied as regular files; `zone.tab` and
+  `tzdata.zi` keep only their first four lines.
+
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability
@@ -503,3 +517,21 @@ with its license, source repository, pinned version, and local changes.
   nameprep mapping, prohibited and bidirectional tables, Python's decimal,
   word and space classes, and the case variants `re.IGNORECASE` gives each
   ASCII letter.
+
+## NixOS/nixpkgs Playwright Chromium packaging
+
+- Source repository: https://github.com/NixOS/nixpkgs
+- License: MIT, copied at `licenses/nixpkgs-MIT.txt`. It is not included in
+  the wheel, because the adapted code builds the dev shell's browser.
+- Pinned version: c8f90650c15282fa8656a041bfbbd2403997a9a7, the nixpkgs that
+  `devenv.lock`'s devenv-nixpkgs imports
+  (`pkgs/development/web/playwright/chromium.nix`, `chromium-linux`)
+- Adapted into `engine/chrome/package.nix` for Linux:
+  - Fetches the archive `engine/chrome/pin.json` pins by its SHA-256 instead
+    of Playwright's build.
+  - Sets `FONTCONFIG_FILE` instead of defaulting it, to the file
+    `engine/chrome/fontconfig.nix` writes instead of `makeFontsConf`'s. It
+    names only fonts from the store and fontconfig's own rules without the
+    ones that include user or local files, and its build fails when a font
+    planted in the home directory or a user rule is listed.
+  - Drops `SSL_CERT_FILE`, `gobject-introspection` and `patchelf`.

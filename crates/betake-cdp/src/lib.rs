@@ -11,4 +11,4 @@ pub use browser::{Browser, Page};
 pub use command::{BrowserScope, Command, PageScope, Scope};
 pub use error::{Disconnect, Error, ExecutableProblem, Malformed};
 pub use event::{Event, Unrecognized};
-pub use process::{EXECUTABLE_VARIABLE, Executable, LAUNCH_FLAGS};
+pub use process::{DIRECTORY_VARIABLE, Executable, LAUNCH_FLAGS};

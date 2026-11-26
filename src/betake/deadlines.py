@@ -157,6 +157,10 @@ def engine_deadline_paused() -> Iterator[None]:
         deadline.resume()
 
 
+def current_engine_deadline() -> Deadline | None:
+    return _ENGINE_DEADLINE.get()
+
+
 def engine_timeout_ms(ceiling_ms: int | None = None) -> int:
     deadline = _ENGINE_DEADLINE.get()
     remaining = (

@@ -5,9 +5,8 @@ use betake_firefox::app_files::find_app;
 use betake_firefox::launch::{
     LaunchError, LaunchFailureCause, Platform, Release, classify_launch_failure,
 };
-use betake_protocol::JsonString;
-
 use betake_firefox::python_json::{self as json, JsonContainer, Member, TopLevel, Unloadable};
+
 use crate::settings::ReleaseLine;
 use crate::version::{FirefoxVersion, VersionError, tag_release};
 
@@ -107,26 +106,20 @@ pub fn check_patched_build(
         },
     })?;
     let top = match std::fs::read(platform.patch_manifest(&app)) {
-        Ok(bytes) => json::top_level(&bytes, PYTHON_NESTING),
+        Ok(bytes) => json::top_level(&bytes, PYTHON_NESTING, [FORMAT, PATCHES, TAG]),
         Err(_) => Err(Unloadable::Malformed),
     };
-    let fields = match top {
-        Ok(TopLevel::Object(members)) => members,
-        Ok(TopLevel::Other) => Vec::new(),
+    let [format, patches, tag] = match top {
+        Ok(TopLevel::Object(fields)) => fields,
+        Ok(TopLevel::Other) => [None, None, None],
         Err(Unloadable::Malformed) => return Err(PatchedBuildError::NoReadableManifest { app }),
         Err(Unloadable::TooDeep(container)) => {
             return Err(PatchedBuildError::ManifestTooDeep(container));
         }
     };
     let expected = FirefoxVersion::parse(&release.version)?;
-    let field = |name: &str| {
-        let name = JsonString::from(name);
-        fields
-            .iter()
-            .find_map(|(known, value)| (*known == name).then_some(value))
-    };
-    if field(FORMAT).is_some_and(is_one) && matches!(field(PATCHES), Some(Member::Array)) {
-        let tagged = match field(TAG) {
+    if format.as_ref().is_some_and(is_one) && matches!(patches, Some(Member::Array)) {
+        let tagged = match tag {
             Some(Member::Text(tag)) => tag.to_utf8(),
             Some(_) | None => None,
         };

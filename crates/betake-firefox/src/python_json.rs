@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use betake_protocol::JsonString;
 
 const MAX_NESTING: usize = 1000;
@@ -54,12 +57,16 @@ pub enum Member {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum TopLevel {
-    Object(Vec<(JsonString, Member)>),
+pub enum TopLevel<const N: usize> {
+    Object([Option<Member>; N]),
     Other,
 }
 
-pub fn top_level(bytes: &[u8], nesting: usize) -> Result<TopLevel, Unloadable> {
+pub fn top_level<const N: usize>(
+    bytes: &[u8],
+    nesting: usize,
+    names: [&str; N],
+) -> Result<TopLevel<N>, Unloadable> {
     let text = std::str::from_utf8(bytes).map_err(|_| Unloadable::Malformed)?;
     let mut reader = Reader {
         bytes: text.as_bytes(),
@@ -67,7 +74,7 @@ pub fn top_level(bytes: &[u8], nesting: usize) -> Result<TopLevel, Unloadable> {
     };
     reader.skip_whitespace();
     let top = if reader.peek() == Some(b'{') {
-        reader.top_object(nesting)?
+        reader.top_object(nesting, names.map(JsonString::from))?
     } else {
         reader.member(&mut Vec::new(), nesting)?;
         TopLevel::Other
@@ -329,27 +336,34 @@ impl Reader<'_> {
         }
     }
 
-    fn top_object(&mut self, nesting: usize) -> Result<TopLevel, Unloadable> {
+    fn top_object<const N: usize>(
+        &mut self,
+        nesting: usize,
+        names: [JsonString; N],
+    ) -> Result<TopLevel<N>, Unloadable> {
         if nesting == 0 {
             return Err(Unloadable::TooDeep(JsonContainer::Object));
         }
         self.position += 1;
         let mut open = vec![JsonContainer::Object];
-        let mut members: Vec<(JsonString, Member)> = Vec::new();
+        let mut fields: [Option<Member>; N] = std::array::from_fn(|_| None);
         self.skip_whitespace();
         if self.take(b'}').is_some() {
-            return Ok(TopLevel::Object(members));
+            return Ok(TopLevel::Object(fields));
         }
         loop {
             let name = self.key()?;
             let value = self.member(&mut open, nesting)?;
-            match members.iter_mut().find(|(known, _)| *known == name) {
-                Some((_, held)) => *held = value,
-                None => members.push((name, value)),
+            if let Some(held) = names
+                .iter()
+                .position(|known| *known == name)
+                .and_then(|place| fields.get_mut(place))
+            {
+                *held = Some(value);
             }
             self.skip_whitespace();
             if self.take(b'}').is_some() {
-                return Ok(TopLevel::Object(members));
+                return Ok(TopLevel::Object(fields));
             }
             self.take(b',').ok_or(Unloadable::Malformed)?;
             self.skip_whitespace();
@@ -383,6 +397,7 @@ impl Reader<'_> {
         self.take(b'{')?;
         self.skip_whitespace();
         let mut members: Vec<(JsonString, Json)> = Vec::new();
+        let mut places: HashMap<JsonString, usize> = HashMap::new();
         if self.take(b'}').is_some() {
             return Some(Json::Object(members));
         }
@@ -392,9 +407,16 @@ impl Reader<'_> {
             self.take(b':')?;
             self.skip_whitespace();
             let value = self.value(depth + 1)?;
-            match members.iter_mut().find(|(known, _)| *known == name) {
-                Some((_, held)) => *held = value,
-                None => members.push((name, value)),
+            match places.entry(name) {
+                Entry::Occupied(place) => {
+                    if let Some((_, held)) = members.get_mut(*place.get()) {
+                        *held = value;
+                    }
+                }
+                Entry::Vacant(place) => {
+                    members.push((place.key().clone(), value));
+                    place.insert(members.len() - 1);
+                }
             }
             self.skip_whitespace();
             if self.take(b'}').is_some() {
@@ -403,5 +425,44 @@ impl Reader<'_> {
             self.take(b',')?;
             self.skip_whitespace();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_protocol::JsonString;
+
+    use super::{Json, Member, TopLevel, loads, top_level};
+
+    #[test]
+    fn only_the_named_fields_are_kept_and_the_last_of_each_wins() {
+        let ignored = (0..2000)
+            .map(|index| format!("\"field{index}\": {index}, \"field{index}\": [], "))
+            .collect::<String>();
+        let manifest = format!("{{\"tag\": 1, {ignored}\"format\": 1, \"tag\": \"last\"}}");
+
+        let top = top_level(manifest.as_bytes(), 10, ["format", "patches", "tag"]);
+
+        assert_eq!(
+            Ok(TopLevel::Object([
+                Some(Member::Integer("1".to_owned())),
+                None,
+                Some(Member::Text(JsonString::from("last"))),
+            ])),
+            top
+        );
+    }
+
+    #[test]
+    fn a_repeated_member_keeps_its_first_place_and_its_last_value() {
+        let loaded = loads(br#"{"a": 1, "b": 2, "a": 3}"#);
+
+        assert_eq!(
+            Some(Json::Object(vec![
+                (JsonString::from("a"), Json::Integer("3".to_owned())),
+                (JsonString::from("b"), Json::Integer("2".to_owned())),
+            ])),
+            loaded
+        );
     }
 }

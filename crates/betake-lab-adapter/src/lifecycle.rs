@@ -96,7 +96,7 @@ pub(crate) async fn recover<B: Backend>(
 ) -> Result<(), Refusal> {
     let guard = Arc::clone(&core.lifecycle).lock_owned().await;
     let Some(guard) = halt_holding(&core, guard).await else {
-        return Ok(());
+        return Err(Refusal::Stopped);
     };
     launch_holding(&core, guard).await
 }

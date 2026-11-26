@@ -3,6 +3,9 @@ mod keyboard;
 mod pointer;
 mod reply;
 mod scroll;
+#[cfg(test)]
+mod tests;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::pin;
 use std::rc::Rc;
@@ -75,6 +78,14 @@ pub struct InputState {
 }
 
 impl InputState {
+    #[cfg(test)]
+    fn with_draws(draws: Box<dyn Draws>) -> Self {
+        Self {
+            draws: Some(draws),
+            known: Known::default(),
+        }
+    }
+
     pub fn held(&self, tab_id: &TabId) -> Option<ProtocolPoint> {
         self.known.held.get(tab_id).cloned()
     }

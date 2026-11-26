@@ -37,6 +37,7 @@ IMPORTERS = frozenset({"__import__", "import_module"})
 WRITE_VARIABLE = "BETAKE_WRITE_ENGINE_LAUNCH"
 EME_PREF = "media.eme.enabled"
 TEST_SUPPORT = {
+    "benchmark/engine/device.py": {"tests.presented_device"},
     "benchmark/engine/live.py": {"tests.live_gate", "tests.outside_requests"},
 }
 BETAKE_FREE_HARNESSES = ("benchmark", "benchmark.engine", "benchmark.viewbench")

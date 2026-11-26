@@ -55,6 +55,21 @@ from benchmark.engine.builds import (
     identify,
     launch_identity,
 )
+from benchmark.engine.device import (
+    DEVICE_PAGE,
+    DEVICE_REASON,
+    DEVICE_REPORT,
+    DUMP_STEP,
+    FRAMES_CHECK,
+    IDENTITY_RECORD,
+    IDENTITY_REFRESH_RATE,
+    IDLE_REPORT,
+    PRESSES_STEP,
+    PRESSING_REPORT,
+    DeviceSample,
+    device_page,
+    identity_failures,
+)
 from benchmark.engine.extract import (
     DETECT,
     TELLS_STATIC,
@@ -111,11 +126,15 @@ from benchmark.engine.stream import (
     frame_is_lit,
     watch,
 )
-from benchmark.handoff_viewer import FRAME_HEADER, StreamedFrame
+from benchmark.handoff_viewer import FRAME_HEADER, StreamedFrame, http_request
 from benchmark.isolation import RELEASE_LINE_ENV
 from tests.broker_client import run_cli
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
 from tests.outside_requests import outside_requests
+from tests.presented_device import MOVE_POINTS, MOVES, PAGE, PRESS_FROM, PRESS_TO
+from tests.test_presented_device import display_intervals
+from tests.test_presented_device import move as presented_move
+from tests.test_presented_device import report as presented
 
 PERIOD_MS = 1000 / 120
 SAME_CADENCE = {
@@ -1000,6 +1019,77 @@ MEASURED = {
 TELLS_OBSERVED = "Target [@e1] Field [@e2 textbox]"
 
 
+def presented_report(**changes: Any) -> dict[str, Any]:
+    held = {**presented_move(2, phase="presses"), "buttons": 1, "pressure": 0.5}
+    released = {**presented_move(3, phase="presses"), "type": "pointerup"}
+    return presented(
+        **{
+            "frames": list(itertools.accumulate(display_intervals(), initial=0.0)),
+            "events": [
+                presented_move(1, MOVES),
+                {**held, "type": "pointerdown"},
+                held,
+                released,
+            ],
+            **changes,
+        }
+    )
+
+
+def presented_sample(asleep: bool | None, **changes: Any) -> DeviceSample:
+    report = presented_report(**changes)
+    return DeviceSample(report, (report["frames"] or [0.0])[-1], asleep)
+
+
+class DeviceTests(unittest.TestCase):
+    def test_a_device_that_presents_the_identity_has_no_failures(self) -> None:
+        self.assertEqual(
+            [], identity_failures(presented_sample(True), IDENTITY_REFRESH_RATE)
+        )
+
+    def test_frames_are_judged_only_while_the_display_sleeps_throughout(
+        self,
+    ) -> None:
+        for asleep, expected in (
+            (True, [f"{FRAMES_CHECK}: 0 idle rAF intervals"]),
+            (False, []),
+            (None, []),
+        ):
+            with self.subTest(asleep=asleep):
+                self.assertEqual(
+                    expected,
+                    identity_failures(
+                        presented_sample(asleep, frames=[]), IDENTITY_REFRESH_RATE
+                    ),
+                )
+
+    def test_a_failing_check_names_itself_and_its_problems(self) -> None:
+        self.assertEqual(
+            [
+                (
+                    "presses report the buttons and pressure of a mouse:"
+                    " no press reached the page"
+                ),
+                "the time zone and languages match the capture: time zone UTC",
+            ],
+            identity_failures(
+                presented_sample(
+                    False, events=[presented_move(1, MOVES)], timeZone="UTC"
+                ),
+                IDENTITY_REFRESH_RATE,
+            ),
+        )
+
+    def test_the_device_page_is_the_identity_case_s_page_reporting_itself(
+        self,
+    ) -> None:
+        with FixtureServer(pages={DEVICE_PAGE: device_page()}) as server:
+            served = http_request(f"{server.base_url}/{DEVICE_PAGE}")
+        self.assertEqual(200, served.status)
+        self.assertEqual(device_page(), served.body.decode())
+        self.assertTrue(device_page().startswith(PAGE.removesuffix("</body>")))
+
+
 class DrivenTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -1169,6 +1259,69 @@ class DrivenTests(unittest.TestCase):
     def test_the_stream_runs_on_the_named_binaries(self) -> None:
         self.assertTrue(needs_binaries({CANDIDATE: self.build}, [Metric.STREAM]))
 
+    def test_the_identity_checks_drive_the_device_page_through_the_named_binaries(
+        self,
+    ) -> None:
+        report = presented_report()
+        with FixtureServer() as server:
+            view = StreamView(server, viewers=1)
+            self.addCleanup(view.close)
+            runner = self.runner(
+                {"handoff": {"status": "succeeded", "result": {"link": view.link}}}
+            )
+            server.reports[IDLE_REPORT].append({"now": report["frames"][-1]})
+            server.reports[PRESSING_REPORT].append({})
+            server.reports[DEVICE_REPORT].append(report)
+            with (
+                mock.patch(
+                    "benchmark.engine.live.FixtureServer",
+                    return_value=contextlib.nullcontext(server),
+                ),
+                mock.patch(
+                    "benchmark.engine.device.read_displays_asleep", return_value=True
+                ),
+                mock.patch("benchmark.engine.device.SETTLE_SECONDS", 0.0),
+            ):
+                failures = runner.consistency(self.build)
+            page = f"{server.base_url}/{DEVICE_PAGE}"
+            steps = [server.reports[step] for step in (PRESSES_STEP, DUMP_STEP)]
+
+        self.assertEqual([], failures)
+        self.assertEqual(
+            [
+                ["tab", "list"],
+                ["open", page, "--json"],
+                ["handoff", DEVICE_REASON, "--json"],
+            ],
+            [entry["argv"] for entry in issued(self.root)],
+        )
+        self.assertEqual(
+            [
+                [
+                    *({"type": "move", "x": x, "y": y} for x, y in MOVE_POINTS),
+                    {"type": "move", "x": PRESS_FROM[0], "y": PRESS_FROM[1]},
+                    {
+                        "type": "down",
+                        "x": PRESS_FROM[0],
+                        "y": PRESS_FROM[1],
+                        "button": "left",
+                    },
+                    {"type": "move", "x": PRESS_TO[0], "y": PRESS_TO[1]},
+                    {
+                        "type": "up",
+                        "x": PRESS_TO[0],
+                        "y": PRESS_TO[1],
+                        "button": "left",
+                    },
+                ]
+            ],
+            view.received,
+        )
+        self.assertEqual([[{}], [{}]], steps)
+        self.assertEqual(
+            IDENTITY_RECORD, launched(self.root)["files"]["BETAKE_MACHINE_IDENTITY"]
+        )
+
     def test_driven_tells_reach_the_page_through_the_named_cli(self) -> None:
         runner = self.runner(
             {"read": {"status": "succeeded", "result": {"content": TELLS_OBSERVED}}}
@@ -1302,6 +1455,7 @@ class GateTests(unittest.TestCase):
             metrics=[],
             quiet_limit=0.0,
             log=lambda _message: None,
+            binaries=write_fake_binaries(root, {}),
         )
         lines: list[str | None] = []
 
@@ -1313,16 +1467,22 @@ class GateTests(unittest.TestCase):
                 passed_gate=True,
                 summary=lambda: "",
                 problems=[],
-                outcomes=[SimpleNamespace(test="identity", outcome="passed")],
-                exit_code=0,
             )
 
         with (
-            mock.patch.dict(os.environ, {RELEASE_LINE_ENV: ReleaseLine.RAPID.value}),
+            mock.patch.dict(
+                os.environ,
+                {RELEASE_LINE_ENV: ReleaseLine.RAPID.value, RECORD_ENV: str(root)},
+            ),
             mock.patch("benchmark.engine.live.gate_engine", live_suite),
+            mock.patch(
+                "benchmark.engine.live.device_sample",
+                return_value=presented_sample(True),
+            ),
         ):
             runner.gate()
             self.assertEqual([], runner.consistency(build))
+        lines.append(str(launched(root)["variables"][RELEASE_LINE_ENV]))
 
         self.assertEqual([ReleaseLine.ESR.value, ReleaseLine.ESR.value], lines)
 

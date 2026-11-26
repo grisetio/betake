@@ -41,6 +41,14 @@ from benchmark.engine.builds import (
     identity_record,
     launch_identity,
 )
+from benchmark.engine.device import (
+    DEVICE_PAGE,
+    IDENTITY_RECORD,
+    IDENTITY_REFRESH_RATE,
+    device_page,
+    device_sample,
+    identity_failures,
+)
 from benchmark.engine.extract import (
     TellRuns,
     Tells,
@@ -109,7 +117,6 @@ TELLS_DYNAMIC_AFTER_SECONDS: Final = 8.0
 TELLS_SETTLE_SECONDS: Final = 2.5
 TYPED_TELLS_TEXT: Final = "tells"
 SCROLL_PIXELS: Final = "600"
-IDENTITY_TESTS: Final = "test_live_machine_identity.py"
 LIVE_PATTERN: Final = "test_live_*.py"
 ORIGIN_PLACEHOLDER: Final = "ORIGIN"
 
@@ -505,14 +512,18 @@ class Runner:
         for metric, value in found.items():
             self.recorder.add(build.role, round_index, metric, value, measured)
 
-    def driven_broker(self, build: Build) -> IsolatedBroker:
+    def driven_broker(
+        self,
+        build: Build,
+        machine_identity: Mapping[str, object] = BENCHMARK_IDENTITY,
+    ) -> IsolatedBroker:
         if self.binaries is None:
             raise BenchmarkError("the run named no betake binaries")
         return IsolatedBroker(
             browser_dir=build.browser_dir,
             addon_path=None,
             binaries=self.binaries,
-            machine_identity=BENCHMARK_IDENTITY,
+            machine_identity=machine_identity,
             disable_addons=True,
             refuse_nonlocal_connections=True,
             firefox_prefs={
@@ -645,21 +656,12 @@ class Runner:
 
     def consistency(self, build: Build) -> list[str]:
         self.log(f"identity consistency: {build.role}")
-        result = gate_engine(
-            build.engine.value,
-            IDENTITY_TESTS,
-            gate_environment(build),
-        )
-        if not result.outcomes:
-            raise BenchmarkError(
-                f"the identity tests reported nothing for {build.role}"
-                f" (exit {result.exit_code})"
-            )
-        return [
-            entry.test
-            for entry in result.outcomes
-            if entry.outcome in {"failed", "error"}
-        ]
+        with (
+            FixtureServer(pages={DEVICE_PAGE: device_page()}) as server,
+            self.driven_broker(build, IDENTITY_RECORD) as broker,
+        ):
+            sample = device_sample(broker_commands(broker), server)
+        return identity_failures(sample, IDENTITY_REFRESH_RATE)
 
     def gate(self) -> None:
         build = self.builds[CANDIDATE]

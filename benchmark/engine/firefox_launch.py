@@ -128,7 +128,8 @@ def loopback_only_prefs(proxy_port: int) -> dict[str, object]:
 
 
 class FixtureServer:
-    def __init__(self) -> None:
+    def __init__(self, pages: Mapping[str, str] | None = None) -> None:
+        self.pages = dict(pages or {})
         self.reports: dict[str, list[Any]] = defaultdict(list)
         self.requests: list[tuple[str, dict[str, str]]] = []
         self.condition = threading.Condition()
@@ -186,6 +187,10 @@ class FixtureServer:
                         self._send(204, b"", "text/plain")
                     else:
                         self._send(200, json.dumps(value).encode(), "application/json")
+                    return
+                served = server.pages.get(path.lstrip("/"))
+                if served is not None:
+                    self._send(200, served.encode(), "text/html; charset=utf-8")
                     return
                 fixture = FIXTURE_DIR / path.lstrip("/")
                 if path.endswith(".html") and fixture.is_file():

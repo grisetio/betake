@@ -1,0 +1,89 @@
+{"hello": {"name": "betake-adapter", "major": 2, "minors": [0]}}
+{"request": "start"}
+{"request": "create_tab", "arguments": {"url": "http://127.0.0.1:18694/form", "tab_id": null, "jar": null}}
+{"request": "settle", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "quiet_ms": 100, "timeout_ms": 5000}}
+{"request": "capture", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "link", "name": "see the plates", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "textbox", "name": "Name", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "button", "name": "Send order", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "img", "name": "Estuary map", "limit": 5}}
+{"request": "resolve_url", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 5, "path": [0, "target"]}}}
+{"request": "wait_for_element", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 7, "path": [0, "target"]}, "state": "visible", "timeout_ms": 2000}}
+{"request": "wait_for_url", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url_glob": "*/form", "timeout_ms": 2000}}
+{"request": "wait_for_text", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "text": "Order a survey", "timeout_ms": 2000}}
+{"request": "read_rendered_text", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null, "controls": [{"$result": 6, "path": [0, "target"]}, {"$result": 7, "path": [0, "target"]}], "media": [{"$result": 8, "path": [0, "target"]}]}}
+{"request": "inspect_element", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 7, "path": [0, "target"]}, "kind": "text", "attribute_name": null}}
+{"request": "inspect_element", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 6, "path": [0, "target"]}, "kind": "value", "attribute_name": null}}
+{"request": "inspect_element", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 5, "path": [0, "target"]}, "kind": "attribute", "attribute_name": "href"}}
+{"request": "inspect_element", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 5, "path": [0, "target"]}, "kind": "attribute", "attribute_name": "data-missing"}}
+{"request": "consent_handler_busy", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}}}
+{"request": "same_elements", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "known": [{"$result": 7, "path": [0, "target"]}, {"$result": 5, "path": [0, "target"]}], "found": [{"$result": 5, "path": [0, "target"]}, {"$result": 6, "path": [0, "target"]}]}}
+{"request": "geometry", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "targets": [{"$result": 5, "path": [0, "target"]}, {"$result": 7, "path": [0, "target"]}], "shown": true}}
+{"request": "finish_animations", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "around": {"$result": 7, "path": [0, "target"]}, "margin_px": 20, "timeout_ms": 500}}
+{"request": "shown_document", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}}}
+{"request": "shown_file", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}}}
+{"request": "run_page_script", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "script": "(arg) => ({ title: document.title, n: arg.n + 1 })", "argument": {"n": 41}}}
+{"request": "capture_view", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null, "marks": [{"$result": 5, "path": [0, "target"]}, {"$result": 7, "path": [0, "target"]}], "media": [{"$result": 8, "path": [0, "target"]}], "region": null}}
+{"request": "capture_pixels", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "box": {"x": 0, "y": 0, "width": 80, "height": 40}}}
+{"request": "read_current_page_signals", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/frames", "wait_until": "domcontentloaded"}}
+{"request": "settle", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "quiet_ms": 150, "timeout_ms": 5000}}
+{"request": "capture", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null}}
+{"request": "read_rendered_text", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null, "controls": [], "media": []}}
+{"request": "capture_view", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null, "marks": [], "media": [], "region": null}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/shadow", "wait_until": "domcontentloaded"}}
+{"request": "settle", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "quiet_ms": 100, "timeout_ms": 5000}}
+{"request": "capture", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "button", "name": "Open action", "limit": 5}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/dialog", "wait_until": "domcontentloaded"}}
+{"request": "settle", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "quiet_ms": 100, "timeout_ms": 5000}}
+{"request": "capture", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "dialog", "name": "Confirm order", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "button", "name": "Behind action", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "button", "name": "Confirm", "limit": 5}}
+{"request": "inertness", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "dialogs": [{"$result": 40, "path": [0, "target"]}]}}
+{"request": "behind_dialog", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "dialog": {"$result": 40, "path": [0, "target"]}, "targets": [{"$result": 41, "path": [0, "target"]}, {"$result": 42, "path": [0, "target"]}]}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/table", "wait_until": "domcontentloaded"}}
+{"request": "settle", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "quiet_ms": 100, "timeout_ms": 5000}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "button", "name": "Open", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "button", "name": "Deep action", "limit": 5}}
+{"request": "row_texts", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "targets": [{"$result": 47, "path": [0, "target"]}, {"$result": 47, "path": [1, "target"]}, {"$result": 47, "path": [2, "target"]}]}}
+{"request": "capture_view", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 48, "path": [0, "target"]}, "marks": [], "media": [], "region": null}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/plates.pdf", "wait_until": "domcontentloaded"}}
+{"request": "settle", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "quiet_ms": 200, "timeout_ms": 5000}}
+{"request": "capture", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null}}
+{"request": "read_rendered_text", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null, "controls": [], "media": []}}
+{"request": "capture_view", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null, "marks": [], "media": [], "region": null}}
+{"request": "shown_document", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}}}
+{"request": "shown_file", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/data", "wait_until": "domcontentloaded"}}
+{"request": "wait_for_text", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "text": "Loaded", "timeout_ms": 5000}}
+{"request": "page_data", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}}}
+{"request": "read_page_signals", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "load": {"url": "http://127.0.0.1:18694/data", "status": 200}}}
+{"request": "read_page_signals", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "load": {"url": "http://127.0.0.1:18694/other", "status": 200}}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/media", "wait_until": "domcontentloaded"}}
+{"request": "settle", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "quiet_ms": 150, "timeout_ms": 5000}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "img", "name": "Plate image", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "img", "name": "Vector mark", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "img", "name": "Drawn chart", "limit": 5}}
+{"request": "find_media", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 65, "path": [0, "target"]}}}
+{"request": "find_media", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 66, "path": [0, "target"]}}}
+{"request": "find_media", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 67, "path": [0, "target"]}}}
+{"request": "received_media", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/plate.png"}}
+{"request": "request_media", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/plate.png"}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "http://127.0.0.1:18694/edges", "wait_until": "domcontentloaded"}}
+{"request": "settle", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "quiet_ms": 150, "timeout_ms": 5000}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "button", "name": "Ephemeral", "limit": 5}}
+{"request": "find", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "kind": "role", "query": "button", "name": "Inner action", "limit": 5}}
+{"request": "read_rendered_text", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null, "controls": [], "media": []}}
+{"request": "run_page_script", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "script": "() => 'a\\uD800b'", "argument": null}}
+{"request": "run_page_script", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "script": "() => { document.getElementById('ephemeral').remove(); document.getElementById('temp-frame').remove(); return true; }", "argument": null}}
+{"request": "inspect_element", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 75, "path": [0, "target"]}, "kind": "text", "attribute_name": null}}
+{"request": "inspect_element", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": {"$result": 76, "path": [0, "target"]}, "kind": "text", "attribute_name": null}}
+{"request": "run_page_script", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "script": "() => { let x = 'ok'; for (let i = 0; i < 5000; i++) x = [x]; return x; }", "argument": null}}
+{"request": "run_page_script", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "script": "() => 'still-alive'", "argument": null}}
+{"request": "navigate", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "url": "about:newtab", "wait_until": "domcontentloaded"}}
+{"request": "capture", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "target": null}}
+{"request": "run_page_script", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}, "script": "() => 1", "argument": null}}
+{"request": "close_tab", "arguments": {"tab_id": {"$result": 2, "path": ["tab_id"]}}}
+{"request": "stop"}

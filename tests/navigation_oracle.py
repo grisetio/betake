@@ -42,8 +42,9 @@ from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
-    open_command_request,
+    connect_command,
     receive_message,
+    send_command_request,
 )
 
 UNIX_EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
@@ -753,16 +754,19 @@ class Run:
         command = command_for_operation(call.operation)
         if command is None:
             raise AssertionError(call.operation)
-        self.pending[workspace_id] = _Pending(
-            open_command_request(
-                self.socket_path,
-                session=call.session,
+        connection = connect_command(self.socket_path, session=call.session, timeout=10)
+        self.pending[workspace_id] = _Pending(connection)
+        try:
+            send_command_request(
+                connection,
                 request_id=f"request-{next(self.requests)}",
                 operation=call.operation,
                 arguments=call.arguments,
-                timeout=10,
             )
-        )
+        except BaseException:
+            del self.pending[workspace_id]
+            connection.close()
+            raise
         self.tell(ReadClock())
         self.collect()
         self.collect()

@@ -59,7 +59,7 @@ def _hello_hash(connections: list[list[bytes | str]]) -> str | None:
         frame = json.loads(hello)
     except ValueError:
         return None
-    if not isinstance(frame, dict):
+    if not isinstance(frame, dict) or frame.get("type") != "hello":
         return None
     named = frame.get("skill_hash")
     return named if isinstance(named, str) else None

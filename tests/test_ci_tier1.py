@@ -10,7 +10,7 @@ from pathlib import Path
 
 from boundary.cli.cases import SKILL_PATH
 from boundary.cli.run import binary
-from boundary.cli.skill_hash import file_hash, mismatch
+from boundary.cli.skill_hash import _hello_hash, file_hash, mismatch
 from tests.done import REPOSITORY_ROOT
 
 TIER1 = REPOSITORY_ROOT / "ci" / "tier1"
@@ -260,6 +260,15 @@ esac
         status, stderr = self.run_package(*self.linked_outputs(), tier1=tier1)
         self.assertEqual(0, status, stderr)
 
+    def test_a_skill_output_path_with_glob_characters_is_accepted(self) -> None:
+        out, helper, _ = self.linked_outputs()
+        skill = self.directory / "skill[1]"
+        skill.mkdir()
+        (skill / "SKILL.md").write_bytes(SKILL_PATH.read_bytes())
+        status, stderr = self.run_package(out, helper, skill)
+        problems = [line for line in stderr.splitlines() if line.startswith("package:")]
+        self.assertEqual((0, []), (status, problems))
+
     def test_a_linked_skill_output_names_each_file_beside_skill_md(self) -> None:
         out = self.output("betake")
         skill = self.directory / "result-skill"
@@ -298,6 +307,15 @@ class SkillHashTests(unittest.TestCase):
                 ),
                 mismatch(executable, other),
             )
+
+    def test_a_non_hello_first_frame_is_rejected(self) -> None:
+        expected = file_hash(SKILL_PATH)
+        for frame in (
+            {"type": "other", "skill_hash": expected},
+            {"skill_hash": expected},
+        ):
+            with self.subTest(frame=frame):
+                self.assertIsNone(_hello_hash([[json.dumps(frame).encode()]]))
 
 
 if __name__ == "__main__":

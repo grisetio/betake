@@ -129,7 +129,12 @@ for package in json.load(sys.stdin)["packages"]:
       status=1
     fi
   fi
-  extra=$(find -H "$skill" -mindepth 1 ! -path "$skill/SKILL.md")
+  extra=""
+  if [ -d "$skill" ]; then
+    while IFS= read -r entry; do
+      extra+="${extra:+$'\n'}$skill/${entry#./}"
+    done < <(cd -L "$skill" && find . -mindepth 1 ! -path ./SKILL.md | LC_ALL=C sort)
+  fi
   if [ -n "$extra" ]; then
     printf 'package: the skill output must hold only SKILL.md, and it also holds:\n%s\n' "$extra" >&2
     status=1

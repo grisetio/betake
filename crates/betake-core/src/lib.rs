@@ -1,6 +1,7 @@
 mod date_step;
 mod hex;
 
+pub mod action_changes;
 pub mod admission;
 pub mod browser_gate;
 pub mod capability;
@@ -23,6 +24,7 @@ pub mod page_media;
 pub mod python;
 pub mod python_text;
 pub mod recent_pages;
+pub mod refs;
 pub mod search_results;
 pub mod session;
 pub mod shown_documents;

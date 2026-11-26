@@ -313,6 +313,61 @@ async fn a_tab_opens_while_a_closed_tabs_context_is_still_being_disposed() {
     assert!(adapter.wait_exit().await.success());
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn a_tab_opened_under_a_closing_tabs_id_outlives_that_close() {
+    let scripted = Scripted::new("dispose-stalls");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "tab-1").await;
+
+    let closed = adapter.send(
+        ops::CloseTab {
+            tab_id: tab.clone(),
+        },
+        10_000,
+    );
+    adapter.flush().await;
+    let released = tokio::time::timeout(Duration::from_secs(1), async {
+        while adapter
+            .call(ops::GetUrl {
+                tab_id: tab.clone(),
+            })
+            .await
+            .1
+            .is_ok()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(
+        released.is_ok(),
+        "the closed tab kept its id while its context was disposed"
+    );
+    assert_eq!(open_tab(&mut adapter, "tab-1").await, tab);
+
+    let (_, closed) = adapter.finish(&closed).await;
+    assert_eq!(closed, Ok(()));
+    assert_eq!(
+        adapter
+            .call(ops::GetUrl {
+                tab_id: tab.clone()
+            })
+            .await
+            .1,
+        Ok("about:blank".to_owned())
+    );
+    let (_, closed) = adapter.call(ops::CloseTab { tab_id: tab }).await;
+    assert_eq!(closed, Ok(()));
+    assert_eq!(
+        scripted.sent("Target.disposeBrowserContext"),
+        [
+            serde_json::json!({"browserContextId": "C1"}),
+            serde_json::json!({"browserContextId": "C2"})
+        ]
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
 async fn overlapping_reloads(scenario: &str) -> (Outcome<Tab>, Outcome<Tab>) {
     let scripted = Scripted::new(scenario);
     let mut adapter = scripted.started().await;

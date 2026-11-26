@@ -122,6 +122,7 @@ dependencies = [
  "betake-core",
  "betake-observation",
  "betake-page",
+ "betake-profile-guard",
  "betake-protocol",
  "rand",
  "rustix",
@@ -201,6 +202,15 @@ dependencies = [
 
 [[package]]
 name = "betake-private-fs"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "betake-profile-guard"
 version = "0.1.0"
 dependencies = [
  "rustix",

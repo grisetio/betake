@@ -2,6 +2,7 @@
   lib,
   stdenv,
   rustPlatform,
+  procps,
 }:
 
 let
@@ -53,9 +54,13 @@ rustPlatform.buildRustPackage {
 
   cargoLock.lockFile = ../Cargo.lock;
 
-  env = lib.optionalAttrs host.isDarwin {
-    RUSTFLAGS = "-C link-arg=-Wl,-dead_strip_dylibs";
-  };
+  env =
+    lib.optionalAttrs host.isDarwin {
+      RUSTFLAGS = "-C link-arg=-Wl,-dead_strip_dylibs";
+    }
+    // lib.optionalAttrs (host.isLinux && !host.isStatic) {
+      BETAKE_PS_BIN = "${procps}/bin/ps";
+    };
 
   outputs = [
     "out"

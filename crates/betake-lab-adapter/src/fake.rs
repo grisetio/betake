@@ -4,17 +4,18 @@ use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    BrowserMode, Capability, Dialog, DialogKind, Frame, HistoryDirection, LaunchConfiguration,
-    LaunchFailed, LoadState, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
-    UploadFile, WindowRoom, WindowSize,
+    BrowserMode, Capability, Dialog, DialogKind, DownloadWait, Frame, HistoryDirection,
+    LaunchConfiguration, LaunchFailed, LoadState, NavigationFailureReason, ShownDocument,
+    ShownDocumentState, ShownFile, UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::backend::{
-    Backend, BackendEvent, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo,
-    FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation,
+    EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey,
+    ScreenshotClip,
 };
 use crate::scripts;
 
@@ -55,6 +56,7 @@ struct State {
     gates: HashMap<&'static str, watch::Receiver<bool>>,
     hogs: HashMap<&'static str, Duration>,
     failing: HashSet<&'static str>,
+    downloads: HashMap<DownloadKey, Bytes>,
 }
 
 #[derive(Debug)]
@@ -197,6 +199,35 @@ impl FakeBackend {
             for page in closed {
                 events.send(BackendEvent::PageClosed { page });
             }
+        }
+    }
+
+    pub fn start_download(&self, download: &str, suggested: &str, declared: Option<&str>) {
+        let (events, page) = {
+            let state = self.state();
+            (state.events.clone(), state.pages.keys().min().copied())
+        };
+        if let (Some(events), Some(page)) = (events, page) {
+            events.send(BackendEvent::DownloadStarted {
+                page,
+                download: DownloadKey::new(download),
+                suggested: suggested.to_owned(),
+                declared: declared.map(str::to_owned),
+            });
+        }
+    }
+
+    pub fn end_download(&self, download: &str, end: DownloadEnd, content: &'static [u8]) {
+        let download = DownloadKey::new(download);
+        let events = {
+            let mut state = self.state();
+            state
+                .downloads
+                .insert(download.clone(), Bytes::from_static(content));
+            state.events.clone()
+        };
+        if let Some(events) = events {
+            events.send(BackendEvent::DownloadEnded { download, end });
         }
     }
 
@@ -452,6 +483,7 @@ impl Backend for FakeBackend {
         Capability::PageActivity,
         Capability::Uploads,
         Capability::Dialogs,
+        Capability::Downloads,
         Capability::FrameStream,
         Capability::Window,
     ];
@@ -734,5 +766,35 @@ impl Backend for FakeBackend {
             reply,
             answered: shown.as_deref() != Some(NO_CHOOSER),
         })
+    }
+
+    async fn await_download(
+        &self,
+        _page: PageKey,
+        since: Duration,
+        wait: Duration,
+    ) -> Result<DownloadWait, Failure> {
+        self.started(&format!(
+            "await_download {} {}",
+            since.as_millis(),
+            wait.as_millis()
+        ))?;
+        Ok(DownloadWait {
+            started: false,
+            loading: None,
+        })
+    }
+
+    async fn read_download(&self, download: &DownloadKey) -> Result<Option<Bytes>, Failure> {
+        self.started(&format!("read_download {}", download.as_str()))?;
+        Ok(self.state().downloads.get(download).cloned())
+    }
+
+    async fn discard_download(&self, download: &DownloadKey) {
+        let mut state = self.state();
+        state
+            .calls
+            .push(format!("discard_download {}", download.as_str()));
+        state.downloads.remove(download);
     }
 }

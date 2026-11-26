@@ -122,7 +122,10 @@ impl<B: Backend> Drop for Abandoned<B> {
         let Some((tab, page)) = self.tab.take() else {
             return;
         };
-        self.core.tabs().close(&tab);
+        let closed = self.core.tabs().close(&tab);
+        if let Some(state) = closed {
+            self.core.mirror.discard(state.downloads);
+        }
         let core = Arc::clone(&self.core);
         self.core
             .clean_up(async move { drop(core.backend.close_page(page).await) });
@@ -282,6 +285,7 @@ pub(crate) async fn close_tab<B: Backend>(
     let mut tabs = core.tabs();
     tabs.forget_withheld_close(page);
     if let Some((_, state)) = tabs.close_page(page) {
+        core.mirror.discard(state.downloads);
         for stream in state.streams {
             core.mirror.emit(Event::StreamEnded {
                 stream,

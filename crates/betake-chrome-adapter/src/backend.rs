@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::fs::{DirBuilder, OpenOptions};
-use std::io::{self, Write as _};
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    BrowserMode, Capability, HistoryDirection, LaunchConfiguration, LaunchFailed,
+    BrowserMode, Capability, DownloadWait, HistoryDirection, LaunchConfiguration, LaunchFailed,
     LaunchFailureCause, LoadState, ShownDocument, ShownFile, UploadFile, WindowRoom, WindowSize,
 };
 use betake_cdp::protocol::browser::{
-    self, Bounds, GetWindowForTarget, SetWindowBounds, WindowForTarget, WindowState,
+    self, Bounds, CancelDownload, DownloadBehavior, DownloadGuid, DownloadState,
+    GetWindowForTarget, SetDownloadBehavior, SetWindowBounds, WindowForTarget, WindowState,
 };
 use betake_cdp::protocol::target::{
     self, BrowserContextId, CloseTarget, CreateBrowserContext, CreateTarget, DetachFromTarget,
@@ -21,10 +22,13 @@ use betake_cdp::protocol::target::{
     TargetId, TargetInfo, TargetType,
 };
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
+use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
-    Backend, BackendEvent, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo,
-    FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation,
+    EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey,
+    ScreenshotClip,
 };
+use rustix::fs::{Mode, OFlags};
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -38,6 +42,9 @@ const WINDOW_SETTLE: Duration = Duration::from_secs(1);
 const WINDOW_POLL: Duration = Duration::from_millis(20);
 const UPLOADS: &str = "betake-uploads";
 const UNWRITTEN: &str = "the file could not be written for the browser";
+const DOWNLOADS: &str = "betake-downloads";
+const UNREAD: &str = "the download could not be read";
+const PARTIAL: &str = "crdownload";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -63,6 +70,14 @@ struct BrowserState {
     pending_opens: HashMap<BrowserContextId, oneshot::Sender<AttachedNewPage>>,
     closing: HashMap<TargetId, Vec<oneshot::Sender<()>>>,
     uploads: HashMap<PageKey, Vec<PathBuf>>,
+    downloads: HashMap<String, ChromeDownload>,
+}
+
+struct ChromeDownload {
+    guid: DownloadGuid,
+    context: BrowserContextId,
+    running: bool,
+    too_large: bool,
 }
 
 struct Forgotten {
@@ -78,6 +93,7 @@ impl BrowserState {
         self.closing.clear();
         self.targets.clear();
         self.uploads.clear();
+        self.downloads.clear();
         self.contexts.clear();
         self.target_contexts.clear();
         self.pages.drain().map(|(_, page)| page).collect()
@@ -135,6 +151,7 @@ impl BrowserState {
 struct Running {
     browser: Arc<Browser>,
     scratch: PathBuf,
+    downloads: PathBuf,
     uploads: AtomicU64,
     events: EventSink,
     state: Arc<Mutex<BrowserState>>,
@@ -169,6 +186,14 @@ impl Running {
             .await
             .map(drop)
             .map_err(map_failure)
+    }
+
+    fn download_file(&self, guid: &str) -> Option<PathBuf> {
+        let named = !guid.is_empty()
+            && guid
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+        named.then(|| self.downloads.join(guid))
     }
 
     async fn sync_browser_events(&self) {
@@ -388,8 +413,16 @@ fn handle_browser_event(
     state: &Mutex<BrowserState>,
     events: &EventSink,
 ) {
-    let CdpEvent::Target(target_event) = event else {
-        return;
+    let target_event = match event {
+        CdpEvent::Target(target_event) => target_event,
+        CdpEvent::Browser(browser_event) => {
+            handle_download_event(browser, browser_event, state, events);
+            return;
+        }
+        CdpEvent::Page(_)
+        | CdpEvent::Network(_)
+        | CdpEvent::Runtime(_)
+        | CdpEvent::Unrecognized(_) => return,
     };
     match target_event {
         target::Event::AttachedToTarget(attached) => {
@@ -524,6 +557,86 @@ fn handle_browser_event(
     }
 }
 
+fn handle_download_event(
+    browser: &Arc<Browser>,
+    event: browser::Event,
+    state: &Mutex<BrowserState>,
+    events: &EventSink,
+) {
+    match event {
+        browser::Event::DownloadWillBegin(began) => {
+            let found = {
+                let guard = lock(state);
+                guard.pages.iter().find_map(|(key, page)| {
+                    let owns = page.target_id().as_str() == began.frame_id.as_str()
+                        || page.owns_frame(&began.frame_id);
+                    let context = guard.target_contexts.get(page.target_id())?;
+                    owns.then(|| (*key, Arc::clone(page), context.clone()))
+                })
+            };
+            let Some((page_key, page, context)) = found else {
+                return;
+            };
+            let declared = page.download_began(&began.url);
+            lock(state).downloads.insert(
+                began.guid.as_str().to_owned(),
+                ChromeDownload {
+                    guid: began.guid.clone(),
+                    context,
+                    running: true,
+                    too_large: false,
+                },
+            );
+            events.send(BackendEvent::DownloadStarted {
+                page: page_key,
+                download: DownloadKey::new(began.guid.as_str()),
+                suggested: began.suggested_filename,
+                declared,
+            });
+        }
+        browser::Event::DownloadProgress(progress) => {
+            let past_limit = progress.received_bytes > DOWNLOAD_MAX_BYTES as f64;
+            let (end, cancel) = {
+                let mut guard = lock(state);
+                let Some(download) = guard.downloads.get_mut(progress.guid.as_str()) else {
+                    return;
+                };
+                match progress.state {
+                    DownloadState::InProgress if past_limit && !download.too_large => {
+                        download.too_large = true;
+                        let cancel = CancelDownload {
+                            guid: download.guid.clone(),
+                            browser_context_id: download.context.clone(),
+                        };
+                        (DownloadEnd::TooLarge, Some(cancel))
+                    }
+                    DownloadState::InProgress => return,
+                    DownloadState::Completed => {
+                        download.running = false;
+                        if past_limit || download.too_large {
+                            (DownloadEnd::TooLarge, None)
+                        } else {
+                            (DownloadEnd::Completed, None)
+                        }
+                    }
+                    DownloadState::Canceled => {
+                        download.running = false;
+                        (DownloadEnd::Failed, None)
+                    }
+                }
+            };
+            if let Some(cancel) = cancel {
+                let browser = Arc::clone(browser);
+                tokio::spawn(async move { drop(browser.call(cancel).await) });
+            }
+            events.send(BackendEvent::DownloadEnded {
+                download: DownloadKey::new(progress.guid.as_str()),
+                end,
+            });
+        }
+    }
+}
+
 impl Backend for ChromeBackend {
     const ENGINE: &'static str = "chrome";
     const CAPABILITIES: &'static [Capability] = &[
@@ -535,6 +648,7 @@ impl Backend for ChromeBackend {
         Capability::PageActivity,
         Capability::Uploads,
         Capability::Dialogs,
+        Capability::Downloads,
         Capability::FrameStream,
         Capability::Window,
     ];
@@ -555,6 +669,14 @@ impl Backend for ChromeBackend {
                 return Err(mismatch);
             }
         };
+        let downloads = browser.profile().join(DOWNLOADS);
+        if let Err(error) = DirBuilder::new().mode(0o700).create(&downloads) {
+            browser.close().await;
+            return Err(LaunchFailed {
+                cause: LaunchFailureCause::Unclassified,
+                detail: format!("the download folder could not be made: {error}"),
+            });
+        }
         let setup = async {
             browser.call(SetDiscoverTargets { discover: true }).await?;
             browser
@@ -594,6 +716,7 @@ impl Backend for ChromeBackend {
         ));
         let running = Arc::new(Running {
             scratch: browser.profile().to_owned(),
+            downloads,
             uploads: AtomicU64::new(0),
             browser,
             events,
@@ -654,6 +777,16 @@ impl Backend for ChromeBackend {
             browser: Arc::clone(&running.browser),
             context_id: Some(context_id.clone()),
         };
+        running
+            .browser
+            .call(SetDownloadBehavior {
+                behavior: DownloadBehavior::AllowAndName,
+                browser_context_id: context_id.clone(),
+                download_path: running.downloads.clone(),
+                events_enabled: true,
+            })
+            .await
+            .map_err(map_failure)?;
         running
             .browser
             .call(CreateTarget::blank_in_context(context_id.clone()))
@@ -947,6 +1080,73 @@ impl Backend for ChromeBackend {
         }
         page.upload(frame, click, path).await
     }
+
+    async fn await_download(
+        &self,
+        page_key: PageKey,
+        since: Duration,
+        wait: Duration,
+    ) -> Result<DownloadWait, Failure> {
+        let running = self.current()?;
+        Ok(running.page(page_key)?.await_download(since, wait).await)
+    }
+
+    async fn read_download(&self, download: &DownloadKey) -> Result<Option<Bytes>, Failure> {
+        let running = self.current()?;
+        let known = lock(&running.state)
+            .downloads
+            .contains_key(download.as_str());
+        let path = running
+            .download_file(download.as_str())
+            .filter(|_| known)
+            .ok_or(Failure::Gone)?;
+        match tokio::task::spawn_blocking(move || read_bounded(&path, DOWNLOAD_MAX_BYTES)).await {
+            Ok(Ok(content)) => Ok(content),
+            Ok(Err(_)) | Err(_) => Err(Failure::Engine(UNREAD.to_owned())),
+        }
+    }
+
+    async fn discard_download(&self, download: &DownloadKey) {
+        let Ok(running) = self.current() else {
+            return;
+        };
+        let Some(removed) = lock(&running.state).downloads.remove(download.as_str()) else {
+            return;
+        };
+        if removed.running {
+            drop(
+                running
+                    .browser
+                    .call(CancelDownload {
+                        guid: removed.guid,
+                        browser_context_id: removed.context,
+                    })
+                    .await,
+            );
+        }
+        if let Some(path) = running.download_file(download.as_str()) {
+            drop(
+                tokio::task::spawn_blocking(move || {
+                    drop(std::fs::remove_file(path.with_extension(PARTIAL)));
+                    drop(std::fs::remove_file(path));
+                })
+                .await,
+            );
+        }
+    }
+}
+
+fn read_bounded(path: &Path, limit: usize) -> io::Result<Option<Bytes>> {
+    let descriptor = rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let mut content = Vec::new();
+    File::from(descriptor)
+        .take(limit as u64 + 1)
+        .read_to_end(&mut content)?;
+    Ok((content.len() <= limit).then(|| Bytes::from(content)))
 }
 
 fn write_upload(folder: &Path, path: &Path, content: &[u8]) -> io::Result<()> {

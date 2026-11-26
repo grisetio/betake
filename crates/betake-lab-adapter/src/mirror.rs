@@ -7,8 +7,8 @@ use betake_adapter_protocol::{AdapterSession, Encoded, Event, RequestId, SendErr
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::backend::{BackendEvent, PageKey, PageKeys};
-use crate::tabs::Tabs;
+use crate::backend::{BackendEvent, DownloadKey, PageKey, PageKeys};
+use crate::tabs::{Download, Tabs};
 
 pub(crate) const QUEUED_ITEMS: usize = 16_384;
 const QUEUED_FRAMES: usize = 64;
@@ -19,6 +19,7 @@ pub(crate) type Answer = Box<dyn FnOnce(&mut AdapterSession) -> Result<(), SendE
 pub(crate) enum Timeline {
     Emit(Event),
     Dismiss(PageKey),
+    Discard(DownloadKey),
     Answer {
         id: RequestId,
         opens_stream: bool,
@@ -74,6 +75,7 @@ impl std::fmt::Debug for Timeline {
         match self {
             Self::Emit(event) => write!(formatter, "Emit({})", event.name()),
             Self::Dismiss(page) => write!(formatter, "Dismiss({page:?})"),
+            Self::Discard(download) => write!(formatter, "Discard({})", download.as_str()),
             Self::Answer { id, .. } => write!(formatter, "Answer({id})"),
             Self::Write(_) => formatter.write_str("Write"),
         }
@@ -178,6 +180,12 @@ impl Mirror {
         self.launched(None);
     }
 
+    pub(crate) fn discard(&self, downloads: Vec<DownloadKey>) {
+        for download in downloads {
+            self.send(Timeline::Discard(download));
+        }
+    }
+
     pub(crate) fn launched(&self, configuration: Option<LaunchConfiguration>) {
         self.emit(Event::LaunchConfiguration { configuration });
     }
@@ -218,6 +226,7 @@ impl Mirror {
                 let Some((tab_id, state)) = tabs.close_page(page) else {
                     return;
                 };
+                self.discard(state.downloads);
                 for stream in state.streams {
                     self.emit(Event::StreamEnded {
                         stream,
@@ -298,6 +307,23 @@ impl Mirror {
                     self.emit(Event::FileChooserOpened { tab_id });
                 }
             }
+            BackendEvent::DownloadStarted {
+                page,
+                download,
+                suggested,
+                declared,
+            } => {
+                let started = Download {
+                    suggested,
+                    declared,
+                    end: None,
+                };
+                match tabs.start_download(page, download.clone(), started) {
+                    Some(tab_id) => self.emit(Event::DownloadStarted { tab_id }),
+                    None => self.send(Timeline::Discard(download)),
+                }
+            }
+            BackendEvent::DownloadEnded { download, end } => tabs.end_download(&download, end),
             BackendEvent::Frame { page, frame } => {
                 if let Some((_, state)) = tabs.on_page(page) {
                     for stream in &state.streams {

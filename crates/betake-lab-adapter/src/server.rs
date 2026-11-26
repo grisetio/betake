@@ -30,6 +30,7 @@ pub const SERVED: &[Capability] = &[
     Capability::Input,
     Capability::Uploads,
     Capability::Dialogs,
+    Capability::Downloads,
     Capability::FrameStream,
     Capability::Window,
 ];
@@ -425,8 +426,8 @@ impl<B: Backend> Server<B> {
             Received::Select(incoming) => self.run_input(incoming, input::select),
             Received::Scroll(incoming) => self.run_input(incoming, input::scroll),
             Received::Upload(incoming) => self.run_input(incoming, files::upload),
-            Received::TakeDownloads(incoming) => self.unserved(incoming),
-            Received::AwaitDownload(incoming) => self.unserved(incoming),
+            Received::TakeDownloads(incoming) => self.run(incoming, files::take_downloads),
+            Received::AwaitDownload(incoming) => self.run(incoming, files::await_download),
             Received::StreamEncodedOpen(incoming) => self.unserved(incoming),
             Received::StreamControl(incoming) => self.unserved(incoming),
             Received::ForwardInput(incoming) => self.unserved(incoming),
@@ -443,6 +444,12 @@ impl<B: Backend> Server<B> {
                 self.requests.spawn(async move {
                     drop(core.backend.answer_dialog(page, false, None).await);
                 });
+            }
+            Timeline::Discard(download) => {
+                self.core.mirror.delivered(Charge::default());
+                let core = Arc::clone(&self.core);
+                self.core
+                    .clean_up(async move { core.backend.discard_download(&download).await });
             }
             Timeline::Answer {
                 id,

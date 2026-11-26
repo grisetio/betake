@@ -1,11 +1,13 @@
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    Capability, Dialog, Frame, HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState,
-    NavigationFailureReason, ShownDocument, ShownFile, UploadFile, WindowRoom, WindowSize,
+    Capability, Dialog, DownloadWait, Frame, HistoryDirection, LaunchConfiguration, LaunchFailed,
+    LoadState, NavigationFailureReason, ShownDocument, ShownFile, UploadFile, WindowRoom,
+    WindowSize,
 };
 use serde_json::Value;
 
@@ -116,6 +118,26 @@ pub struct Evaluation {
     pub owners: Vec<FrameKey>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DownloadKey(Arc<str>);
+
+impl DownloadKey {
+    pub fn new(key: &str) -> Self {
+        Self(Arc::from(key))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadEnd {
+    Completed,
+    Failed,
+    TooLarge,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chosen {
     pub reply: Value,
@@ -192,6 +214,16 @@ pub enum BackendEvent {
     },
     FileChooserOpened {
         page: PageKey,
+    },
+    DownloadStarted {
+        page: PageKey,
+        download: DownloadKey,
+        suggested: String,
+        declared: Option<String>,
+    },
+    DownloadEnded {
+        download: DownloadKey,
+        end: DownloadEnd,
     },
     Frame {
         page: PageKey,
@@ -350,4 +382,18 @@ pub trait Backend: Send + Sync + 'static {
         click: Evaluation,
         file: UploadFile,
     ) -> impl Future<Output = Result<Chosen, EvaluateFailure>> + Send;
+
+    fn await_download(
+        &self,
+        page: PageKey,
+        since: Duration,
+        wait: Duration,
+    ) -> impl Future<Output = Result<DownloadWait, Failure>> + Send;
+
+    fn read_download(
+        &self,
+        download: &DownloadKey,
+    ) -> impl Future<Output = Result<Option<Bytes>, Failure>> + Send;
+
+    fn discard_download(&self, download: &DownloadKey) -> impl Future<Output = ()> + Send;
 }

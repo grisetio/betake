@@ -2,6 +2,7 @@ mod backend;
 mod document;
 mod error;
 mod frames;
+mod loads;
 mod page;
 mod pin;
 

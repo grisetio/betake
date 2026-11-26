@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
+betake-core = { path = "../betake-core" }
 betake-page = { path = "../betake-page" }
 serde_json.workspace = true
 thiserror.workspace = true

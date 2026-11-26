@@ -98,6 +98,8 @@ const WINDOW_TOP: i64 = 20;
 const WINDOW_CHROME_HEIGHT: i64 = 80;
 const SCREEN_BOTTOM: i64 = 900;
 const NORMAL_WINDOW: (i64, i64) = (1280, 800);
+const SAVED: &[u8] = b"%PDF";
+const LARGE_BYTES: i64 = 30 * 1024 * 1024;
 
 type Deferred = Box<dyn FnOnce(&mut Chrome) + Send>;
 
@@ -120,6 +122,7 @@ struct Chrome {
     deferred: Vec<(Duration, Deferred)>,
     closing: bool,
     windows: HashMap<i64, (i64, i64)>,
+    download_path: Option<String>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -195,6 +198,33 @@ impl Chrome {
                         json!({"frameId": frame, "mode": "selectSingle", "backendNodeId": 7}),
                         Some(session),
                     ),
+                    "download" => {
+                        if let Some(path) = &self.download_path {
+                            drop(std::fs::write(format!("{path}/G1"), SAVED));
+                        }
+                        self.emit(
+                            "Browser.downloadWillBegin",
+                            json!({"frameId": frame, "guid": "G1", "url": url, "suggestedFilename": "Q3 report.pdf"}),
+                            None,
+                        );
+                        self.emit(
+                            "Browser.downloadProgress",
+                            json!({"guid": "G1", "totalBytes": SAVED.len(), "receivedBytes": SAVED.len(), "state": "completed"}),
+                            None,
+                        );
+                    }
+                    "large" => {
+                        self.emit(
+                            "Browser.downloadWillBegin",
+                            json!({"frameId": frame, "guid": "G2", "url": url, "suggestedFilename": "big.bin"}),
+                            None,
+                        );
+                        self.emit(
+                            "Browser.downloadProgress",
+                            json!({"guid": "G2", "totalBytes": LARGE_BYTES, "receivedBytes": LARGE_BYTES, "state": "inProgress"}),
+                            None,
+                        );
+                    }
                     _ => {}
                 }
             }
@@ -431,6 +461,18 @@ impl Chrome {
                     ),
                 );
                 self.answer(message, json!({}));
+            }
+            "Browser.setDownloadBehavior" if self.scenario == Scenario::Activity => {
+                self.download_path = params["downloadPath"].as_str().map(str::to_owned);
+                self.answer(message, json!({}));
+            }
+            "Browser.cancelDownload" if self.scenario == Scenario::Activity => {
+                self.answer(message, json!({}));
+                self.emit(
+                    "Browser.downloadProgress",
+                    json!({"guid": params["guid"], "totalBytes": LARGE_BYTES, "receivedBytes": LARGE_BYTES, "state": "canceled"}),
+                    None,
+                );
             }
             "Browser.close" => {
                 self.answer(message, json!({}));
@@ -1084,6 +1126,7 @@ fn main() -> ExitCode {
         deferred: Vec::new(),
         closing: false,
         windows: HashMap::new(),
+        download_path: None,
     };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()

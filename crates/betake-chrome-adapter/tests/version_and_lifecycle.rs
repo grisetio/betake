@@ -44,6 +44,7 @@ exec sleep 1000
             Capability::PageActivity,
             Capability::Uploads,
             Capability::Dialogs,
+            Capability::Downloads,
             Capability::FrameStream,
             Capability::Window,
         ])

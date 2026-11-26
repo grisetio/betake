@@ -8,13 +8,14 @@ publish.workspace = true
 [dependencies]
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
 betake-cdp = { path = "../betake-cdp" }
+betake-core = { path = "../betake-core" }
 betake-lab-adapter = { path = "../betake-lab-adapter" }
+rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
-betake-core = { path = "../betake-core" }
 tokio = { workspace = true, features = ["net", "process"] }
 
 [lints]

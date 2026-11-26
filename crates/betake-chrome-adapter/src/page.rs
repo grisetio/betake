@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    Dialog, DialogKind, Frame, HistoryDirection, NavigationFailureReason, ShownDocument,
-    ShownDocumentState, ShownFile,
+    Dialog, DialogKind, DownloadWait, Frame, HistoryDirection, NavigationFailureReason,
+    ShownDocument, ShownDocumentState, ShownFile,
 };
 use betake_cdp::protocol::browser;
 use betake_cdp::protocol::dom::{self, BackendNodeId, Node, SetFileInputFiles};
@@ -32,6 +32,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use crate::document::{self, Body, MainResponse, Shown};
 use crate::error::{is_context_gone, is_refusal, map_failure, navigation_reason};
 use crate::frames::{Listing, OwnerGroup, Sessions, World, Worlds, owner_objects};
+use crate::loads::{Loads, Waited};
 
 const ISOLATED_WORLD_NAME: &str = "betake";
 const OWNER_GROUP: &str = "betake-owners";
@@ -40,6 +41,7 @@ const SHOWN_BODY_WAIT: Duration = Duration::from_secs(2);
 const SHOWN_BODY_POLL: Duration = Duration::from_millis(50);
 const FRAME_QUALITY: u8 = 70;
 const FILE_CHOOSER_WAIT: Duration = Duration::from_secs(3);
+const DOWNLOAD_START_GRACE: Duration = Duration::from_millis(50);
 
 type Chooser = oneshot::Sender<(SessionId, BackendNodeId)>;
 
@@ -176,6 +178,7 @@ struct PageState {
     closed: bool,
     dialog_session: Option<SessionId>,
     screencasting: bool,
+    loads: Loads,
 }
 
 enum Arrived {
@@ -203,6 +206,7 @@ impl PageState {
             closed: false,
             dialog_session: None,
             screencasting: false,
+            loads: Loads::default(),
         }
     }
 
@@ -1053,6 +1057,47 @@ impl ChromePage {
         })
     }
 
+    pub(crate) fn owns_frame(&self, frame: &FrameId) -> bool {
+        let state = lock(&self.state);
+        state.is_main_frame(frame) || state.hosts.contains_key(frame) || state.loads.owns(frame)
+    }
+
+    pub(crate) fn download_began(&self, url: &str) -> Option<String> {
+        lock(&self.state).loads.download_began(url)
+    }
+
+    pub(crate) async fn await_download(&self, since: Duration, wait: Duration) -> DownloadWait {
+        let floor = tokio::time::Instant::now().checked_sub(since);
+        let deadline = tokio::time::Instant::now() + wait;
+        let grace = (tokio::time::Instant::now() + DOWNLOAD_START_GRACE).min(deadline);
+        self.sync_events().await;
+        let mut changed = lock(&self.state).loads.watch();
+        loop {
+            let waited = lock(&self.state).loads.waited(floor);
+            let until = match waited {
+                Waited::Started => {
+                    return DownloadWait {
+                        started: true,
+                        loading: None,
+                    };
+                }
+                Waited::Idle if tokio::time::Instant::now() >= grace => break,
+                Waited::Idle => grace,
+                Waited::Pending => deadline,
+            };
+            match tokio::time::timeout_at(until, changed.changed()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => break,
+                Err(_) if until == deadline => break,
+                Err(_) => {}
+            }
+        }
+        DownloadWait {
+            started: false,
+            loading: lock(&self.state).loads.loading(floor),
+        }
+    }
+
     pub(crate) async fn viewport(&self) -> Result<Value, Failure> {
         let main = lock(&self.state)
             .main_frame_id
@@ -1488,10 +1533,25 @@ async fn handle_activity(session: &CdpPage, event: page::Event, owner: &Owner) {
                 }
             }
         }
-        page::Event::FrameNavigated(_)
-        | page::Event::NavigatedWithinDocument(_)
-        | page::Event::FrameStoppedLoading(_)
-        | page::Event::LifecycleEvent(_)
+        page::Event::FrameNavigated(navigated) => {
+            lock(&owner.state).loads.committed(
+                navigated.frame.id,
+                &navigated.frame.loader_id,
+                false,
+            );
+        }
+        page::Event::FrameRequestedNavigation(requested) => {
+            lock(&owner.state)
+                .loads
+                .navigation_requested(requested.frame_id, requested.url, false);
+        }
+        page::Event::NavigatedWithinDocument(settled) => {
+            lock(&owner.state).loads.settled(&settled.frame_id);
+        }
+        page::Event::FrameStoppedLoading(settled) => {
+            lock(&owner.state).loads.settled(&settled.frame_id);
+        }
+        page::Event::LifecycleEvent(_)
         | page::Event::DomContentEventFired(_)
         | page::Event::LoadEventFired(_)
         | page::Event::ScreencastFrame(_) => {}
@@ -1674,6 +1734,9 @@ async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
             let emit = {
                 let mut guard = lock(&owner.state);
                 guard.isolated_worlds.navigated(&frame_id);
+                guard
+                    .loads
+                    .committed(frame_id.clone(), &navigated.frame.loader_id, is_main);
                 if is_main {
                     guard.main_frame_navigated(frame_id, navigated.frame.loader_id, &url);
                     if navigated.kind == Some(NavigationType::BackForwardCacheRestore) {
@@ -1691,9 +1754,17 @@ async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
                 });
             }
         }
+        page::Event::FrameRequestedNavigation(requested) => {
+            let mut guard = lock(&owner.state);
+            let top = guard.is_main_frame(&requested.frame_id);
+            guard
+                .loads
+                .navigation_requested(requested.frame_id, requested.url, top);
+        }
         page::Event::NavigatedWithinDocument(navigated) => {
             let emit = {
                 let mut guard = lock(&owner.state);
+                guard.loads.settled(&navigated.frame_id);
                 if guard.is_main_frame(&navigated.frame_id) {
                     guard.url.clone_from(&navigated.url);
                     guard.complete_next_load(Ok(()));
@@ -1756,7 +1827,10 @@ async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
         event @ (page::Event::JavascriptDialogOpening(_)
         | page::Event::JavascriptDialogClosed(_)
         | page::Event::FileChooserOpened(_)) => handle_activity(cdp, event, owner).await,
-        page::Event::DomContentEventFired(_) | page::Event::FrameStoppedLoading(_) => {}
+        page::Event::FrameStoppedLoading(stopped) => {
+            lock(&owner.state).loads.settled(&stopped.frame_id);
+        }
+        page::Event::DomContentEventFired(_) => {}
     }
 }
 
@@ -1775,11 +1849,18 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
         network::Event::RequestWillBeSent(sent) => {
             let emit = {
                 let mut guard = lock(&owner.state);
-                if tracks_documents
-                    && sent.kind == Some(ResourceType::Document)
-                    && guard.is_main_document(sent.frame_id.as_ref())
-                {
-                    guard.document_requested(&sent.request_id, &sent.loader_id);
+                if sent.kind == Some(ResourceType::Document) {
+                    let top = tracks_documents && guard.is_main_document(sent.frame_id.as_ref());
+                    if top {
+                        guard.document_requested(&sent.request_id, &sent.loader_id);
+                    }
+                    guard.loads.requested(
+                        sent.request_id.clone(),
+                        sent.loader_id.clone(),
+                        sent.request.url.clone(),
+                        top,
+                        sent.frame_id.clone(),
+                    );
                 }
                 guard.ready_to_emit && guard.in_flight.insert(sent.request_id.clone())
             };
@@ -1791,6 +1872,12 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
             }
         }
         network::Event::ResponseReceived(received) => {
+            if received.kind == ResourceType::Document {
+                lock(&owner.state).loads.answered(
+                    received.response.url.clone(),
+                    received.response.mime_type.clone(),
+                );
+            }
             if tracks_documents && received.kind == ResourceType::Document {
                 let mut guard = lock(&owner.state);
                 if guard.is_main_document(received.frame_id.as_ref()) {
@@ -1808,6 +1895,7 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
                 if tracks_documents {
                     guard.document_body(&finished.request_id, Body::Finished);
                 }
+                guard.loads.finished(&finished.request_id);
                 guard.pending_documents.remove(&finished.request_id);
                 guard.in_flight.remove(&finished.request_id)
             };
@@ -1821,6 +1909,9 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
         network::Event::LoadingFailed(failed) => {
             let emit = {
                 let mut guard = lock(&owner.state);
+                if failed.kind == ResourceType::Document {
+                    guard.loads.failed(&failed.request_id, &failed.error_text);
+                }
                 if tracks_documents && failed.kind == ResourceType::Document {
                     guard.document_failed(&failed.request_id, &failed.error_text);
                 } else {

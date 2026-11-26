@@ -8,11 +8,12 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Bounds, Capabilities, Capability, Dialog, DialogKind, ElementMatch, ErrorCode,
-    Frame, HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState, LookupKind,
-    ObservationFailed, ObservationFailure, PageLoad, PageOpened, PlainFailure, Point,
-    ShownDocument, ShownFile, SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab,
-    UploadFile, WindowRoom, WindowSize,
+    AdapterError, Bounds, Capabilities, Capability, Dialog, DialogKind, DownloadFailure,
+    DownloadWait, DownloadedFile, ElementMatch, ErrorCode, Frame, HistoryDirection,
+    LaunchConfiguration, LaunchFailed, LoadState, LookupKind, ObservationFailed,
+    ObservationFailure, PageLoad, PageOpened, PlainFailure, Point, ShownDocument, ShownFile,
+    SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab, UploadFile, WindowRoom,
+    WindowSize,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
@@ -25,8 +26,9 @@ use betake_lab_adapter::fake::{
     OPENS_A_PAGE, PNG, REFUSES, SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
 };
 use betake_lab_adapter::{
-    Backend, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
+    Backend, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation, EventSink, Failure,
+    FrameInfo, FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    ServeError, declared, serve,
 };
 use serde_json::Value;
 use tokio::io::{
@@ -1526,6 +1528,26 @@ macro_rules! delegate_backend {
             ) -> Result<Chosen, EvaluateFailure> {
                 self.0.upload(page, frame, click, file).await
             }
+
+            async fn await_download(
+                &self,
+                page: PageKey,
+                since: Duration,
+                wait: Duration,
+            ) -> Result<DownloadWait, Failure> {
+                self.0.await_download(page, since, wait).await
+            }
+
+            async fn read_download(
+                &self,
+                download: &DownloadKey,
+            ) -> Result<Option<Bytes>, Failure> {
+                self.0.read_download(download).await
+            }
+
+            async fn discard_download(&self, download: &DownloadKey) {
+                self.0.discard_download(download).await;
+            }
         }
     };
 }
@@ -2417,4 +2439,123 @@ async fn an_upload_marks_its_input_visible_and_is_refused_when_no_chooser_takes_
         .filter(|call| call.starts_with("upload"))
         .collect();
     assert_eq!(uploads, ["upload notes.txt 5", "upload notes.txt 5"]);
+}
+
+fn download_calls(lab: &Lab) -> Vec<String> {
+    lab.backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.contains("_download"))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn downloads_are_kept_per_tab_until_taken_and_an_unfinished_one_is_cancelled() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let started = Event::DownloadStarted { tab_id: tab() };
+    let take = ops::TakeDownloads {
+        tab_id: tab(),
+        timeout_ms: 1000,
+    };
+    let wait = ops::AwaitDownload {
+        tab_id: tab(),
+        since_ms: 250,
+        timeout_ms: 1000,
+    };
+    let not_started = DownloadWait {
+        started: false,
+        loading: None,
+    };
+
+    assert_eq!(lab.call(wait.clone()).await, (Vec::new(), Ok(not_started)));
+    lab.backend.start_download(
+        "d1",
+        "Q3 report.pdf",
+        Some("application/pdf; charset=binary"),
+    );
+    lab.backend.start_download("d2", "big.bin", None);
+    lab.backend.start_download("d3", "notes.txt", None);
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (vec![started.clone(); 3], Ok(()))
+    );
+    assert_eq!(
+        lab.call(wait).await,
+        (
+            Vec::new(),
+            Ok(DownloadWait {
+                started: true,
+                loading: None
+            })
+        )
+    );
+    lab.backend
+        .end_download("d1", DownloadEnd::Completed, b"%PDF");
+    lab.backend.end_download("d2", DownloadEnd::TooLarge, b"");
+    let asked = Instant::now();
+    assert_eq!(
+        lab.call(take.clone()).await,
+        (
+            Vec::new(),
+            Ok(vec![
+                DownloadedFile {
+                    name: "Q3_report.pdf".to_owned(),
+                    mime_type: "application/pdf".to_owned(),
+                    content: Bytes::from_static(b"%PDF"),
+                    failure: None,
+                },
+                DownloadedFile {
+                    name: "big.bin".to_owned(),
+                    mime_type: "application/octet-stream".to_owned(),
+                    content: Bytes::new(),
+                    failure: Some(DownloadFailure::TooLarge),
+                },
+                DownloadedFile {
+                    name: "notes.txt".to_owned(),
+                    mime_type: "text/plain".to_owned(),
+                    content: Bytes::new(),
+                    failure: Some(DownloadFailure::Unfinished),
+                },
+            ])
+        )
+    );
+    assert_eq!(asked.elapsed(), Duration::from_secs(1));
+    assert_eq!(lab.call(take).await, (Vec::new(), Ok(Vec::new())));
+    assert_eq!(
+        download_calls(&lab),
+        [
+            "await_download 250 1000",
+            "read_download d1",
+            "discard_download d1",
+            "discard_download d2",
+            "discard_download d3",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_download_past_the_tab_limit_or_left_on_a_closed_tab_is_discarded() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    for index in 0..9 {
+        lab.backend
+            .start_download(&format!("d{index}"), "file.bin", None);
+    }
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(
+        (events, synced),
+        (vec![Event::DownloadStarted { tab_id: tab() }; 8], Ok(()))
+    );
+    assert_eq!(download_calls(&lab), ["discard_download d8"]);
+    lab.backend.close_pages();
+    assert_eq!(lab.call(ops::Sync {}).await.1, Ok(()));
+    let mut discarded = download_calls(&lab);
+    discarded.sort();
+    assert_eq!(
+        discarded,
+        (0..9)
+            .map(|index| format!("discard_download d{index}"))
+            .collect::<Vec<_>>()
+    );
 }

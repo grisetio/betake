@@ -8,13 +8,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Dialog, DialogKind, ErrorCode, Frame, LoadState, LookupKind, PlainFailure,
-    UploadFile, WindowRoom, WindowSize,
+    AdapterError, Dialog, DialogKind, DownloadFailure, DownloadedFile, ErrorCode, Frame, LoadState,
+    LookupKind, PlainFailure, UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     Bytes, ElementTarget, Event, FromAdapter, HoldId, Json, StreamId, TabId, ops,
 };
 use betake_cdp::{DIRECTORY_VARIABLE, Executable};
+use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -65,9 +66,23 @@ fn pages(path: &str) -> Option<(String, Vec<u8>)> {
         ),
         "/window" => html("<p>window</p>"),
         "/upload" => html(UPLOAD_PAGE),
+        "/downloads" => html(DOWNLOADS_PAGE),
+        "/report" => Some((
+            "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"Q3 report.pdf\""
+                .to_owned(),
+            REPORT.to_vec(),
+        )),
+        "/big" => Some((
+            "Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"big.bin\""
+                .to_owned(),
+            vec![0; DOWNLOAD_MAX_BYTES + 1],
+        )),
         _ => None,
     }
 }
+
+const DOWNLOADS_PAGE: &str = "<a id=\"report\" href=\"/report\">Report</a><a id=\"notes\" download=\"notes.txt\" href=\"data:text/plain,hello\">Notes</a><a id=\"big\" href=\"/big\">Big</a>";
+const REPORT: &[u8] = b"%PDF-1.4 lab";
 
 const UPLOAD_PAGE: &str = "<label for=\"direct\">Direct file</label><input type=\"file\" id=\"direct\"><input type=\"file\" id=\"hidden\" style=\"display: none\"><button onclick=\"document.querySelector('#hidden').click()\">Open picker</button><button>Plain</button><p id=\"out\">none</p><script>for (const input of document.querySelectorAll('input')) { input.addEventListener('change', async () => { const file = input.files[0]; document.querySelector('#out').textContent = `${input.id}:${file.name}:${await file.text()}`; }); }</script>";
 
@@ -828,4 +843,154 @@ async fn a_scripted_upload_clicks_with_a_gesture_and_gives_the_written_file_to_t
     assert_eq!(std::fs::read(&path).unwrap(), b"hello");
     lab.close().await;
     assert!(!path.exists());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_scripted_download_is_saved_taken_and_one_past_the_limit_is_cancelled() {
+    let mut lab = ScriptedLab::open().await;
+    let started = Event::DownloadStarted {
+        tab_id: lab.tab.clone(),
+    };
+    lab.visit("download").await;
+    assert_eq!(lab.event(|event| *event == started).await, started);
+    lab.visit("large").await;
+    assert_eq!(lab.event(|event| *event == started).await, started);
+
+    let (_, taken) = lab
+        .adapter
+        .call(ops::TakeDownloads {
+            tab_id: lab.tab.clone(),
+            timeout_ms: 5000,
+        })
+        .await;
+    assert_eq!(
+        taken,
+        Ok(vec![
+            DownloadedFile {
+                name: "Q3_report.pdf".to_owned(),
+                mime_type: "application/pdf".to_owned(),
+                content: Bytes::from_static(b"%PDF"),
+                failure: None,
+            },
+            DownloadedFile {
+                name: "big.bin".to_owned(),
+                mime_type: "application/octet-stream".to_owned(),
+                content: Bytes::new(),
+                failure: Some(DownloadFailure::TooLarge),
+            },
+        ])
+    );
+    let behaviors = lab.scripted.sent("Browser.setDownloadBehavior");
+    assert_eq!(
+        (
+            behaviors.len(),
+            &behaviors[0]["behavior"],
+            &behaviors[0]["eventsEnabled"]
+        ),
+        (1, &json!("allowAndName"), &json!(true))
+    );
+    assert_eq!(
+        lab.scripted
+            .sent("Browser.cancelDownload")
+            .iter()
+            .map(|cancelled| cancelled["guid"].clone())
+            .collect::<Vec<_>>(),
+        [json!("G2")]
+    );
+    lab.close().await;
+}
+
+impl Lab {
+    async fn download(&mut self, link: &str) -> Vec<DownloadedFile> {
+        let began = tokio::time::Instant::now();
+        let clicked = self
+            .script(&format!(
+                "() => {{ document.querySelector('#{link}').click(); return true; }}"
+            ))
+            .await;
+        assert_eq!(clicked, json!(true));
+        let (_, waited) = self
+            .adapter
+            .call(ops::AwaitDownload {
+                tab_id: self.tab.clone(),
+                since_ms: i64::try_from(began.elapsed().as_millis()).unwrap() + 1,
+                timeout_ms: 5000,
+            })
+            .await;
+        assert!(waited.unwrap().started, "{link} started no download");
+        let (_, taken) = self
+            .adapter
+            .call(ops::TakeDownloads {
+                tab_id: self.tab.clone(),
+                timeout_ms: 10_000,
+            })
+            .await;
+        taken.unwrap()
+    }
+}
+
+fn saved_downloads(adapter_pid: u32) -> Vec<PathBuf> {
+    scratch_left(adapter_pid)
+        .iter()
+        .flat_map(|scratch| {
+            std::fs::read_dir(scratch.join("betake-downloads"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_download_a_click_starts_is_taken_from_the_tab_and_one_past_the_limit_is_refused() {
+    let Some(mut lab) = Lab::open(pages).await else {
+        return;
+    };
+    lab.visit("/downloads").await;
+    let (_, idle) = lab
+        .adapter
+        .call(ops::AwaitDownload {
+            tab_id: lab.tab.clone(),
+            since_ms: 0,
+            timeout_ms: 1000,
+        })
+        .await;
+    assert_eq!(idle.map(|waited| waited.started), Ok(false));
+
+    assert_eq!(
+        lab.download("report").await,
+        [DownloadedFile {
+            name: "Q3_report.pdf".to_owned(),
+            mime_type: "application/pdf".to_owned(),
+            content: Bytes::from_static(REPORT),
+            failure: None,
+        }]
+    );
+    assert_eq!(
+        lab.download("notes").await,
+        [DownloadedFile {
+            name: "notes.txt".to_owned(),
+            mime_type: "text/plain".to_owned(),
+            content: Bytes::from_static(b"hello"),
+            failure: None,
+        }]
+    );
+    let refused = lab.download("big").await;
+    assert_eq!(
+        refused
+            .iter()
+            .map(|file| (file.name.as_str(), file.content.len(), file.failure))
+            .collect::<Vec<_>>(),
+        [("big.bin", 0, Some(DownloadFailure::TooLarge))]
+    );
+    let pid = lab.adapter.pid;
+    for _ in 0..100 {
+        if saved_downloads(pid).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(saved_downloads(pid), Vec::<PathBuf>::new());
+    lab.close().await;
 }

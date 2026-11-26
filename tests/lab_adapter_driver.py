@@ -41,6 +41,7 @@ FAKE_CAPABILITIES: Final = (
     "page_activity",
     "uploads",
     "dialogs",
+    "downloads",
     "frame_stream",
     "window",
 )

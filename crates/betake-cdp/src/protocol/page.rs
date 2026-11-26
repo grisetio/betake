@@ -316,6 +316,13 @@ pub struct FrameNavigated {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FrameRequestedNavigation {
+    pub frame_id: FrameId,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NavigatedWithinDocument {
     pub frame_id: FrameId,
     pub url: String,
@@ -400,6 +407,7 @@ pub struct ScreencastFrame {
 
 events! {
     "Page.frameNavigated" => FrameNavigated,
+    "Page.frameRequestedNavigation" => FrameRequestedNavigation,
     "Page.navigatedWithinDocument" => NavigatedWithinDocument,
     "Page.frameStoppedLoading" => FrameStoppedLoading,
     "Page.lifecycleEvent" => LifecycleEvent,
@@ -414,8 +422,9 @@ events! {
 #[cfg(test)]
 mod tests {
     use super::{
-        CaptureScreenshot, CreateIsolatedWorld, DialogType, Event, FrameId, ImageFormat,
-        JavascriptDialogOpening, LayoutMetrics, NavigationHistory, ScreencastFrame, Viewport,
+        CaptureScreenshot, CreateIsolatedWorld, DialogType, Event, FrameId,
+        FrameRequestedNavigation, ImageFormat, JavascriptDialogOpening, LayoutMetrics,
+        NavigationHistory, ScreencastFrame, Viewport,
     };
 
     #[test]
@@ -461,6 +470,23 @@ mod tests {
         assert_eq!((layout.client_width, layout.client_height), (1600, 1200));
         let visual = metrics.css_visual_viewport.unwrap();
         assert_eq!((visual.page_x, visual.page_y), (1.5, 500.5));
+    }
+
+    #[test]
+    fn a_requested_navigation_names_its_frame_and_url() {
+        let Some(Ok(Event::FrameRequestedNavigation(requested))) = Event::decode(
+            "Page.frameRequestedNavigation",
+            serde_json::json!({"frameId": "F1", "reason": "anchorClick", "url": "http://lab/report", "disposition": "currentTab"}),
+        ) else {
+            panic!("the requested navigation did not decode");
+        };
+        assert_eq!(
+            FrameRequestedNavigation {
+                frame_id: FrameId::new("F1"),
+                url: "http://lab/report".to_owned(),
+            },
+            requested
+        );
     }
 
     #[test]

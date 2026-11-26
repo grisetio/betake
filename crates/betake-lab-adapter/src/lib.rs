@@ -19,8 +19,8 @@ mod values;
 mod view;
 
 pub use backend::{
-    Backend, BackendEvent, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo,
-    FrameKey, KeyEvent, KeyEventKind, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT, MouseButton,
-    MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation,
+    EventSink, Failure, FrameInfo, FrameKey, KeyEvent, KeyEventKind, MOD_ALT, MOD_CTRL, MOD_META,
+    MOD_SHIFT, MouseButton, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 pub use server::{SERVED, ServeError, declared, serve};

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -39,11 +40,14 @@ IDENTITY_REFRESH_RATE: Final = int(IDENTITY_RECORD["refresh_rate"])
 DEVICE_PAGE: Final = "device.html"
 DEVICE_REASON: Final = "check the presented device"
 IDLE_REPORT: Final = "device-idle"
+MOVED_REPORT: Final = "device-moved"
+RELEASED_REPORT: Final = "device-released"
 PRESSES_STEP: Final = "device-presses"
 PRESSING_REPORT: Final = "device-pressing"
 DUMP_STEP: Final = "device-dump"
 DEVICE_REPORT: Final = "device"
 STEP_POLL_MS: Final = 100
+MOVE_INTERVAL_MS: Final = MOVE_INTERVAL_SECONDS * 1000
 FRAMES_CHECKS: Final = {
     True: "frames keep the claimed rate with the display asleep",
     False: "frames keep the claimed rate with the display awake",
@@ -66,6 +70,12 @@ def device_page() -> str:
         "const step = async (name) => {"
         " while ((await fetch(`/await/${name}`, { cache: 'no-store' })).status"
         f" !== 200) {{ await sleep({STEP_POLL_MS}); }} }};"
+        "const arrived = (type, [x, y], name) => { const seen = (event) => {"
+        " if (event.clientX === x && event.clientY === y) {"
+        " removeEventListener(type, seen, true); post(name, {}); } };"
+        " addEventListener(type, seen, true); };"
+        f"arrived('pointermove', {json.dumps(MOVE_POINTS[-1])}, '{MOVED_REPORT}');"
+        f"arrived('pointerup', {json.dumps(PRESS_TO)}, '{RELEASED_REPORT}');"
         "await new Promise((done) => addEventListener('load', done, { once: true }));"
         f"await sleep({round((SETTLE_SECONDS + IDLE_SECONDS) * 1000)});"
         f"await post('{IDLE_REPORT}', {{ now: performance.now() }});"
@@ -94,7 +104,9 @@ def point(at: tuple[int, int]) -> dict[str, int]:
 def move(viewer: ScriptedViewer) -> None:
     start = time.monotonic()
     for index, at in enumerate(MOVE_POINTS):
-        viewer.send({"type": "move", **point(at)})
+        viewer.send(
+            {"type": "moves", "points": [{**point(at), "t": index * MOVE_INTERVAL_MS}]}
+        )
         delay = start + (index + 1) * MOVE_INTERVAL_SECONDS - time.monotonic()
         if delay > 0:
             time.sleep(delay)
@@ -114,6 +126,8 @@ def watched(link: str) -> Iterator[ScriptedViewer]:
     viewer = watch(link)
     reader = ViewerReader(viewer)
     try:
+        if reader.wait_frame(LAUNCH_TIMEOUT_SECONDS) is None:
+            raise BenchmarkError("no frame reached the device viewer")
         yield viewer
     finally:
         viewer.end()
@@ -131,10 +145,12 @@ def device_sample(commands: Commands, server: FixtureServer) -> DeviceSample:
     _, handed = commands.run(0, "handoff", DEVICE_REASON)
     with watched(str(handed["link"])) as viewer:
         move(viewer)
+        server.wait_for(MOVED_REPORT, LAUNCH_TIMEOUT_SECONDS)
         time.sleep(SETTLE_SECONDS)
         released(server, PRESSES_STEP)
         server.wait_for(PRESSING_REPORT, LAUNCH_TIMEOUT_SECONDS)
         press(viewer)
+        server.wait_for(RELEASED_REPORT, LAUNCH_TIMEOUT_SECONDS)
         time.sleep(SETTLE_SECONDS)
         released(server, DUMP_STEP)
         report = server.wait_for(DEVICE_REPORT, LAUNCH_TIMEOUT_SECONDS)

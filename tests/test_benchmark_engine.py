@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -64,8 +64,11 @@ from benchmark.engine.device import (
     IDENTITY_RECORD,
     IDENTITY_REFRESH_RATE,
     IDLE_REPORT,
+    MOVE_INTERVAL_MS,
+    MOVED_REPORT,
     PRESSES_STEP,
     PRESSING_REPORT,
+    RELEASED_REPORT,
     DeviceSample,
     device_page,
     identity_failures,
@@ -137,6 +140,8 @@ from tests.test_presented_device import move as presented_move
 from tests.test_presented_device import report as presented
 
 PERIOD_MS = 1000 / 120
+FIRST_FRAME_SECONDS = 0.2
+PAGE_ARRIVAL_SECONDS = 0.2
 SAME_CADENCE = {
     "cadence_idle_raf_p50": [8.34, 8.34, 8.35],
     "cadence_idle_raf_p95": [8.38, 8.4, 8.39],
@@ -573,9 +578,20 @@ def read_exactly(connection: socket.socket, count: int) -> bytes:
 
 
 class StreamView:
-    def __init__(self, server: FixtureServer, viewers: int) -> None:
+    def __init__(
+        self,
+        server: FixtureServer,
+        viewers: int,
+        *,
+        first_frame_seconds: float = 0.0,
+        page: Callable[[dict[str, Any]], None] = lambda _message: None,
+    ) -> None:
         self._server = server
         self._viewers = viewers
+        self._first_frame_seconds = first_frame_seconds
+        self._page = page
+        self.framed = threading.Event()
+        self.unframed: list[dict[str, object]] = []
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.link = f"http://127.0.0.1:{self._listener.getsockname()[1]}/h/view/"
         self.frames = {lit: probe_frame(255 if lit else 0) for lit in (False, True)}
@@ -617,6 +633,9 @@ class StreamView:
                     return
                 message = json.loads(payload)
                 messages.append(message)
+                if not self.framed.is_set():
+                    self.unframed.append(message)
+                self._page(message)
                 if message["type"] == "down":
                     with self._server.condition:
                         self.lit = not self.lit
@@ -630,7 +649,9 @@ class StreamView:
             sender.join()
 
     def _send(self, connection: socket.socket, watching: threading.Event) -> None:
+        time.sleep(self._first_frame_seconds)
         while watching.is_set():
+            self.framed.set()
             frame = self.frames[self.lit]
             header = FRAME_HEADER.pack(frame.width, frame.height)
             try:
@@ -1266,8 +1287,31 @@ class DrivenTests(unittest.TestCase):
         self,
     ) -> None:
         report = presented_report()
+        arrivals = {
+            ("moves", MOVE_POINTS[-1]): (MOVED_REPORT, PRESSES_STEP),
+            ("up", PRESS_TO): (RELEASED_REPORT, DUMP_STEP),
+        }
+        released_early: list[bool] = []
+
+        def shown(message: dict[str, Any]) -> None:
+            last = message.get("points", [message])[-1]
+            arrival = arrivals.get((message["type"], (last["x"], last["y"])))
+            if arrival is None:
+                return
+            arrived, step = arrival
+            time.sleep(PAGE_ARRIVAL_SECONDS)
+            with server.condition:
+                released_early.append(bool(server.reports[step]))
+                server.reports[arrived].append({})
+                server.condition.notify_all()
+
         with FixtureServer() as server:
-            view = StreamView(server, viewers=1)
+            view = StreamView(
+                server,
+                viewers=1,
+                first_frame_seconds=FIRST_FRAME_SECONDS,
+                page=shown,
+            )
             self.addCleanup(view.close)
             runner = self.runner(
                 {"handoff": {"status": "succeeded", "result": {"link": view.link}}}
@@ -1301,7 +1345,13 @@ class DrivenTests(unittest.TestCase):
         self.assertEqual(
             [
                 [
-                    *({"type": "move", "x": x, "y": y} for x, y in MOVE_POINTS),
+                    *(
+                        {
+                            "type": "moves",
+                            "points": [{"x": x, "y": y, "t": index * MOVE_INTERVAL_MS}],
+                        }
+                        for index, (x, y) in enumerate(MOVE_POINTS)
+                    ),
                     {"type": "move", "x": PRESS_FROM[0], "y": PRESS_FROM[1]},
                     {
                         "type": "down",
@@ -1321,6 +1371,8 @@ class DrivenTests(unittest.TestCase):
             view.received,
         )
         self.assertEqual([[{}], [{}]], steps)
+        self.assertEqual([], view.unframed)
+        self.assertEqual([False, False], released_early)
         self.assertEqual(
             IDENTITY_RECORD, launched(self.root)["files"]["BETAKE_MACHINE_IDENTITY"]
         )

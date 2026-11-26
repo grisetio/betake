@@ -21,7 +21,14 @@ from benchmark.handoff_viewer import ScriptedViewer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from betake import firefox_driver, installation
 from betake.diagnostics import DiagnosticStage
-from betake.driver import DriverPoint, PointerButton, PointerMove, PointerPress
+from betake.driver import (
+    DriverPoint,
+    PathPoint,
+    PointerButton,
+    PointerMove,
+    PointerPath,
+    PointerPress,
+)
 from betake.firefox_identity import firefox_presentation
 from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
 from betake.handoff import parse_viewer_message
@@ -30,6 +37,7 @@ from betake.session import SESSION_ENVIRONMENT_VARIABLE
 from tests import live_engines, presented_device_case
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
+from tests.presented_device import MOVE_INTERVAL_SECONDS, MOVE_POINTS
 from tests.test_presented_device import report
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -380,9 +388,26 @@ class ParityTests(unittest.TestCase):
         viewer = SentMessages()
         device.move(cast("ScriptedViewer", viewer))
         device.press(cast("ScriptedViewer", viewer))
+        sent = [parse_viewer_message(json.dumps(message)) for message in viewer.sent]
+        self.assertEqual(
+            [
+                PointerPath(
+                    (
+                        PathPoint(
+                            DriverPoint(*at), index * (MOVE_INTERVAL_SECONDS * 1000)
+                        ),
+                    )
+                )
+                for index, at in enumerate(MOVE_POINTS)
+            ],
+            sent[: len(MOVE_POINTS)],
+        )
         self.assertEqual(
             identity_case_input(),
-            [parse_viewer_message(json.dumps(message)) for message in viewer.sent],
+            [
+                *(PointerMove(DriverPoint(*at)) for at in MOVE_POINTS),
+                *sent[len(MOVE_POINTS) :],
+            ],
         )
 
     def test_the_binary_names_are_the_project_s_entry_points(self) -> None:

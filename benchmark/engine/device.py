@@ -47,11 +47,13 @@ PRESSING_REPORT: Final = "device-pressing"
 DUMP_STEP: Final = "device-dump"
 DEVICE_REPORT: Final = "device"
 STEP_POLL_MS: Final = 100
+ARRIVAL_SECONDS: Final = 5.0
 MOVE_INTERVAL_MS: Final = MOVE_INTERVAL_SECONDS * 1000
 FRAMES_CHECKS: Final = {
     True: "frames keep the claimed rate with the display asleep",
     False: "frames keep the claimed rate with the display awake",
 }
+ARRIVALS_CHECK: Final = "the last move and the release reach the page"
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ class DeviceSample:
     report: Mapping[str, Any]
     idle_until: float
     displays_asleep: bool | None
+    unarrived: tuple[str, ...] = ()
 
 
 def device_page() -> str:
@@ -89,6 +92,13 @@ def device_page() -> str:
         "})();</script>"
     )
     return PAGE.replace("</body>", f"{driver}</body>")
+
+
+def arrived(server: FixtureServer, report: str, unarrived: list[str]) -> None:
+    try:
+        server.wait_for(report, ARRIVAL_SECONDS)
+    except TimeoutError as error:
+        unarrived.append(str(error))
 
 
 def released(server: FixtureServer, step: str) -> None:
@@ -143,14 +153,15 @@ def device_sample(commands: Commands, server: FixtureServer) -> DeviceSample:
     commands.run(0, "open", f"{server.base_url}/{DEVICE_PAGE}")
     idle = server.wait_for(IDLE_REPORT, LAUNCH_TIMEOUT_SECONDS)
     _, handed = commands.run(0, "handoff", DEVICE_REASON)
+    unarrived: list[str] = []
     with watched(str(handed["link"])) as viewer:
         move(viewer)
-        server.wait_for(MOVED_REPORT, LAUNCH_TIMEOUT_SECONDS)
+        arrived(server, MOVED_REPORT, unarrived)
         time.sleep(SETTLE_SECONDS)
         released(server, PRESSES_STEP)
         server.wait_for(PRESSING_REPORT, LAUNCH_TIMEOUT_SECONDS)
         press(viewer)
-        server.wait_for(RELEASED_REPORT, LAUNCH_TIMEOUT_SECONDS)
+        arrived(server, RELEASED_REPORT, unarrived)
         time.sleep(SETTLE_SECONDS)
         released(server, DUMP_STEP)
         report = server.wait_for(DEVICE_REPORT, LAUNCH_TIMEOUT_SECONDS)
@@ -159,12 +170,14 @@ def device_sample(commands: Commands, server: FixtureServer) -> DeviceSample:
         report,
         float(idle["now"]),
         asleep_before if asleep_before == asleep_after else None,
+        tuple(unarrived),
     )
 
 
 def identity_failures(sample: DeviceSample, refresh_rate: int) -> list[str]:
     report = sample.report
     checks = {
+        ARRIVALS_CHECK: list(sample.unarrived),
         "moves sent faster than frames reach the page once a frame": (
             batching_problems(report, MOVES)
         ),

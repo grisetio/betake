@@ -56,6 +56,7 @@ from benchmark.engine.builds import (
     launch_identity,
 )
 from benchmark.engine.device import (
+    ARRIVALS_CHECK,
     DEVICE_PAGE,
     DEVICE_REASON,
     DEVICE_REPORT,
@@ -1284,14 +1285,10 @@ class DrivenTests(unittest.TestCase):
     def test_the_stream_runs_on_the_named_binaries(self) -> None:
         self.assertTrue(needs_binaries({CANDIDATE: self.build}, [Metric.STREAM]))
 
-    def test_the_identity_checks_drive_the_device_page_through_the_named_binaries(
-        self,
-    ) -> None:
+    def drive_device(
+        self, arrivals: dict[tuple[str, tuple[int, int]], tuple[str, str]]
+    ) -> tuple[list[str], StreamView, str, list[list[Any]], list[bool]]:
         report = presented_report()
-        arrivals = {
-            ("moves", MOVE_POINTS[-1]): (MOVED_REPORT, PRESSES_STEP),
-            ("up", PRESS_TO): (RELEASED_REPORT, DUMP_STEP),
-        }
         released_early: list[bool] = []
 
         def shown(message: dict[str, Any]) -> None:
@@ -1329,10 +1326,24 @@ class DrivenTests(unittest.TestCase):
                     "benchmark.engine.device.read_displays_asleep", return_value=True
                 ),
                 mock.patch("benchmark.engine.device.SETTLE_SECONDS", 0.0),
+                mock.patch(
+                    "benchmark.engine.device.ARRIVAL_SECONDS", 4 * PAGE_ARRIVAL_SECONDS
+                ),
             ):
                 failures = runner.consistency(self.build)
             page = f"{server.base_url}/{DEVICE_PAGE}"
             steps = [server.reports[step] for step in (PRESSES_STEP, DUMP_STEP)]
+        return failures, view, page, steps, released_early
+
+    def test_the_identity_checks_drive_the_device_page_through_the_named_binaries(
+        self,
+    ) -> None:
+        failures, view, page, steps, released_early = self.drive_device(
+            {
+                ("moves", MOVE_POINTS[-1]): (MOVED_REPORT, PRESSES_STEP),
+                ("up", PRESS_TO): (RELEASED_REPORT, DUMP_STEP),
+            }
+        )
 
         self.assertEqual([], failures)
         self.assertEqual(
@@ -1377,6 +1388,19 @@ class DrivenTests(unittest.TestCase):
         self.assertEqual(
             IDENTITY_RECORD, launched(self.root)["files"]["BETAKE_MACHINE_IDENTITY"]
         )
+
+    def test_a_last_move_the_page_never_sees_is_a_consistency_failure(
+        self,
+    ) -> None:
+        failures, _view, _page, steps, released_early = self.drive_device(
+            {("up", PRESS_TO): (RELEASED_REPORT, DUMP_STEP)}
+        )
+
+        self.assertEqual(1, len(failures))
+        self.assertTrue(failures[0].startswith(f"{ARRIVALS_CHECK}: "))
+        self.assertIn(MOVED_REPORT, failures[0])
+        self.assertEqual([[{}], [{}]], steps)
+        self.assertEqual([False], released_early)
 
     def test_driven_tells_reach_the_page_through_the_named_cli(self) -> None:
         runner = self.runner(

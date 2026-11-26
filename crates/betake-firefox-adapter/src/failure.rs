@@ -63,6 +63,10 @@ pub enum Failure {
     AlreadyStarted,
     #[error("this adapter does not support {0}")]
     Unsupported(Operation),
+    #[error("{0}")]
+    StaleRef(String),
+    #[error("{0}")]
+    InvalidTarget(String),
     #[error("{}", display_adapter_error(.0))]
     Page(AdapterError),
     #[error(transparent)]
@@ -286,6 +290,15 @@ impl From<Failure> for AdapterError {
             Failure::TabNotFound => ErrorCode::NotFound,
             Failure::TabIdInUse => ErrorCode::BrowserStateChanged,
             Failure::Unsupported(_) => ErrorCode::UnsupportedOperation,
+            Failure::StaleRef(_) => ErrorCode::StaleRef,
+            Failure::InvalidTarget(_) => {
+                return Self::DriverFailure(DriverFailure {
+                    stage: DiagnosticStage::TargetValidation,
+                    cause: SanitizedCause::InvalidTarget,
+                    code: ErrorCode::InvalidTarget,
+                    detail,
+                });
+            }
         };
         Self::Failed(PlainFailure { code, detail })
     }

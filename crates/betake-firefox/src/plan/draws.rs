@@ -29,6 +29,10 @@ impl RandomDraws<StdRng> {
             .map(Self::new)
             .map_err(|_| DrawsError::OsEntropyUnavailable)
     }
+
+    pub fn from_seed(seed: u64) -> Self {
+        Self::new(StdRng::seed_from_u64(seed))
+    }
 }
 
 impl<Source: Rng> RandomDraws<Source> {

@@ -27,8 +27,29 @@ impl ColumnSpectrum {
 
 const FFT_PLAN_BYTES_PER_POINT: usize = 512;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlanKind {
+    ComplexForward,
+    ComplexInverse,
+    RealForward,
+    RealInverse,
+}
+
+impl PlanKind {
+    const COUNT: usize = 4;
+
+    fn slot(self) -> usize {
+        match self {
+            Self::ComplexForward => 0,
+            Self::ComplexInverse => 1,
+            Self::RealForward => 2,
+            Self::RealInverse => 3,
+        }
+    }
+}
+
 pub(crate) struct FftContext {
-    planned: usize,
+    planned: [usize; PlanKind::COUNT],
     complex: FftPlanner<f64>,
     real: RealFftPlanner<f64>,
     real_buf: Vec<f64>,
@@ -40,7 +61,7 @@ pub(crate) struct FftContext {
 impl FftContext {
     pub(crate) fn new() -> Self {
         Self {
-            planned: 0,
+            planned: [0; PlanKind::COUNT],
             complex: FftPlanner::new(),
             real: RealFftPlanner::new(),
             real_buf: Vec::new(),
@@ -50,10 +71,16 @@ impl FftContext {
         }
     }
 
-    fn plan_room(&mut self, len: usize) -> Result<(), ImageError> {
-        if len > self.planned {
-            room(product(&[len, FFT_PLAN_BYTES_PER_POINT])?)?;
-            self.planned = len;
+    fn plan_room(&mut self, kind: PlanKind, len: usize) -> Result<(), ImageError> {
+        if len > self.planned[kind.slot()] {
+            let mut planned = self.planned;
+            planned[kind.slot()] = len;
+            let points = planned
+                .iter()
+                .try_fold(0_usize, |total, &points| total.checked_add(points))
+                .ok_or(ImageError::TooLarge)?;
+            room(product(&[points, FFT_PLAN_BYTES_PER_POINT])?)?;
+            self.planned = planned;
         }
         Ok(())
     }
@@ -63,17 +90,21 @@ impl FftContext {
         len: usize,
         direction: FftDirection,
     ) -> Result<Arc<dyn Fft<f64>>, ImageError> {
-        self.plan_room(len)?;
+        let kind = match direction {
+            FftDirection::Forward => PlanKind::ComplexForward,
+            FftDirection::Inverse => PlanKind::ComplexInverse,
+        };
+        self.plan_room(kind, len)?;
         Ok(self.complex.plan_fft(len, direction))
     }
 
     fn real_forward(&mut self, len: usize) -> Result<Arc<dyn RealToComplex<f64>>, ImageError> {
-        self.plan_room(len)?;
+        self.plan_room(PlanKind::RealForward, len)?;
         Ok(self.real.plan_fft_forward(len))
     }
 
     fn real_inverse(&mut self, len: usize) -> Result<Arc<dyn ComplexToReal<f64>>, ImageError> {
-        self.plan_room(len)?;
+        self.plan_room(PlanKind::RealInverse, len)?;
         Ok(self.real.plan_fft_inverse(len))
     }
 
@@ -425,7 +456,7 @@ pub(crate) fn rfftfreq(n: usize) -> Result<Vec<f64>, ImageError> {
 mod tests {
     use rustfft::num_complex::Complex;
 
-    use super::FftContext;
+    use super::{FftContext, PlanKind};
     use crate::error::ImageError;
     use crate::types::{ComplexPlane, Plane};
 
@@ -452,8 +483,24 @@ mod tests {
     fn planned_lengths_skip_the_room_check() -> Result<(), ImageError> {
         let mut fft = FftContext::new();
         fft.fft_1d(&[Complex::new(1.0, 0.0); 4])?;
+        fft.fft_1d(&[Complex::new(1.0, 0.0); 3])?;
         fft.rfft_1d(&[1.0; 3], 3)?;
-        assert_eq!(4, fft.planned);
+        assert_eq!([4, 0, 3, 0], fft.planned);
+        Ok(())
+    }
+
+    #[test]
+    fn an_inverse_plan_at_a_planned_forward_length_runs_the_room_check() -> Result<(), ImageError> {
+        let mut fft = FftContext::new();
+        fft.fft_1d(&[Complex::new(1.0, 0.0); 4])?;
+        fft.ifft_1d(&[Complex::new(1.0, 0.0); 4])?;
+        assert_eq!([4, 4, 0, 0], fft.planned);
+        let mut fft = FftContext::new();
+        fft.planned[PlanKind::ComplexForward.slot()] = UNPLANNABLE;
+        assert!(matches!(
+            fft.ifft_1d(&[Complex::new(1.0, 0.0); 4]),
+            Err(ImageError::TooLarge)
+        ));
         Ok(())
     }
 }

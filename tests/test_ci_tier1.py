@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from boundary.cli.cases import SKILL_PATH
@@ -11,104 +14,252 @@ from boundary.cli.skill_hash import file_hash, mismatch
 from tests.done import REPOSITORY_ROOT
 
 TIER1 = REPOSITORY_ROOT / "ci" / "tier1"
+TAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper"
+WORKSPACE_BINARY = "betake-fixture"
+METADATA = json.dumps(
+    {"packages": [{"targets": [{"name": WORKSPACE_BINARY, "kind": ["bin"]}]}]}
+)
+GOT = "sha256-mibghizKFySgfxI3qp7+PFHpFmzsBmeix5b7tpsV0RY="
+MISMATCH = (
+    "error: hash mismatch in fixed-output derivation "
+    "'/nix/store/q-betake-tailnet-0.1.0-go-modules-r4.drv':\n"
+    "         specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+    f"            got:    {GOT}\n"
+    "error: Cannot build '/nix/store/p-betake-tailnet-0.1.0.drv'.\n"
+)
+
+
+def write_program(directory: Path, name: str, script: str) -> None:
+    program = directory / name
+    program.write_text(f"#!/bin/sh\n{script}")
+    program.chmod(0o755)
 
 
 class PackageStepTests(unittest.TestCase):
-    def run_package(self, *outputs: Path) -> tuple[int, str]:
+    def setUp(self) -> None:
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.programs = self.directory / "programs"
+        self.programs.mkdir()
+        write_program(self.programs, "cargo", f"printf '%s\\n' '{METADATA}'\n")
+
+    def run_package(
+        self, *arguments: str | Path, env: Mapping[str, str] | None = None
+    ) -> tuple[int, str]:
         completed = subprocess.run(
-            ["bash", str(TIER1), "package", *map(str, outputs)],
+            ["bash", str(TIER1), "package", *map(str, arguments)],
             cwd=REPOSITORY_ROOT,
+            env={
+                **os.environ,
+                "PATH": f"{self.programs}{os.pathsep}{os.environ['PATH']}",
+                "GOFLAGS": TAGS,
+                **(env or {}),
+            },
             capture_output=True,
             text=True,
             check=False,
         )
         return completed.returncode, completed.stderr
 
-    def test_an_output_that_is_not_a_directory_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            missing = Path(directory) / "missing"
-            regular = Path(directory) / "file"
-            regular.write_bytes(b"")
-            for out in (missing, regular):
-                with self.subTest(out=out.name):
-                    self.assertEqual(
-                        (
-                            2,
-                            (
-                                f"package: {out} is not a directory; "
-                                "pass the package output, or no argument to build it\n"
-                            ),
-                        ),
-                        self.run_package(out),
-                    )
-
-    def test_a_skill_output_that_is_not_a_directory_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            out = Path(directory)
-            regular = out / "file"
-            regular.write_bytes(b"")
-            self.assertEqual(
-                (
-                    2,
-                    (
-                        f"package: pass the package's skill output after {out}, "
-                        "or no argument to build both\n"
-                    ),
-                ),
-                self.run_package(out),
-            )
-            self.assertEqual(
-                (
-                    2,
-                    (
-                        f"package: {regular} is not a directory; pass the package's "
-                        f"skill output after {out}, or no argument to build both\n"
-                    ),
-                ),
-                self.run_package(out, regular),
-            )
-
-    def linked_outputs(self, directory: Path, *bin_names: str) -> tuple[Path, Path]:
-        out = directory / "out"
+    def output(self, name: str, binaries: Sequence[str] = ()) -> Path:
+        out = self.directory / name
         (out / "bin").mkdir(parents=True)
-        for name in bin_names:
-            (out / "bin" / name).symlink_to(binary())
-        skill = directory / "skill"
+        for binary in binaries:
+            write_program(out / "bin", binary, "exit 0\n")
+        return out
+
+    def package_output(self) -> Path:
+        return self.output("betake", [WORKSPACE_BINARY])
+
+    def helper_output(self) -> Path:
+        self.built_with(TAGS)
+        return self.output("tailnet", ["betake-tailnet"])
+
+    def skill_output(self) -> Path:
+        skill = self.directory / "skill"
         skill.mkdir()
         (skill / "SKILL.md").write_bytes(SKILL_PATH.read_bytes())
-        out_link = directory / "result"
+        return skill
+
+    def built_with(self, tags: str) -> None:
+        write_program(
+            self.programs,
+            "go",
+            f"printf '%s: go1.26.5\\n\\tbuild\\t-compiler=gc\\n\\tbuild\\t%s\\n' \"$3\" '{tags}'\n",
+        )
+
+    def helper_build_fails_with(self, log: str) -> None:
+        betake = self.output("betake")
+        (self.directory / "log").write_text(log)
+        outputs = json.dumps(
+            [{"outputs": {"out": str(betake), "skill": str(self.skill_output())}}]
+        )
+        write_program(
+            self.programs,
+            "nix",
+            f"""for last; do :; done
+case "$last" in
+'.#default^out,skill') printf '%s\\n' '{outputs}' ;;
+*) cat {self.directory / "log"} >&2; exit 1 ;;
+esac
+""",
+        )
+
+    def linked_outputs(self) -> tuple[Path, Path, Path]:
+        out = self.package_output()
+        (out / "bin" / "betake").symlink_to(binary())
+        out_link = self.directory / "result"
         out_link.symlink_to(out)
-        skill_link = directory / "result-skill"
-        skill_link.symlink_to(skill)
-        return out_link, skill_link
+        skill_link = self.directory / "result-skill"
+        skill_link.symlink_to(self.skill_output())
+        return out_link, self.helper_output(), skill_link
+
+    def test_an_output_that_is_not_a_directory_is_refused(self) -> None:
+        missing = self.directory / "missing"
+        regular = self.directory / "file"
+        regular.write_bytes(b"")
+        for out in (missing, regular):
+            with self.subTest(out=out.name):
+                self.assertEqual(
+                    (
+                        2,
+                        (
+                            f"package: {out} is not a directory; "
+                            "pass the package output, or no argument to build it\n"
+                        ),
+                    ),
+                    self.run_package(out),
+                )
+
+    def test_a_package_output_without_the_helper_output_is_refused(self) -> None:
+        self.assertEqual(
+            (
+                2,
+                (
+                    "package: pass the betake-tailnet output after the package output, "
+                    "then the package's skill output, or no argument to build them\n"
+                ),
+            ),
+            self.run_package(self.output("betake")),
+        )
+
+    def test_a_helper_output_that_is_not_a_directory_is_refused(self) -> None:
+        missing = self.directory / "missing"
+        self.assertEqual(
+            (
+                2,
+                (
+                    f"package: {missing} is not a directory; pass the betake-tailnet output "
+                    "after the package output, or no argument to build them\n"
+                ),
+            ),
+            self.run_package(self.output("betake"), missing),
+        )
+
+    def test_package_and_helper_outputs_without_the_skill_output_are_refused(
+        self,
+    ) -> None:
+        self.assertEqual(
+            (
+                2,
+                (
+                    "package: pass the package's skill output after the betake-tailnet "
+                    "output, or no argument to build them\n"
+                ),
+            ),
+            self.run_package(self.output("betake"), self.output("tailnet")),
+        )
+
+    def test_a_skill_output_that_is_not_a_directory_is_refused(self) -> None:
+        regular = self.directory / "file"
+        regular.write_bytes(b"")
+        self.assertEqual(
+            (
+                2,
+                (
+                    f"package: {regular} is not a directory; pass the package's skill "
+                    "output after the betake-tailnet output, or no argument to build them\n"
+                ),
+            ),
+            self.run_package(self.output("betake"), self.output("tailnet"), regular),
+        )
+
+    def test_a_helper_output_without_the_helper_names_it(self) -> None:
+        tailnet = self.output("tailnet")
+        self.assertEqual(
+            (
+                1,
+                (
+                    f"package: {tailnet}/bin lacks betake-tailnet; "
+                    "make nix/tailnet.nix build and install cmd/betake-tailnet\n"
+                ),
+            ),
+            self.run_package(self.package_output(), tailnet, self.skill_output()),
+        )
+
+    def test_a_helper_built_with_other_tags_names_both(self) -> None:
+        self.built_with("-tags=ts_omit_portmapper")
+        tailnet = self.output("tailnet", ["betake-tailnet"])
+        self.assertEqual(
+            (
+                1,
+                (
+                    "package: betake-tailnet was built with -tags=ts_omit_portmapper "
+                    f"and GOFLAGS sets {TAGS}; "
+                    "give nix/tailnet.nix the tags of nix/tailnet-tags.nix\n"
+                ),
+            ),
+            self.run_package(self.package_output(), tailnet, self.skill_output()),
+        )
+
+    def test_a_helper_built_with_the_dev_shell_tags_passes(self) -> None:
+        self.assertEqual(
+            (0, ""),
+            self.run_package(
+                self.package_output(), self.helper_output(), self.skill_output()
+            ),
+        )
+
+    def test_a_stale_vendor_hash_names_the_value_to_set(self) -> None:
+        self.helper_build_fails_with(MISMATCH)
+        self.assertEqual(
+            (
+                1,
+                (
+                    f"package: the Go modules of tailnet/go.mod and tailnet/go.sum hash to {GOT}; "
+                    f"set vendorHash in nix/tailnet.nix to {GOT}\n"
+                ),
+            ),
+            self.run_package(),
+        )
+
+    def test_another_helper_build_failure_shows_the_build_log(self) -> None:
+        self.helper_build_fails_with("error: builder failed\n")
+        self.assertEqual((1, "error: builder failed\n"), self.run_package())
 
     def test_a_linked_skill_output_that_holds_only_skill_md_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            outputs = self.linked_outputs(Path(directory), "betake")
-            status, stderr = self.run_package(*outputs)
-            problems = [
-                line for line in stderr.splitlines() if line.startswith("package:")
-            ]
-            self.assertEqual((0, []), (status, problems))
+        status, stderr = self.run_package(*self.linked_outputs())
+        problems = [line for line in stderr.splitlines() if line.startswith("package:")]
+        self.assertEqual((0, []), (status, problems))
 
     def test_a_linked_skill_output_names_each_file_beside_skill_md(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            out, skill = self.linked_outputs(Path(directory))
-            (skill / "notes").mkdir()
-            (skill / "notes" / "draft").write_bytes(b"")
-            self.assertEqual(
+        out = self.output("betake")
+        skill = self.directory / "result-skill"
+        skill.symlink_to(self.skill_output())
+        (skill / "notes").mkdir()
+        (skill / "notes" / "draft").write_bytes(b"")
+        self.assertEqual(
+            (
+                1,
                 (
-                    1,
-                    (
-                        "package: the workspace has the binary target betake and "
-                        f"{out}/bin lacks it; make nix/package.nix build and "
-                        "install it\n"
-                        "package: the skill output must hold only SKILL.md, and it "
-                        f"also holds:\n{skill}/notes\n{skill}/notes/draft\n"
-                    ),
+                    f"package: the workspace has the binary target {WORKSPACE_BINARY} "
+                    f"and {out}/bin lacks it; make nix/package.nix build and "
+                    "install it\n"
+                    "package: the skill output must hold only SKILL.md, and it "
+                    f"also holds:\n{skill}/notes\n{skill}/notes/draft\n"
                 ),
-                self.run_package(out, skill),
-            )
+            ),
+            self.run_package(out, self.helper_output(), skill),
+        )
 
 
 class SkillHashTests(unittest.TestCase):

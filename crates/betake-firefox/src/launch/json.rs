@@ -17,6 +17,8 @@ pub(crate) fn loaded_object(content: io::Result<Vec<u8>>) -> Result<Object, Read
         Violation::NotAnObject { .. } => ReadError::NotAnObject(violation),
         Violation::InvalidUtf8 { .. }
         | Violation::MalformedJson { .. }
+        | Violation::NestedTooDeep { .. }
+        | Violation::IntegerTooLong { .. }
         | Violation::DuplicateKey { .. }
         | Violation::NonFiniteNumber { .. }
         | Violation::MalformedFrame { .. }

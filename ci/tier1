@@ -46,28 +46,52 @@ rust-test)
   cargo nextest run --locked --cargo-quiet --status-level fail "$@"
   ;;
 package)
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+  nix_build() {
+    nix --extra-experimental-features 'nix-command flakes' build --option allow-import-from-derivation false --no-link "$@"
+  }
   if [ "$#" -gt 0 ]; then
     out=$1
-    skill=${2-}
+    tailnet=${2-}
+    skill=${3-}
   else
     outputs=$(
-      nix --extra-experimental-features 'nix-command flakes' build --option allow-import-from-derivation false --no-link --json '.#default^out,skill' |
+      nix_build --json '.#default^out,skill' |
         python -c 'import json, sys
 outputs = json.load(sys.stdin)[0]["outputs"]
 print(outputs["out"], outputs["skill"])'
     )
     read -r out skill <<<"$outputs"
+    log="$scratch/log"
+    if ! tailnet=$(nix_build --print-out-paths .#betake-tailnet 2>"$log"); then
+      got=$(awk '$1 == "got:" && $2 ~ /^sha256-/ { print $2 }' "$log")
+      if [ -n "$got" ] && grep -q "^error: hash mismatch in fixed-output derivation '[^']*-betake-tailnet-[^']*-go-modules-" "$log"; then
+        echo "package: the Go modules of tailnet/go.mod and tailnet/go.sum hash to $got; set vendorHash in nix/tailnet.nix to $got" >&2
+      else
+        cat "$log" >&2
+      fi
+      exit 1
+    fi
   fi
   if [ ! -d "$out" ]; then
     echo "package: $out is not a directory; pass the package output, or no argument to build it" >&2
     exit 2
   fi
+  if [ -z "$tailnet" ]; then
+    echo "package: pass the betake-tailnet output after the package output, then the package's skill output, or no argument to build them" >&2
+    exit 2
+  fi
+  if [ ! -d "$tailnet" ]; then
+    echo "package: $tailnet is not a directory; pass the betake-tailnet output after the package output, or no argument to build them" >&2
+    exit 2
+  fi
   if [ -z "$skill" ]; then
-    echo "package: pass the package's skill output after $out, or no argument to build both" >&2
+    echo "package: pass the package's skill output after the betake-tailnet output, or no argument to build them" >&2
     exit 2
   fi
   if [ ! -d "$skill" ]; then
-    echo "package: $skill is not a directory; pass the package's skill output after $out, or no argument to build both" >&2
+    echo "package: $skill is not a directory; pass the package's skill output after the betake-tailnet output, or no argument to build them" >&2
     exit 2
   fi
   binaries=$(
@@ -90,6 +114,18 @@ for package in json.load(sys.stdin)["packages"]:
       status=1
     fi
   done
+  helper="$tailnet/bin/betake-tailnet"
+  if [ ! -x "$helper" ]; then
+    echo "package: $tailnet/bin lacks betake-tailnet; make nix/tailnet.nix build and install cmd/betake-tailnet" >&2
+    status=1
+  else
+    built=$(go version -m "$helper" | awk '$1 == "build" && $2 ~ /^-tags=/ { print $2 }')
+    wanted=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^-tags=/) print $i }' <<<"${GOFLAGS-}")
+    if [ "$built" != "$wanted" ]; then
+      echo "package: betake-tailnet was built with ${built:-no tags} and GOFLAGS sets ${wanted:-no tags}; give nix/tailnet.nix the tags of nix/tailnet-tags.nix" >&2
+      status=1
+    fi
+  fi
   extra=$(find -H "$skill" -mindepth 1 ! -path "$skill/SKILL.md")
   if [ -n "$extra" ]; then
     printf 'package: the skill output must hold only SKILL.md, and it also holds:\n%s\n' "$extra" >&2
@@ -99,8 +135,7 @@ for package in json.load(sys.stdin)["packages"]:
     echo "package: $skill lacks the file SKILL.md; make nix/package.nix write it with betake-skill" >&2
     status=1
   else
-    expected=$(mktemp)
-    trap 'rm -f "$expected"' EXIT
+    expected="$scratch/SKILL.md"
     python -m betake.skill >"$expected"
     if ! cmp -s "$expected" "$skill/SKILL.md"; then
       echo "package: $skill/SKILL.md differs from python -m betake.skill; make crates/betake-cli/src/skill.rs render src/betake/skill.py's text:" >&2

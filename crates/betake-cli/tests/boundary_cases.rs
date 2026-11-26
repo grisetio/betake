@@ -1,6 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use betake_cli::{parse_command, render_skill};
 use betake_protocol::{Object, Value, decode_payload};
@@ -84,6 +85,20 @@ fn the_generated_skill_is_the_checked_in_skill() {
     assert_eq!(
         fs::read_to_string(boundary().join("skill.md")).unwrap(),
         render_skill()
+    );
+}
+
+#[test]
+fn the_skill_binary_prints_the_checked_in_skill() {
+    let output = Command::new(env!("CARGO_BIN_EXE_betake-skill"))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(Some(0), output.status.code());
+    assert_eq!(b"", output.stderr.as_slice());
+    assert_eq!(
+        fs::read(boundary().join("skill.md")).unwrap(),
+        output.stdout
     );
 }
 

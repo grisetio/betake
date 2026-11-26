@@ -244,7 +244,8 @@ fn from_stable_code(code: StableErrorCode, detail: String) -> Failure {
         | StableErrorCode::TabLimitReached
         | StableErrorCode::UnknownOutcome
         | StableErrorCode::UnsupportedOperation
-        | StableErrorCode::WaitTimeout => Failure::BrowserCrashed(detail),
+        | StableErrorCode::WaitTimeout
+        | StableErrorCode::WrongTabKind => Failure::BrowserCrashed(detail),
     }
 }
 

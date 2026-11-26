@@ -36,7 +36,8 @@
     "tab_limit_reached",
     "unknown_outcome",
     "unsupported_operation",
-    "wait_timeout"
+    "wait_timeout",
+    "wrong_tab_kind"
   ],
   "stable_warning_codes": [
     "browser_restarted",
@@ -80,6 +81,7 @@
     "v1.0/errors/unknown_outcome.json",
     "v1.0/errors/unsupported_operation.json",
     "v1.0/errors/wait_timeout.json",
+    "v1.0/errors/wrong_tab_kind.json",
     "v1.0/frames/duplicate-key.json",
     "v1.0/frames/incomplete-prefix.json",
     "v1.0/frames/invalid-utf8.json",

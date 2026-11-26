@@ -77,6 +77,7 @@ pub(crate) struct TabState {
     pub(crate) holds: BTreeSet<HoldId>,
     pub(crate) streams: BTreeSet<StreamId>,
     pub(crate) closing: usize,
+    pub(crate) paused: bool,
     changed: watch::Sender<u64>,
 }
 
@@ -92,6 +93,7 @@ impl TabState {
             holds: BTreeSet::new(),
             streams: BTreeSet::new(),
             closing: 0,
+            paused: false,
             changed: watch::Sender::new(0),
         }
     }

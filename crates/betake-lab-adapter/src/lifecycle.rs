@@ -164,8 +164,37 @@ impl<B: Backend> Drop for Closing<B> {
         let mut tabs = self.core.tabs();
         if let Some((_, state)) = tabs.on_page(page) {
             state.closing -= 1;
+            if state.closing == 0
+                && state.paused
+                && let Ok(runtime) = Handle::try_current()
+            {
+                runtime.spawn(resume(Arc::clone(&self.core), page));
+            }
         } else if tabs.take_withheld_close(page) {
             self.core.mirror.emit(Event::PageClosed { tab_id });
+        }
+    }
+}
+
+async fn resume<B: Backend>(core: Arc<Shared<B>>, page: PageKey) {
+    let _serial = core.streaming.lock().await;
+    let resuming = core.tabs().on_page(page).is_some_and(|(_, state)| {
+        let resuming = state.closing == 0 && state.paused;
+        if resuming {
+            state.paused = false;
+        }
+        resuming && !state.streams.is_empty()
+    });
+    if resuming && core.backend.start_frames(page).await.is_err() {
+        let mut tabs = core.tabs();
+        let Some((_, state)) = tabs.on_page(page) else {
+            return;
+        };
+        for stream in std::mem::take(&mut state.streams) {
+            core.mirror.emit(Event::StreamEnded {
+                stream,
+                reason: StreamEndReason::Failed,
+            });
         }
     }
 }
@@ -186,6 +215,9 @@ pub(crate) async fn close_tab<B: Backend>(
     };
     if streaming {
         let _serial = core.streaming.lock().await;
+        if let Some((_, state)) = core.tabs().on_page(page) {
+            state.paused = true;
+        }
         drop(core.backend.stop_frames(page).await);
     }
     core.backend.close_page(page).await?;

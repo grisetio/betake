@@ -9,7 +9,7 @@ use betake_adapter_protocol::types::{
 use betake_adapter_protocol::{FiniteF64, TabId, ops};
 use betake_firefox::keys::Key as NamedKey;
 use betake_firefox::plan::{
-    self, Button, KEY_GAP, KeyEdge, PacedPlans, PanPhase, PanTurn, PathSample, Plan, Point, Stroke,
+    self, Button, KEY_GAP, KeyEdge, PanPhase, PanTurn, PathSample, Plan, Point, Stroke,
     TYPED_BUDGET_SHARE, View, admitted_ms, same_point,
 };
 use betake_firefox::wire::command::{Command, InputRun};
@@ -241,17 +241,34 @@ async fn type_strokes(
     adapter: &Rc<Adapter>,
     input: &Input,
     tab_id: &TabId,
-    strokes: &[Stroke],
+    mut strokes: impl Iterator<Item = Stroke>,
     modifiers: &[NamedKey],
 ) -> Result<(), Failure> {
-    let mut initial = Plan::new();
+    let mut plan = Plan::new();
     for modifier in modifiers.iter().rev() {
-        initial.key(KeyEdge::Up, &plan::Key::from(*modifier));
+        plan.key(KeyEdge::Up, &plan::Key::from(*modifier));
     }
     let editing = adapter.handoff.borrow().editing();
     let budget_ms = (input.remaining_ms() as f64) * TYPED_BUDGET_SHARE;
-    let mut paced = PacedPlans::new(strokes, initial, budget_ms);
-    while let Some(typed) = input.draw(|draws| paced.next_plan(&editing, draws))? {
+    loop {
+        let next = input.draw(|draws| {
+            for stroke in strokes.by_ref() {
+                if !plan.is_empty() {
+                    plan.wait(KEY_GAP.sample(draws));
+                }
+                match stroke {
+                    Stroke::Character(character) => plan.character(character, &editing, draws),
+                    Stroke::Chord(keys) => plan.chord(&keys, draws),
+                }
+                if admitted_ms(&plan) >= budget_ms {
+                    return Some(std::mem::take(&mut plan));
+                }
+            }
+            (!plan.is_empty()).then(|| std::mem::take(&mut plan))
+        })?;
+        let Some(typed) = next else {
+            break;
+        };
         forward_plan(adapter, input, tab_id, &typed, None).await?;
     }
     restore_modifiers(adapter, input, tab_id, modifiers).await
@@ -382,8 +399,14 @@ pub async fn forward_input(
     };
     match call.event {
         ForwardedInput::TextEntry(entry) => {
-            let strokes: Vec<Stroke> = entry.text.chars().map(Stroke::Character).collect();
-            type_strokes(&adapter, &input, &tab_id, &strokes, &modifiers).await
+            type_strokes(
+                &adapter,
+                &input,
+                &tab_id,
+                entry.text.chars().map(Stroke::Character),
+                &modifiers,
+            )
+            .await
         }
         ForwardedInput::PastedText(pasted) => {
             if pasted.chord {
@@ -409,8 +432,14 @@ pub async fn forward_input(
                 .handoff_key(&stroke.key)
                 .map_err(|error| Failure::InvalidTarget(error.to_string()))?;
             let count = usize::try_from(stroke.count).unwrap_or(0);
-            let strokes = vec![Stroke::Chord(vec![plan::Key::from(key)]); count];
-            type_strokes(&adapter, &input, &tab_id, &strokes, &modifiers).await
+            type_strokes(
+                &adapter,
+                &input,
+                &tab_id,
+                std::iter::repeat_n(Stroke::Chord(vec![plan::Key::from(key)]), count),
+                &modifiers,
+            )
+            .await
         }
         ForwardedInput::KeyPress(press) => {
             let key = editing
@@ -509,7 +538,7 @@ pub async fn forward_input(
             let view = stream_view(&adapter, &input, &tab_id).await?;
             let point = client_point(&tap.point);
             let button = button_of(tap.button);
-            let clicks = u32::try_from(tap.clicks).unwrap_or(1);
+            let clicks = u32::try_from(tap.clicks).unwrap_or(0);
             let plan = input.plan(|draws, known| {
                 let mut plan = Plan::new();
                 plan.viewer_tap(&view, known, point, button, clicks, draws);

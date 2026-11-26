@@ -9,7 +9,7 @@ use super::fault::{Fault, Step, detached, observation, page_failure, refused};
 use super::frames::Frames;
 use super::reply::{field, int, list, mapping, optional_text, text};
 use super::run::Lists;
-use super::target::{TOP_FRAME, Target, scoped};
+use super::target::{TOP_FRAME, Target, Tokens, scoped};
 use super::viewer::viewer_text;
 use super::waits::WAIT_POLL_MS;
 use super::{HARD_OUTPUT_BYTES, Host, Page};
@@ -97,6 +97,7 @@ impl<H: Host> Page<'_, H> {
         root: Option<&Target>,
         controls: &[Target],
         media: &[Target],
+        tokens: &mut Tokens,
     ) -> Step<Option<Vec<Piece>>> {
         let mut scoped_controls: Vec<&Target> = controls
             .iter()
@@ -172,7 +173,7 @@ impl<H: Host> Page<'_, H> {
                         .map_err(|()| Fault::Malformed)
                 };
                 parts.push(Piece::Part(RenderedPart::Control(ControlMark {
-                    target: target.token().ok_or(Fault::Malformed)?,
+                    target: tokens.token(target)?,
                     value: owned("value")?,
                     placeholder: owned("placeholder")?,
                     shown_text: owned("shown")?,
@@ -194,13 +195,17 @@ impl<H: Host> Page<'_, H> {
         frame: i64,
         controls: &[Target],
         media: &[Target],
+        tokens: &mut Tokens,
     ) -> Step<Option<Vec<Piece>>> {
         let deadline = self
             .host
             .now_ms()
             .saturating_add(super::snapshot::FRAME_READY_MS);
         loop {
-            let rendered = match self.rendered_frame(frame, None, controls, media).await {
+            let rendered = match self
+                .rendered_frame(frame, None, controls, media, tokens)
+                .await
+            {
                 Ok(rendered) => rendered,
                 Err(fault) if fault.in_page() => return Ok(None),
                 Err(other) => return Err(other),
@@ -218,8 +223,12 @@ impl<H: Host> Page<'_, H> {
         root: Option<&Target>,
         controls: &[Target],
         media: &[Target],
+        tokens: &mut Tokens,
     ) -> Step<Option<RenderedText>> {
-        let Some(pieces) = self.rendered_frame(frame, root, controls, media).await? else {
+        let Some(pieces) = self
+            .rendered_frame(frame, root, controls, media, tokens)
+            .await?
+        else {
             return Ok(None);
         };
         let mut frames = Frames::from(frame);
@@ -251,7 +260,7 @@ impl<H: Host> Page<'_, H> {
                 child.and_then(|child| Some((child, frames.enter(current.entered, child)?)));
             let document = match entered {
                 Some((child, entered)) => self
-                    .rendered_child(child, controls, media)
+                    .rendered_child(child, controls, media, tokens)
                     .await?
                     .map(|pieces| (pieces, entered)),
                 None => None,
@@ -299,9 +308,15 @@ impl<H: Host> Page<'_, H> {
         controls: &[Target],
         media: &[Target],
     ) -> Step<RenderedText> {
-        self.rendered(root.frame(), Some(root), controls, media)
-            .await?
-            .ok_or(Fault::Malformed)
+        self.rendered(
+            root.frame(),
+            Some(root),
+            controls,
+            media,
+            &mut Tokens::output(),
+        )
+        .await?
+        .ok_or(Fault::Malformed)
     }
 
     pub async fn read_rendered_text(
@@ -340,8 +355,12 @@ impl<H: Host> Page<'_, H> {
             .host
             .now_ms()
             .saturating_add(self.host.engine_timeout_ms());
+        let mut tokens = Tokens::output();
         loop {
-            match self.rendered(TOP_FRAME, None, &controls, &media).await {
+            match self
+                .rendered(TOP_FRAME, None, &controls, &media, &mut tokens)
+                .await
+            {
                 Ok(Some(rendered)) => return Ok(rendered),
                 Ok(None) => {}
                 Err(Fault::Viewer) => {

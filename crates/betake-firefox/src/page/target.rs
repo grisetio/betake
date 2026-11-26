@@ -57,6 +57,13 @@ impl Target {
         ))
     }
 
+    pub fn token_len(&self) -> usize {
+        "[, , ]".len()
+            + self.frame.to_string().len()
+            + quoted_len(&self.document)
+            + quoted_len(&self.handle)
+    }
+
     pub fn marker(&self) -> ElementMarker {
         ElementMarker {
             element: self.handle.clone(),
@@ -75,6 +82,18 @@ impl Target {
     pub(crate) fn pair(&self) -> Json {
         Json::from(vec![self.document.as_ref(), self.handle.as_str()])
     }
+}
+
+fn quoted_len(text: &str) -> usize {
+    "\"\"".len()
+        + text
+            .chars()
+            .map(|character| match character {
+                '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+                ' '..='~' => 1,
+                _ => "\\u0000".len() * character.len_utf16(),
+            })
+            .sum::<usize>()
 }
 
 pub(crate) fn frame_id(frame: i64) -> Option<FrameId> {
@@ -136,11 +155,31 @@ impl Tokens {
     }
 
     pub(crate) fn token(&mut self, target: &Target) -> Step<ElementTarget> {
-        let token = target.token().ok_or(Fault::Malformed)?;
         self.left = self
             .left
-            .checked_sub(token.as_str().len())
+            .checked_sub(target.token_len())
             .ok_or_else(|| refused(ErrorCode::OutputTooLarge, TARGETS_TOO_LARGE_DETAIL))?;
-        Ok(token)
+        target.token().ok_or(Fault::Malformed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Target;
+
+    #[test]
+    fn a_token_is_as_long_as_its_length_says_before_it_is_written() {
+        for (frame, document, handle) in [
+            (0, "doc", "1"),
+            (-12, "quote\"back\\slash", "\n\r\t\u{8}\u{c}\u{1}"),
+            (4_000_000_000, "caf\u{e9} \u{1f600}", "~ \u{7f}"),
+        ] {
+            let target = Target::new(frame, document, handle);
+            assert_eq!(
+                target.token().unwrap().as_str().len(),
+                target.token_len(),
+                "{target:?}"
+            );
+        }
     }
 }

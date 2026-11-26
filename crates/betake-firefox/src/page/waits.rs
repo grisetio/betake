@@ -7,7 +7,7 @@ use betake_page::fnmatchcase;
 
 use super::fault::{Fault, Step, detached, refused};
 use super::rendered::PAGE_TEXT_FAILURE_DETAIL;
-use super::target::{TOP_FRAME, scoped};
+use super::target::{TOP_FRAME, Tokens, scoped};
 use super::{Host, Page};
 use crate::scripts::{SETTLE_SCRIPT, VISIBILITY_SCRIPT};
 use crate::wire::json::{Json, Object};
@@ -176,7 +176,10 @@ impl<H: Host> Page<'_, H> {
     }
 
     async fn text_present(&mut self, text: &str) -> Step<bool> {
-        let rendered = match self.rendered(TOP_FRAME, None, &[], &[]).await {
+        let rendered = match self
+            .rendered(TOP_FRAME, None, &[], &[], &mut Tokens::output())
+            .await
+        {
             Ok(rendered) => rendered,
             Err(Fault::Stale | Fault::Gone) => return Ok(false),
             Err(Fault::Viewer) => self.viewer_rendered(0).await?,

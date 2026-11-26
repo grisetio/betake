@@ -1,12 +1,13 @@
 use std::collections::VecDeque;
 
 use betake_adapter_protocol::types::{
-    AdapterError, ElementWaitState, ErrorCode, LookupKind, PageLoad, SnapshotEntry,
+    AdapterError, ElementWaitState, ErrorCode, LookupKind, PageLoad, RenderedText, SnapshotEntry,
+    View,
 };
 use betake_adapter_protocol::{ElementTarget, Json as PageJson, JsonArray, JsonObject, TabId};
 use betake_firefox::page::{
     HARD_OUTPUT_BYTES, Host, MAX_PENDING_LOADS_PER_TAB, PROTECTION_COOKIE_PATTERNS, PageLoads,
-    REPLACEMENT_POLL_MS, TARGETS_TOO_LARGE_DETAIL, WAIT_POLL_MS,
+    REPLACEMENT_POLL_MS, TARGETS_TOO_LARGE_DETAIL, Target, WAIT_POLL_MS,
 };
 use betake_firefox::wire::event::Event;
 use betake_firefox::wire::ids::TabHandle;
@@ -438,4 +439,75 @@ fn targets_beyond_the_output_limit_are_refused_before_they_are_written() {
             refusal(error)
         );
     }
+}
+
+fn large_handle() -> String {
+    "1".repeat(HARD_OUTPUT_BYTES / 4)
+}
+
+fn tokens_within_the_output_limit() -> usize {
+    HARD_OUTPUT_BYTES / Target::new(0, "top", large_handle()).token_len()
+}
+
+fn too_many_targets() -> (ErrorCode, String) {
+    (
+        ErrorCode::OutputTooLarge,
+        TARGETS_TOO_LARGE_DETAIL.to_owned(),
+    )
+}
+
+fn one_control_marked(marks: usize) -> Result<RenderedText, AdapterError> {
+    let control = Target::new(0, "top", large_handle()).token().unwrap();
+    let parts: Vec<Value> = (0..marks)
+        .map(|_| json!({"control": 0, "value": null, "placeholder": null, "shown": null}))
+        .collect();
+    let mut host = always(json!({"value": {"frames": [], "parts": parts}}));
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    block_on(page.read_rendered_text(None, &[control], &[]))
+}
+
+#[test]
+fn one_control_marked_again_and_again_is_refused_past_the_output_limit() {
+    let fits = tokens_within_the_output_limit();
+    assert_eq!(fits, one_control_marked(fits).unwrap().parts.len());
+    assert_eq!(
+        too_many_targets(),
+        refusal(one_control_marked(fits + 1).unwrap_err())
+    );
+}
+
+fn large_clickables(count: usize) -> Result<View, AdapterError> {
+    let handle = large_handle();
+    let found: Vec<Value> = (0..count)
+        .map(|_| json!({"$element": handle, "$document": "top"}))
+        .collect();
+    let details: Vec<Value> = (0..count)
+        .map(|index| json!([index * 10, 0, 10, 10, "Open"]))
+        .collect();
+    let clickables =
+        json!({"value": {"found": found, "described": {"details": details, "absorbed": []}}});
+    let mut host = Replay::answering(move |key, _| match method(key) {
+        "page_image" => json!({"png": "cG5n", "width": 800, "height": 600}),
+        _ => match key["script"].as_str().unwrap() {
+            "LOOK_SETTLE_SCRIPT" => json!({"value": null}),
+            "VIEWPORT_SCRIPT" => json!({"value": [800, 600]}),
+            "SCROLL_SCRIPT" => json!({"value": [0, 0]}),
+            "SCALE_SOURCE" => json!({"value": 2}),
+            "CLICKABLES_SOURCE" => clickables.clone(),
+            "FRAME_BOXES_SOURCE" => json!({"value": []}),
+            script => panic!("{script}"),
+        },
+    });
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    block_on(page.capture_view(None, &[], &[], None))
+}
+
+#[test]
+fn clickables_whose_targets_pass_the_output_limit_are_refused() {
+    let fits = tokens_within_the_output_limit();
+    assert_eq!(fits, large_clickables(fits).unwrap().clickables.len());
+    assert_eq!(
+        too_many_targets(),
+        refusal(large_clickables(fits + 1).unwrap_err())
+    );
 }

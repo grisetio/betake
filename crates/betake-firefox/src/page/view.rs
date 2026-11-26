@@ -13,7 +13,7 @@ use super::fault::{Fault, Step, detached, refused};
 use super::rendered::scoped_all;
 use super::reply::{field, int, is_true, list, mapping, number, object, target, text};
 use super::run::by_frame;
-use super::target::{TOP_FRAME, Target, markers, optional_marker, scoped};
+use super::target::{TOP_FRAME, Target, Tokens, markers, optional_marker, scoped};
 use super::viewer::viewer_frame;
 use super::{Host, Page};
 use crate::scripts::{
@@ -129,6 +129,7 @@ impl<H: Host> Page<'_, H> {
         marks: &[&Target],
         root: Option<&Target>,
         limit: usize,
+        tokens: &mut Tokens,
     ) -> Step<Clickables> {
         let arg: Json = Object::new()
             .with("marks", markers(marks.iter().copied()))
@@ -191,11 +192,8 @@ impl<H: Host> Page<'_, H> {
                 .and_then(text)
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned);
-            let Some(token) = element.token() else {
-                continue;
-            };
             clickables.push(Clickable {
-                target: token,
+                target: tokens.token(&element)?,
                 r#box: shown.within(area).bounds()?,
                 name,
             });
@@ -423,6 +421,7 @@ impl<H: Host> Page<'_, H> {
             let same = self.run(TOP_FRAME, SAME_ELEMENT_SCRIPT, arg, None).await?;
             itself.extend(list(&same).unwrap_or_default().iter().filter_map(int));
         }
+        let mut tokens = Tokens::output();
         let top = self
             .clickables(
                 TOP_FRAME,
@@ -430,6 +429,7 @@ impl<H: Host> Page<'_, H> {
                 &candidate_marks,
                 root,
                 LOOK_CLICKABLE_LIMIT,
+                &mut tokens,
             )
             .await?;
         let mut clickables = top.found;
@@ -464,6 +464,7 @@ impl<H: Host> Page<'_, H> {
                         &framed_marks,
                         None,
                         LOOK_CLICKABLE_LIMIT - clickables.len(),
+                        &mut tokens,
                     )
                     .await
                 {

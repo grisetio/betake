@@ -1,5 +1,7 @@
 mod backend;
+mod document;
 mod error;
+mod frames;
 mod page;
 mod pin;
 

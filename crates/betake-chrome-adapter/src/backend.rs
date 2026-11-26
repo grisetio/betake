@@ -477,7 +477,11 @@ fn handle_browser_event(
 
 impl Backend for ChromeBackend {
     const ENGINE: &'static str = "chrome";
-    const CAPABILITIES: &'static [Capability] = &[Capability::Core];
+    const CAPABILITIES: &'static [Capability] = &[
+        Capability::Core,
+        Capability::Observe,
+        Capability::PageScript,
+    ];
 
     fn version(&self) -> String {
         pinned_version().to_owned()
@@ -702,16 +706,14 @@ impl Backend for ChromeBackend {
         running.page(page_key)?.evaluate(frame, evaluation).await
     }
 
-    async fn shown_document(&self, _: PageKey) -> Result<ShownDocument, Failure> {
-        Err(Failure::Engine(
-            "observe capability is not declared".to_owned(),
-        ))
+    async fn shown_document(&self, page_key: PageKey) -> Result<ShownDocument, Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.shown_document().await
     }
 
-    async fn shown_file(&self, _: PageKey) -> Result<Option<ShownFile>, Failure> {
-        Err(Failure::Engine(
-            "observe capability is not declared".to_owned(),
-        ))
+    async fn shown_file(&self, page_key: PageKey) -> Result<Option<ShownFile>, Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.shown_file().await
     }
 
     async fn answer_dialog(&self, _: PageKey, _: bool, _: Option<String>) -> Result<(), Failure> {

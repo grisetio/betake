@@ -73,7 +73,11 @@ exec sleep 1000
     assert_eq!(welcome.engine.version, pinned_version());
     assert_eq!(
         Some(welcome.capabilities),
-        Capabilities::new([Capability::Core])
+        Capabilities::new([
+            Capability::Core,
+            Capability::Observe,
+            Capability::PageScript
+        ])
     );
     assert_eq!(
         adapter.next().await,

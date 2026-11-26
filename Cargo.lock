@@ -81,6 +81,7 @@ version = "0.1.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-cdp",
+ "betake-core",
  "betake-lab-adapter",
  "serde",
  "serde_json",

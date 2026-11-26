@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use betake_sandbox::SandboxedCommand;
 use betake_sandbox::macos::{
-    LabSandbox, LoopbackProxy, SandboxPath, Unavailable, read_start_check, start_check,
+    LabSandbox, LoopbackProxy, ProxyPortOnOtherAddresses, SandboxPath, Unavailable,
+    read_start_check, start_check,
 };
 
 const PROBE: &str = env!("CARGO_BIN_EXE_betake-sandbox-probe");
@@ -156,6 +157,12 @@ impl Lab {
     }
 
     fn sandbox_in(&self, scratch: &Path, routes: &[Route]) -> io::Result<SandboxedCommand> {
+        self.lab_sandbox(scratch, routes)?
+            .command()
+            .map_err(io::Error::other)
+    }
+
+    fn lab_sandbox(&self, scratch: &Path, routes: &[Route]) -> io::Result<LabSandbox> {
         let path = |path: &Path| SandboxPath::resolve(path).map_err(io::Error::other);
         let store = Path::new(STORE);
         Ok(LabSandbox {
@@ -170,8 +177,8 @@ impl Lab {
             scratch: path(scratch)?,
             proxy: self.proxy()?,
             services: Vec::new(),
-        }
-        .command())
+            proxy_port_on_other_addresses: ProxyPortOnOtherAddresses::AcceptedOpen,
+        })
     }
 
     fn routes(&self) -> io::Result<Vec<Route>> {
@@ -455,22 +462,44 @@ fn without_the_sandbox_every_route_is_open() {
 }
 
 #[test]
-fn the_proxy_port_is_also_open_on_this_hosts_other_addresses() {
+fn by_default_the_sandbox_refuses_to_start() {
+    let lab = Lab::new().unwrap();
+    let sandbox = LabSandbox {
+        proxy_port_on_other_addresses: ProxyPortOnOtherAddresses::default(),
+        ..lab
+            .lab_sandbox(&lab.scratch, &lab.routes().unwrap())
+            .unwrap()
+    };
+    assert_eq!(
+        sandbox.command(),
+        Err(Unavailable::ProxyPortOpenOnOtherAddresses)
+    );
+}
+
+#[test]
+fn seatbelt_lets_the_engine_reach_a_listener_on_the_proxy_port_at_this_hosts_other_address() {
     let lab = Lab::new().unwrap();
     let Some(own) = lab.own_address else {
         println!("this host has no address besides loopback");
         return;
     };
     let port = lab.proxy().unwrap().port().get();
+    let target = SocketAddrV4::new(own, port);
+    let listener = Greeter::on(TcpListener::bind(target).unwrap(), "canary").unwrap();
     let routes = [Route::new(
         "own-address-proxy-port",
         "tcp",
-        SocketAddrV4::new(own, port),
-        "refused",
-        &["refused"],
+        target,
+        "reached",
+        &["reached"],
     )];
     let report = sandboxed(&lab, &routes).unwrap();
-    assert_eq!(outcome(&report, "own-address-proxy-port"), "refused");
+    assert_eq!(outcome(&report, "own-address-proxy-port"), "reached");
+    assert_eq!(
+        report["own-address-proxy-port"].1,
+        "connected, read \"canary\""
+    );
+    assert_eq!(listener.accepted(), 1);
     assert_eq!(lab.proxy.accepted(), 0);
 }
 

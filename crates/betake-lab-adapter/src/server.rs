@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, MutexGuard};
+use std::task::Poll;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{AdapterError, Capabilities, Capability, EngineInfo};
@@ -152,13 +153,15 @@ async fn within<T>(
     let Some(deadline) = deadline else {
         return work.await.map_err(AdapterError::from);
     };
-    if Instant::now() >= deadline {
-        return Err(AdapterError::DeadlineExpired);
-    }
-    match tokio::time::timeout_at(deadline, work).await {
-        Ok(done) => done.map_err(AdapterError::from),
-        Err(_) => Err(AdapterError::DeadlineExpired),
-    }
+    let expiry = tokio::time::sleep_until(deadline);
+    tokio::pin!(work, expiry);
+    std::future::poll_fn(|context| {
+        if expiry.as_mut().poll(context).is_ready() || Instant::now() >= deadline {
+            return Poll::Ready(Err(AdapterError::DeadlineExpired));
+        }
+        work.as_mut().poll(context).map_err(AdapterError::from)
+    })
+    .await
 }
 
 async fn until_cancelled(cancelled: oneshot::Receiver<()>) {

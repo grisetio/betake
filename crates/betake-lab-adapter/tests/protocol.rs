@@ -301,6 +301,37 @@ async fn a_request_that_waits_to_run_past_its_deadline_expires_before_it_reaches
     assert!(!lab.backend.calls().contains(&"round_trip".to_owned()));
 }
 
+#[tokio::test]
+async fn a_request_woken_past_its_deadline_by_a_freed_lock_expires_before_it_reaches_the_engine() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("start_frames");
+    lab.backend.hog("window_room", Duration::from_millis(200));
+
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 100);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let hogging = lab.send(ops::WindowRoom { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    gate.open();
+
+    assert_eq!(lab.finish(&open).await.1, Ok(()));
+    assert!(lab.finish(&hogging).await.1.is_ok());
+    assert_eq!(
+        lab.finish(&close).await.1,
+        Err(AdapterError::DeadlineExpired)
+    );
+    let calls = lab.backend.calls();
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call == "stop_frames" || call == "close_page"),
+        "{calls:?}"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_snapshot_reads_the_page_and_its_frames_through_the_injected_code() {
     let mut lab = Lab::started().await;

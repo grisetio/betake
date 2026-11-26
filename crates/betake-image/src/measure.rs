@@ -616,6 +616,9 @@ fn loose_surface(
     let shape = searched.shape;
     let half_w = shape.1 / 2 + 1;
     let mut surface = LooseSurface::new(height, width)?;
+    if height == 0 || width == 0 || pattern.height == 0 || pattern.width == 0 {
+        return Ok(surface);
+    }
 
     let mut disc_spec = ColumnSpectrum::zeros(shape.0, half_w)?;
     let mut re_spec = ColumnSpectrum::zeros(shape.0, half_w)?;
@@ -797,6 +800,9 @@ fn resampled_crop(
     let end_x = (trim_x + crop_w).min(res_w);
     let final_h = end_y.saturating_sub(trim_y);
     let final_w = end_x.saturating_sub(trim_x);
+    if final_h == 0 || final_w == 0 {
+        return Err(ImageError::InvalidBox);
+    }
 
     let mut data = reserved(product(&[final_h, final_w, 3])?)?;
     for r in trim_y..end_y {
@@ -817,6 +823,9 @@ fn loose_candidates(
 ) -> Result<Vec<LooseCandidate>, ImageError> {
     let h = surface.score.height;
     let w = surface.score.width;
+    if h == 0 || w == 0 {
+        return Ok(Vec::new());
+    }
     let mut score = copied(&surface.score.data)?;
     let radius = template.width.min(template.height) as f64 / 2.0;
     let mut found = Vec::new();

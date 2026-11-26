@@ -42,7 +42,7 @@ mod tests {
     use super::{
         CropArea, ImageError, LookPlan, LookScope, PixelBox, Plane, ResampleFilter, RgbBuffer,
         ScaleOptions, View, best_matches, change_between, decode_rgb, encode_png_rgb, gray_crop,
-        look_zoom, matches_in, resample_rgb, round_part, scale_view,
+        look_zoom, loose_matches, matches_in, resample_rgb, round_part, scale_view,
     };
 
     #[test]
@@ -116,6 +116,36 @@ mod tests {
             )
         );
         assert!((look_zoom(200.0, 100.0, 1280, 1.0, None) - 1.0).abs() < 1e-15);
+        Ok(())
+    }
+
+    #[test]
+    fn loose_matches_reject_a_box_that_resamples_to_no_pixels() -> Result<(), ImageError> {
+        let screen = encode_png_rgb(&RgbBuffer::from_raw(1280, 720, vec![128; 1280 * 720 * 3])?)?;
+        let whole = PixelBox::new(0, 0, 1280, 720);
+        for template in [
+            PixelBox::new(100, 100, 1, 40),
+            PixelBox::new(100, 100, 40, 1),
+        ] {
+            assert_eq!(
+                Err(ImageError::InvalidBox),
+                loose_matches(&screen, &[template], whole, 5)
+            );
+        }
+        let strip = encode_png_rgb(&RgbBuffer::from_raw(
+            4,
+            1_000_000,
+            vec![128; 4_000_000 * 3],
+        )?)?;
+        assert_eq!(
+            Err(ImageError::InvalidBox),
+            loose_matches(
+                &strip,
+                &[PixelBox::new(0, 0, 1, 20)],
+                PixelBox::new(0, 0, 1, 1_000_000),
+                5
+            )
+        );
         Ok(())
     }
 

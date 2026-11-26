@@ -211,6 +211,17 @@ impl Adapter {
     }
 
     pub(crate) fn emit_stream(&self, stream: StreamId, event: Event, limit: usize) -> StreamPush {
+        self.emit_stream_tagged(stream, event, limit, 0, false)
+    }
+
+    pub(crate) fn emit_stream_tagged(
+        &self,
+        stream: StreamId,
+        event: Event,
+        limit: usize,
+        tag: u8,
+        replace_same_tag_only: bool,
+    ) -> StreamPush {
         if self.closing.get() {
             return StreamPush::Closed;
         }
@@ -225,7 +236,10 @@ impl Adapter {
             session.poll_transmit()
         };
         match encoded {
-            Some(encoded) => self.outbox.push_stream_capped(stream, encoded, limit),
+            Some(encoded) => {
+                self.outbox
+                    .push_stream_tagged(stream, encoded, limit, tag, replace_same_tag_only)
+            }
             None => StreamPush::Closed,
         }
     }

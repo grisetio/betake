@@ -18,7 +18,8 @@ use betake_firefox::wire::stream::{EncodedKind, StreamHeader, classify_header};
 
 use super::input::finish_aim;
 use super::{
-    ActiveStream, BufferedFrame, ClosingStream, JPEG_LANE_LIMIT, OpeningStream, StreamKind,
+    ActiveStream, BufferedFrame, ClosingStream, JPEG_LANE_LIMIT, OpeningStream, STILL_TAG,
+    StreamKind, VIDEO_TAG,
 };
 use crate::adapter::{Adapter, admitted};
 use crate::channel::ExtensionChannel;
@@ -226,6 +227,18 @@ pub(super) async fn teardown_stream(adapter: &Rc<Adapter>, closing: ClosingStrea
     }
 }
 
+fn request_keyframe(channel: &Rc<ExtensionChannel>, stream: ExtensionStreamId) {
+    if let Ok(pending) = channel.request_command(&Command::StreamControl {
+        stream,
+        change: StreamChange {
+            keyframe: true,
+            ..StreamChange::default()
+        },
+    }) {
+        pending.abandon();
+    }
+}
+
 async fn open_stream(
     adapter: Rc<Adapter>,
     request: Rc<Request>,
@@ -236,6 +249,9 @@ async fn open_stream(
     start: StreamStart,
 ) -> Result<(), Failure> {
     admitted(&request)?;
+    if adapter.handoff.borrow().is_stopping() {
+        return Err(Failure::NotRunning);
+    }
     let ext_stream = adapter.handoff.borrow_mut().next_stream_id()?;
     let protocol_stream = ProtocolStreamId::from(request.id);
     adapter.handoff.borrow_mut().opening.insert(
@@ -248,6 +264,7 @@ async fn open_stream(
             kind,
             channel: Rc::clone(&channel),
             buffered: VecDeque::new(),
+            dropped_h264: false,
             ended: None,
         },
     );
@@ -281,13 +298,15 @@ async fn open_stream(
             },
         )
         .await;
-        return Err(Failure::NotRunning);
+        return Err(match started {
+            Err(error) => error,
+            Ok(_) => Failure::NotRunning,
+        });
     };
 
     let reply = match started {
         Ok(reply) => reply,
         Err(error) => {
-            let ended = opening.ended;
             teardown_stream(
                 &adapter,
                 ClosingStream {
@@ -299,17 +318,14 @@ async fn open_stream(
                 },
             )
             .await;
-            return Err(match (error, ended) {
-                (Failure::Cancelled, _) => Failure::Cancelled,
-                (_, Some(reason)) => end_failure(reason),
-                (error, None) => error,
-            });
+            return Err(error);
         }
     };
 
     let cancelled = request.cancel.observe()
         || adapter.is_request_cancelled(request.id)
         || adapter.is_closing();
+    let stopping = adapter.handoff.borrow().is_stopping();
     let still_bound = adapter.is_active_channel(&opening.channel)
         && adapter
             .tabs
@@ -322,7 +338,7 @@ async fn open_stream(
         Some(Failure::Cancelled)
     } else if let Some(reason) = opening.ended {
         Some(end_failure(reason))
-    } else if !still_bound {
+    } else if stopping || !still_bound {
         Some(Failure::NotRunning)
     } else {
         None
@@ -350,25 +366,33 @@ async fn open_stream(
             _ => FrameSource::Snapshot,
         },
     };
-    let mut handoff = adapter.handoff.borrow_mut();
-    handoff.sources.insert(opening.tab_id.clone(), source);
-    if !opening.buffered.is_empty() {
-        handoff
-            .pending_open_frames
-            .insert(request.id, opening.buffered.into_iter().collect());
+    let dropped_h264 = opening.dropped_h264;
+    let active_channel = Rc::clone(&opening.channel);
+    let active_ext_stream = opening.ext_stream;
+    {
+        let mut handoff = adapter.handoff.borrow_mut();
+        handoff.sources.insert(opening.tab_id.clone(), source);
+        if !opening.buffered.is_empty() {
+            handoff
+                .pending_open_frames
+                .insert(request.id, opening.buffered.into_iter().collect());
+        }
+        handoff.active.insert(
+            opening.ext_stream,
+            ActiveStream {
+                protocol_stream: opening.protocol_stream,
+                ext_stream: opening.ext_stream,
+                tab_id: opening.tab_id,
+                handle: opening.handle,
+                kind: opening.kind,
+                channel: opening.channel,
+                awaiting_key: dropped_h264,
+            },
+        );
     }
-    handoff.active.insert(
-        opening.ext_stream,
-        ActiveStream {
-            protocol_stream: opening.protocol_stream,
-            ext_stream: opening.ext_stream,
-            tab_id: opening.tab_id,
-            handle: opening.handle,
-            kind: opening.kind,
-            channel: opening.channel,
-            awaiting_key: false,
-        },
-    );
+    if dropped_h264 {
+        request_keyframe(&active_channel, active_ext_stream);
+    }
     Ok(())
 }
 
@@ -485,25 +509,63 @@ pub async fn stream_close(
         .handoff
         .borrow_mut()
         .remove_active_by_protocol(call.stream);
+    adapter.purge_stream(call.stream);
     let Some(active) = active else {
         return Ok(());
     };
-    adapter.purge_stream(call.stream);
     teardown_stream(&adapter, active.into_closing()).await;
     Ok(())
 }
 
+fn buffer_opening_encoded(opening: &mut OpeningStream, message: EncodedMessage) {
+    let h264 = opening.kind == StreamKind::Encoded(WireCodec::H264);
+    if !h264 {
+        while opening.buffered.len() >= STREAM_LANE_MESSAGES {
+            opening.buffered.pop_front();
+        }
+        opening.buffered.push_back(BufferedFrame::Encoded(message));
+        return;
+    }
+    match &message.header {
+        EncodedHeader::Frame(unit) if unit.key => {
+            if opening.buffered.len() >= STREAM_LANE_MESSAGES {
+                opening.buffered.clear();
+            }
+            opening.dropped_h264 = false;
+            opening.buffered.push_back(BufferedFrame::Encoded(message));
+        }
+        EncodedHeader::Frame(_) => {
+            if opening.dropped_h264 {
+                return;
+            }
+            if opening.buffered.len() >= STREAM_LANE_MESSAGES {
+                opening.dropped_h264 = true;
+                return;
+            }
+            opening.buffered.push_back(BufferedFrame::Encoded(message));
+        }
+        EncodedHeader::Still(_) => {
+            if opening.buffered.len() >= STREAM_LANE_MESSAGES {
+                let Some(oldest_still) = opening.buffered.iter().position(|item| {
+                    matches!(
+                        item,
+                        BufferedFrame::Encoded(EncodedMessage {
+                            header: EncodedHeader::Still(_),
+                            ..
+                        })
+                    )
+                }) else {
+                    return;
+                };
+                opening.buffered.remove(oldest_still);
+            }
+            opening.buffered.push_back(BufferedFrame::Encoded(message));
+        }
+    }
+}
+
 impl Adapter {
-    pub(crate) fn extension_binary(&self, header: Bytes, payload: Bytes) {
-        let Some(header_text) = std::str::from_utf8(&header).ok() else {
-            return;
-        };
-        let Some(header_object) = WireJson::parse(header_text)
-            .ok()
-            .and_then(WireJson::into_object)
-        else {
-            return;
-        };
+    pub(crate) fn extension_binary(&self, header_object: WireObject, payload: Bytes) {
         let Some(classified) = classify_header(header_object, payload.len()) else {
             return;
         };
@@ -559,18 +621,15 @@ impl Adapter {
                     header: encoded_header,
                     payload,
                 };
-                let (is_h264_delta, is_h264_key) = match &message.header {
-                    EncodedHeader::Frame(unit) => (!unit.key, unit.key),
-                    EncodedHeader::Still(_) => (false, false),
+                let (is_h264_delta, is_h264_key, is_still) = match &message.header {
+                    EncodedHeader::Frame(unit) => (!unit.key, unit.key, false),
+                    EncodedHeader::Still(_) => (false, false, true),
                 };
                 let action = {
                     let mut handoff = self.handoff.borrow_mut();
                     if let Some(opening) = handoff.opening.get_mut(&stream) {
                         if opening.kind.is_encoded() && opening.ended.is_none() {
-                            while opening.buffered.len() >= STREAM_LANE_MESSAGES {
-                                opening.buffered.pop_front();
-                            }
-                            opening.buffered.push_back(BufferedFrame::Encoded(message));
+                            buffer_opening_encoded(opening, message);
                         }
                         return;
                     }
@@ -591,37 +650,33 @@ impl Adapter {
                             active.awaiting_key = true;
                             let channel = Rc::clone(&active.channel);
                             drop(handoff);
-                            if let Ok(pending) = channel.request_command(&Command::StreamControl {
-                                stream,
-                                change: StreamChange {
-                                    keyframe: true,
-                                    ..StreamChange::default()
-                                },
-                            }) {
-                                pending.abandon();
-                            }
+                            request_keyframe(&channel, stream);
                             return;
                         }
-                        (protocol_stream, false)
+                        (protocol_stream, false, VIDEO_TAG, false)
                     } else if h264 && is_h264_key {
                         active.awaiting_key = false;
                         let purge = self.stream_queued(protocol_stream) >= STREAM_LANE_MESSAGES;
-                        (protocol_stream, purge)
+                        (protocol_stream, purge, VIDEO_TAG, false)
+                    } else if is_still {
+                        (protocol_stream, false, STILL_TAG, h264)
                     } else {
-                        (protocol_stream, false)
+                        (protocol_stream, false, VIDEO_TAG, false)
                     }
                 };
-                let (protocol_stream, purge) = action;
+                let (protocol_stream, purge, tag, replace_same_tag_only) = action;
                 if purge {
                     self.purge_stream(protocol_stream);
                 }
-                self.emit_stream(
+                self.emit_stream_tagged(
                     protocol_stream,
                     Event::StreamEncoded {
                         stream: protocol_stream,
                         message,
                     },
                     STREAM_LANE_MESSAGES,
+                    tag,
+                    replace_same_tag_only,
                 );
             }
         }

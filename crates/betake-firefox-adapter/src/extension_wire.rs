@@ -169,6 +169,14 @@ pub fn decode_object(body: &[u8]) -> Result<Object, WireError> {
     decode_payload(body).map_err(|_| WireError::NotAnObject)
 }
 
+pub fn decode_binary_header(header: &[u8]) -> Result<WireObject, WireError> {
+    let text = std::str::from_utf8(header).map_err(|_| WireError::NotAnObject)?;
+    Json::parse(text)
+        .ok()
+        .and_then(Json::into_object)
+        .ok_or(WireError::NotAnObject)
+}
+
 pub fn negotiate_version(hello: &Object) -> Result<i64, HelloRefusal> {
     let offered = match hello.get("versions") {
         Some(Value::Array(offered))

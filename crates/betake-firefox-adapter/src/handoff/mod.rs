@@ -7,7 +7,7 @@ mod window;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
-use betake_adapter_protocol::types::{EncodedMessage, Frame, StreamEndReason};
+use betake_adapter_protocol::types::{EncodedHeader, EncodedMessage, Frame, StreamEndReason};
 use betake_adapter_protocol::{Event, RequestId, StreamId as ProtocolStreamId, TabId};
 use betake_firefox::keys::{Editing, HeldKeys};
 use betake_firefox::launch::Platform;
@@ -25,6 +25,8 @@ pub use self::stream::{stream_close, stream_control, stream_encoded_open, stream
 pub use self::window::{size_window, window_room};
 
 pub(crate) const JPEG_LANE_LIMIT: usize = 1;
+pub(super) const VIDEO_TAG: u8 = 0;
+pub(super) const STILL_TAG: u8 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StreamKind {
@@ -56,6 +58,7 @@ pub(super) struct OpeningStream {
     pub(super) kind: StreamKind,
     pub(super) channel: Rc<ExtensionChannel>,
     pub(super) buffered: VecDeque<BufferedFrame>,
+    pub(super) dropped_h264: bool,
     pub(super) ended: Option<StreamEndReason>,
 }
 
@@ -93,6 +96,7 @@ pub struct HandoffState {
     next_stream: u64,
     next_aim: u64,
     editing: Editing,
+    stopping: bool,
     opening: BTreeMap<ExtensionStreamId, OpeningStream>,
     active: BTreeMap<ExtensionStreamId, ActiveStream>,
     pending_open_frames: BTreeMap<RequestId, Vec<BufferedFrame>>,
@@ -109,6 +113,7 @@ impl Default for HandoffState {
             next_stream: 0,
             next_aim: 0,
             editing: Editing::of(Platform::current()),
+            stopping: false,
             opening: BTreeMap::new(),
             active: BTreeMap::new(),
             pending_open_frames: BTreeMap::new(),
@@ -124,6 +129,14 @@ impl Default for HandoffState {
 impl HandoffState {
     pub(super) fn editing(&self) -> Editing {
         self.editing
+    }
+
+    pub(crate) fn set_stopping(&mut self, stopping: bool) {
+        self.stopping = stopping;
+    }
+
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping
     }
 
     #[cfg(test)]
@@ -213,10 +226,13 @@ impl Adapter {
                     );
                 }
                 BufferedFrame::Encoded(message) => {
-                    self.emit_stream(
+                    let is_still = matches!(message.header, EncodedHeader::Still(_));
+                    self.emit_stream_tagged(
                         stream,
                         Event::StreamEncoded { stream, message },
                         STREAM_LANE_MESSAGES,
+                        if is_still { STILL_TAG } else { VIDEO_TAG },
+                        is_still,
                     );
                 }
             }
@@ -263,7 +279,7 @@ impl Adapter {
         }
     }
 
-    fn detach_streams(
+    pub(crate) fn detach_streams(
         &self,
         matches: impl Fn(&TabId, &Rc<ExtensionChannel>) -> bool,
         reason: StreamEndReason,

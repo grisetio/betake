@@ -306,8 +306,13 @@ fn stream_ended_on_tab_closed_and_browser_crash_writes_nothing_after() {
     let scene = Scene::new("ended-invariant");
     let script = boot_replies(vec![
         json!({
+            "method": "open_tab",
+            "result": {"tab": "2", "url": "https://example.test/two", "title": "Two"},
+        }),
+        json!({
             "method": "stream_start",
             "result": {"source": "snapshot"},
+            "repeat": true,
             "stream_generator": {
                 "kind": "jpeg",
                 "fps": 120,
@@ -319,6 +324,11 @@ fn stream_ended_on_tab_closed_and_browser_crash_writes_nothing_after() {
         json!({
             "method": "close_tab",
             "result": {},
+        }),
+        json!({
+            "method": "window_room",
+            "silent": true,
+            "exit": 1,
         }),
     ]);
     let mut driven = Driven::start(&scene, &script);
@@ -374,7 +384,143 @@ fn stream_ended_on_tab_closed_and_browser_crash_writes_nothing_after() {
     }
     assert!(driven.take_events().is_empty());
 
+    let tab2 = driven
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: None,
+            jar: None,
+        })
+        .unwrap()
+        .tab_id;
+    let ticket2 = driven.send(
+        ops::StreamFramesOpen {
+            tab_id: tab2.clone(),
+        },
+        15_000,
+    );
+    driven.finish(&ticket2).unwrap();
+    let stream2 = StreamId::from(ticket2.id());
+    loop {
+        if matches!(
+            driven.next(),
+            FromAdapter::Event(Event::StreamFrame { stream: got, .. }) if got == stream2
+        ) {
+            break;
+        }
+    }
+
+    let crashed = driven.call(ops::WindowRoom { tab_id: tab2 });
+    assert!(crashed.is_err());
+    let mut crash_events = driven.take_events();
+    while !crash_events.iter().any(|event| {
+        matches!(
+            event,
+            Event::StreamEnded {
+                stream: got,
+                reason: StreamEndReason::EngineStopped,
+            } if *got == stream2
+        )
+    }) {
+        if let FromAdapter::Event(event) = driven.next() {
+            crash_events.push(event);
+        }
+    }
+    let ended2_at = crash_events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                Event::StreamEnded {
+                    stream: got,
+                    reason: StreamEndReason::EngineStopped,
+                } if *got == stream2
+            )
+        })
+        .unwrap();
+    assert!(
+        crash_events[ended2_at + 1..].iter().all(|event| !matches!(
+            event,
+            Event::StreamFrame { stream: got, .. }
+                | Event::StreamEncoded { stream: got, .. }
+                | Event::StreamEnded { stream: got, .. }
+                if *got == stream2
+        )),
+        "wrote stream data after crash StreamEnded: {:?}",
+        &crash_events[ended2_at..]
+    );
+    for _ in 0..3 {
+        sleep_ms(30);
+        driven.call(ops::Sync {}).unwrap();
+    }
+    assert!(driven.take_events().is_empty());
+
     driven.call(ops::Stop {}).unwrap();
+    assert!(driven.shutdown().success());
+}
+
+#[test]
+fn stop_and_recover_end_active_streams_before_returning() {
+    let scene = Scene::new("stop-recover");
+    let script = boot_replies(vec![json!({
+        "method": "stream_start",
+        "result": {"source": "snapshot"},
+        "repeat": true,
+        "stream_generator": {
+            "kind": "jpeg",
+            "fps": 60,
+            "duration_ms": 2_000,
+            "payload_bytes": 512,
+        },
+    })]);
+    let mut driven = Driven::start(&scene, &script);
+    let tab1 = driven.boot_with_tab();
+    let open1 = driven.send(ops::StreamFramesOpen { tab_id: tab1 }, 15_000);
+    driven.finish(&open1).unwrap();
+    let stream1 = StreamId::from(open1.id());
+    loop {
+        if matches!(
+            driven.next(),
+            FromAdapter::Event(Event::StreamFrame { stream: got, .. }) if got == stream1
+        ) {
+            break;
+        }
+    }
+
+    driven.call(ops::Recover {}).unwrap();
+    let recover_events = driven.take_events();
+    assert!(recover_events.contains(&Event::StreamEnded {
+        stream: stream1,
+        reason: StreamEndReason::EngineStopped,
+    }));
+    assert!(scene.methods().contains(&"stream_stop".to_owned()));
+    assert!(scene.methods().contains(&"input_release".to_owned()));
+
+    let tab2 = driven
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: None,
+            jar: None,
+        })
+        .unwrap()
+        .tab_id;
+    let open2 = driven.send(ops::StreamFramesOpen { tab_id: tab2 }, 15_000);
+    driven.finish(&open2).unwrap();
+    let stream2 = StreamId::from(open2.id());
+    loop {
+        if matches!(
+            driven.next(),
+            FromAdapter::Event(Event::StreamFrame { stream: got, .. }) if got == stream2
+        ) {
+            break;
+        }
+    }
+
+    driven.call(ops::Stop {}).unwrap();
+    let stop_events = driven.take_events();
+    assert!(stop_events.contains(&Event::StreamEnded {
+        stream: stream2,
+        reason: StreamEndReason::EngineStopped,
+    }));
     assert!(driven.shutdown().success());
 }
 

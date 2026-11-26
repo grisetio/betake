@@ -1460,8 +1460,26 @@ pub async fn start(
     adapter.start_browser(&request, turn).await
 }
 
+struct StoppingGuard<'a> {
+    adapter: &'a Adapter,
+}
+
+impl<'a> StoppingGuard<'a> {
+    fn enter(adapter: &'a Adapter) -> Self {
+        adapter.handoff.borrow_mut().set_stopping(true);
+        Self { adapter }
+    }
+}
+
+impl Drop for StoppingGuard<'_> {
+    fn drop(&mut self) {
+        self.adapter.handoff.borrow_mut().set_stopping(false);
+    }
+}
+
 pub async fn stop(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Stop) -> Result<(), Failure> {
     let turn = lifecycle_turn(&adapter, &request).await?;
+    let _stopping = StoppingGuard::enter(&adapter);
     adapter
         .end_all_streams(StreamEndReason::EngineStopped)
         .await;
@@ -1485,6 +1503,7 @@ pub async fn recover(
     _: ops::Recover,
 ) -> Result<(), Failure> {
     let turn = lifecycle_turn(&adapter, &request).await?;
+    let stopping = StoppingGuard::enter(&adapter);
     adapter
         .end_all_streams(StreamEndReason::EngineStopped)
         .await;
@@ -1494,6 +1513,7 @@ pub async fn recover(
     });
     let main = async {
         let turn = adapter.close_within(&request, turn, true).await?;
+        drop(stopping);
         adapter.start_browser(&request, turn).await
     }
     .await;

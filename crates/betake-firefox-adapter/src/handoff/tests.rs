@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Bounds, Crop, CropChange, CropSet, EncodedCodec, EncodedHeader, EncodedMessage,
-    EncodedProfile, EncodedStill, EncodedUnit, ErrorCode, FilledLogin, FocusedField,
-    ForwardedInput, Frame, KeyPress, KeyStroke, LoginRole, PanGesture, PanPhase, PastedText,
-    PathPoint, PlainFailure, Point as ProtocolPoint, PointerAim, PointerButton, PointerMove,
-    PointerPath, PointerPress, PointerTap, Rectangle, StreamApplied, StreamEndReason, TextEntry,
-    WheelTurn, WindowRoom, WindowSize,
+    AdapterError, Bounds, Crop, CropChange, CropSet, DiagnosticStage, DriverFailure, EncodedCodec,
+    EncodedHeader, EncodedMessage, EncodedProfile, EncodedStill, EncodedUnit, ErrorCode,
+    FilledLogin, FocusedField, ForwardedInput, Frame, KeyPress, KeyStroke, LoginRole, PanGesture,
+    PanPhase, PastedText, PathPoint, PlainFailure, Point as ProtocolPoint, PointerAim,
+    PointerButton, PointerMove, PointerPath, PointerPress, PointerTap, Rectangle, SanitizedCause,
+    StreamApplied, StreamEndReason, TextEntry, WheelTurn, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     BrokerSession, Bytes, Call, DeadlineMs, Event, FiniteF64, FromAdapter, MINORS, Outcome,
@@ -3189,5 +3189,338 @@ fn h264_backpressure_drops_delta_units_and_requests_a_keyframe() {
         }
         assert!(composites.contains(&(recovery as i64, true)));
         assert!(composites.len() <= STREAM_LANE_MESSAGES + 1);
+    });
+}
+
+#[test]
+fn stream_opened_during_stop_teardown_is_refused_and_active_stream_ends_before_stop_result() {
+    local(async {
+        let stop_called = Latch::new();
+        let release_stop = Latch::new();
+        let called_for_answer = Rc::clone(&stop_called);
+        let release_for_answer = Rc::clone(&release_stop);
+        let mut h = Harness::new(move |method, _| {
+            if method == "stream_stop" {
+                called_for_answer.set();
+                Some(Reply::Wait(
+                    Rc::clone(&release_for_answer),
+                    Box::new(Reply::Done(json!({}))),
+                ))
+            } else {
+                None
+            }
+        })
+        .await;
+
+        let stream_a = h.open_frames().await;
+        let stop_ticket = h.send(ops::Stop {}, 30_000);
+        stop_called.wait().await;
+
+        let open_b_ticket = h.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+        let (open_b_outcome, open_b_events) = h.finish(&open_b_ticket).await;
+        assert!(open_b_outcome.is_err());
+
+        release_stop.set();
+        let (stop_outcome, stop_events) = h.finish(&stop_ticket).await;
+        stop_outcome.unwrap();
+
+        let all_events: Vec<Event> = open_b_events.into_iter().chain(stop_events).collect();
+        assert!(all_events.contains(&Event::StreamEnded {
+            stream: stream_a,
+            reason: StreamEndReason::EngineStopped,
+        }));
+        assert!(h.methods().iter().any(|method| method == "stream_stop"));
+        assert!(h.methods().iter().any(|method| method == "input_release"));
+        assert_eq!(h.sent("stream_start").len(), 1);
+        h.settle().await;
+        assert!(h.drain_now().is_empty());
+    });
+}
+
+#[test]
+fn still_on_full_h264_lane_never_displaces_h264_keyframe_and_replaces_only_stills() {
+    local(async {
+        let mut h = Harness::compositor(|_, _| None).await;
+        let ticket = h.send(
+            ops::StreamEncodedOpen {
+                tab_id: tab(),
+                codec: EncodedCodec::H264,
+                stills: true,
+                profile: EncodedProfile::ConstrainedBaseline,
+                bitrate: None,
+                max_fps: None,
+                width: None,
+                height: None,
+            },
+            30_000,
+        );
+        let (outcome, _) = h.finish(&ticket).await;
+        outcome.unwrap();
+        let stream = StreamId::from(ticket.id());
+
+        h.written.pause();
+        h.push_binary(&unit_header(1, 1, true), ANNEX_B);
+        while !h.written.gate.0.lock().unwrap().1 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        h.push_binary(&unit_header(1, 2, true), ANNEX_B);
+        for composite in 3..=(STREAM_LANE_MESSAGES as u64 + 1) {
+            h.push_binary(&unit_header(1, composite, false), ANNEX_B);
+        }
+        while h.adapter.stream_queued(stream) != STREAM_LANE_MESSAGES {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        h.push_binary(&still_header(1, 99), PNG);
+        h.settle().await;
+        h.written.resume();
+
+        let mut frames_part1 = Vec::new();
+        let mut stills_part1 = Vec::new();
+        while frames_part1.len() < STREAM_LANE_MESSAGES + 1 {
+            if let FromAdapter::Event(Event::StreamEncoded { message, .. }) = h.next().await {
+                match message.header {
+                    EncodedHeader::Frame(unit) => frames_part1.push((unit.composite, unit.key)),
+                    EncodedHeader::Still(still) => stills_part1.push(still.composite),
+                }
+            }
+        }
+        assert!(frames_part1.contains(&(2, true)));
+        assert!(stills_part1.is_empty());
+
+        h.written.pause();
+        h.push_binary(&unit_header(1, 10, true), ANNEX_B);
+        while !h.written.gate.0.lock().unwrap().1 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        h.push_binary(&unit_header(1, 11, true), ANNEX_B);
+        for composite in 12..=(11 + STREAM_LANE_MESSAGES as u64 - 2) {
+            h.push_binary(&unit_header(1, composite, false), ANNEX_B);
+        }
+        h.push_binary(&still_header(1, 200), PNG);
+        while h.adapter.stream_queued(stream) != STREAM_LANE_MESSAGES {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        h.push_binary(&still_header(1, 201), PNG);
+        h.settle().await;
+        h.written.resume();
+
+        let mut frames_part2 = Vec::new();
+        let mut stills_part2 = Vec::new();
+        while frames_part2.len() + stills_part2.len() < STREAM_LANE_MESSAGES + 1 {
+            if let FromAdapter::Event(Event::StreamEncoded { message, .. }) = h.next().await {
+                match message.header {
+                    EncodedHeader::Frame(unit) => frames_part2.push((unit.composite, unit.key)),
+                    EncodedHeader::Still(still) => stills_part2.push(still.composite),
+                }
+            }
+        }
+        assert!(frames_part2.contains(&(11, true)));
+        assert_eq!(stills_part2, vec![201]);
+
+        h.close_stream(stream).await;
+    });
+}
+
+#[test]
+fn h264_opening_buffer_overflow_requests_keyframe_on_activation() {
+    local(async {
+        let started = Latch::new();
+        let release = Latch::new();
+        let keyframe_asked = Latch::new();
+        let started_for_answer = Rc::clone(&started);
+        let release_for_answer = Rc::clone(&release);
+        let asked_for_answer = Rc::clone(&keyframe_asked);
+        let mut h = Harness::compositor(move |method, params| match method {
+            "stream_start" => {
+                started_for_answer.set();
+                Some(Reply::Wait(
+                    Rc::clone(&release_for_answer),
+                    Box::new(Reply::Done(json!({"source": "compositor"}))),
+                ))
+            }
+            "stream_control" if params["keyframe"] == true => {
+                asked_for_answer.set();
+                Some(Reply::Done(json!({})))
+            }
+            _ => None,
+        })
+        .await;
+
+        let ticket = h.send(
+            ops::StreamEncodedOpen {
+                tab_id: tab(),
+                codec: EncodedCodec::H264,
+                stills: false,
+                profile: EncodedProfile::ConstrainedBaseline,
+                bitrate: None,
+                max_fps: None,
+                width: None,
+                height: None,
+            },
+            30_000,
+        );
+        started.wait().await;
+        h.push_binary(&unit_header(1, 1, true), ANNEX_B);
+        for composite in 2..=(STREAM_LANE_MESSAGES as u64 + 4) {
+            h.push_binary(&unit_header(1, composite, false), ANNEX_B);
+        }
+        h.settle().await;
+        release.set();
+
+        let (outcome, early_events) = h.finish(&ticket).await;
+        outcome.unwrap();
+        assert!(early_events.is_empty());
+        keyframe_asked.wait().await;
+        let stream = StreamId::from(ticket.id());
+
+        h.push_binary(&unit_header(1, 50, false), ANNEX_B);
+        h.push_binary(&unit_header(1, 51, true), ANNEX_B);
+        let mut received = Vec::new();
+        while received.last() != Some(&(51, true)) {
+            if let FromAdapter::Event(Event::StreamEncoded {
+                message:
+                    EncodedMessage {
+                        header: EncodedHeader::Frame(unit),
+                        ..
+                    },
+                ..
+            }) = h.next().await
+            {
+                received.push((unit.composite, unit.key));
+            }
+        }
+        assert_eq!(received.first(), Some(&(1, true)));
+        assert!(!received.iter().any(|(composite, _)| *composite == 50));
+        assert_eq!(received.last(), Some(&(51, true)));
+        h.close_stream(stream).await;
+    });
+}
+
+#[test]
+fn channel_loss_during_stream_open_returns_channel_lost() {
+    local(async {
+        let started = Latch::new();
+        let never = Latch::new();
+        let started_for_answer = Rc::clone(&started);
+        let never_for_answer = Rc::clone(&never);
+        let mut h = Harness::new(move |method, _| {
+            if method == "stream_start" {
+                started_for_answer.set();
+                Some(Reply::Wait(
+                    Rc::clone(&never_for_answer),
+                    Box::new(Reply::Done(json!({}))),
+                ))
+            } else {
+                None
+            }
+        })
+        .await;
+
+        let ticket = h.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+        started.wait().await;
+        h.drop_channel();
+        let (outcome, events) = h.finish(&ticket).await;
+        assert!(events.is_empty());
+        assert_eq!(
+            outcome,
+            Err(AdapterError::DriverFailure(DriverFailure {
+                stage: DiagnosticStage::Transport,
+                cause: SanitizedCause::EngineTransportFailure,
+                code: ErrorCode::BrowserCrashed,
+                detail: "the browser channel closed".into(),
+            }))
+        );
+    });
+}
+
+#[test]
+fn malformed_binary_header_closes_the_channel_and_ends_active_streams() {
+    local(async {
+        for bad_header in [&b"[1, 2]"[..], &b"not-json"[..], &b"\xff\xfe"[..]] {
+            let mut h = Harness::new(|_, _| None).await;
+            let stream = h.open_frames().await;
+            let bytes = encode_binary(bad_header, JPEG).unwrap();
+            let _ = h.peer.send(bytes);
+            assert_eq!(
+                h.next().await,
+                FromAdapter::Event(Event::StreamEnded {
+                    stream,
+                    reason: StreamEndReason::EngineStopped,
+                })
+            );
+            assert!(h.adapter.channel().is_err());
+        }
+    });
+}
+
+#[test]
+fn paused_stdout_stream_close_purges_queued_frames_and_writes_nothing_after_close_result() {
+    local(async {
+        let mut h = Harness::new(|_, _| None).await;
+        let stream = h.open_frames().await;
+
+        h.written.pause();
+        h.push_binary(&jpeg_header(1, 10, 20), JPEG);
+        while !h.written.gate.0.lock().unwrap().1 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        h.push_binary(&jpeg_header(1, 30, 40), JPEG);
+        while h.adapter.stream_queued(stream) != 1 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+
+        let close_ticket = h.send(ops::StreamClose { stream }, 30_000);
+        while !h.methods().iter().any(|method| method == "input_release") {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        h.written.resume();
+
+        let (outcome, events_before_close) = h.finish(&close_ticket).await;
+        outcome.unwrap();
+        assert_eq!(events_before_close.len(), 1);
+        assert!(matches!(
+            &events_before_close[0],
+            Event::StreamFrame { frame, .. } if frame.width == 10 && frame.height == 20
+        ));
+
+        h.push_binary(&jpeg_header(1, 50, 60), JPEG);
+        h.settle().await;
+        assert!(h.drain_now().is_empty());
+    });
+}
+
+#[test]
+fn negative_tap_clicks_do_not_glide_and_huge_keystroke_count_does_not_overflow() {
+    local(async {
+        let mut h = Harness::new(|_, _| None).await;
+        h.forward(ForwardedInput::PointerMove(PointerMove {
+            point: pt(300.0, 200.0),
+        }))
+        .await
+        .unwrap();
+        h.forward(ForwardedInput::PointerTap(PointerTap {
+            point: pt(300.0, 200.0),
+            button: PointerButton::Left,
+            clicks: -1,
+        }))
+        .await
+        .unwrap();
+        let tap_steps = h.runs()[1]["steps"].as_array().unwrap().clone();
+        assert_eq!(tap_steps.len(), 2);
+        assert_eq!(tap_steps[0]["kind"], "down");
+        assert_eq!(tap_steps[0]["at"], 0.0);
+
+        let ticket = h.send(
+            ops::ForwardInput {
+                tab_id: tab(),
+                event: ForwardedInput::KeyStroke(KeyStroke {
+                    key: "Backspace".into(),
+                    count: i64::MAX,
+                }),
+            },
+            150,
+        );
+        let (outcome, _) = h.finish(&ticket).await;
+        assert_eq!(outcome, Err(AdapterError::DeadlineExpired));
     });
 }

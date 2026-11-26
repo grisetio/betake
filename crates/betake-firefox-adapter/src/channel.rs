@@ -9,8 +9,9 @@ use std::rc::Rc;
 use betake_adapter_protocol::Bytes;
 use betake_firefox::wire::command::{Command as FirefoxCommand, Request as FirefoxRequest};
 use betake_firefox::wire::error::ExtensionError;
+use betake_firefox::wire::event::Event as FirefoxEvent;
 use betake_firefox::wire::ids::RequestId as FirefoxRequestId;
-use betake_firefox::wire::json::Json as WireJson;
+use betake_firefox::wire::json::{Json as WireJson, Object as WireObject};
 use betake_protocol::Object;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -18,10 +19,10 @@ use tokio::net::{UnixListener, UnixSocket, UnixStream};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::extension_wire::{
-    CHANNEL_NAME, Frame, FrameDecoder, FromExtension, HelloRefusal, WireError, decode_message,
-    decode_object, encode_request, negotiate_version, refused, welcome,
+    CHANNEL_NAME, Frame, FrameDecoder, FromExtension, HelloRefusal, WireError,
+    decode_binary_header, decode_message, decode_object, encode_request, negotiate_version,
+    refused, welcome,
 };
-use betake_firefox::wire::event::Event as FirefoxEvent;
 
 const UNIX_PATH_LIMIT: usize = 104;
 const DIRECTORY_ATTEMPTS: usize = 16;
@@ -315,7 +316,7 @@ impl ChannelReader {
         mut self,
         channel: &ExtensionChannel,
         mut on_event: impl FnMut(FirefoxEvent),
-        mut on_binary: impl FnMut(Bytes, Bytes),
+        mut on_binary: impl FnMut(WireObject, Bytes),
     ) {
         self.pump(channel, &mut on_event, &mut on_binary).await;
         channel.close();
@@ -325,7 +326,7 @@ impl ChannelReader {
         &mut self,
         channel: &ExtensionChannel,
         on_event: &mut impl FnMut(FirefoxEvent),
-        on_binary: &mut impl FnMut(Bytes, Bytes),
+        on_binary: &mut impl FnMut(WireObject, Bytes),
     ) {
         loop {
             loop {
@@ -336,7 +337,12 @@ impl ChannelReader {
                         Ok(FromExtension::Ignored) => {}
                         Err(_) => return,
                     },
-                    Ok(Some(Frame::Binary { header, payload })) => on_binary(header, payload),
+                    Ok(Some(Frame::Binary { header, payload })) => {
+                        match decode_binary_header(&header) {
+                            Ok(header) => on_binary(header, payload),
+                            Err(_) => return,
+                        }
+                    }
                     Ok(None) => break,
                     Err(_) => return,
                 }

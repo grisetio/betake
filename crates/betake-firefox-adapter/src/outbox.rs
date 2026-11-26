@@ -11,6 +11,7 @@ pub const STREAM_LANE_MESSAGES: usize = 8;
 #[derive(Debug)]
 struct StreamItem {
     stream: StreamId,
+    tag: u8,
     encoded: Encoded,
 }
 
@@ -89,6 +90,7 @@ impl Shared {
 pub enum StreamPush {
     Queued,
     DisplacedOldest,
+    Dropped,
     Closed,
 }
 
@@ -165,6 +167,17 @@ impl Outbox {
         encoded: Encoded,
         limit: usize,
     ) -> StreamPush {
+        self.push_stream_tagged(stream, encoded, limit, 0, false)
+    }
+
+    pub fn push_stream_tagged(
+        &self,
+        stream: StreamId,
+        encoded: Encoded,
+        limit: usize,
+        tag: u8,
+        replace_same_tag_only: bool,
+    ) -> StreamPush {
         let limit = limit.max(1);
         let mut queue = self.shared.queue();
         if queue.closed {
@@ -172,15 +185,27 @@ impl Outbox {
         }
         let mut displaced = false;
         while queue.queued.get(&stream).copied().unwrap_or(0) >= limit {
-            let Some(oldest) = queue.streams.iter().position(|item| item.stream == stream) else {
-                break;
+            let oldest = if replace_same_tag_only {
+                queue
+                    .streams
+                    .iter()
+                    .position(|item| item.stream == stream && item.tag == tag)
+            } else {
+                queue.streams.iter().position(|item| item.stream == stream)
+            };
+            let Some(oldest) = oldest else {
+                return StreamPush::Dropped;
             };
             queue.streams.remove(oldest);
             queue.forget(stream);
             displaced = true;
         }
         *queue.queued.entry(stream).or_insert(0) += 1;
-        queue.streams.push_back(StreamItem { stream, encoded });
+        queue.streams.push_back(StreamItem {
+            stream,
+            tag,
+            encoded,
+        });
         drop(queue);
         self.shared.ready.notify_one();
         if displaced {

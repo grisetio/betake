@@ -161,11 +161,21 @@ impl Broker {
         Arc::clone(&self.request_slots).acquire_owned().await.ok()
     }
 
-    pub fn enter(&self, session: SessionId) -> Presence<'_> {
+    pub fn enter(&self, session: SessionId) {
         let new = self
             .requests
             .borrow_mut()
             .enter(session, self.clock.monotonic());
+        if new {
+            self.session_wake.notify_one();
+        }
+    }
+
+    pub fn begin(&self, session: SessionId) -> Presence<'_> {
+        let new = self
+            .requests
+            .borrow_mut()
+            .begin(session, self.clock.monotonic());
         if new {
             self.session_wake.notify_one();
         }

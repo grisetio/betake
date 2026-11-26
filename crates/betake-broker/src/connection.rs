@@ -150,7 +150,7 @@ async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
     let hello = Hello::parse(&peer.receive().await?)?;
     admit(hello.role, false)?;
     let session = session_of(&hello)?;
-    let _presence = broker.enter(session);
+    broker.enter(session);
     let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
     let minor = version.minor.clone();
     let name = |words: String| NonEmptyText::new(words).ok_or(Stop::PeerGone);
@@ -163,6 +163,7 @@ async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
     peer.send(&welcome).await?;
 
     let request = Request::parse(&peer.receive().await?)?;
+    let _presence = broker.begin(session);
     let admitted = admitted(broker, &request, &minor)?;
     let client = ClientUsage {
         skill_hash: hello
@@ -260,7 +261,7 @@ mod tests {
     use crate::broker::MAX_CONNECTIONS;
     use crate::broker::tests::{on_broker, request_id};
     use crate::race::{First, first};
-    use crate::requests::{Progress, Recorded};
+    use crate::requests::{Progress, Recorded, SESSION_FORGET};
 
     fn frame(json: &str) -> Vec<u8> {
         let mut frame = u32::try_from(json.len())
@@ -350,6 +351,32 @@ mod tests {
             let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));
             let stopped = first(broker.stop(), broker.clock.sleep_until(patience)).await;
             assert_eq!(First::Left(()), stopped);
+            drop(client);
+        });
+    }
+
+    #[test]
+    fn a_peer_that_only_greets_does_not_keep_old_requests_past_the_forget_time() {
+        on_broker("greeting-only", |broker, _| async move {
+            let session = SessionId::for_session(None);
+            let id = request_id("old");
+            let (progress, _attached) = broker
+                .requests
+                .borrow_mut()
+                .open((session, id.clone()), broker.clock.monotonic());
+            progress.send_replace(Progress::Terminal(Rc::new(Recorded {
+                terminal: TerminalResult::new(id.clone(), Outcome::Succeeded(Object::new())),
+                frame: Vec::new(),
+                debug: None,
+            })));
+            let (mut client, server) = UnixStream::pair().expect("pair");
+            broker.connections.spawn(serve(Rc::clone(&broker), server));
+            client.write_all(&frame(HELLO)).await.expect("hello");
+            read_frame(&mut client).await;
+            let expired = broker.clock.monotonic().saturating_add(SESSION_FORGET);
+            let (forgotten, _) = broker.requests.borrow_mut().forget_idle(expired);
+            assert_eq!(vec![session], forgotten);
+            assert!(broker.requests.borrow().attach(&(session, id)).is_none());
             drop(client);
         });
     }

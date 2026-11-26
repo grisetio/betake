@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import ClassVar, Final
@@ -44,6 +45,7 @@ from .run import (
 __unittest = True
 
 RECORD_COMMAND: Final = "devenv shell -- uv run python -m boundary.broker.record"
+RUST_CASES: Final = CASES_DIRECTORY.parent / "rust-cases"
 WORKERS: Final = 8
 
 
@@ -54,14 +56,19 @@ def _outcome(name: str, executable: Path) -> Outcome | CaseError:
         return error
 
 
+def _test_name(case: str) -> str:
+    return f"test_{case.replace('-', '_')}"
+
+
 class BrokerCases(unittest.TestCase):
     executable: ClassVar[Path]
     outcomes: ClassVar[dict[str, Outcome | CaseError]]
+    selected: ClassVar[tuple[str, ...] | None] = None
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.executable = binary()
-        names = case_names()
+        names = case_names() if cls.selected is None else list(cls.selected)
         configured = os.environ.get("BETAKE_BOUNDARY_WORKERS")
         workers = (
             max(1, int(configured))
@@ -94,7 +101,25 @@ def _case_test(name: str):
 
 
 for _name in case_names():
-    setattr(BrokerCases, f"test_{_name.replace('-', '_')}", _case_test(_name))
+    setattr(BrokerCases, _test_name(_name), _case_test(_name))
+
+
+def _tests(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from _tests(test)
+        else:
+            yield test
+
+
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None
+) -> unittest.TestSuite:
+    chosen = {test.id().rpartition(".")[2] for test in _tests(tests)}
+    BrokerCases.selected = tuple(
+        name for name in case_names() if _test_name(name) in chosen
+    )
+    return tests
 
 
 class EnvironmentTests(unittest.TestCase):
@@ -364,6 +389,11 @@ class AskedTests(unittest.TestCase):
 
 
 class CaseFileTests(unittest.TestCase):
+    def test_the_rust_broker_cases_name_cases_once_in_order(self) -> None:
+        listed = RUST_CASES.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(sorted(set(listed)), listed)
+        self.assertEqual([], sorted(set(listed) - set(case_names())))
+
     def test_every_case_file_is_in_canonical_form(self) -> None:
         drifted = [
             relative(path)

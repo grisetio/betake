@@ -1230,8 +1230,6 @@ fn a_late_close_reply_leaves_the_tab_that_took_over_its_tab_id() {
         "replies": [
             open_tab_reply("first"),
             {"method": "close_tab", "params": {"tab": "first"}, "defer": true, "result": {}},
-            {"method": "close_tab", "params": {"tab": "first"}, "keep_deferred": true,
-             "error": {"class": "no_tab"}},
             {"method": "ping", "keep_deferred": true,
              "send": [{"event": {"name": "tab_closed", "tab": "first"}}], "result": {}},
             {"method": "open_tab", "keep_deferred": true,
@@ -1267,15 +1265,56 @@ fn a_late_close_reply_leaves_the_tab_that_took_over_its_tab_id() {
     assert_eq!(adapter.either(&first_close, &syncing), (Ok(()), Ok(())));
     assert_eq!(adapter.call(close()), Ok(()));
     assert!(adapter.close().0.success());
-    let requests = scene.requests();
-    let last_close = requests
-        .iter()
-        .rev()
-        .find(|(method, _)| method == "close_tab");
     assert_eq!(
-        last_close.map(|(_, params)| &params["tab"]),
-        Some(&json!("second"))
+        scene.methods(),
+        [
+            "open_tab",
+            "close_tab",
+            "ping",
+            "open_tab",
+            "ping",
+            "close_tab",
+            "quit"
+        ]
     );
+    assert_eq!(scene.requests()[5].1["tab"], "second");
+}
+
+#[test]
+fn closes_of_a_tab_the_browser_never_closes_wait_on_one_close_tab() {
+    let scene = Scene::new("close-unanswered");
+    let script = json!({
+        "replies": [
+            open_tab_reply("stuck"),
+            {"method": "close_tab", "repeat": true, "silent": true},
+            {"method": "ping", "repeat": true, "result": {}},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let tab_id = adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: None,
+            jar: None,
+        })
+        .unwrap()
+        .tab_id;
+    let close = || ops::CloseTab {
+        tab_id: tab_id.clone(),
+    };
+    let cancelled = adapter.send(close());
+    scene.await_request("close_tab");
+    assert!(adapter.session.cancel(&cancelled).unwrap());
+    adapter.flush();
+    assert_eq!(adapter.result(&cancelled), Err(AdapterError::Cancelled));
+    for _ in 0..5 {
+        let (closed, _) = adapter.timed(close(), SHORT_DEADLINE_MS);
+        assert_eq!(closed, Err(AdapterError::DeadlineExpired));
+    }
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert!(adapter.close().0.success());
+    assert_eq!(scene.methods(), ["open_tab", "close_tab", "ping", "quit"]);
 }
 
 fn not_running() -> AdapterError {

@@ -6,18 +6,28 @@ use betake_adapter_protocol::types::{PageOpened, Tab};
 use betake_adapter_protocol::{Event, Operation, TabId, ops};
 use betake_firefox::wire::error::ExtensionError;
 use betake_protocol::{Object, Value};
+use tokio::sync::watch;
 
-use crate::adapter::{Adapter, budgeted};
-use crate::channel::Pending;
-use crate::extension_wire::{ExtensionEvent, string, text};
+use crate::adapter::{Adapter, admitted, budgeted};
+use crate::channel::{ExtensionChannel, Pending};
+use crate::extension_wire::{ExtensionEvent, failure, string, text};
 use crate::failure::Failure;
 use crate::request::Request;
+
+type Closed = Result<(), Failure>;
+
+#[derive(Debug)]
+struct Closing {
+    channel: Rc<ExtensionChannel>,
+    closed: watch::Receiver<Option<Closed>>,
+}
 
 #[derive(Debug, Default)]
 pub struct Tabs {
     handles: BTreeMap<TabId, String>,
     ids: BTreeMap<String, TabId>,
     reserved: BTreeSet<TabId>,
+    closing: BTreeMap<String, Closing>,
     last_number: u64,
 }
 
@@ -53,6 +63,12 @@ impl Tabs {
         }
     }
 
+    fn closing(&self, handle: &str, channel: &Rc<ExtensionChannel>) -> Option<&Closing> {
+        self.closing
+            .get(handle)
+            .filter(|closing| Rc::ptr_eq(&closing.channel, channel))
+    }
+
     fn handle(&self, id: &TabId) -> Result<String, Failure> {
         self.handles.get(id).cloned().ok_or(Failure::TabNotFound)
     }
@@ -64,6 +80,7 @@ impl Tabs {
     pub fn clear(&mut self) {
         self.handles.clear();
         self.ids.clear();
+        self.closing.clear();
     }
 }
 
@@ -173,39 +190,74 @@ fn forget_closed(adapter: &Adapter, pending: &Pending, tab_id: &TabId, handle: &
     }
 }
 
-async fn forget_when_closed(
+async fn close_binding(
     adapter: Rc<Adapter>,
     tab_id: TabId,
     handle: String,
     mut pending: Pending,
+    resolve: watch::Sender<Option<Closed>>,
 ) {
-    if matches!(
-        pending.reply().await,
-        Ok(Ok(_) | Err(ExtensionError::NoTab))
-    ) {
+    let reply = pending.reply().await;
+    if matches!(reply, Ok(Ok(_) | Err(ExtensionError::NoTab))) {
         forget_closed(&adapter, &pending, &tab_id, &handle);
     }
+    {
+        let mut tabs = adapter.tabs.borrow_mut();
+        if tabs.closing(&handle, pending.channel()).is_some() {
+            tabs.closing.remove(&handle);
+        }
+    }
+    resolve.send_replace(Some(match reply {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(error)) => Err(failure(&error)),
+        Err(_) => Err(Failure::ChannelLost),
+    }));
 }
 
-async fn close(adapter: &Rc<Adapter>, request: &Request, tab_id: &TabId) -> Result<(), Failure> {
+fn closing(
+    adapter: &Rc<Adapter>,
+    request: &Request,
+    tab_id: &TabId,
+) -> Result<(bool, watch::Receiver<Option<Closed>>), Failure> {
     let handle = adapter.tabs.borrow().handle(tab_id)?;
-    let mut pending = adapter.send(request, "close_tab", budgeted(request, of_tab(&handle)))?;
-    let closed = match adapter.awaited(request, &mut pending).await {
-        Ok(closed) => closed,
-        Err(interrupted) => {
-            tokio::task::spawn_local(forget_when_closed(
-                Rc::clone(adapter),
-                tab_id.clone(),
-                handle,
-                pending,
-            ));
-            return Err(interrupted);
-        }
-    };
-    if matches!(closed, Ok(_) | Err(Failure::TabNotFound)) {
-        forget_closed(adapter, &pending, tab_id, &handle);
+    admitted(request)?;
+    let channel = adapter.channel()?;
+    if let Some(closing) = adapter.tabs.borrow().closing(&handle, &channel) {
+        return Ok((true, closing.closed.clone()));
     }
-    closed.map(|_| ())
+    let pending = adapter.post("close_tab", budgeted(request, of_tab(&handle)))?;
+    let (resolve, closed) = watch::channel(None);
+    adapter.tabs.borrow_mut().closing.insert(
+        handle.clone(),
+        Closing {
+            channel: Rc::clone(pending.channel()),
+            closed: closed.clone(),
+        },
+    );
+    tokio::task::spawn_local(close_binding(
+        Rc::clone(adapter),
+        tab_id.clone(),
+        handle,
+        pending,
+        resolve,
+    ));
+    Ok((false, closed))
+}
+
+async fn close(adapter: &Rc<Adapter>, request: &Request, tab_id: &TabId) -> Closed {
+    loop {
+        let (joined, mut closed) = closing(adapter, request, tab_id)?;
+        let waiting = async {
+            match closed.wait_for(Option::is_some).await.as_deref() {
+                Ok(Some(closed)) => closed.clone(),
+                Ok(None) | Err(_) => Err(Failure::ChannelLost),
+            }
+        };
+        match adapter.bounded(request, waiting).await {
+            Err(Failure::DeadlineExpired) if joined && !request.deadline.expired() => {}
+            outcome => return outcome,
+        }
+    }
 }
 
 fn opened_handle(opened: &Value) -> Option<String> {

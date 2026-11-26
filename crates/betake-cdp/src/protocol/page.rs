@@ -122,8 +122,6 @@ pub struct CreateIsolatedWorld {
     pub frame_id: FrameId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub world_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub grant_universal_access: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -260,4 +258,21 @@ events! {
     "Page.lifecycleEvent" => LifecycleEvent,
     "Page.domContentEventFired" => DomContentEventFired,
     "Page.loadEventFired" => LoadEventFired,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CreateIsolatedWorld, FrameId};
+
+    #[test]
+    fn an_isolated_world_is_requested_without_universal_access() {
+        let request = CreateIsolatedWorld {
+            frame_id: FrameId::new("F"),
+            world_name: Some("betake".to_owned()),
+        };
+        assert_eq!(
+            serde_json::json!({"frameId": "F", "worldName": "betake"}),
+            serde_json::to_value(request).unwrap()
+        );
+    }
 }

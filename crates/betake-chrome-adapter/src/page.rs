@@ -455,7 +455,6 @@ impl ChromePage {
             .call(page::CreateIsolatedWorld {
                 frame_id: frame_id.clone(),
                 world_name: Some(ISOLATED_WORLD_NAME.to_owned()),
-                grant_universal_access: Some(true),
             })
             .await
             .map_err(|error| {

@@ -7,6 +7,7 @@ use betake_firefox::launch::{
 };
 use betake_firefox::python_json::{self as json, JsonContainer, Member, TopLevel, Unloadable};
 
+use crate::python;
 use crate::settings::ReleaseLine;
 use crate::version::{FirefoxVersion, VersionError, tag_release};
 
@@ -23,7 +24,7 @@ pub enum PatchedBuildError {
         #[source]
         source: LaunchError,
     },
-    #[error(transparent)]
+    #[error("{}", python_os_error(.0))]
     Unsearchable(LaunchError),
     #[error("the patched build at {} carries no readable patch manifest", .app.display())]
     NoReadableManifest { app: PathBuf },
@@ -96,7 +97,7 @@ pub fn check_patched_build(
     line: ReleaseLine,
 ) -> Result<PatchedRelease, PatchedBuildError> {
     let app = find_app(browser_dir, platform).map_err(|error| match error {
-        LaunchError::Os(_) => PatchedBuildError::Unsearchable(error),
+        LaunchError::Os(_) | LaunchError::OsAt { .. } => PatchedBuildError::Unsearchable(error),
         LaunchError::Check { .. }
         | LaunchError::Refused { .. }
         | LaunchError::TimedOut
@@ -137,6 +138,18 @@ pub fn check_patched_build(
         version: release.version.clone(),
         line,
     })
+}
+
+fn python_os_error(error: &LaunchError) -> String {
+    match error {
+        LaunchError::OsAt { path, source } => python::os_error(source, path),
+        LaunchError::Os(_)
+        | LaunchError::Check { .. }
+        | LaunchError::Refused { .. }
+        | LaunchError::TimedOut
+        | LaunchError::Failed { .. }
+        | LaunchError::MissingAttribute { .. } => error.to_string(),
+    }
 }
 
 fn is_one(value: &Member) -> bool {

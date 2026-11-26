@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::io;
+use std::path::PathBuf;
 
 use rustix::io::Errno;
 
@@ -77,6 +78,12 @@ pub enum LaunchError {
     TimedOut,
     #[error(transparent)]
     Os(#[from] io::Error),
+    #[error("{}: {source}", .path.display())]
+    OsAt {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("{detail}")]
     Failed {
         detail: String,
@@ -146,7 +153,10 @@ pub fn classify_launch_failure(error: &LaunchError) -> LaunchFailureCause {
                 source.as_deref().map(Link::Launch)
             }
             Some(Link::Launch(LaunchError::MissingAttribute { .. })) => None,
-            Some(Link::Launch(LaunchError::Os(os)) | Link::Os(os)) => {
+            Some(
+                Link::Launch(LaunchError::Os(os) | LaunchError::OsAt { source: os, .. })
+                | Link::Os(os),
+            ) => {
                 if let Some(cause) = os_cause(os) {
                     return cause;
                 }

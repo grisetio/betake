@@ -268,6 +268,13 @@ pub(crate) mod tests {
             return;
         }
         let refused = PrepareError::from(checked.unwrap_err());
+        assert_eq!(
+            format!(
+                "[Errno 13] Permission denied: '{}'",
+                browser_dir.join("firefox").display()
+            ),
+            refused.to_string()
+        );
         assert_eq!(None::<ErrorCode>, refused.code());
         assert_eq!(LaunchFailureCause::PermissionDenied, refused.cause());
     }

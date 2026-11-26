@@ -221,7 +221,7 @@ tests.test_installation.InstallationTests.test_production_broker_paces_configure
 tests.test_installation.InstallationTests.test_production_broker_refuses_uploads_under_its_own_state	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_the_production_broker_serves_the_view_on_the_tailnet_after_setup	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_the_retired_camoufox_variables_configure_nothing	install-supervision	dropped	open	pins that variables of the retired Camoufox engine are ignored; the Rust broker never read them
-tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	
+tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	covered: boundary/broker/cases/leftover-credentials-removed places both files and sees them gone once the broker serves; goes with betake.installation
 tests.test_installation_vectors	install-supervision	dropped	open	records what the Python installation reads from its environment in fixtures/installation, which crates/betake-installation replays; goes with betake.installation, and the files stay as the record
 tests.test_journal	journal	rust-unit	open	
 tests.test_journal_scripts	journal	dropped	open	records what the Python journal does in fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record

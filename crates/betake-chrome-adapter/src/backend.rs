@@ -10,7 +10,8 @@ use std::time::Duration;
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     BrowserMode, Capability, DownloadWait, HistoryDirection, LaunchConfiguration, LaunchFailed,
-    LaunchFailureCause, LoadState, ShownDocument, ShownFile, UploadFile, WindowRoom, WindowSize,
+    LaunchFailureCause, LoadState, MediaBody, ShownDocument, ShownFile, UploadFile, WindowRoom,
+    WindowSize,
 };
 use betake_cdp::protocol::browser::{
     self, Bounds, CancelDownload, DownloadBehavior, DownloadGuid, DownloadState,
@@ -24,9 +25,9 @@ use betake_cdp::protocol::target::{
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
-    Backend, BackendEvent, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation,
-    EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey,
-    ScreenshotClip,
+    Backend, BackendEvent, CapturedJson, Chosen, DownloadEnd, DownloadKey, EvaluateFailure,
+    Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation,
+    MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use rustix::fs::{Mode, OFlags};
 use serde_json::Value;
@@ -645,6 +646,7 @@ impl Backend for ChromeBackend {
         Capability::PageScript,
         Capability::View,
         Capability::Input,
+        Capability::PageData,
         Capability::PageActivity,
         Capability::Uploads,
         Capability::Dialogs,
@@ -1104,6 +1106,48 @@ impl Backend for ChromeBackend {
             Ok(Ok(content)) => Ok(content),
             Ok(Err(_)) | Err(_) => Err(Failure::Engine(UNREAD.to_owned())),
         }
+    }
+
+    async fn json_responses(
+        &self,
+        page_key: PageKey,
+        wait: Duration,
+    ) -> Result<CapturedJson, Failure> {
+        let running = self.current()?;
+        Ok(running.page(page_key)?.json_responses(wait).await)
+    }
+
+    async fn received_media(
+        &self,
+        page_key: PageKey,
+        url: &str,
+        wait: Duration,
+    ) -> Result<Option<MediaBody>, Failure> {
+        let running = self.current()?;
+        Ok(running.page(page_key)?.received_media(url, wait).await)
+    }
+
+    async fn expect_media(
+        &self,
+        page_key: PageKey,
+        url: &str,
+    ) -> Result<MediaExpectation, Failure> {
+        let running = self.current()?;
+        Ok(running.page(page_key)?.expect_media(url))
+    }
+
+    async fn media_arrival(
+        &self,
+        page_key: PageKey,
+        expected: MediaExpectation,
+        drawn: bool,
+        wait: Duration,
+    ) -> Result<MediaArrival, Failure> {
+        let running = self.current()?;
+        Ok(running
+            .page(page_key)?
+            .media_arrival(expected, drawn, wait)
+            .await)
     }
 
     async fn discard_download(&self, download: &DownloadKey) {

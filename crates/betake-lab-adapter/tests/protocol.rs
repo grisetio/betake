@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     AdapterError, Bounds, Capabilities, Capability, Dialog, DialogKind, DownloadFailure,
-    DownloadWait, DownloadedFile, ElementMatch, ErrorCode, Frame, HistoryDirection,
-    LaunchConfiguration, LaunchFailed, LoadState, LookupKind, ObservationFailed,
-    ObservationFailure, PageLoad, PageOpened, PlainFailure, Point, ShownDocument, ShownFile,
-    SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab, UploadFile, WindowRoom,
-    WindowSize,
+    DownloadWait, DownloadedFile, ElementMatch, EmbeddedDataKind, EmbeddedScript, ErrorCode, Frame,
+    HistoryDirection, JsonResponse, LaunchConfiguration, LaunchFailed, LoadState, LookupKind,
+    Media, MediaBody, MediaKind, MetaTag, ObservationFailed, ObservationFailure, PageData,
+    PageLoad, PageOpened, PlainFailure, Point, ShownDocument, ShownFile, SnapshotEntry,
+    SnapshotFrame, SnapshotNode, StreamEndReason, Tab, UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
@@ -22,13 +22,14 @@ use betake_adapter_protocol::{
     ops,
 };
 use betake_lab_adapter::fake::{
-    CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, NO_CHOOSER, OPENED_PAGE,
-    OPENS_A_PAGE, PNG, REFUSES, SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
+    CACHED_PICTURE, CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS,
+    NO_CHOOSER, OPENED_PAGE, OPENS_A_PAGE, PICTURE, PNG, PNG_BYTES, REFUSES, SLOW_SCRIPT,
+    THROWING_SCRIPT, TITLE_SCRIPT,
 };
 use betake_lab_adapter::{
-    Backend, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation, EventSink, Failure,
-    FrameInfo, FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
-    ServeError, declared, serve,
+    Backend, CapturedJson, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation,
+    EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation, MouseEvent,
+    NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
 };
 use serde_json::Value;
 use tokio::io::{
@@ -1548,6 +1549,41 @@ macro_rules! delegate_backend {
             async fn discard_download(&self, download: &DownloadKey) {
                 self.0.discard_download(download).await;
             }
+
+            async fn json_responses(
+                &self,
+                page: PageKey,
+                wait: Duration,
+            ) -> Result<CapturedJson, Failure> {
+                self.0.json_responses(page, wait).await
+            }
+
+            async fn received_media(
+                &self,
+                page: PageKey,
+                url: &str,
+                wait: Duration,
+            ) -> Result<Option<MediaBody>, Failure> {
+                self.0.received_media(page, url, wait).await
+            }
+
+            async fn expect_media(
+                &self,
+                page: PageKey,
+                url: &str,
+            ) -> Result<MediaExpectation, Failure> {
+                self.0.expect_media(page, url).await
+            }
+
+            async fn media_arrival(
+                &self,
+                page: PageKey,
+                expected: MediaExpectation,
+                drawn: bool,
+                wait: Duration,
+            ) -> Result<MediaArrival, Failure> {
+                self.0.media_arrival(page, expected, drawn, wait).await
+            }
         }
     };
 }
@@ -2557,5 +2593,177 @@ async fn a_download_past_the_tab_limit_or_left_on_a_closed_tab_is_discarded() {
         (0..9)
             .map(|index| format!("discard_download d{index}"))
             .collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn page_data_joins_the_engine_s_json_responses_to_the_page_s_embedded_data() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    assert_eq!(
+        lab.call(ops::PageData { tab_id: tab() }).await,
+        (
+            Vec::new(),
+            Ok(PageData {
+                responses: vec![JsonResponse {
+                    sequence: 3,
+                    url: "https://fake.test/api".to_owned(),
+                    size: 11,
+                    content: Bytes::from_static(b"{\"ok\":true}"),
+                }],
+                embedded: vec![EmbeddedScript {
+                    kind: EmbeddedDataKind::JsonLd,
+                    name: String::new(),
+                    text: "{\"@type\":\"Thing\"}".to_owned(),
+                }],
+                loading: 1,
+                meta: vec![MetaTag {
+                    name: "description".to_owned(),
+                    content: "A fake page".to_owned(),
+                }],
+            })
+        )
+    );
+    assert!(
+        lab.backend
+            .calls()
+            .contains(&"json_responses 1000".to_owned())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn find_media_reads_the_source_or_body_the_ref_shows() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let find = || ops::FindMedia {
+        tab_id: tab(),
+        target: target("0:main:e3").unwrap(),
+    };
+    let shown = |kind, url: Option<&str>, body: Option<(&'static [u8], &str)>| Media {
+        kind,
+        url: url.map(str::to_owned),
+        body: body.map(|(content, declared)| MediaBody {
+            content: Bytes::from_static(content),
+            declared_type: Some(declared.to_owned()),
+        }),
+    };
+
+    lab.backend.show_media(serde_json::json!({
+        "kind": "image", "base": "https://fake.test/page", "src": "small.png", "currentSrc": "",
+        "srcsets": ["big.png 800w, small.png 200w"], "layoutWidth": 200.0,
+    }));
+    assert_eq!(
+        lab.call(find()).await.1,
+        Ok(shown(
+            MediaKind::Image,
+            Some("https://fake.test/big.png"),
+            None
+        ))
+    );
+    lab.backend
+        .show_media(serde_json::json!({"kind": "svg", "markup": "<svg/>"}));
+    assert_eq!(
+        lab.call(find()).await.1,
+        Ok(shown(
+            MediaKind::Svg,
+            None,
+            Some((b"<svg/>", "image/svg+xml"))
+        ))
+    );
+    lab.backend
+        .show_media(serde_json::json!({"kind": "canvas", "self": true}));
+    assert_eq!(
+        lab.call(find()).await.1,
+        Ok(shown(
+            MediaKind::Canvas,
+            None,
+            Some((b"\x89PNG", "image/png"))
+        ))
+    );
+    let inline = "data:image/gif;base64,R0lG";
+    lab.backend.show_media(
+        serde_json::json!({"kind": "background", "base": "https://fake.test/page", "src": inline}),
+    );
+    assert_eq!(
+        lab.call(find()).await.1,
+        Ok(shown(
+            MediaKind::Background,
+            Some(inline),
+            Some((b"GIF", "image/gif"))
+        ))
+    );
+    lab.backend.show_media(serde_json::json!({
+        "kind": "image", "base": "https://fake.test/page", "src": "", "currentSrc": "",
+        "srcsets": [], "layoutWidth": 10,
+    }));
+    assert_eq!(
+        lab.call(find()).await.1,
+        Err(failed(ErrorCode::NotFound, "the ref's image has no source"))
+    );
+    lab.backend.show_media(Value::Null);
+    assert_eq!(
+        lab.call(find()).await.1,
+        Err(failed(
+            ErrorCode::NotFound,
+            "the ref shows no image, SVG, background image, video poster, or canvas"
+        ))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn media_is_read_from_the_engine_s_responses_or_loaded_by_the_page() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let picture = MediaBody {
+        content: Bytes::from_static(PNG_BYTES),
+        declared_type: Some("image/png".to_owned()),
+    };
+    let received = |url: &str| ops::ReceivedMedia {
+        tab_id: tab(),
+        url: url.to_owned(),
+    };
+    let request = |url: &str| ops::RequestMedia {
+        tab_id: tab(),
+        url: url.to_owned(),
+    };
+
+    assert_eq!(
+        lab.call(received(PICTURE)).await.1,
+        Ok(Some(picture.clone()))
+    );
+    assert_eq!(lab.call(received(CACHED_PICTURE)).await.1, Ok(None));
+    assert_eq!(lab.call(request(PICTURE)).await.1, Ok(picture));
+    assert_eq!(
+        lab.call(request(CACHED_PICTURE)).await.1,
+        Err(failed(
+            ErrorCode::NotFound,
+            "the browser drew the image from its memory cache, and those bytes cannot be read without a request the page would not make"
+        ))
+    );
+    assert_eq!(
+        lab.call(request(NEVER_LOADS)).await.1,
+        Err(failed(
+            ErrorCode::NotFound,
+            "the browser could not load the media"
+        ))
+    );
+    let media: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.contains("media"))
+        .collect();
+    assert_eq!(
+        media,
+        [
+            format!("received_media {PICTURE} 2000"),
+            format!("received_media {CACHED_PICTURE} 2000"),
+            format!("expect_media {PICTURE}"),
+            format!("media_arrival {PICTURE} true"),
+            format!("expect_media {CACHED_PICTURE}"),
+            format!("media_arrival {CACHED_PICTURE} true"),
+            format!("expect_media {NEVER_LOADS}"),
+            format!("media_arrival {NEVER_LOADS} false"),
+        ]
     );
 }

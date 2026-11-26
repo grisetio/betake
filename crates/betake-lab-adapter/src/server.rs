@@ -19,12 +19,13 @@ use crate::input::VisibleInput;
 use crate::mirror::{Answer, Charge, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
-use crate::{files, input, lifecycle, observe, reads, view};
+use crate::{files, input, lifecycle, media, observe, reads, view};
 
 pub const SERVED: &[Capability] = &[
     Capability::Core,
     Capability::Observe,
     Capability::PageScript,
+    Capability::PageData,
     Capability::PageActivity,
     Capability::View,
     Capability::Input,
@@ -402,10 +403,10 @@ impl<B: Backend> Server<B> {
             Received::StreamClose(incoming) => self.run(incoming, lifecycle::stream_close),
             Received::WindowRoom(incoming) => self.run(incoming, lifecycle::window_room),
             Received::SizeWindow(incoming) => self.run(incoming, lifecycle::size_window),
-            Received::PageData(incoming) => self.unserved(incoming),
-            Received::FindMedia(incoming) => self.unserved(incoming),
-            Received::ReceivedMedia(incoming) => self.unserved(incoming),
-            Received::RequestMedia(incoming) => self.unserved(incoming),
+            Received::PageData(incoming) => self.run(incoming, media::page_data),
+            Received::FindMedia(incoming) => self.run(incoming, media::find_media),
+            Received::ReceivedMedia(incoming) => self.run(incoming, media::received_media),
+            Received::RequestMedia(incoming) => self.run(incoming, media::request_media),
             Received::ReadPageSignals(incoming) => self.unserved(incoming),
             Received::ReadCurrentPageSignals(incoming) => self.unserved(incoming),
             Received::ClickChallengeCheckbox(incoming) => self.unserved(incoming),

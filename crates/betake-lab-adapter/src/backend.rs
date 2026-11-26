@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    Capability, Dialog, DownloadWait, Frame, HistoryDirection, LaunchConfiguration, LaunchFailed,
-    LoadState, NavigationFailureReason, ShownDocument, ShownFile, UploadFile, WindowRoom,
-    WindowSize,
+    Capability, Dialog, DownloadWait, Frame, HistoryDirection, JsonResponse, LaunchConfiguration,
+    LaunchFailed, LoadState, MediaBody, NavigationFailureReason, ShownDocument, ShownFile,
+    UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::Value;
 
@@ -136,6 +136,23 @@ pub enum DownloadEnd {
     Completed,
     Failed,
     TooLarge,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CapturedJson {
+    pub responses: Vec<JsonResponse>,
+    pub loading: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MediaExpectation(pub u64);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MediaArrival {
+    Body(MediaBody),
+    Revalidated,
+    MemoryCached,
+    Unloaded,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -396,4 +413,31 @@ pub trait Backend: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<Bytes>, Failure>> + Send;
 
     fn discard_download(&self, download: &DownloadKey) -> impl Future<Output = ()> + Send;
+
+    fn json_responses(
+        &self,
+        page: PageKey,
+        wait: Duration,
+    ) -> impl Future<Output = Result<CapturedJson, Failure>> + Send;
+
+    fn received_media(
+        &self,
+        page: PageKey,
+        url: &str,
+        wait: Duration,
+    ) -> impl Future<Output = Result<Option<MediaBody>, Failure>> + Send;
+
+    fn expect_media(
+        &self,
+        page: PageKey,
+        url: &str,
+    ) -> impl Future<Output = Result<MediaExpectation, Failure>> + Send;
+
+    fn media_arrival(
+        &self,
+        page: PageKey,
+        expected: MediaExpectation,
+        drawn: bool,
+        wait: Duration,
+    ) -> impl Future<Output = Result<MediaArrival, Failure>> + Send;
 }

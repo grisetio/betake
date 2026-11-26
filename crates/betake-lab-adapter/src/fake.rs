@@ -5,17 +5,17 @@ use std::time::Duration;
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     BrowserMode, Capability, Dialog, DialogKind, DownloadWait, Frame, HistoryDirection,
-    LaunchConfiguration, LaunchFailed, LoadState, NavigationFailureReason, ShownDocument,
-    ShownDocumentState, ShownFile, UploadFile, WindowRoom, WindowSize,
+    JsonResponse, LaunchConfiguration, LaunchFailed, LoadState, MediaBody, NavigationFailureReason,
+    ShownDocument, ShownDocumentState, ShownFile, UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::backend::{
-    Backend, BackendEvent, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation,
-    EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey,
-    ScreenshotClip,
+    Backend, BackendEvent, CapturedJson, Chosen, DownloadEnd, DownloadKey, EvaluateFailure,
+    Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation,
+    MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use crate::scripts;
 
@@ -29,6 +29,9 @@ pub const CONFIRMS: &str = "https://fake.test/confirm";
 pub const FRAMED: &str = "https://fake.test/framed";
 pub const INNER: &str = "https://fake.test/inner";
 pub const NO_CHOOSER: &str = "https://fake.test/no-chooser";
+pub const PICTURE: &str = "https://fake.test/picture.png";
+pub const CACHED_PICTURE: &str = "https://fake.test/cached.png";
+pub const PNG_BYTES: &[u8] = b"\x89PNG fake";
 pub const TITLE_SCRIPT: &str = "() => document.title";
 pub const ECHO_SCRIPT: &str = "(value) => value";
 pub const THROWING_SCRIPT: &str = "() => { throw new Error('no'); }";
@@ -57,6 +60,8 @@ struct State {
     hogs: HashMap<&'static str, Duration>,
     failing: HashSet<&'static str>,
     downloads: HashMap<DownloadKey, Bytes>,
+    media: Value,
+    expected: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -231,6 +236,10 @@ impl FakeBackend {
         }
     }
 
+    pub fn show_media(&self, described: Value) {
+        self.state().media = described;
+    }
+
     pub fn crash(&self) {
         let events = {
             let mut state = self.state();
@@ -374,6 +383,17 @@ impl FakeBackend {
             json!({"frames": [], "parts": [{"text": "Fake page\n"}]})
         } else if source == scripts::CONNECTED || source == scripts::VISIBILITY {
             json!(true)
+        } else if source == scripts::EMBEDDED_DATA {
+            json!({
+                "scripts": [["json-ld", "", "{\"@type\":\"Thing\"}"], ["unknown", "", "x"]],
+                "meta": [["description", "A fake page"], ["broken"]],
+            })
+        } else if source == scripts::MEDIA {
+            self.state().media.clone()
+        } else if source == scripts::CANVAS_PNG {
+            json!("data:image/png;base64,iVBORw==")
+        } else if source == scripts::LOAD_MEDIA {
+            json!(argument.get("arg") != Some(&json!(NEVER_LOADS)))
         } else if source == scripts::LINK_URL {
             json!("https://fake.test/more")
         } else if source == scripts::LOOK_SETTLE {
@@ -480,6 +500,7 @@ impl Backend for FakeBackend {
         Capability::Core,
         Capability::Observe,
         Capability::PageScript,
+        Capability::PageData,
         Capability::PageActivity,
         Capability::Uploads,
         Capability::Dialogs,
@@ -788,6 +809,66 @@ impl Backend for FakeBackend {
     async fn read_download(&self, download: &DownloadKey) -> Result<Option<Bytes>, Failure> {
         self.started(&format!("read_download {}", download.as_str()))?;
         Ok(self.state().downloads.get(download).cloned())
+    }
+
+    async fn json_responses(&self, page: PageKey, wait: Duration) -> Result<CapturedJson, Failure> {
+        self.started(&format!("json_responses {}", wait.as_millis()))?;
+        let shown = self.state().pages.contains_key(&page);
+        if !shown {
+            return Err(Failure::Gone);
+        }
+        Ok(CapturedJson {
+            responses: vec![JsonResponse {
+                sequence: 3,
+                url: "https://fake.test/api".to_owned(),
+                size: 11,
+                content: Bytes::from_static(b"{\"ok\":true}"),
+            }],
+            loading: 1,
+        })
+    }
+
+    async fn received_media(
+        &self,
+        _page: PageKey,
+        url: &str,
+        wait: Duration,
+    ) -> Result<Option<MediaBody>, Failure> {
+        self.started(&format!("received_media {url} {}", wait.as_millis()))?;
+        Ok((url == PICTURE).then(|| MediaBody {
+            content: Bytes::from_static(PNG_BYTES),
+            declared_type: Some("image/png".to_owned()),
+        }))
+    }
+
+    async fn expect_media(&self, _page: PageKey, url: &str) -> Result<MediaExpectation, Failure> {
+        self.started(&format!("expect_media {url}"))?;
+        let mut state = self.state();
+        state.expected.push(url.to_owned());
+        Ok(MediaExpectation(state.expected.len() as u64 - 1))
+    }
+
+    async fn media_arrival(
+        &self,
+        _page: PageKey,
+        expected: MediaExpectation,
+        drawn: bool,
+        _wait: Duration,
+    ) -> Result<MediaArrival, Failure> {
+        let url = usize::try_from(expected.0)
+            .ok()
+            .and_then(|index| self.state().expected.get(index).cloned())
+            .ok_or(Failure::Gone)?;
+        self.started(&format!("media_arrival {url} {drawn}"))?;
+        Ok(match (url.as_str(), drawn) {
+            (PICTURE, true) => MediaArrival::Body(MediaBody {
+                content: Bytes::from_static(PNG_BYTES),
+                declared_type: Some("image/png".to_owned()),
+            }),
+            (CACHED_PICTURE, true) => MediaArrival::MemoryCached,
+            (_, true) => MediaArrival::Revalidated,
+            (_, false) => MediaArrival::Unloaded,
+        })
     }
 
     async fn discard_download(&self, download: &DownloadKey) {

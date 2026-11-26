@@ -241,6 +241,7 @@ async fn chrome_adapter_drives_two_tabs_navigation_history_reload_settle_popup_a
             Capability::PageScript,
             Capability::View,
             Capability::Input,
+            Capability::PageData,
             Capability::PageActivity,
             Capability::Uploads,
             Capability::Dialogs,

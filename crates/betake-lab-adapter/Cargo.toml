@@ -9,6 +9,8 @@ publish.workspace = true
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
 betake-core = { path = "../betake-core" }
 betake-page = { path = "../betake-page" }
+betake-page-data = { path = "../betake-page-data" }
+betake-protocol = { path = "../betake-protocol" }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "time"] }

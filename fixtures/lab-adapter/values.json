@@ -85,6 +85,8 @@
     "treeitem"
   ],
   "clickable_scan_budget": 20000,
+  "data_embedded_max_scripts": 64,
+  "data_meta_max_tags": 256,
   "dialog_roles": [
     "alertdialog",
     "dialog"
@@ -130,6 +132,7 @@
   "look_frame_limit": 16,
   "look_quiet_ms": 120,
   "look_settle_ms": 1500,
+  "media_wait_ms": 2000,
   "min_mark_side": 4.0,
   "named_ref_roles": [
     "article",
@@ -141,6 +144,7 @@
     "navigation",
     "region"
   ],
+  "page_data_wait_ms": 1000,
   "rendered_texts": [
     {
       "parts": [],

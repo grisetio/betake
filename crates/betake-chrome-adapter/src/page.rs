@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    Dialog, DialogKind, DownloadWait, Frame, HistoryDirection, NavigationFailureReason,
+    Dialog, DialogKind, DownloadWait, Frame, HistoryDirection, MediaBody, NavigationFailureReason,
     ShownDocument, ShownDocumentState, ShownFile,
 };
 use betake_cdp::protocol::browser;
@@ -21,18 +21,22 @@ use betake_cdp::protocol::target::{
     self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
 };
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
+use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
-    BackendEvent, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    KeyEvent, KeyEventKind, MouseButton, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    BackendEvent, CapturedJson, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo,
+    FrameKey, KeyEvent, KeyEventKind, MediaArrival, MediaExpectation, MouseButton, MouseEvent,
+    NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::capture::{BodyFetch, Capture};
 use crate::document::{self, Body, MainResponse, Shown};
 use crate::error::{is_context_gone, is_refusal, map_failure, navigation_reason};
 use crate::frames::{Listing, OwnerGroup, Sessions, World, Worlds, owner_objects};
 use crate::loads::{Loads, Waited};
+use crate::media::{Found, MediaResponse};
 
 const ISOLATED_WORLD_NAME: &str = "betake";
 const OWNER_GROUP: &str = "betake-owners";
@@ -42,6 +46,8 @@ const SHOWN_BODY_POLL: Duration = Duration::from_millis(50);
 const FRAME_QUALITY: u8 = 70;
 const FILE_CHOOSER_WAIT: Duration = Duration::from_secs(3);
 const DOWNLOAD_START_GRACE: Duration = Duration::from_millis(50);
+const MEDIA_ARRIVAL_GRACE: Duration = Duration::from_millis(100);
+const DATA_LOADING_POLL: Duration = Duration::from_millis(50);
 
 type Chooser = oneshot::Sender<(SessionId, BackendNodeId)>;
 
@@ -179,6 +185,7 @@ struct PageState {
     dialog_session: Option<SessionId>,
     screencasting: bool,
     loads: Loads,
+    capture: Capture,
 }
 
 enum Arrived {
@@ -207,6 +214,7 @@ impl PageState {
             dialog_session: None,
             screencasting: false,
             loads: Loads::default(),
+            capture: Capture::default(),
         }
     }
 
@@ -412,12 +420,41 @@ impl Drop for Issued<'_> {
 #[derive(Clone)]
 struct Owner {
     page_key: PageKey,
+    cdp: Arc<CdpPage>,
     state: Arc<Mutex<PageState>>,
     events: EventSink,
     children: Arc<Mutex<JoinSet<()>>>,
     frames: Arc<Mutex<FrameSessions>>,
     sessions: Arc<Mutex<Sessions>>,
     chooser: Arc<Mutex<Option<Chooser>>>,
+}
+
+impl Owner {
+    fn host(&self, session: &SessionId) -> Option<Arc<CdpPage>> {
+        if session == self.cdp.session() {
+            Some(Arc::clone(&self.cdp))
+        } else {
+            lock(&self.sessions).get(session)
+        }
+    }
+
+    fn fetch_body(&self, fetch: BodyFetch) {
+        let host = self.host(&fetch.session);
+        let state = Arc::clone(&self.state);
+        lock(&self.children).spawn(async move {
+            let body = match host {
+                Some(host) => host
+                    .call(network::GetResponseBody {
+                        request_id: fetch.request,
+                    })
+                    .await
+                    .ok()
+                    .and_then(network::ResponseBody::bytes),
+                None => None,
+            };
+            lock(&state).capture.fetched(fetch.read, body.as_deref());
+        });
+    }
 }
 
 enum Called {
@@ -463,6 +500,7 @@ impl ChromePage {
         let chooser = Arc::new(Mutex::new(None));
         let owner = Owner {
             page_key,
+            cdp: Arc::clone(&cdp),
             state: Arc::clone(&state),
             events: events.clone(),
             children: Arc::clone(&children),
@@ -1098,6 +1136,102 @@ impl ChromePage {
         }
     }
 
+    pub(crate) async fn json_responses(&self, wait: Duration) -> CapturedJson {
+        let deadline = tokio::time::Instant::now() + wait;
+        self.sync_events().await;
+        loop {
+            let now = tokio::time::Instant::now();
+            if lock(&self.state).capture.settled() || now >= deadline {
+                break;
+            }
+            tokio::time::sleep(DATA_LOADING_POLL.min(deadline - now)).await;
+        }
+        lock(&self.state).capture.captured()
+    }
+
+    async fn media_body(&self, response: &MediaResponse) -> Option<MediaBody> {
+        let host = self.session(Some(&response.session)).ok()?;
+        let content = host
+            .call(network::GetResponseBody {
+                request_id: response.request.clone(),
+            })
+            .await
+            .ok()?
+            .bytes()?;
+        (content.len() <= DOWNLOAD_MAX_BYTES).then(|| MediaBody {
+            content: Bytes::from(content),
+            declared_type: response.declared.clone(),
+        })
+    }
+
+    async fn media_found(&self, url: &str, floor: u64, wait: Duration) -> Option<MediaResponse> {
+        let deadline = tokio::time::Instant::now() + wait;
+        let grace = (tokio::time::Instant::now() + MEDIA_ARRIVAL_GRACE).min(deadline);
+        self.sync_events().await;
+        let mut changed = lock(&self.state).capture.media.watch();
+        loop {
+            let found = lock(&self.state).capture.media.find(url, floor);
+            let until = match found {
+                Found::Ended(response) => return Some(response),
+                Found::Absent if tokio::time::Instant::now() >= grace => return None,
+                Found::Absent => grace,
+                Found::Pending => deadline,
+            };
+            match tokio::time::timeout_at(until, changed.changed()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => return None,
+                Err(_) if until == deadline => return None,
+                Err(_) => {}
+            }
+        }
+    }
+
+    pub(crate) async fn received_media(&self, url: &str, wait: Duration) -> Option<MediaBody> {
+        let readable = lock(&self.state).capture.media.readable(url);
+        let found = match readable {
+            Some(response) => Some(response),
+            None => self
+                .media_found(url, 0, wait)
+                .await
+                .filter(MediaResponse::readable),
+        };
+        self.media_body(&found?).await
+    }
+
+    pub(crate) fn expect_media(&self, url: &str) -> MediaExpectation {
+        MediaExpectation(lock(&self.state).capture.media.expect(url.to_owned()))
+    }
+
+    pub(crate) async fn media_arrival(
+        &self,
+        expected: MediaExpectation,
+        drawn: bool,
+        wait: Duration,
+    ) -> MediaArrival {
+        let Some((url, floor)) = lock(&self.state).capture.media.unexpect(expected.0) else {
+            return MediaArrival::Unloaded;
+        };
+        let arrived = self.media_found(&url, floor, wait).await;
+        match arrived {
+            Some(response) if response.revalidated() => MediaArrival::Revalidated,
+            Some(response) if !response.readable() => MediaArrival::Unloaded,
+            Some(response) => match self.media_body(&response).await {
+                Some(body) => MediaArrival::Body(body),
+                None if response.cached => MediaArrival::MemoryCached,
+                None => MediaArrival::Unloaded,
+            },
+            None if drawn => {
+                let cached = lock(&self.state).capture.media.readable(&url);
+                let body = match cached {
+                    Some(response) => self.media_body(&response).await,
+                    None => None,
+                };
+                body.map_or(MediaArrival::MemoryCached, MediaArrival::Body)
+            }
+            None => MediaArrival::Unloaded,
+        }
+    }
+
     pub(crate) async fn viewport(&self) -> Result<Value, Failure> {
         let main = lock(&self.state)
             .main_frame_id
@@ -1463,9 +1597,10 @@ async fn handle_child_event(
                 network::Event::LoadingFailed(failed) => {
                     requests.remove(&failed.request_id);
                 }
-                network::Event::ResponseReceived(_) => {}
+                network::Event::ResponseReceived(_) | network::Event::RequestServedFromCache(_) => {
+                }
             }
-            handle_network_domain(owner, SessionRole::Frame, network_event);
+            handle_network_domain(owner, SessionRole::Frame, child.session(), network_event);
         }
         CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
             adopt_child(child, attached, owner);
@@ -1702,7 +1837,7 @@ async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
     match event {
         CdpEvent::Page(page_event) => handle_page_domain(cdp, page_event, owner).await,
         CdpEvent::Network(network_event) => {
-            handle_network_domain(owner, SessionRole::Page, network_event);
+            handle_network_domain(owner, SessionRole::Page, cdp.session(), network_event);
         }
         CdpEvent::Runtime(runtime_event) => {
             handle_runtime_domain(runtime_event, &owner.state, cdp.session());
@@ -1738,6 +1873,7 @@ async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
                     .loads
                     .committed(frame_id.clone(), &navigated.frame.loader_id, is_main);
                 if is_main {
+                    guard.capture.committed();
                     guard.main_frame_navigated(frame_id, navigated.frame.loader_id, &url);
                     if navigated.kind == Some(NavigationType::BackForwardCacheRestore) {
                         guard.complete_next_load(Ok(()));
@@ -1842,7 +1978,12 @@ fn pixels(side: f64) -> i64 {
     }
 }
 
-fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event) {
+fn handle_network_domain(
+    owner: &Owner,
+    role: SessionRole,
+    session: &SessionId,
+    event: network::Event,
+) {
     let page = owner.page_key;
     let tracks_documents = role == SessionRole::Page;
     match event {
@@ -1862,6 +2003,7 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
                         sent.frame_id.clone(),
                     );
                 }
+                guard.capture.requested(&sent, session);
                 guard.ready_to_emit && guard.in_flight.insert(sent.request_id.clone())
             };
             if emit {
@@ -1872,6 +2014,13 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
             }
         }
         network::Event::ResponseReceived(received) => {
+            {
+                let mut guard = lock(&owner.state);
+                let main = tracks_documents
+                    && received.kind == ResourceType::Document
+                    && guard.is_main_document(received.frame_id.as_ref());
+                guard.capture.responded(&received, session, main);
+            }
             if received.kind == ResourceType::Document {
                 lock(&owner.state).loads.answered(
                     received.response.url.clone(),
@@ -1890,15 +2039,19 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
             }
         }
         network::Event::LoadingFinished(finished) => {
-            let emit = {
+            let (emit, fetch) = {
                 let mut guard = lock(&owner.state);
                 if tracks_documents {
                     guard.document_body(&finished.request_id, Body::Finished);
                 }
                 guard.loads.finished(&finished.request_id);
+                let fetch = guard.capture.finished(&finished.request_id);
                 guard.pending_documents.remove(&finished.request_id);
-                guard.in_flight.remove(&finished.request_id)
+                (guard.in_flight.remove(&finished.request_id), fetch)
             };
+            if let Some(fetch) = fetch {
+                owner.fetch_body(fetch);
+            }
             if emit {
                 owner.events.send(BackendEvent::RequestEnded {
                     page,
@@ -1912,6 +2065,7 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
                 if failed.kind == ResourceType::Document {
                     guard.loads.failed(&failed.request_id, &failed.error_text);
                 }
+                guard.capture.failed(&failed.request_id);
                 if tracks_documents && failed.kind == ResourceType::Document {
                     guard.document_failed(&failed.request_id, &failed.error_text);
                 } else {
@@ -1925,6 +2079,11 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
                     request: failed.request_id.as_str().to_owned(),
                 });
             }
+        }
+        network::Event::RequestServedFromCache(served) => {
+            lock(&owner.state)
+                .capture
+                .served_from_cache(&served.request_id);
         }
     }
 }

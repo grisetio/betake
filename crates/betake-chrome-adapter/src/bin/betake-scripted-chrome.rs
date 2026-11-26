@@ -99,6 +99,10 @@ const WINDOW_CHROME_HEIGHT: i64 = 80;
 const SCREEN_BOTTOM: i64 = 900;
 const NORMAL_WINDOW: (i64, i64) = (1280, 800);
 const SAVED: &[u8] = b"%PDF";
+const API_URL: &str = "https://lab.test/api";
+const PICTURE_URL: &str = "https://lab.test/pic.png";
+const PICTURE_BODY: &str = "iVBORw==";
+const LOAD_MEDIA_CALL: &str = "const image = new Image();";
 const LARGE_BYTES: i64 = 30 * 1024 * 1024;
 
 type Deferred = Box<dyn FnOnce(&mut Chrome) + Send>;
@@ -140,6 +144,32 @@ fn reply_to(message: &Value, outcome: (&str, Value)) -> Value {
 }
 
 impl Chrome {
+    fn loaded(
+        &mut self,
+        session: &str,
+        frame: &str,
+        request: &str,
+        kind: &str,
+        url: &str,
+        mime_type: &str,
+    ) {
+        self.emit(
+            "Network.requestWillBeSent",
+            json!({"requestId": request, "loaderId": "L0", "request": {"url": url, "method": "GET"}, "type": kind, "frameId": frame, "timestamp": 1.0}),
+            Some(session),
+        );
+        self.emit(
+            "Network.responseReceived",
+            json!({"requestId": request, "loaderId": "L0", "type": kind, "response": {"url": url, "status": 200, "mimeType": mime_type, "headers": {"Content-Type": mime_type}}, "frameId": frame, "timestamp": 1.0}),
+            Some(session),
+        );
+        self.emit(
+            "Network.loadingFinished",
+            json!({"requestId": request, "encodedDataLength": 8, "timestamp": 1.0}),
+            Some(session),
+        );
+    }
+
     fn emit(&mut self, method: &str, params: Value, session: Option<&str>) {
         let mut message = json!({"method": method, "params": params});
         if let Some(session) = session {
@@ -213,6 +243,10 @@ impl Chrome {
                             None,
                         );
                     }
+                    "data" => {
+                        self.loaded(session, &frame, "J1", "Fetch", API_URL, "application/json");
+                        self.loaded(session, &frame, "I1", "Image", PICTURE_URL, "image/png");
+                    }
                     "large" => {
                         self.emit(
                             "Browser.downloadWillBegin",
@@ -256,8 +290,29 @@ impl Chrome {
                     json!({"result": {"type": "object", "value": [width, height - WINDOW_CHROME_HEIGHT, SCREEN_BOTTOM]}}),
                 );
             }
+            "Network.getResponseBody" => match params["requestId"].as_str() {
+                Some("J1") => self.answer(
+                    message,
+                    json!({"body": "{\"ok\": true}", "base64Encoded": false}),
+                ),
+                Some("I1" | "I2") => self.answer(
+                    message,
+                    json!({"body": PICTURE_BODY, "base64Encoded": true}),
+                ),
+                _ => self.refuse(message, "No resource with given identifier found"),
+            },
             "Runtime.callFunctionOn" => {
                 self.call_function(message, session);
+                let loads = params["functionDeclaration"]
+                    .as_str()
+                    .is_some_and(|function| function.contains(LOAD_MEDIA_CALL));
+                if loads {
+                    let url = params["arguments"][0]["value"]["arg"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    self.loaded(session, &frame, "I2", "Image", &url, "image/png");
+                }
                 let chooses = params["functionDeclaration"]
                     .as_str()
                     .is_some_and(|function| function.contains(CHOOSE_CALL));

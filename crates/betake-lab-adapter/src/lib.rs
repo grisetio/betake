@@ -4,6 +4,7 @@ mod files;
 mod input;
 mod keys;
 mod lifecycle;
+mod media;
 mod mirror;
 mod observe;
 mod page;
@@ -19,8 +20,9 @@ mod values;
 mod view;
 
 pub use backend::{
-    Backend, BackendEvent, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation,
-    EventSink, Failure, FrameInfo, FrameKey, KeyEvent, KeyEventKind, MOD_ALT, MOD_CTRL, MOD_META,
-    MOD_SHIFT, MouseButton, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, CapturedJson, Chosen, DownloadEnd, DownloadKey, EvaluateFailure,
+    Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, KeyEventKind, MOD_ALT, MOD_CTRL,
+    MOD_META, MOD_SHIFT, MediaArrival, MediaExpectation, MouseButton, MouseEvent, NavigateFailure,
+    PageKey, ScreenshotClip,
 };
 pub use server::{SERVED, ServeError, declared, serve};

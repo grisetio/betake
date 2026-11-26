@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Dialog, DialogKind, DownloadFailure, DownloadedFile, ErrorCode, Frame, LoadState,
-    LookupKind, PlainFailure, UploadFile, WindowRoom, WindowSize,
+    AdapterError, Dialog, DialogKind, DownloadFailure, DownloadedFile, EmbeddedDataKind,
+    EmbeddedScript, ErrorCode, Frame, LoadState, LookupKind, MediaBody, MediaKind, MetaTag,
+    PlainFailure, UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     Bytes, ElementTarget, Event, FromAdapter, HoldId, Json, StreamId, TabId, ops,
@@ -67,6 +68,12 @@ fn pages(path: &str) -> Option<(String, Vec<u8>)> {
         "/window" => html("<p>window</p>"),
         "/upload" => html(UPLOAD_PAGE),
         "/downloads" => html(DOWNLOADS_PAGE),
+        "/data" => html(DATA_PAGE),
+        "/api" => Some((
+            "Content-Type: application/json".to_owned(),
+            b"{\"items\": [1, 2]}".to_vec(),
+        )),
+        "/pic.png" | "/other.png" | "/bg.png" => Some(("Content-Type: image/png".to_owned(), png())),
         "/report" => Some((
             "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"Q3 report.pdf\""
                 .to_owned(),
@@ -83,6 +90,12 @@ fn pages(path: &str) -> Option<(String, Vec<u8>)> {
 
 const DOWNLOADS_PAGE: &str = "<a id=\"report\" href=\"/report\">Report</a><a id=\"notes\" download=\"notes.txt\" href=\"data:text/plain,hello\">Notes</a><a id=\"big\" href=\"/big\">Big</a>";
 const REPORT: &[u8] = b"%PDF-1.4 lab";
+const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+const DATA_PAGE: &str = "<meta name=\"description\" content=\"Lab data\"><script type=\"application/ld+json\">{\"@type\": \"Thing\"}</script><img src=\"/pic.png\" alt=\"Picture\" width=\"20\"><svg role=\"img\" aria-label=\"Logo\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\"/></svg><canvas role=\"img\" aria-label=\"Board\" width=\"4\" height=\"4\"></canvas><div role=\"img\" aria-label=\"Backdrop\" style=\"width: 10px; height: 10px; background-image: url(/bg.png)\"></div><script>document.querySelector('canvas').getContext('2d').fillRect(0, 0, 4, 4); fetch('/api').then((response) => response.json());</script>";
+
+fn png() -> Vec<u8> {
+    betake_core::page_media::data_url_body(PNG).unwrap().content
+}
 
 const UPLOAD_PAGE: &str = "<label for=\"direct\">Direct file</label><input type=\"file\" id=\"direct\"><input type=\"file\" id=\"hidden\" style=\"display: none\"><button onclick=\"document.querySelector('#hidden').click()\">Open picker</button><button>Plain</button><p id=\"out\">none</p><script>for (const input of document.querySelectorAll('input')) { input.addEventListener('change', async () => { const file = input.files[0]; document.querySelector('#out').textContent = `${input.id}:${file.name}:${await file.text()}`; }); }</script>";
 
@@ -992,5 +1005,174 @@ async fn a_download_a_click_starts_is_taken_from_the_tab_and_one_past_the_limit_
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(saved_downloads(pid), Vec::<PathBuf>::new());
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn page_data_media_and_json_are_read_from_what_the_page_shows_and_received() {
+    let Some(mut lab) = Lab::open(pages).await else {
+        return;
+    };
+    lab.visit("/data").await;
+    let (_, data) = lab
+        .adapter
+        .call(ops::PageData {
+            tab_id: lab.tab.clone(),
+        })
+        .await;
+    let data = data.unwrap();
+    assert_eq!(
+        data.responses
+            .iter()
+            .map(|response| (response.url.as_str(), plain_json(&response.content)))
+            .collect::<Vec<_>>(),
+        [(lab.site.url("/api").as_str(), json!({"items": [1, 2]}))]
+    );
+    assert_eq!(
+        (data.embedded, data.meta, data.loading),
+        (
+            vec![EmbeddedScript {
+                kind: EmbeddedDataKind::JsonLd,
+                name: String::new(),
+                text: "{\"@type\": \"Thing\"}".to_owned(),
+            }],
+            vec![MetaTag {
+                name: "description".to_owned(),
+                content: "Lab data".to_owned(),
+            }],
+            0
+        )
+    );
+
+    let mut media = Vec::new();
+    for name in ["Picture", "Logo", "Board", "Backdrop"] {
+        let target = lab.find(LookupKind::Role, "img", Some(name)).await;
+        let (_, found) = lab
+            .adapter
+            .call(ops::FindMedia {
+                tab_id: lab.tab.clone(),
+                target,
+            })
+            .await;
+        media.push(found.unwrap());
+    }
+    assert_eq!(
+        media
+            .iter()
+            .map(|found| (found.kind, found.url.clone()))
+            .collect::<Vec<_>>(),
+        [
+            (MediaKind::Image, Some(lab.site.url("/pic.png"))),
+            (MediaKind::Svg, None),
+            (MediaKind::Canvas, None),
+            (MediaKind::Background, Some(lab.site.url("/bg.png"))),
+        ]
+    );
+    let svg = media[1].body.as_ref().unwrap();
+    assert!(svg.content.starts_with(b"<svg"));
+    let canvas = media[2].body.as_ref().unwrap();
+    assert_eq!(
+        (&canvas.content[1..4], canvas.declared_type.as_deref()),
+        (&b"PNG"[..], Some("image/png"))
+    );
+
+    let picture = MediaBody {
+        content: Bytes::from(png()),
+        declared_type: Some("image/png".to_owned()),
+    };
+    let (_, received) = lab
+        .adapter
+        .call(ops::ReceivedMedia {
+            tab_id: lab.tab.clone(),
+            url: lab.site.url("/pic.png"),
+        })
+        .await;
+    assert_eq!(received, Ok(Some(picture.clone())));
+    let (_, unseen) = lab
+        .adapter
+        .call(ops::ReceivedMedia {
+            tab_id: lab.tab.clone(),
+            url: lab.site.url("/other.png"),
+        })
+        .await;
+    assert_eq!(unseen, Ok(None));
+    let (_, requested) = lab
+        .adapter
+        .call(ops::RequestMedia {
+            tab_id: lab.tab.clone(),
+            url: lab.site.url("/other.png"),
+        })
+        .await;
+    assert_eq!(requested, Ok(picture));
+    let (_, missing) = lab
+        .adapter
+        .call(ops::RequestMedia {
+            tab_id: lab.tab.clone(),
+            url: lab.site.url("/missing.png"),
+        })
+        .await;
+    assert_eq!(
+        missing,
+        Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::NotFound,
+            detail: "the browser could not load the media".to_owned(),
+        }))
+    );
+    lab.close().await;
+}
+
+fn plain_json(content: &[u8]) -> Value {
+    serde_json::from_slice(content).unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn scripted_json_and_image_responses_are_read_back_from_their_session() {
+    let mut lab = ScriptedLab::open().await;
+    lab.visit("data").await;
+    let (_, data) = lab
+        .adapter
+        .call(ops::PageData {
+            tab_id: lab.tab.clone(),
+        })
+        .await;
+    let data = data.unwrap();
+    assert_eq!(
+        (
+            data.responses
+                .iter()
+                .map(|response| (response.url.as_str(), plain_json(&response.content)))
+                .collect::<Vec<_>>(),
+            data.loading,
+            data.embedded.len(),
+        ),
+        (vec![("https://lab.test/api", json!({"ok": true}))], 0, 0)
+    );
+    let picture = MediaBody {
+        content: Bytes::from_static(b"\x89PNG"),
+        declared_type: Some("image/png".to_owned()),
+    };
+    let (_, received) = lab
+        .adapter
+        .call(ops::ReceivedMedia {
+            tab_id: lab.tab.clone(),
+            url: "https://lab.test/pic.png".to_owned(),
+        })
+        .await;
+    assert_eq!(received, Ok(Some(picture.clone())));
+    let (_, requested) = lab
+        .adapter
+        .call(ops::RequestMedia {
+            tab_id: lab.tab.clone(),
+            url: "https://lab.test/other.png".to_owned(),
+        })
+        .await;
+    assert_eq!(requested, Ok(picture));
+    let read: Vec<Value> = lab
+        .scripted
+        .sent("Network.getResponseBody")
+        .iter()
+        .map(|sent| sent["requestId"].clone())
+        .collect();
+    assert_eq!(read, [json!("J1"), json!("I1"), json!("I2")]);
     lab.close().await;
 }

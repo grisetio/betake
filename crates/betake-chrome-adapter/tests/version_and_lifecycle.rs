@@ -41,6 +41,7 @@ exec sleep 1000
             Capability::PageScript,
             Capability::View,
             Capability::Input,
+            Capability::PageData,
             Capability::PageActivity,
             Capability::Uploads,
             Capability::Dialogs,

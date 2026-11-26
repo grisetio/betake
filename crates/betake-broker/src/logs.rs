@@ -1,4 +1,4 @@
-use betake_core::{AdmissionError, LogSelection, SessionId, Wall};
+use betake_core::{AdmissionError, LogSelection, SessionId, Wall, served_operation};
 use betake_journal::{
     MAX_QUERY_RECORDS, Operation as JournalOperation, Query, QueryLimit, QueryPage, Record,
     RetainedRange, Sequence, Timestamp, WorkspaceId,
@@ -51,7 +51,7 @@ impl<'a> Reader<'a> {
             .as_ref()
             .map(|operation| {
                 let name = operation.to_string();
-                Operation::named(&name)
+                served_operation(&name)
                     .and_then(|operation| JournalOperation::new(operation.name()).ok())
                     .ok_or(RequestFailure::UnknownLogOperation(name))
             })

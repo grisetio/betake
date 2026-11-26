@@ -4,7 +4,8 @@ use std::pin::pin;
 use std::rc::Rc;
 
 use betake_core::{
-    AdmissionError, Command, Deadline, SessionError as SessionRule, SessionId, SessionValue, wire,
+    AdmissionError, Command, Deadline, SessionError as SessionRule, SessionId, SessionValue,
+    served_operation, wire,
 };
 use betake_journal::SkillHash;
 use betake_protocol::{
@@ -12,7 +13,7 @@ use betake_protocol::{
     ProtocolRange, Refusal, Request, RequestError, SessionError, Welcome, admit, encode_frame,
     ensure_operation_available, negotiate,
 };
-use betake_registry::{ArgumentName, CommonOption, Operation};
+use betake_registry::{ArgumentName, CommonOption};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
@@ -94,7 +95,7 @@ fn admitted(broker: &Broker, request: &Request, minor: &Minor) -> Result<Admitte
         .operation
         .text()
         .to_utf8()
-        .and_then(|name| Operation::named(&name));
+        .and_then(|name| served_operation(&name));
     let Some(operation) = operation else {
         if request.debug {
             return Err(RequestError::DebugUnavailable.into());

@@ -641,31 +641,43 @@ def paths_from_adapter_config(
     fields = json.loads(text)
     expected_release = fields["expected_release"]
     identity = fields["machine_identity"]
+    data_text = fields["data_dir"]
+    runtime_text = fields["runtime_dir"]
+    if not isinstance(data_text, str) or not data_text:
+        raise RuntimeError("adapter config must name BETAKE_DATA_DIR")
+    if not isinstance(runtime_text, str) or not runtime_text:
+        raise RuntimeError("adapter config must name BETAKE_RUNTIME_DIR")
     root = fields.get("isolated_test_root")
-    held = (
-        {}
-        if root is None
-        else _check_isolated_test_root(
+    if root is None:
+        data_dir = Path(data_text)
+        runtime_dir = Path(runtime_text)
+        isolated_root: Path | None = None
+    else:
+        if not isinstance(root, str) or not root:
+            raise RuntimeError(f"{ISOLATED_TEST_ROOT_ENV} must name a directory")
+        held = _check_isolated_test_root(
             {
                 **{
                     name: environ[name]
                     for name in ("TMPDIR", "HOME")
                     if name in environ
                 },
-                ISOLATED_TEST_ROOT_ENV: str(root),
-                "BETAKE_DATA_DIR": str(fields["data_dir"]),
-                "BETAKE_RUNTIME_DIR": str(fields["runtime_dir"]),
+                ISOLATED_TEST_ROOT_ENV: root,
+                "BETAKE_DATA_DIR": data_text,
+                "BETAKE_RUNTIME_DIR": runtime_text,
             }
         )
-    )
+        data_dir = held["BETAKE_DATA_DIR"]
+        runtime_dir = held["BETAKE_RUNTIME_DIR"]
+        isolated_root = held[ISOLATED_TEST_ROOT_ENV]
     return InstallationPaths(
-        data_dir=held.get("BETAKE_DATA_DIR", Path(fields["data_dir"])),
-        runtime_dir=held.get("BETAKE_RUNTIME_DIR", Path(fields["runtime_dir"])),
+        data_dir=data_dir,
+        runtime_dir=runtime_dir,
         browser_dir=_text_path(fields["browser_dir"]),
         addon_paths=tuple(Path(path) for path in fields["addon_paths"]),
         disable_addons=bool(fields["disable_addons"]),
         phishing_list=_text_path(fields["phishing_list"]),
-        engine=_parse_engine(fields["engine"], isolated=bool(held)),
+        engine=_parse_engine(fields["engine"], isolated=isolated_root is not None),
         release_line=ReleaseLine(fields["release_line"]),
         expected_release=None
         if expected_release is None
@@ -678,7 +690,7 @@ def paths_from_adapter_config(
         browser_output=_text_path(fields["browser_output"]),
         private_idle_stop_seconds=float(fields["private_idle_stop_seconds"]),
         firefox_app_copy_dir=_text_path(fields["firefox_app_copy_dir"]),
-        isolated_test_root=held.get(ISOLATED_TEST_ROOT_ENV),
+        isolated_test_root=isolated_root,
     )
 
 

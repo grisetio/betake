@@ -973,6 +973,21 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             self.assertIs(second, chosen)
             self.assertFalse(Path(first.name).exists())
 
+    def test_the_harness_refuses_when_no_temporary_directory_is_outside_home(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            environ = {"TMPDIR": str(home / "tmp"), "HOME": str(home)}
+            with (
+                mock.patch.object(
+                    live_support, "SYSTEM_TEMPORARY_DIR", home / "system-tmp"
+                ),
+                mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=str(home))),
+                self.assertRaisesRegex(RuntimeError, "outside HOME"),
+            ):
+                live_support.harness_temporary_directory(environ)
+
     def test_the_harness_keeps_tmpdir_when_home_is_only_inside_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory).resolve()
@@ -1304,6 +1319,13 @@ class AdapterConfigTests(unittest.TestCase):
                 {**fields, "isolated_test_root": None},
                 "must be unset or one of 'firefox-patched'$",
             ),
+            (
+                "empty root",
+                {**fields, "isolated_test_root": ""},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            ("empty data", {**fields, "data_dir": ""}, "BETAKE_DATA_DIR"),
+            ("empty runtime", {**fields, "runtime_dir": ""}, "BETAKE_RUNTIME_DIR"),
             (
                 "account data",
                 {**fields, "data_dir": account},

@@ -1155,21 +1155,26 @@ def account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
 
 
 def harness_temporary_dir(environ: Mapping[str, str]) -> Path:
-    named = environ.get("TMPDIR")
-    if named:
-        temporary = Path(named).resolve()
-        if not any(temporary.is_relative_to(home) for home in account_homes(environ)):
+    homes = account_homes(environ)
+    for candidate in (environ.get("TMPDIR"), SYSTEM_TEMPORARY_DIR):
+        if not candidate:
+            continue
+        temporary = Path(candidate).resolve()
+        if not any(temporary.is_relative_to(home) for home in homes):
             return temporary
-    return SYSTEM_TEMPORARY_DIR.resolve()
+    raise RuntimeError(
+        "no temporary directory outside HOME is available for the live harness"
+    )
 
 
 def harness_temporary_directory(
     environ: Mapping[str, str],
 ) -> tempfile.TemporaryDirectory[str]:
     homes = account_homes(environ)
-    while True:
+    base = harness_temporary_dir(environ)
+    for _ in range(16):
         temporary = tempfile.TemporaryDirectory(
-            prefix=HARNESS_TEMPORARY_PREFIX, dir=harness_temporary_dir(environ)
+            prefix=HARNESS_TEMPORARY_PREFIX, dir=base
         )
         root = Path(temporary.name).resolve()
         if not any(
@@ -1177,6 +1182,9 @@ def harness_temporary_directory(
         ):
             return temporary
         temporary.cleanup()
+    raise RuntimeError(
+        f"could not create a temporary directory outside HOME under {base}"
+    )
 
 
 def isolated_environment(environ: Mapping[str, str]) -> dict[str, str]:

@@ -63,12 +63,14 @@ pub enum Failure {
     AlreadyStarted,
     #[error("this adapter does not support {0}")]
     Unsupported(Operation),
-    #[error("{0}")]
-    StaleRef(String),
-    #[error("{0}")]
-    InvalidTarget(String),
     #[error("{}", display_adapter_error(.0))]
     Page(AdapterError),
+    #[error("{0}")]
+    InvalidTarget(String),
+    #[error("element is detached")]
+    Detached,
+    #[error("{0}")]
+    Unexpected(&'static str),
     #[error(transparent)]
     Wire(#[from] WireError),
 }
@@ -113,6 +115,24 @@ fn navigation_reason_name(reason: NavigationFailureReason) -> &'static str {
 impl Failure {
     pub fn answered_by_the_browser(&self) -> bool {
         matches!(self, Self::Extension(_) | Self::TabNotFound)
+    }
+
+    pub fn leaves_input_unknown(&self) -> bool {
+        match AdapterError::from(self.clone()) {
+            AdapterError::Failed(PlainFailure { code, .. })
+            | AdapterError::DriverFailure(DriverFailure { code, .. }) => {
+                code == ErrorCode::BrowserCrashed
+            }
+            AdapterError::NavigationFailed(_)
+            | AdapterError::LaunchFailed(_)
+            | AdapterError::MachineSetupFailed(_) => false,
+            AdapterError::ObservationFailed(_)
+            | AdapterError::UnsupportedCodec
+            | AdapterError::ViewerShown
+            | AdapterError::DeadlineExpired
+            | AdapterError::Cancelled
+            | AdapterError::Unexpected(_) => true,
+        }
     }
 
     pub fn launch(cause: LaunchFailureCause, detail: impl Into<String>) -> Self {
@@ -277,6 +297,16 @@ impl From<Failure> for AdapterError {
                 return Self::Unexpected(Unexpected { detail });
             }
             Failure::Page(error) => return error,
+            Failure::InvalidTarget(_) => {
+                return Self::DriverFailure(DriverFailure {
+                    stage: DiagnosticStage::TargetValidation,
+                    cause: SanitizedCause::InvalidTarget,
+                    code: ErrorCode::InvalidTarget,
+                    detail,
+                });
+            }
+            Failure::Unexpected(_) => return Self::Unexpected(Unexpected { detail }),
+            Failure::Detached => ErrorCode::StaleRef,
             Failure::ProfileInUse(_) => ErrorCode::ProfileInUse,
             Failure::IdentityIncompatible(_) => ErrorCode::IdentityIncompatible,
             Failure::NotRunning
@@ -290,15 +320,6 @@ impl From<Failure> for AdapterError {
             Failure::TabNotFound => ErrorCode::NotFound,
             Failure::TabIdInUse => ErrorCode::BrowserStateChanged,
             Failure::Unsupported(_) => ErrorCode::UnsupportedOperation,
-            Failure::StaleRef(_) => ErrorCode::StaleRef,
-            Failure::InvalidTarget(_) => {
-                return Self::DriverFailure(DriverFailure {
-                    stage: DiagnosticStage::TargetValidation,
-                    cause: SanitizedCause::InvalidTarget,
-                    code: ErrorCode::InvalidTarget,
-                    detail,
-                });
-            }
         };
         Self::Failed(PlainFailure { code, detail })
     }

@@ -7,6 +7,7 @@ mod config;
 mod dispatch;
 pub mod extension_wire;
 mod failure;
+mod input;
 mod lifecycle;
 mod machine;
 pub mod outbox;

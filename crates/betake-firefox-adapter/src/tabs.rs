@@ -28,6 +28,7 @@ use crate::adapter::{Adapter, admitted, budgeted};
 use crate::channel::{ExtensionChannel, Pending};
 use crate::extension_wire::{failure, string};
 use crate::failure::Failure;
+use crate::input::Input;
 use crate::request::Request;
 
 type Closed = Result<(), Failure>;
@@ -82,7 +83,7 @@ impl Tabs {
         }
     }
 
-    fn bind(&mut self, id: TabId, handle: String) {
+    pub(crate) fn bind(&mut self, id: TabId, handle: String) {
         self.ids.insert(handle.clone(), id.clone());
         self.handles.insert(id, handle);
     }
@@ -382,7 +383,7 @@ async fn close(adapter: &Rc<Adapter>, request: &Request, tab_id: &TabId) -> Clos
             }
         };
         match adapter.bounded(request, waiting).await {
-            Err(Failure::DeadlineExpired) if joined && !request.deadline.expired() => {}
+            Err(Failure::DeadlineExpired) if joined && !request.deadline().expired() => {}
             outcome => return outcome,
         }
     }
@@ -549,6 +550,8 @@ pub async fn close_tab(
     request: Rc<Request>,
     call: ops::CloseTab,
 ) -> Result<(), Failure> {
+    let input = Input::open(&adapter, &request, &call.tab_id)?;
+    input.let_go().await;
     close(&adapter, &request, &call.tab_id).await
 }
 
@@ -561,7 +564,12 @@ impl Adapter {
     }
 
     fn finish_forgetting_tab(&self, tab_id: &TabId, was_creating: bool) {
-        self.input.forget(tab_id);
+        if self.input.borrow_mut().forget(tab_id) {
+            self.emit(Event::PointerHeld {
+                tab_id: tab_id.clone(),
+                point: None,
+            });
+        }
         let state_id = state_tab_id(tab_id);
         let ended: Vec<String> = {
             let mut bookkeeping = self.bookkeeping.borrow_mut();

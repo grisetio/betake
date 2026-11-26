@@ -1381,7 +1381,7 @@ pub async fn check_health(
     if request.cancel.observe() {
         return Err(Failure::Cancelled);
     }
-    if request.deadline.expired() {
+    if request.deadline().expired() {
         return Err(Failure::ProbeFailed);
     }
     let mut pending = channel
@@ -1395,7 +1395,7 @@ pub async fn check_health(
         },
         () = request.cancel.observed() => Err(Failure::Cancelled),
         () = adapter.closed() => Err(Failure::Cancelled),
-        () = request.deadline.elapsed() => Err(Failure::ProbeFailed),
+        () = request.deadline().elapsed() => Err(Failure::ProbeFailed),
     };
     if outcome.is_err() {
         pending.abandon();

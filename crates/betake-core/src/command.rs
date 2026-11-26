@@ -209,7 +209,7 @@ mod tests {
                 .expect_err("refused")
                 .to_string()
         };
-        let zero = Value::Integer(Integer::from(0));
+        let zero = Value::Integer(Integer::from(0_i64));
         assert_eq!(
             "before_sequence has an invalid positive_integer value",
             refused(Operation::LogsList, &[("before_sequence", zero.clone())])
@@ -245,7 +245,7 @@ mod tests {
             names.as_slice()
         );
         assert_eq!(
-            Some(&Value::Integer(Integer::from(120_000))),
+            Some(&Value::Integer(Integer::from(120_000_i64))),
             checked.object().get("queue_timeout_ms")
         );
     }

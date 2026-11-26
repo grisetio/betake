@@ -9,6 +9,8 @@ use crate::pytext;
 
 const CONTINUE: u16 = 100;
 const MAX_INTERIM_RESPONSES: usize = 100;
+const MAX_LINE: usize = 65536;
+const MAX_HEADERS: usize = 100;
 const INTERIM_STATUSES: std::ops::Range<u16> = 101..200;
 const STATUS_CODES: std::ops::RangeInclusive<u16> = 100..=999;
 const STATUS_VERSION_START: &str = "HTTP/";
@@ -26,6 +28,10 @@ pub enum Stop {
     Interim(u16),
     #[error("more 100 Continue heads arrived than http.client reads")]
     TooManyContinues,
+    #[error("a response head has more lines than http.client reads")]
+    TooManyHeaders,
+    #[error("a response head line is longer than http.client reads")]
+    LineTooLong,
     #[error("the status line is one http.client refuses")]
     BadStatusLine,
     #[error("the status line names a protocol http.client refuses")]
@@ -165,10 +171,17 @@ fn with_request(prelude: &[u8], target: &[u8], host: &[u8]) -> Option<Vec<u8>> {
     host_written.then_some(written)
 }
 
-fn line_end(input: &[u8], start: usize) -> Option<usize> {
-    let rest = input.get(start..)?;
-    let newline = rest.iter().position(|byte| *byte == b'\n')?;
-    Some(start + newline + 1)
+fn line_end(input: &[u8], start: usize) -> Result<Option<usize>, Stop> {
+    let rest = input.get(start..).unwrap_or_default();
+    let length = match rest.iter().position(|byte| *byte == b'\n') {
+        Some(newline) => newline + 1,
+        None if rest.len() > MAX_LINE => rest.len(),
+        None => return Ok(None),
+    };
+    if length > MAX_LINE {
+        return Err(Stop::LineTooLong);
+    }
+    Ok(Some(start + length))
 }
 
 fn status_line(line: &[u8]) -> Result<u16, Stop> {
@@ -193,16 +206,21 @@ fn status_line(line: &[u8]) -> Result<u16, Stop> {
 }
 
 fn read_head(input: &[u8]) -> Result<Option<(usize, u16)>, Stop> {
-    let Some(mut end) = line_end(input, 0) else {
+    let Some(mut end) = line_end(input, 0)? else {
         return Ok(None);
     };
     let status = status_line(input.get(..end).unwrap_or_default())?;
+    let mut lines = 0;
     loop {
-        let Some(next) = line_end(input, end) else {
+        let Some(next) = line_end(input, end)? else {
             return Ok(None);
         };
         let line = input.get(end..next).unwrap_or_default();
         end = next;
+        lines += 1;
+        if lines > MAX_HEADERS {
+            return Err(Stop::TooManyHeaders);
+        }
         if HEAD_ENDS.contains(&line) {
             return Ok(Some((end, status)));
         }
@@ -425,6 +443,47 @@ mod tests {
         let mut exchange = Exchange::default();
         exchange.capture(&mut b"HTTP/1.1 103\r\n\r\n".to_vec());
         assert_eq!(Some(Stop::Interim(103)), exchange.stop());
+    }
+
+    fn fields(count: usize) -> Vec<u8> {
+        (0..count)
+            .flat_map(|index| format!("A{index}: b\r\n").into_bytes())
+            .collect()
+    }
+
+    fn field_line(length: usize) -> Vec<u8> {
+        [&b"A: "[..], &b"b".repeat(length - 5), b"\r\n"].concat()
+    }
+
+    #[test]
+    fn interim_heads_keep_the_limits_http_client_reads_them_with() {
+        for (status_line, read) in [
+            (&b"HTTP/1.1 100 Continue\r\n"[..], None),
+            (b"HTTP/1.1 103 Early Hints\r\n", Some(Stop::Interim(103))),
+        ] {
+            let capture = |head: &[u8]| {
+                let mut exchange = Exchange::default();
+                exchange.capture(&mut [status_line, head, b"HTTP/1.1 302 Found\r\n\r\n"].concat());
+                exchange.stop()
+            };
+            assert_eq!(read, capture(&[&fields(99)[..], b"\r\n"].concat()));
+            assert_eq!(
+                Some(Stop::TooManyHeaders),
+                capture(&[&fields(100)[..], b"\r\n"].concat())
+            );
+            assert_eq!(read, capture(&[&field_line(65536)[..], b"\r\n"].concat()));
+            assert_eq!(
+                Some(Stop::LineTooLong),
+                capture(&[&field_line(65537)[..], b"\r\n"].concat())
+            );
+            let mut unended = Exchange::default();
+            unended.capture(&mut [status_line, &b"b".repeat(65537)].concat());
+            assert_eq!(Some(Stop::LineTooLong), unended.stop());
+        }
+        let mut long_status = Exchange::default();
+        long_status
+            .capture(&mut [&b"HTTP/1.1 103 "[..], &b"x".repeat(65522), b"\r\n\r\n"].concat());
+        assert_eq!(Some(Stop::LineTooLong), long_status.stop());
     }
 
     #[test]

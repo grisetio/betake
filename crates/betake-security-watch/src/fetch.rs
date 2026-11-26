@@ -181,7 +181,8 @@ fn stop_error(stop: Stop) -> FetchError {
         Stop::Interim(status) => FetchError::Refused {
             status: Some(status),
         },
-        Stop::TooManyContinues => FetchError::Crash(Crash::HTTPException),
+        Stop::TooManyContinues | Stop::TooManyHeaders => FetchError::Crash(Crash::HTTPException),
+        Stop::LineTooLong => FetchError::Crash(Crash::LineTooLong),
         Stop::BadStatusLine => FetchError::Crash(Crash::BadStatusLine),
         Stop::UnknownProtocol => FetchError::Crash(Crash::UnknownProtocol),
     }
@@ -749,6 +750,43 @@ mod tests {
         );
         let (result, _) = fetch_through(vec![b"HTTP/2 302 Found\r\n\r\n".to_vec()]);
         assert_eq!(Err(FetchError::Crash(Crash::UnknownProtocol)), result);
+    }
+
+    fn fields(count: usize) -> Vec<u8> {
+        (0..count)
+            .flat_map(|index| format!("A{index}: b\r\n").into_bytes())
+            .collect()
+    }
+
+    fn field_line(length: usize) -> Vec<u8> {
+        [&b"A: "[..], &b"b".repeat(length - 5), b"\r\n"].concat()
+    }
+
+    #[test]
+    fn an_interim_head_past_the_limits_of_http_client_ends_the_fetch() {
+        for status_line in [
+            &b"HTTP/1.1 100 Continue\r\n"[..],
+            b"HTTP/1.1 103 Early Hints\r\n",
+        ] {
+            for (head, stopped) in [
+                (fields(100), Crash::HTTPException),
+                (field_line(65537), Crash::LineTooLong),
+            ] {
+                let response = [status_line, &head, b"\r\n", &redirect(302, "/done")].concat();
+                let (result, paths) = fetch_through(vec![response]);
+                assert_eq!(Err(FetchError::Crash(stopped)), result, "{status_line:?}");
+                assert_eq!(vec!["/start"], paths);
+            }
+        }
+        for head in [fields(99), field_line(65536)] {
+            let continued = [&b"HTTP/1.1 100 Continue\r\n"[..], &head, b"\r\n", &ok()].concat();
+            assert_eq!(Ok(b"ok".to_vec()), fetch_through(vec![continued]).0);
+            let early_hints = [&b"HTTP/1.1 103 Early Hints\r\n"[..], &head, b"\r\n"].concat();
+            assert_eq!(
+                Err(FetchError::Refused { status: Some(103) }),
+                fetch_through(vec![early_hints]).0
+            );
+        }
     }
 
     fn continued(heads: usize) -> Vec<u8> {

@@ -381,6 +381,9 @@ impl Input {
     }
 
     async fn call(&self, command: Command) -> Result<Json, Failure> {
+        if !self.still_bound() {
+            return Err(Failure::TabNotFound);
+        }
         self.adapter
             .call_command_on(&self.channel, &self.request, &command)
             .await

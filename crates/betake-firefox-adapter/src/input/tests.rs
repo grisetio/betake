@@ -1569,3 +1569,34 @@ async fn a_scroll_that_runs_out_of_time_still_forgets_its_scroller() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_cancel_during_a_watched_click_at_capture_does_not_press() {
+    local(async {
+        let mut harness = Harness::new(|method, _| match method {
+            "page_run" => Some(Reply::Never),
+            _ => None,
+        })
+        .await;
+        let ticket = harness.send(
+            ops::ClickAt {
+                tab_id: tab("tab-1"),
+                point: point(400.0, 300.0),
+                scroll: point(0.0, 0.0),
+                watch: Some(Bounds {
+                    x: FiniteF64::new(0.0).unwrap(),
+                    y: FiniteF64::new(0.0).unwrap(),
+                    width: FiniteF64::new(200.0).unwrap(),
+                    height: FiniteF64::new(200.0).unwrap(),
+                }),
+            },
+            30_000,
+        );
+        harness.seen("page_run").await;
+        harness.cancel(&ticket);
+        let (outcome, _) = harness.finish(&ticket).await;
+        assert_eq!(outcome, Err(AdapterError::Cancelled));
+        assert_eq!(harness.sent("input_run").len(), 1);
+    })
+    .await;
+}

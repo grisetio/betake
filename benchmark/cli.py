@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from benchmark.binaries import BinaryMissing, binaries
 from benchmark.broker import BrokerStartError
 from benchmark.isolation import (
+    ADDON_PATHS_ENV,
     BROWSER_DIR_ENV,
+    PHISHING_LIST_ENV,
     IsolationError,
     resolve_claude_executable,
     resolve_pi_executable,
@@ -23,10 +27,10 @@ from benchmark.runner import (
 )
 from benchmark.server import FixtureServer
 from benchmark.tasks import select_tasks
-from betake.installation import ADDON_PATHS_ENV, PHISHING_LIST_ENV
-from betake.skill import SKILL_NAME, render_skill
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+SKILL_NAME = "betake"
+GENERATED_SKILL = REPOSITORY_ROOT / "boundary" / "cli" / "skill.md"
 DEFAULT_RESULTS_DIR = REPOSITORY_ROOT / ".work" / "benchmark" / "results"
 
 
@@ -65,18 +69,21 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="lwb-skill-") as generated:
-        skill_dir = (
-            write_generated_skill(Path(generated))
-            if arguments.skill is None
-            else arguments.skill.resolve()
-        )
-        return run(arguments, skill_dir)
+        if arguments.skill is not None:
+            return run(arguments, arguments.skill.resolve())
+        if not GENERATED_SKILL.is_file():
+            print(
+                f"no generated skill at {GENERATED_SKILL}; pass --skill",
+                file=sys.stderr,
+            )
+            return 2
+        return run(arguments, write_generated_skill(Path(generated), GENERATED_SKILL))
 
 
-def write_generated_skill(directory: Path) -> Path:
+def write_generated_skill(directory: Path, generated: Path) -> Path:
     skill_dir = directory / SKILL_NAME
     skill_dir.mkdir()
-    (skill_dir / "SKILL.md").write_text(render_skill(), encoding="utf-8")
+    shutil.copyfile(generated, skill_dir / "SKILL.md")
     return skill_dir
 
 
@@ -106,6 +113,11 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
     except IsolationError as error:
         print(f"benchmark stopped: {error}", file=sys.stderr)
         return 1
+    try:
+        chosen = binaries()
+    except BinaryMissing as error:
+        print(f"benchmark stopped: {error}", file=sys.stderr)
+        return 1
     config = RunConfig(
         model=arguments.model,
         skill_dir=skill_dir,
@@ -113,7 +125,7 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
         results_dir=arguments.results_dir.resolve(),
         browser_dir=Path(browser_value),
         addon_path=os.environ.get(ADDON_PATHS_ENV),
-        executable_dir=Path(sys.executable).parent,
+        binaries=chosen,
         agent_executable=agent_executable,
         timeout_seconds=arguments.timeout,
         include_public=arguments.public,

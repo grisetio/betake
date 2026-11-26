@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import argparse
 import json
 import os
-import sys
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import (
     AbstractAsyncContextManager,
-    AbstractContextManager,
     ExitStack,
     asynccontextmanager,
 )
@@ -17,10 +14,7 @@ from pathlib import Path
 from typing import Final
 from unittest import mock
 
-from benchmark.site_urls import site_url
-from benchmark.synthetic_identity import measured_as
 from benchmark.trace import load_moment
-from betake import installation
 from betake.broker import Broker
 from betake.firefox_driver import (
     TAB_NAVIGATED_EVENT,
@@ -28,49 +22,18 @@ from betake.firefox_driver import (
     FirefoxDriver,
 )
 from betake.firefox_signals import FirefoxPageLoads
-from betake.handoff import Handoff, HandoffServer
 from betake.journal import JournalEvent, PageLoadEvent
-from betake.machine_identity import (
-    DATA_DIR_ENV,
-    identity_path,
-    load_machine_identity,
-)
 from betake.page_classifier import registrable_site
-from betake.protected_fs import replace_private_file
 from betake.protocol import ProtocolError
 from betake.protocol.errors import SITE_BLOCKED
+from tests.site_urls import site_url
 
 BLANK_PAGE: Final = "about:blank"
 NO_URL: Final = frozenset({"", BLANK_PAGE})
 NO_SITE: Final = "no site"
 NAVIGATION_EVENTS: Final = frozenset({TAB_OPENED_EVENT, TAB_NAVIGATED_EVENT})
-BROKER_MODULE: Final = "benchmark.broker_main"
 LOAD_FILE_MODE: Final = 0o600
 LOAD_FILE_FLAGS: Final = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
-
-
-class FileNotice:
-    def __init__(self, path: Path, viewer: Path | None = None) -> None:
-        self.path = path
-        self.viewer = viewer
-        self.count = 0
-
-    def record(self, site: str, url: str) -> None:
-        self.count += 1
-        record = {"count": self.count, "site": site}
-        replace_private_file(self.path, json.dumps(record).encode())
-        if self.viewer is not None:
-            replace_private_file(self.viewer, json.dumps({"url": url}).encode())
-
-    def observing(self) -> AbstractContextManager[object]:
-        admit = HandoffServer.admit
-
-        async def admitted(server: HandoffServer, handoff: Handoff) -> str:
-            url = await admit(server, handoff)
-            self.record(handoff.site, url)
-            return url
-
-        return mock.patch.object(HandoffServer, "admit", admitted)
 
 
 @dataclass(frozen=True)
@@ -241,47 +204,3 @@ def watch_loads(
     if loaded:
         on_commits(stack, every(loaded), every(navigated))
     return lock
-
-
-def notify_by_file(
-    stack: ExitStack, handoff_file: Path | None, viewer_file: Path | None = None
-) -> None:
-    if handoff_file is not None:
-        stack.enter_context(FileNotice(handoff_file, viewer_file).observing())
-
-
-def pin_machine(stack: ExitStack, environ: Mapping[str, str]) -> None:
-    stored = identity_path(Path(environ[DATA_DIR_ENV]))
-    if not stored.exists():
-        return
-    machine = measured_as(load_machine_identity(stored))
-    stack.enter_context(
-        mock.patch.object(installation, "measure_machine", lambda: machine)
-    )
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m benchmark.broker_main")
-    parser.add_argument("--handoff-file", type=Path)
-    parser.add_argument("--handoff-viewer-file", type=Path)
-    arguments = parser.parse_args(argv)
-    with ExitStack() as stack:
-        notify_by_file(stack, arguments.handoff_file, arguments.handoff_viewer_file)
-        pin_machine(stack, os.environ)
-        return installation.serve_installation_from_environment(())
-
-
-def broker_command(
-    handoff_file: Path | None = None, viewer_file: Path | None = None
-) -> list[str]:
-    return [
-        sys.executable,
-        "-m",
-        BROKER_MODULE,
-        *(("--handoff-file", str(handoff_file)) if handoff_file else ()),
-        *(("--handoff-viewer-file", str(viewer_file)) if viewer_file else ()),
-    ]
-
-
-if __name__ == "__main__":
-    sys.exit(main())

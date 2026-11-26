@@ -7,8 +7,6 @@ use serde_json::Value;
 use crate::event::Event;
 use crate::protocol::playwright::PageProxyId;
 
-const BROWSER_CLOSE_MESSAGE_ID: i64 = -9999;
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct TargetId(String);
@@ -37,7 +35,6 @@ impl fmt::Display for TargetId {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Incoming {
-    Ignored,
     Reply {
         page_proxy_id: Option<PageProxyId>,
         id: CallId,
@@ -74,16 +71,17 @@ struct Raw {
 fn parse_call_id(raw: i64) -> Result<CallId, Malformed> {
     u64::try_from(raw)
         .map(CallId::new)
-        .map_err(|_| Malformed::NotJson(format!("negative call id {raw}")))
+        .map_err(|_| Malformed::InvalidCallId(raw))
+}
+
+fn empty_object() -> Value {
+    Value::Object(serde_json::Map::new())
 }
 
 impl Incoming {
     pub(crate) fn parse(message: &[u8]) -> Result<Self, Malformed> {
         let raw: Raw = serde_json::from_slice(message)
             .map_err(|error| Malformed::NotJson(error.to_string()))?;
-        if raw.id == Some(BROWSER_CLOSE_MESSAGE_ID) {
-            return Ok(Self::Ignored);
-        }
         match (raw.id, raw.method) {
             (Some(id), None) => Ok(Self::Reply {
                 page_proxy_id: raw.page_proxy_id,
@@ -95,7 +93,7 @@ impl Incoming {
             }),
             (None, Some(method)) => Ok(Self::Event {
                 page_proxy_id: raw.page_proxy_id,
-                event: Event::decode(method, raw.params.unwrap_or(Value::Null)),
+                event: Event::decode(method, raw.params.unwrap_or_else(empty_object)),
             }),
             (Some(_), Some(_)) | (None, None) => Err(Malformed::NeitherReplyNorEvent),
         }
@@ -115,7 +113,7 @@ impl InnerIncoming {
                 },
             }),
             (None, Some(method)) => Ok(Self::Event {
-                event: Event::decode(method, raw.params.unwrap_or(Value::Null)),
+                event: Event::decode(method, raw.params.unwrap_or_else(empty_object)),
             }),
             (Some(_), Some(_)) | (None, None) => Err(Malformed::NeitherReplyNorEvent),
         }
@@ -168,7 +166,7 @@ mod tests {
     use super::{Incoming, InnerIncoming, encode_command, encode_inner_command};
     use crate::event::{Event, Unrecognized};
     use crate::protocol::playwright::{GetInfo, PageProxyId};
-    use crate::protocol::{page, target};
+    use crate::protocol::{dom, page, target};
 
     #[test]
     fn outgoing_commands_omit_or_include_page_proxy_id_and_end_with_nul() {
@@ -214,10 +212,31 @@ mod tests {
     }
 
     #[test]
-    fn close_sentinel_error_replies_and_unrecognized_events_are_handled() {
+    fn negative_ids_parameterless_events_error_replies_and_unrecognized_events_are_handled() {
         assert_eq!(
-            Ok(Incoming::Ignored),
-            Incoming::parse(br#"{"id":-9999,"result":{}}"#)
+            Err(Malformed::InvalidCallId(-1)),
+            Incoming::parse(br#"{"id":-1,"result":{}}"#)
+        );
+        assert_eq!(
+            Err(Malformed::InvalidCallId(-9999)),
+            InnerIncoming::parse(br#"{"id":-9999,"result":{}}"#)
+        );
+        assert_eq!(
+            Ok(InnerIncoming::Event {
+                event: Event::Dom(dom::Event::DocumentUpdated(Box::new(
+                    dom::DocumentUpdatedEvent {}
+                ))),
+            }),
+            InnerIncoming::parse(br#"{"method":"DOM.documentUpdated"}"#)
+        );
+        assert_eq!(
+            Ok(Incoming::Event {
+                page_proxy_id: None,
+                event: Event::Dom(dom::Event::DocumentUpdated(Box::new(
+                    dom::DocumentUpdatedEvent {}
+                ))),
+            }),
+            Incoming::parse(br#"{"method":"DOM.documentUpdated"}"#)
         );
         assert_eq!(
             Ok(Incoming::Reply {

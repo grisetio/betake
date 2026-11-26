@@ -70,7 +70,6 @@ impl State {
 
     fn dispatch(&mut self, incoming: Incoming, bytes: usize) -> Result<(), Disconnect> {
         match incoming {
-            Incoming::Ignored => Ok(()),
             Incoming::Reply {
                 page_proxy_id: None,
                 id,
@@ -169,6 +168,15 @@ impl State {
                         )
                     }
                     target::Event::DidCommitProvisionalTarget(committed) => {
+                        let old_id = TargetId::new(committed.old_target_id.clone());
+                        if let Some(pending) = page.pending_targets.remove(&old_id) {
+                            for (_, waiter) in pending {
+                                drop(waiter.send(TargetReply::Destroyed {
+                                    target_id: old_id.clone(),
+                                    crashed: false,
+                                }));
+                            }
+                        }
                         let new_id = TargetId::new(committed.new_target_id.clone());
                         if page.targets.provisional.as_ref() == Some(&new_id) {
                             page.targets.provisional = None;
@@ -1083,6 +1091,63 @@ mod tests {
         let _ = page_events.recv().await;
         assert_eq!(None, targets.borrow().provisional);
         assert_eq!(Some(TargetId::new("t-1")), targets.borrow().active);
+
+        wired.connection.close().await;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn committing_a_provisional_target_fails_pending_calls_on_the_old_target_immediately() {
+        let mut wired = wire(LIMIT);
+        let proxy = PageProxyId("proxy-1".to_owned());
+        send_frame(
+            &mut wired.browser,
+            &serde_json::json!({
+                "method": "Playwright.pageProxyCreated",
+                "params": {"browserContextId": "ctx-1", "pageProxyId": "proxy-1"}
+            }),
+        )
+        .await;
+        send_frame(
+            &mut wired.browser,
+            &serde_json::json!({
+                "method": "Target.targetCreated",
+                "pageProxyId": "proxy-1",
+                "params": {"targetInfo": {"targetId": "t-1", "type": "page"}}
+            }),
+        )
+        .await;
+        let _ = wired.events.recv().await;
+        let (mut page_events, targets) = wired.connection.claim_page(&proxy).unwrap();
+        let _ = page_events.recv().await;
+
+        let pending = wired
+            .connection
+            .call_active_target(&proxy, &page::Enable {});
+        let (outcome, ()) = tokio::join!(tokio::time::timeout(PROMPT, pending), async {
+            let sent = read_frame(&mut wired.commands).await;
+            send_frame(
+                &mut wired.browser,
+                &serde_json::json!({"id": sent["id"], "pageProxyId": "proxy-1", "result": {}}),
+            )
+            .await;
+            send_frame(
+                &mut wired.browser,
+                &serde_json::json!({
+                    "method": "Target.didCommitProvisionalTarget",
+                    "pageProxyId": "proxy-1",
+                    "params": {"oldTargetId": "t-1", "newTargetId": "t-2"}
+                }),
+            )
+            .await;
+        });
+        assert_eq!(
+            Err(Error::TargetDestroyed {
+                target_id: TargetId::new("t-1"),
+                crashed: false,
+            }),
+            outcome.unwrap()
+        );
+        assert_eq!(Some(TargetId::new("t-2")), targets.borrow().active);
 
         wired.connection.close().await;
     }

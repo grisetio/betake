@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
@@ -25,7 +26,12 @@ pub enum ProtocolDrift {
 }
 
 pub fn protocol_path_from_environment() -> Option<PathBuf> {
-    std::env::var_os(DIRECTORY_VARIABLE)
+    protocol_path_from_directory(std::env::var_os(DIRECTORY_VARIABLE))
+}
+
+fn protocol_path_from_directory(directory: Option<OsString>) -> Option<PathBuf> {
+    directory
+        .filter(|value| !value.is_empty())
         .map(|directory| PathBuf::from(directory).join(PROTOCOL_FILE_IN_DIRECTORY))
 }
 
@@ -52,4 +58,22 @@ fn hex_sha256(bytes: &[u8]) -> String {
         let _ = write!(&mut out, "{byte:02x}");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    use super::protocol_path_from_directory;
+
+    #[test]
+    fn empty_or_unset_environment_directory_yields_no_protocol_path() {
+        assert_eq!(None, protocol_path_from_directory(None));
+        assert_eq!(None, protocol_path_from_directory(Some(OsString::new())));
+        assert_eq!(
+            Some(PathBuf::from("/opt/webkit/protocol.json")),
+            protocol_path_from_directory(Some(OsString::from("/opt/webkit")))
+        );
+    }
 }

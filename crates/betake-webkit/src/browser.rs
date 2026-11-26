@@ -216,4 +216,26 @@ impl Page {
             None => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
         }
     }
+
+    pub async fn close(self) -> Result<(), Error> {
+        let closed = self
+            .connection
+            .call_browser(&playwright::ClosePage::new(self.proxy_id.clone()))
+            .await;
+        let deleted = match &self.context_id {
+            Some(context_id) => Some(
+                self.connection
+                    .call_browser(&playwright::DeleteContext {
+                        browser_context_id: context_id.clone(),
+                    })
+                    .await,
+            ),
+            None => None,
+        };
+        closed?;
+        if let Some(deleted) = deleted {
+            deleted?;
+        }
+        Ok(())
+    }
 }

@@ -11,8 +11,13 @@ const PROTOCOL_PATH: &str = "data/protocol.json";
 const IOS_ONLY_CONDITION: &str = "defined(WTF_PLATFORM_IOS_FAMILY) && WTF_PLATFORM_IOS_FAMILY";
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Domain {
     domain: String,
+    #[serde(default)]
+    target_types: Vec<String>,
+    #[serde(default)]
+    availability: Vec<String>,
     #[serde(default)]
     types: Vec<TypeDef>,
     #[serde(default)]
@@ -230,13 +235,16 @@ fn escape_keyword(ident: &str) -> String {
     }
 }
 
-fn domain_scope(domain: &str) -> &'static str {
-    match domain {
-        "Playwright" => "crate::command::BrowserScope",
-        "Browser" | "Dialog" | "Emulation" | "Input" | "Screencast" | "Storage" | "Target" => {
-            "crate::command::PageProxyScope"
-        }
-        _ => "crate::command::TargetScope",
+fn domain_scope(domain: &Domain) -> &'static str {
+    if domain.domain == "Playwright" {
+        "crate::command::BrowserScope"
+    } else if domain.target_types.as_slice() == ["web-page"]
+        || (domain.target_types.is_empty()
+            && domain.availability.iter().any(|entry| entry == "web"))
+    {
+        "crate::command::PageProxyScope"
+    } else {
+        "crate::command::TargetScope"
     }
 }
 
@@ -517,7 +525,7 @@ fn generate(domains: &[Domain]) -> String {
             }
         }
 
-        let scope = domain_scope(&domain.domain);
+        let scope = domain_scope(domain);
         for cmd in &domain.commands {
             if cmd.condition.as_deref() == Some(IOS_ONLY_CONDITION) {
                 continue;

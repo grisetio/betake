@@ -422,8 +422,9 @@ with its license, source repository, pinned version, and local changes.
   `Lib/urllib/parse.py`, and the IPv4 and IPv6 address checks from
   `Lib/ipaddress.py`.
 - Adapted into `crates/betake-core/src/python/base64.rs`: `b64decode` and
-  `urlsafe_b64decode` from `Lib/base64.py`, decoding as the non-strict
-  `binascii.a2b_base64` in `Modules/binascii.c` does.
+  `urlsafe_b64decode` from `Lib/base64.py`, decoding as
+  `binascii.a2b_base64` in `Modules/binascii.c` does, without and with its
+  `strict_mode`.
 - Adapted into `crates/betake-core/src/python/mimetypes.rs`:
   `MimeTypes.guess_type` and `guess_extension` from `Lib/mimetypes.py`, and
   `_splitext` from `Lib/genericpath.py`.
@@ -443,8 +444,9 @@ with its license, source repository, pinned version, and local changes.
     cache; `parse_qs` drops blank values and has no other options.
   - `_checknetloc` looks for delimiters in the NFKD ASCII fold of the netloc
     instead of its NFKC form; both contain the same ASCII delimiters.
-  - `b64decode` takes `str` only, has no `validate` mode, and its errors drop
-    the character count and offending value.
+  - `b64decode` takes `str` only, and its errors drop the character count
+    and offending value. `b64decode_strict` stands for `validate=True` and
+    only says whether the text decodes.
   - `guess_type` takes a file name, not a URL, and the tables are fixed when
     generated rather than read at run time.
 
@@ -607,6 +609,19 @@ with its license, source repository, pinned version, and local changes.
   float path of `builtin_sum_impl` in `Python/bltinmodule.c`, Neumaier's
   compensated summation after the integer start `0`.
 - Local changes: it sums only floats.
+
+## python/cpython fnmatch in page waits
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. It is not
+  included in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-page/src/glob.rs`: `fnmatchcase` and
+  `translate` from `Lib/fnmatch.py`, with character classes read as
+  `Lib/re/_parser.py` reads the class text `translate` writes.
+- Local changes:
+  - The pattern is matched directly, with star backtracking, instead of
+    being compiled to a regular expression, and nothing is cached.
 
 ## publicsuffix/list and ko-zu/psl public suffix lookup
 

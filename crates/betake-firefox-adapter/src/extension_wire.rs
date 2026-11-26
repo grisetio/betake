@@ -1,6 +1,7 @@
 use betake_adapter_protocol::{Bytes, BytesMut};
 use betake_firefox::wire::error::ExtensionError;
-use betake_firefox::wire::json::Json;
+use betake_firefox::wire::event::Event as FirefoxEvent;
+use betake_firefox::wire::json::{Json, Number as WireNumber, Object as WireObject};
 use betake_protocol::{Integer, JsonString, Object, Value, decode_payload, encode_frame};
 
 use crate::failure::Failure;
@@ -207,11 +208,33 @@ pub fn refused() -> Result<Vec<u8>, WireError> {
     encode_object(&message)
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExtensionEvent {
-    pub name: String,
-    pub tab: String,
-    pub fields: Object,
+pub(crate) fn value_to_wire_json(value: &Value) -> Json {
+    match value {
+        Value::Null => Json::Null,
+        Value::Bool(flag) => Json::Bool(*flag),
+        Value::Integer(integer) => integer
+            .as_i64()
+            .map(Json::from)
+            .or_else(|| Json::parse(integer.as_str()).ok())
+            .unwrap_or(Json::Null),
+        Value::Float(float) => WireNumber::from_f64(float.get())
+            .map(Json::Number)
+            .unwrap_or(Json::Null),
+        Value::String(text) => Json::String(String::from_utf16_lossy(text.units())),
+        Value::Array(items) => Json::Array(items.iter().map(value_to_wire_json).collect()),
+        Value::Object(entries) => Json::Object(object_to_wire_object(entries)),
+    }
+}
+
+pub(crate) fn object_to_wire_object(entries: &Object) -> WireObject {
+    let mut object = WireObject::new();
+    for (key, item) in entries.iter() {
+        object = object.with(
+            &String::from_utf16_lossy(key.units()),
+            value_to_wire_json(item),
+        );
+    }
+    object
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -220,7 +243,7 @@ pub enum FromExtension {
         id: i64,
         outcome: Result<Value, ExtensionError>,
     },
-    Event(ExtensionEvent),
+    Event(FirefoxEvent),
     Ignored,
 }
 
@@ -272,13 +295,9 @@ pub fn decode_message(body: &[u8]) -> Result<FromExtension, WireError> {
             },
             None => FromExtension::Ignored,
         },
-        Some("event") => match (field_text(&message, "name"), field_text(&message, "tab")) {
-            (Some(name), Some(tab)) => FromExtension::Event(ExtensionEvent {
-                name,
-                tab,
-                fields: message,
-            }),
-            (Some(_) | None, Some(_) | None) => FromExtension::Ignored,
+        Some("event") => match FirefoxEvent::decode(&object_to_wire_object(&message)) {
+            Ok(event) => FromExtension::Event(event),
+            Err(_) => FromExtension::Ignored,
         },
         Some(_) | None => FromExtension::Ignored,
     })
@@ -350,5 +369,44 @@ mod tests {
         };
         assert_eq!(id, 3);
         assert_eq!(text(&outcome.unwrap()).as_deref(), Some("a\u{fffd}b"));
+    }
+
+    #[test]
+    fn events_decode_through_the_firefox_wire_event_rules() {
+        let opened = decode_message(
+            br#"{"type":"event","name":"tab_opened","tab":"2","opener":"1","url":"https://a.test/","title":"a\ud800b"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            opened,
+            FromExtension::Event(FirefoxEvent::TabOpened {
+                tab: betake_firefox::wire::ids::TabHandle::new("2"),
+                url: "https://a.test/".into(),
+                title: "a\u{fffd}b".into(),
+                opener: Some(betake_firefox::wire::ids::TabHandle::new("1")),
+                jar: None,
+            })
+        );
+        let loaded = decode_message(
+            br#"{"type":"event","name":"page_load","tab":"1","url":"https://a.test/","status":200}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            loaded,
+            FromExtension::Event(FirefoxEvent::PageLoad {
+                tab: betake_firefox::wire::ids::TabHandle::new("1"),
+                url: "https://a.test/".into(),
+                status: 200,
+            })
+        );
+        for ignored in [
+            &br#"{"type":"event","name":"page_load","tab":"1","url":"https://a.test/","status":200.0}"#[..],
+            &br#"{"type":"event","name":"page_load","tab":"1","url":"https://a.test/","status":true}"#[..],
+            &br#"{"type":"event","name":"external_app_requested","tab":"1","scheme":"Mailto"}"#[..],
+            &br#"{"type":"event","name":"data_request","tab":"1","request":5}"#[..],
+            &br#"{"type":"event","name":"unknown","tab":"1"}"#[..],
+        ] {
+            assert_eq!(decode_message(ignored).unwrap(), FromExtension::Ignored);
+        }
     }
 }

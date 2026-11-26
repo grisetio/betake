@@ -18,7 +18,7 @@ use crate::extension_wire::WireError;
 
 pub const UNEXPECTED_FAILURE_DETAIL: &str = "request failed unexpectedly";
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Failure {
     #[error("the request was cancelled")]
     Cancelled,
@@ -63,6 +63,8 @@ pub enum Failure {
     AlreadyStarted,
     #[error("this adapter does not support {0}")]
     Unsupported(Operation),
+    #[error("{0:?}")]
+    Page(AdapterError),
     #[error(transparent)]
     Wire(#[from] WireError),
 }
@@ -233,6 +235,7 @@ impl From<Failure> for AdapterError {
             Failure::AlreadyStarted | Failure::Wire(_) => {
                 return Self::Unexpected(Unexpected { detail });
             }
+            Failure::Page(error) => return error,
             Failure::ProfileInUse(_) => ErrorCode::ProfileInUse,
             Failure::IdentityIncompatible(_) => ErrorCode::IdentityIncompatible,
             Failure::NotRunning

@@ -16,9 +16,10 @@ use tokio::net::{UnixListener, UnixSocket, UnixStream};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::extension_wire::{
-    CHANNEL_NAME, ExtensionEvent, Frame, FrameDecoder, FromExtension, HelloRefusal, WireError,
-    decode_message, decode_object, encode_request, negotiate_version, refused, welcome,
+    CHANNEL_NAME, Frame, FrameDecoder, FromExtension, HelloRefusal, WireError, decode_message,
+    decode_object, encode_request, negotiate_version, refused, welcome,
 };
+use betake_firefox::wire::event::Event as FirefoxEvent;
 
 const UNIX_PATH_LIMIT: usize = 104;
 const DIRECTORY_ATTEMPTS: usize = 16;
@@ -185,6 +186,12 @@ impl Pending {
     }
 }
 
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.abandon();
+    }
+}
+
 #[derive(Debug)]
 pub struct ExtensionChannel {
     frames: RefCell<Option<mpsc::UnboundedSender<Vec<u8>>>>,
@@ -233,6 +240,14 @@ impl ExtensionChannel {
         self: &Rc<Self>,
         command: &FirefoxCommand,
     ) -> Result<Pending, CallError> {
+        self.request_command_with_timeout(command, None)
+    }
+
+    pub fn request_command_with_timeout(
+        self: &Rc<Self>,
+        command: &FirefoxCommand,
+        timeout_ms: Option<u64>,
+    ) -> Result<Pending, CallError> {
         let id = self.last_id.get() + 1;
         let request_id = u64::try_from(id)
             .ok()
@@ -241,7 +256,7 @@ impl ExtensionChannel {
         let frame = FirefoxRequest {
             id: request_id,
             command: command.clone(),
-            timeout_ms: None,
+            timeout_ms,
         }
         .encode()
         .map_err(|_| CallError::Wire(WireError::TooLarge))?;
@@ -294,20 +309,12 @@ async fn write_frames(
 }
 
 impl ChannelReader {
-    pub async fn run(
-        mut self,
-        channel: &ExtensionChannel,
-        mut on_event: impl FnMut(ExtensionEvent),
-    ) {
+    pub async fn run(mut self, channel: &ExtensionChannel, mut on_event: impl FnMut(FirefoxEvent)) {
         self.pump(channel, &mut on_event).await;
         channel.close();
     }
 
-    async fn pump(
-        &mut self,
-        channel: &ExtensionChannel,
-        on_event: &mut impl FnMut(ExtensionEvent),
-    ) {
+    async fn pump(&mut self, channel: &ExtensionChannel, on_event: &mut impl FnMut(FirefoxEvent)) {
         loop {
             loop {
                 match self.decoder.next_frame() {

@@ -8,15 +8,17 @@ use betake_installation::{
     Environment, FirefoxSettings, LEFTOVER_CREDENTIAL_FILES, PrepareError, Sources, prepare,
     remove_leftover_credentials,
 };
-use betake_machine::{MachineMeasureError, MachineSetup, MeasuredMachine};
+use betake_machine::{MachineMeasureError, MachineSetup, MeasuredMachine, reset_time_zone_path};
 use serde_json::{Value, json};
 
 type Checked<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn vectors() -> Checked<Value> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/installation/preparation.json");
-    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    reset_time_zone_path(Some(vec![fixtures.join("machine/zoneinfo")]));
+    Ok(serde_json::from_str(&fs::read_to_string(
+        fixtures.join("installation/preparation.json"),
+    )?)?)
 }
 
 fn cases<'a>(vectors: &'a Value, section: &str) -> &'a [Value] {

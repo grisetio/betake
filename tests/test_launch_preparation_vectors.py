@@ -27,7 +27,7 @@ from betake.machine_identity import encoded_identity
 from betake.machine_measure import MachineMeasureError, MeasuredMachine
 from betake.machine_setup import MachineSetup
 from betake.protocol import ProtocolError
-from tests.test_machine_vectors import SERVER, machine
+from tests.test_machine_vectors import SERVER, ZONE_DIRECTORY, machine, use_zones
 
 VECTORS_PATH: Final = (
     Path(__file__).resolve().parents[1]
@@ -818,6 +818,8 @@ def hosted(case: Preparation) -> dict[str, object]:
         "import betake.firefox_install\n"
         "sys.platform = system\n"
         "from tests.test_launch_preparation_vectors import named, recorded\n"
+        "from tests.test_machine_vectors import ZONE_DIRECTORY, use_zones\n"
+        "use_zones([str(ZONE_DIRECTORY)])\n"
         f"print(json.dumps(recorded(named({case.name!r}))))\n"
     )
     ran = subprocess.run(
@@ -934,6 +936,10 @@ def rendered(recorded: Mapping[str, object]) -> str:
 
 
 class LaunchPreparationVectorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        use_zones([str(ZONE_DIRECTORY)])
+        self.addCleanup(use_zones, None)
+
     def test_the_recorded_preparations_are_what_python_does(self) -> None:
         recorded = rendered(vectors())
         if os.environ.get(WRITE_VARIABLE) == "1":

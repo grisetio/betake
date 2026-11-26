@@ -15,7 +15,6 @@ use betake_adapter_protocol::{Operation, ops};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_firefox::addon_files::read_addons;
 use betake_firefox::app_files::find_app;
-use betake_firefox::clock::Clock as WallClock;
 use betake_firefox::launch::{
     Addons, Browser as LaunchBrowser, Build, LaunchConfig, LaunchError, PatchedBuild,
     Platform as LaunchPlatform, PrefValue, Release, check_patched_build, check_startup_report,
@@ -31,7 +30,7 @@ use betake_firefox::preparation::{
 };
 use betake_firefox::wire::command::{Command as FirefoxCommand, DataWatch};
 use betake_firefox::wire::error::{ErrorCode as EngineErrorCode, Outcome as EngineOutcome};
-use betake_firefox::wire::json::Json as WireJson;
+use betake_firefox::wire::json::{Json as WireJson, Number as WireNumber, Object as WireObject};
 use betake_private_fs::PrivateFsError;
 use betake_profile_guard::{
     Clock as GuardClock, ProcessProbe, ProcessTable, PsProcessTable, SystemClock, SystemProbe,
@@ -45,13 +44,13 @@ use tokio::time::{sleep, timeout};
 
 use crate::adapter::{Adapter, admitted, to_protocol_configuration};
 use crate::channel::{
-    CallError, ChannelListener, ExtensionChannel, HandshakeFailure, PeerFailure, handshake,
-    verify_peer,
+    CallError, ChannelListener, ExtensionChannel, HandshakeFailure, PeerFailure,
+    default_channel_parent, handshake, verify_peer,
 };
-use crate::clock;
+use crate::clock::SystemWallClock;
 use crate::config::Config;
 use crate::extension_wire::{CHANNEL_ENV, FrameDecoder, failure as extension_failure};
-use crate::failure::{Failure, from_launch_error, from_lifecycle_error};
+use crate::failure::{Failure, UNEXPECTED_FAILURE_DETAIL, from_launch_error, from_lifecycle_error};
 use crate::machine::{MachineSource, SystemMachine};
 use crate::private_files::{PrivateFs, browser_output_stdio, ensure_installation_directories};
 use crate::request::Request;
@@ -65,14 +64,6 @@ const STRIPPED_ENVIRONMENT_PREFIXES: [&[u8]; 2] = [b"MOZ_", b"XRE_"];
 type Turn = OwnedMutexGuard<()>;
 type SharedMachine = Arc<StdMutex<Box<dyn MachineSource>>>;
 type LocalBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
-
-struct SystemWallClock;
-
-impl WallClock for SystemWallClock {
-    fn unix_millis(&self) -> u64 {
-        u64::try_from(clock::wall_ms()).unwrap_or(u64::MAX)
-    }
-}
 
 pub(crate) enum Browser {
     Scripted(ScriptedBrowser),
@@ -218,13 +209,6 @@ where
             let prepared =
                 prepare_installation(&self.config, &adapter, &request, self.machine.clone())
                     .await?;
-            if let Some(machine) = &self.machine {
-                let reports = machine
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take_reports();
-                adapter.emit_machine_reports(reports);
-            }
             adapter.pin_release_if_unset(&prepared.release);
             {
                 let shell = self.lifecycle.shell_mut();
@@ -315,7 +299,7 @@ impl LifecycleExtension for ChannelHandle {
                 detail: "the browser channel closed".to_owned(),
             })?;
         match timeout(limit, pending.reply()).await {
-            Ok(Ok(Ok(_))) => Ok(WireJson::Null),
+            Ok(Ok(Ok(value))) => Ok(protocol_value_to_wire_json(&value)),
             Ok(Ok(Err(error))) => Err(error.outcome()),
             Ok(Err(_)) => Err(EngineOutcome::Failed {
                 code: EngineErrorCode::BrowserCrashed,
@@ -330,6 +314,35 @@ impl LifecycleExtension for ChannelHandle {
 
     async fn close(&mut self) {
         self.0.close();
+    }
+}
+
+fn protocol_value_to_wire_json(value: &Value) -> WireJson {
+    match value {
+        Value::Null => WireJson::Null,
+        Value::Bool(flag) => WireJson::Bool(*flag),
+        Value::Integer(integer) => integer
+            .as_i64()
+            .map(WireJson::from)
+            .or_else(|| WireJson::parse(integer.as_str()).ok())
+            .unwrap_or(WireJson::Null),
+        Value::Float(float) => WireNumber::from_f64(float.get())
+            .map(WireJson::Number)
+            .unwrap_or(WireJson::Null),
+        Value::String(text) => WireJson::String(String::from_utf16_lossy(text.units())),
+        Value::Array(items) => {
+            WireJson::Array(items.iter().map(protocol_value_to_wire_json).collect())
+        }
+        Value::Object(entries) => {
+            let mut object = WireObject::new();
+            for (key, item) in entries.iter() {
+                object = object.with(
+                    &String::from_utf16_lossy(key.units()),
+                    protocol_value_to_wire_json(item),
+                );
+            }
+            WireJson::Object(object)
+        }
     }
 }
 
@@ -427,7 +440,7 @@ where
             .config
             .channel_parent
             .clone()
-            .unwrap_or_else(std::env::temp_dir);
+            .unwrap_or_else(default_channel_parent);
         let listener = match ChannelListener::open(&channel_parent) {
             Ok(listener) => listener,
             Err(error) => {
@@ -536,10 +549,11 @@ where
         tokio::task::spawn_local(async move {
             reader
                 .run(&reader_channel, |event| {
-                    reader_adapter.extension_event(&event)
+                    if reader_adapter.is_active_channel(&reader_channel) {
+                        reader_adapter.extension_event(&event);
+                    }
                 })
                 .await;
-            reader_adapter.on_channel_closed(&reader_channel);
         });
 
         let report =
@@ -712,7 +726,11 @@ async fn prepare_installation(
                 {
                     return Err(Failure::launch(
                         LaunchFailureCause::BrowserVersionMismatch,
-                        "the browser on disk is not the expected release",
+                        format!(
+                            "the browser on disk is Firefox {} build {}, not the {} build {} \
+                             the broker started with; restart the broker",
+                            release.version, release.build_id, expected.version, expected.build_id
+                        ),
                     ));
                 }
                 let addons = read_addons(&config.addon_paths, config.disable_addons)
@@ -811,25 +829,21 @@ fn prepare_profile_files(
 
 fn from_prepare_error(error: PrepareError) -> Failure {
     match error {
-        PrepareError::Io { path, source } => from_launch_error(&LaunchError::failed_by(
-            format!("{}: {source}", path.display()),
-            source,
-        )),
+        PrepareError::Io { source, .. } => from_launch_error(&LaunchError::Os(source)),
         PrepareError::PrivateFiles(source) => match source.downcast_ref::<PrivateFsError>() {
-            Some(PrivateFsError::Os { path, source }) => {
+            Some(PrivateFsError::Os { source, .. }) => {
                 let cloned = source.raw_os_error().map_or_else(
                     || io::Error::from(source.kind()),
                     io::Error::from_raw_os_error,
                 );
-                from_launch_error(&LaunchError::failed_by(
-                    format!("{}: {source}", path.display()),
-                    cloned,
-                ))
+                from_launch_error(&LaunchError::Os(cloned))
             }
-            Some(_) => Failure::IdentityIncompatible(source.to_string()),
-            None => Failure::BrowserCrashed(source.to_string()),
+            Some(_) => Failure::IdentityIncompatible(
+                "installation directory is missing, unsafe, or incompatible".to_owned(),
+            ),
+            None => Failure::BrowserCrashed(UNEXPECTED_FAILURE_DETAIL.to_owned()),
         },
-        other @ (PrepareError::PhishingListUnreadable { .. }
+        PrepareError::PhishingListUnreadable { .. }
         | PrepareError::PhishingListEmpty(_)
         | PrepareError::PhishingListUnlisted(_)
         | PrepareError::PhishingListWithoutSources
@@ -837,7 +851,9 @@ fn from_prepare_error(error: PrepareError) -> Failure {
         | PrepareError::AddonIdNotAFileName(_)
         | PrepareError::PrivateProfileInsidePersistent
         | PrepareError::NotJson(_)
-        | PrepareError::PathNotUnicode(_)) => Failure::BrowserCrashed(other.to_string()),
+        | PrepareError::PathNotUnicode(_) => {
+            Failure::BrowserCrashed(UNEXPECTED_FAILURE_DETAIL.to_owned())
+        }
     }
 }
 
@@ -1241,15 +1257,17 @@ impl Adapter {
                 .start(Rc::clone(&adapter), Rc::clone(&request_bg))
                 .await;
             match outcome {
-                Ok(started) => {
-                    if done.is_closed() || admitted(&request_bg).is_err() {
-                        let _ = driver.stop(true).await;
-                        adapter.restore_real_driver(driver);
-                    } else {
+                Ok(started) => match admitted(&request_bg) {
+                    Ok(()) => {
                         adapter.finish_real_start(driver, started);
                         let _ = done.send(Ok(()));
                     }
-                }
+                    Err(failure) => {
+                        let _ = driver.stop(true).await;
+                        adapter.restore_real_driver(driver);
+                        let _ = done.send(Err(failure));
+                    }
+                },
                 Err(failure) => {
                     adapter.restore_real_driver(driver);
                     let _ = done.send(Err(failure));
@@ -1257,12 +1275,9 @@ impl Adapter {
             }
             drop(turn);
         });
-        let starting = async {
-            arrived
-                .await
-                .map_err(|_| Failure::BrowserCrashed("the launch task ended".to_owned()))?
-        };
-        self.bounded(request, starting).await
+        arrived
+            .await
+            .map_err(|_| Failure::BrowserCrashed("the launch task ended".to_owned()))?
     }
 
     async fn start_scripted_browser(
@@ -1283,7 +1298,7 @@ impl Adapter {
             .config
             .channel_parent
             .clone()
-            .unwrap_or_else(std::env::temp_dir);
+            .unwrap_or_else(default_channel_parent);
         let listener =
             ChannelListener::open(&channel_parent).map_err(|error| not_started(&error))?;
         let mut process =
@@ -1362,12 +1377,30 @@ pub async fn check_health(
     request: Rc<Request>,
     _: ops::CheckHealth,
 ) -> Result<(), Failure> {
-    adapter.channel()?;
-    match adapter.exchange(&request, "ping", Object::new()).await {
-        Ok(_) => Ok(()),
-        Err(failure @ (Failure::Cancelled | Failure::DeadlineExpired)) => Err(failure),
-        Err(_) => Err(Failure::ProbeFailed),
+    let channel = adapter.channel()?;
+    if request.cancel.observe() {
+        return Err(Failure::Cancelled);
     }
+    if request.deadline.expired() {
+        return Err(Failure::ProbeFailed);
+    }
+    let mut pending = channel
+        .request("ping", Object::new())
+        .map_err(|_| Failure::ProbeFailed)?;
+    let outcome = tokio::select! {
+        biased;
+        reply = pending.reply() => match reply {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(_)) | Err(_) => Err(Failure::ProbeFailed),
+        },
+        () = request.cancel.observed() => Err(Failure::Cancelled),
+        () = adapter.closed() => Err(Failure::Cancelled),
+        () = request.deadline.elapsed() => Err(Failure::ProbeFailed),
+    };
+    if outcome.is_err() {
+        pending.abandon();
+    }
+    outcome
 }
 
 pub async fn sync(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Sync) -> Result<(), Failure> {
@@ -1419,9 +1452,10 @@ mod tests {
             machine_identity: None,
             browser_output: None,
             firefox_app_copy_dir: None,
+            isolated_test_root: None,
             profile_dir: None,
             profile_authority_path: None,
-            channel_parent: Some(root.to_path_buf()),
+            channel_parent: None,
             patch_gates: betake_firefox::launch::PatchGates::default(),
             launch_timeout: Duration::from_millis(120),
             handshake_timeout: Duration::from_millis(120),
@@ -1578,7 +1612,7 @@ mod tests {
             .run_until(async {
                 let root = unique_temp_dir("stuck");
                 let browser_dir = root.join("browser");
-                write_fake_app(&browser_dir, "#!/bin/sh\nsleep 60\n");
+                write_fake_app(&browser_dir, "#!/bin/sh\nexec sleep 60\n");
 
                 let mut config = test_config(&root, browser_dir);
                 config.machine_identity = Some(sample_identity(1440));

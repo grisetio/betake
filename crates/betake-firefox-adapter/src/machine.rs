@@ -108,47 +108,6 @@ fn identity_json(identity: &MachineIdentity) -> Json {
 
 pub fn parse_launch_identity(record: &serde_json::Value) -> Option<LaunchIdentity> {
     let fields = record.as_object()?;
-    let whole = |value: &serde_json::Value| u32::try_from(value.as_u64()?).ok();
-    let screen = fields.get("screen")?.as_object()?;
-    let available = fields.get("available")?.as_object()?;
-    let graphics = match fields.get("graphics")? {
-        serde_json::Value::Null => None,
-        serde_json::Value::Object(graphics) => Some(LaunchGraphics::new(
-            graphics.get("vendor")?.as_str()?,
-            graphics.get("renderer")?.as_str()?,
-        )?),
-        serde_json::Value::Bool(_)
-        | serde_json::Value::Number(_)
-        | serde_json::Value::String(_)
-        | serde_json::Value::Array(_) => return None,
-    };
-    let texts = |key: &str| {
-        fields
-            .get(key)?
-            .as_array()?
-            .iter()
-            .map(|item| item.as_str().map(str::to_owned))
-            .collect::<Option<Vec<String>>>()
-    };
-    Some(LaunchIdentity {
-        screen: Size {
-            width: whole(screen.get("width")?)?,
-            height: whole(screen.get("height")?)?,
-        },
-        available: Area {
-            left: whole(available.get("left")?)?,
-            top: whole(available.get("top")?)?,
-            width: whole(available.get("width")?)?,
-            height: whole(available.get("height")?)?,
-        },
-        pixel_ratio: whole(fields.get("pixel_ratio")?)?,
-        colour_depth: whole(fields.get("colour_depth")?)?,
-        hdr: fields.get("hdr")?.as_bool()?,
-        refresh_rate: whole(fields.get("refresh_rate")?)?,
-        graphics,
-        fonts: texts("fonts")?,
-        logical_cores: whole(fields.get("logical_cores")?)?,
-        time_zone: fields.get("time_zone")?.as_str()?.to_owned(),
-        languages: texts("languages")?,
-    })
+    let identity = MachineIdentity::from_record(fields).ok()?;
+    Some(to_launch_identity(&identity))
 }

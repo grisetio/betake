@@ -112,15 +112,11 @@ impl Adapter {
         self.sync_launch_configuration();
     }
 
-    pub(crate) fn on_channel_closed(&self, closed: &Rc<ExtensionChannel>) {
-        let is_current = self
-            .browser
+    pub(crate) fn is_active_channel(&self, channel: &Rc<ExtensionChannel>) -> bool {
+        self.browser
             .borrow()
             .channel()
-            .is_some_and(|active| Rc::ptr_eq(&active, closed));
-        if is_current {
-            self.clear_running_configuration();
-        }
+            .is_some_and(|active| Rc::ptr_eq(&active, channel))
     }
 
     pub(crate) fn sync_launch_configuration(&self) {
@@ -267,7 +263,7 @@ impl Adapter {
         }
     }
 
-    async fn closed(&self) {
+    pub(crate) async fn closed(&self) {
         loop {
             let closed = self.closed.notified();
             if self.closing.get() {

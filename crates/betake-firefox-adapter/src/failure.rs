@@ -11,9 +11,12 @@ use betake_firefox::lifecycle::LifecycleError;
 use betake_firefox::wire::error::{
     self as engine, ExtensionError, FailureCause, FailureStage, Outcome,
 };
+use betake_protocol::StableErrorCode;
 
 use crate::channel::CallError;
 use crate::extension_wire::WireError;
+
+pub const UNEXPECTED_FAILURE_DETAIL: &str = "request failed unexpectedly";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Failure {
@@ -122,32 +125,72 @@ pub fn from_launch_error(error: &LaunchError) -> Failure {
         },
         LaunchError::TimedOut => Failure::Launch {
             cause: LaunchFailureCause::Timeout,
-            detail: error.to_string(),
+            detail: UNEXPECTED_FAILURE_DETAIL.to_owned(),
         },
         LaunchError::Os(_) | LaunchError::Failed { .. } => {
             let cause = classify_launch_failure(error);
             if cause == FirefoxLaunchCause::Unclassified {
-                Failure::BrowserCrashed(error.to_string())
+                Failure::BrowserCrashed(UNEXPECTED_FAILURE_DETAIL.to_owned())
             } else {
                 Failure::Launch {
                     cause: launch_cause(cause),
-                    detail: error.to_string(),
+                    detail: UNEXPECTED_FAILURE_DETAIL.to_owned(),
                 }
             }
         }
     }
 }
 
+fn from_stable_code(code: StableErrorCode, detail: String) -> Failure {
+    match code {
+        StableErrorCode::ProfileInUse => Failure::ProfileInUse(detail),
+        StableErrorCode::IdentityIncompatible => Failure::IdentityIncompatible(detail),
+        StableErrorCode::SecurityUpdatePending => Failure::Launch {
+            cause: LaunchFailureCause::SecurityUpdatePending,
+            detail,
+        },
+        StableErrorCode::BrowserStateChanged => Failure::AlreadyStarted,
+        StableErrorCode::BrowserCannotStart
+        | StableErrorCode::BrowserCrashed
+        | StableErrorCode::BrowserPage
+        | StableErrorCode::BrowserUnavailable
+        | StableErrorCode::ChallengeNeedsHuman
+        | StableErrorCode::CoveredByModal
+        | StableErrorCode::ImportRecoveryRequired
+        | StableErrorCode::IncompatibleProtocol
+        | StableErrorCode::InvalidSession
+        | StableErrorCode::InvalidTarget
+        | StableErrorCode::JournalFailed
+        | StableErrorCode::NavigationFailed
+        | StableErrorCode::NotFound
+        | StableErrorCode::NotRunning
+        | StableErrorCode::ObservationFailed
+        | StableErrorCode::OutputTooLarge
+        | StableErrorCode::PacingTimeout
+        | StableErrorCode::QueueTimeout
+        | StableErrorCode::SensitiveInput
+        | StableErrorCode::SiteBlocked
+        | StableErrorCode::SiteCoolingDown
+        | StableErrorCode::StaleRef
+        | StableErrorCode::TabHandedOver
+        | StableErrorCode::TabLimitReached
+        | StableErrorCode::UnknownOutcome
+        | StableErrorCode::UnsupportedOperation
+        | StableErrorCode::WaitTimeout => Failure::BrowserCrashed(detail),
+    }
+}
+
 pub fn from_lifecycle_error(error: LifecycleError, abort: Option<Failure>) -> Failure {
+    let code = error.code();
     match error {
         LifecycleError::AlreadyRunning => Failure::AlreadyStarted,
         LifecycleError::NotExited => Failure::DidNotExit,
         LifecycleError::LaunchNotExited(_) => Failure::StartLeftAProcess,
-        LifecycleError::CloseFailed(_) | LifecycleError::Release(_) => {
-            Failure::BrowserCrashed(error.to_string())
-        }
-        LifecycleError::Profile(profile) => Failure::ProfileInUse(profile.to_string()),
         LifecycleError::Launch(launch) => abort.unwrap_or_else(|| from_launch_error(&launch)),
+        LifecycleError::Release(_) => from_stable_code(code, UNEXPECTED_FAILURE_DETAIL.to_owned()),
+        LifecycleError::CloseFailed(_) | LifecycleError::Profile(_) => {
+            from_stable_code(code, error.to_string())
+        }
     }
 }
 

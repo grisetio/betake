@@ -2,25 +2,16 @@ use std::path::Path;
 
 use betake_firefox::addon_files::read_addons;
 use betake_firefox::app_files::find_app;
-use betake_firefox::clock::Clock as WallClock;
 use betake_firefox::launch::{
     Build, LaunchConfig, LaunchError, PatchedBuild, Platform, PrefValue, plan_launch,
 };
 use betake_protocol::encode_frame;
 use serde_json::{Map, Value, json};
 
-use crate::clock;
+use crate::clock::SystemWallClock;
 use crate::config::Config;
 
 const FRAME_PREFIX_BYTES: usize = 4;
-
-struct SystemWallClock;
-
-impl WallClock for SystemWallClock {
-    fn unix_millis(&self) -> u64 {
-        u64::try_from(clock::wall_ms()).unwrap_or(u64::MAX)
-    }
-}
 
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]

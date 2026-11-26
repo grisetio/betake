@@ -1,11 +1,12 @@
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use betake_firefox::launch::{
     MachineIdentity as LaunchIdentity, PatchGates, PrefValue, Prefs, Release, ReleaseLine,
     browser_home_beside,
 };
+use betake_private_fs::PrivateDir;
 use betake_profile_guard::ShutdownPolicy;
 use serde_json::Value;
 
@@ -18,6 +19,8 @@ const PLAN_COMMAND: &str = "plan";
 const PROFILE_NAME: &str = "firefox-profile";
 const PROFILE_AUTHORITY_NAME: &str = "firefox-profile-authority.json";
 const PATCHED_ENGINE: &str = "firefox-patched";
+const SIGNED_ENGINE: &str = "firefox-signed";
+const SYSTEM_TEMPORARY_DIR: &str = "/tmp";
 pub const DEFAULT_LAUNCH_TIMEOUT: Duration = Duration::from_secs(90);
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -37,6 +40,7 @@ pub struct Config {
     pub machine_identity: Option<LaunchIdentity>,
     pub browser_output: Option<PathBuf>,
     pub firefox_app_copy_dir: Option<PathBuf>,
+    pub isolated_test_root: Option<PathBuf>,
     pub profile_dir: Option<PathBuf>,
     pub profile_authority_path: Option<PathBuf>,
     pub channel_parent: Option<PathBuf>,
@@ -159,6 +163,14 @@ impl Fields<'_> {
             .ok_or_else(|| self.wrong(field, "a string"))
     }
 
+    fn nonempty_path(&self, field: &'static str) -> Result<PathBuf, ConfigError> {
+        let text = self.text(field)?;
+        if text.is_empty() {
+            return Err(self.wrong(field, "a non-empty path"));
+        }
+        Ok(PathBuf::from(text))
+    }
+
     fn path(&self, field: &'static str) -> Result<PathBuf, ConfigError> {
         self.text(field).map(PathBuf::from)
     }
@@ -168,6 +180,14 @@ impl Fields<'_> {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(path)) => Ok(Some(PathBuf::from(path))),
             Some(_) => Err(self.wrong(field, "a string or null")),
+        }
+    }
+
+    fn optional_nonempty_path(&self, field: &'static str) -> Result<Option<PathBuf>, ConfigError> {
+        match self.fields.get(field) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(path)) if !path.is_empty() => Ok(Some(PathBuf::from(path))),
+            Some(_) => Err(self.wrong(field, "a non-empty path or null")),
         }
     }
 
@@ -293,6 +313,83 @@ impl Fields<'_> {
     }
 }
 
+fn has_parent_dir(path: &Path) -> bool {
+    path.components()
+        .any(|component| component == Component::ParentDir)
+}
+
+fn held_inside(root: &Path, resolved_root: &Path, path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() || has_parent_dir(path) || path == root {
+        return None;
+    }
+    let below = path.strip_prefix(root).ok()?;
+    let mut current = root.to_path_buf();
+    for component in below.components() {
+        current.push(component);
+        if let Ok(metadata) = std::fs::symlink_metadata(&current)
+            && metadata.file_type().is_symlink()
+        {
+            return None;
+        }
+    }
+    Some(resolved_root.join(below))
+}
+
+fn account_homes() -> Vec<PathBuf> {
+    let mut homes = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+        let path = PathBuf::from(home);
+        if let Ok(resolved) = std::fs::canonicalize(&path) {
+            homes.push(resolved);
+        }
+        homes.push(path);
+    }
+    homes
+}
+
+fn temporary_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(tmpdir) = std::env::var_os("TMPDIR").filter(|dir| !dir.is_empty())
+        && let Ok(resolved) = std::fs::canonicalize(PathBuf::from(tmpdir))
+    {
+        roots.push(resolved);
+    }
+    if let Ok(resolved) = std::fs::canonicalize(SYSTEM_TEMPORARY_DIR)
+        && !roots.contains(&resolved)
+    {
+        roots.push(resolved);
+    }
+    roots
+}
+
+fn validate_isolated_test_root(
+    root: &Path,
+    data_dir: &Path,
+    runtime_dir: &Path,
+) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    if !root.is_absolute() || has_parent_dir(root) || PrivateDir::verify(root).is_err() {
+        return None;
+    }
+    let resolved_root = std::fs::canonicalize(root).ok()?;
+    let inside_temporary = temporary_roots()
+        .iter()
+        .any(|temp| resolved_root != *temp && resolved_root.starts_with(temp));
+    if !inside_temporary {
+        return None;
+    }
+    let touches_home = account_homes().iter().any(|home| {
+        [root, resolved_root.as_path()]
+            .iter()
+            .any(|form| form.starts_with(home) || home.starts_with(form))
+    });
+    if touches_home {
+        return None;
+    }
+    let resolved_data = held_inside(root, &resolved_root, data_dir)?;
+    let resolved_runtime = held_inside(root, &resolved_root, runtime_dir)?;
+    Some((resolved_root, resolved_data, resolved_runtime))
+}
+
 impl Invocation {
     pub fn from_arguments(
         arguments: impl IntoIterator<Item = OsString>,
@@ -331,9 +428,39 @@ impl Config {
             path: &path,
             fields: &fields,
         };
+        let raw_data_dir = fields.nonempty_path("data_dir")?;
+        let raw_runtime_dir = fields.nonempty_path("runtime_dir")?;
+        let raw_isolated_root = fields.optional_nonempty_path("isolated_test_root")?;
+        let (isolated_test_root, data_dir, runtime_dir) = match raw_isolated_root {
+            None => (None, raw_data_dir, raw_runtime_dir),
+            Some(root) => {
+                let (resolved_root, resolved_data, resolved_runtime) =
+                    validate_isolated_test_root(&root, &raw_data_dir, &raw_runtime_dir)
+                        .ok_or_else(|| {
+                            fields.wrong(
+                                "isolated_test_root",
+                                "an owner-only temporary directory holding data_dir and runtime_dir without links or ..",
+                            )
+                        })?;
+                (Some(resolved_root), resolved_data, resolved_runtime)
+            }
+        };
+        let engine = fields.text("engine")?.to_owned();
+        let allowed_engine =
+            engine == PATCHED_ENGINE || (isolated_test_root.is_some() && engine == SIGNED_ENGINE);
+        if !allowed_engine {
+            return Err(fields.wrong(
+                "engine",
+                if isolated_test_root.is_some() {
+                    "'firefox-patched' or 'firefox-signed'"
+                } else {
+                    "'firefox-patched'"
+                },
+            ));
+        }
         Ok(Self {
-            data_dir: fields.path("data_dir")?,
-            runtime_dir: fields.path("runtime_dir")?,
+            data_dir,
+            runtime_dir,
             browser_dir: fields.path("browser_dir")?,
             addon_paths: fields
                 .fields
@@ -356,7 +483,7 @@ impl Config {
                 Some(Value::String(path)) => Some(PathBuf::from(path)),
                 Some(_) | None => return Err(fields.wrong("phishing_list", "a string or null")),
             },
-            engine: fields.text("engine")?.to_owned(),
+            engine,
             release_line: fields.text("release_line")?.to_owned(),
             expected_release: fields.expected_release()?,
             firefox_prefs: fields.firefox_prefs()?,
@@ -365,6 +492,7 @@ impl Config {
             machine_identity: fields.machine_identity()?,
             browser_output: fields.optional_path("browser_output")?,
             firefox_app_copy_dir: fields.optional_path("firefox_app_copy_dir")?,
+            isolated_test_root,
             profile_dir: fields.optional_path("profile_dir")?,
             profile_authority_path: fields.optional_path("profile_authority_path")?,
             channel_parent: fields.optional_path("channel_parent")?,
@@ -376,5 +504,95 @@ impl Config {
             shutdown_policy: fields.shutdown_policy()?,
             scripted_browser: arguments.scripted_browser,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn unique_tmp(name: &str) -> PathBuf {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let root = PathBuf::from(SYSTEM_TEMPORARY_DIR)
+            .join(format!("betake-cfg-{name}-{}-{id}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        root
+    }
+
+    fn read_json(root: &Path, body: Value) -> Result<Config, ConfigError> {
+        let path = root.join("adapter-firefox.json");
+        std::fs::write(&path, body.to_string()).unwrap();
+        match Invocation::from_arguments([OsString::from("--config"), path.into_os_string()])? {
+            Invocation::Serve(config) => Ok(config),
+            Invocation::Plan { config, .. } => Ok(config),
+        }
+    }
+
+    #[test]
+    fn isolated_test_root_contains_data_and_runtime_and_unlocks_signed_engine() {
+        let root = unique_tmp("iso");
+        let base = json!({
+            "data_dir": root.join("data"),
+            "runtime_dir": root.join("runtime"),
+            "browser_dir": root.join("browser"),
+            "addon_paths": [],
+            "disable_addons": true,
+            "phishing_list": null,
+            "engine": "firefox-signed",
+            "release_line": "rapid",
+            "isolated_test_root": root,
+        });
+        let config = read_json(&root, base).unwrap();
+        assert_eq!(config.engine, "firefox-signed");
+        assert!(config.isolated_test_root.is_some());
+
+        let unisolated_signed = json!({
+            "data_dir": root.join("data"),
+            "runtime_dir": root.join("runtime"),
+            "browser_dir": root.join("browser"),
+            "addon_paths": [],
+            "disable_addons": true,
+            "phishing_list": null,
+            "engine": "firefox-signed",
+            "release_line": "rapid",
+        });
+        assert!(read_json(&root, unisolated_signed).is_err());
+
+        let escaped = json!({
+            "data_dir": PathBuf::from(SYSTEM_TEMPORARY_DIR).join("outside-data"),
+            "runtime_dir": root.join("runtime"),
+            "browser_dir": root.join("browser"),
+            "addon_paths": [],
+            "disable_addons": true,
+            "phishing_list": null,
+            "engine": "firefox-patched",
+            "release_line": "rapid",
+            "isolated_test_root": root,
+        });
+        assert!(read_json(&root, escaped).is_err());
+
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let non_private = json!({
+            "data_dir": root.join("data"),
+            "runtime_dir": root.join("runtime"),
+            "browser_dir": root.join("browser"),
+            "addon_paths": [],
+            "disable_addons": true,
+            "phishing_list": null,
+            "engine": "firefox-patched",
+            "release_line": "rapid",
+            "isolated_test_root": root,
+        });
+        assert!(read_json(&root, non_private).is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

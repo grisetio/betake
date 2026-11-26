@@ -25,6 +25,16 @@ const DIRECTORY_ATTEMPTS: usize = 16;
 const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
 const ACCEPTED_CONNECTIONS: u32 = 1;
+const SOCKET_SUFFIX_BYTES: usize = "/betake-00000000/".len() + CHANNEL_NAME.len();
+
+pub fn default_channel_parent() -> PathBuf {
+    let preferred = std::env::temp_dir();
+    if preferred.as_os_str().len() + SOCKET_SUFFIX_BYTES < UNIX_PATH_LIMIT {
+        preferred
+    } else {
+        PathBuf::from("/tmp")
+    }
+}
 
 #[derive(Debug)]
 pub struct ChannelListener {

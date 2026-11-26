@@ -1,10 +1,10 @@
-use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{DialogKind, LoadState, StreamEndReason, Tab, WindowRoom};
 use betake_adapter_protocol::{Event, StreamId, TabId, ops};
 use serde_json::json;
+use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, sleep};
 
 use crate::backend::{Backend, PageKey};
@@ -36,44 +36,69 @@ async fn halt<B: Backend>(core: &Shared<B>) {
     core.mirror.stopped();
 }
 
-async fn in_lifecycle<B, F>(
+async fn halt_holding<B: Backend>(
     core: &Arc<Shared<B>>,
-    step: impl FnOnce(Arc<Shared<B>>) -> F + Send + 'static,
-) -> Result<(), Refusal>
-where
-    B: Backend,
-    F: Future<Output = Result<(), Refusal>> + Send,
-{
-    let stepping = Arc::clone(core);
+    guard: OwnedMutexGuard<()>,
+) -> Option<OwnedMutexGuard<()>> {
+    let halting = Arc::clone(core);
     core.run_to_end(async move {
-        let _lifecycle = stepping.lifecycle.lock().await;
-        step(Arc::clone(&stepping)).await
+        halt(&halting).await;
+        guard
     })
     .await
-    .unwrap_or(Err(Refusal::Stopped))
+}
+
+struct Launching<B: Backend> {
+    core: Arc<Shared<B>>,
+    guard: Option<OwnedMutexGuard<()>>,
+}
+
+impl<B: Backend> Drop for Launching<B> {
+    fn drop(&mut self) {
+        let Some(guard) = self.guard.take() else {
+            return;
+        };
+        let core = Arc::clone(&self.core);
+        self.core.clean_up(async move {
+            let _guard = guard;
+            halt(&core).await;
+        });
+    }
+}
+
+async fn launch_holding<B: Backend>(
+    core: &Arc<Shared<B>>,
+    guard: OwnedMutexGuard<()>,
+) -> Result<(), Refusal> {
+    let mut launching = Launching {
+        core: Arc::clone(core),
+        guard: Some(guard),
+    };
+    let launched = launch(core).await;
+    launching.guard = None;
+    launched
 }
 
 pub(crate) async fn start<B: Backend>(core: Arc<Shared<B>>, _: ops::Start) -> Result<(), Refusal> {
-    in_lifecycle(&core, |core| async move { launch(&core).await }).await
+    let guard = Arc::clone(&core.lifecycle).lock_owned().await;
+    launch_holding(&core, guard).await
 }
 
 pub(crate) async fn stop<B: Backend>(core: Arc<Shared<B>>, _: ops::Stop) -> Result<(), Refusal> {
-    in_lifecycle(&core, |core| async move {
-        halt(&core).await;
-        Ok(())
-    })
-    .await
+    let guard = Arc::clone(&core.lifecycle).lock_owned().await;
+    halt_holding(&core, guard).await;
+    Ok(())
 }
 
 pub(crate) async fn recover<B: Backend>(
     core: Arc<Shared<B>>,
     _: ops::Recover,
 ) -> Result<(), Refusal> {
-    in_lifecycle(&core, |core| async move {
-        halt(&core).await;
-        launch(&core).await
-    })
-    .await
+    let guard = Arc::clone(&core.lifecycle).lock_owned().await;
+    let Some(guard) = halt_holding(&core, guard).await else {
+        return Ok(());
+    };
+    launch_holding(&core, guard).await
 }
 
 pub(crate) async fn check_health<B: Backend>(

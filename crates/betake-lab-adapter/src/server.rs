@@ -66,7 +66,7 @@ pub(crate) struct Shared<B> {
     pub(crate) backend: B,
     pub(crate) mirror: Arc<Mirror>,
     pub(crate) streaming: Mutex<()>,
-    pub(crate) lifecycle: Mutex<()>,
+    pub(crate) lifecycle: Arc<Mutex<()>>,
     cleanups: std::sync::Mutex<JoinSet<()>>,
 }
 
@@ -674,7 +674,7 @@ pub async fn serve<B: Backend>(
         backend,
         mirror: Arc::new(Mirror::new(timeline)),
         streaming: Mutex::new(()),
-        lifecycle: Mutex::new(()),
+        lifecycle: Arc::new(Mutex::new(())),
         cleanups: std::sync::Mutex::new(JoinSet::new()),
     });
     let mut server = Server {

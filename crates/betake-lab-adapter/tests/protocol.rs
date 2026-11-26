@@ -1136,8 +1136,23 @@ async fn a_start_after_a_cancelled_stop_launches_once_the_engine_has_stopped() {
     assert_eq!(lab.call(ops::Sync {}).await, (Vec::new(), Ok(())));
 }
 
+fn not_running() -> Outcome<()> {
+    Err(failed(
+        ErrorCode::BrowserCrashed,
+        "the browser is not running",
+    ))
+}
+
+fn lifecycle_calls(lab: &Lab) -> Vec<String> {
+    lab.backend
+        .calls()
+        .into_iter()
+        .filter(|call| call == "start" || call == "stop")
+        .collect()
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_recover_cancelled_while_the_engine_stops_still_relaunches_it() {
+async fn a_recover_cancelled_while_the_engine_stops_finishes_stopping_it_and_does_not_relaunch() {
     let mut lab = Lab::started().await;
     let stream = streaming(&mut lab).await;
     let gate = lab.backend.gate("stop");
@@ -1146,21 +1161,112 @@ async fn a_recover_cancelled_while_the_engine_stops_still_relaunches_it() {
     lab.flush().await;
     tokio::time::sleep(Duration::from_millis(1)).await;
     assert!(lab.session.cancel(&recover).unwrap());
-    assert_eq!(lab.finish(&recover).await.1, Err(AdapterError::Cancelled));
+    assert_eq!(
+        lab.finish(&recover).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
     gate.open();
     tokio::time::sleep(Duration::from_millis(1)).await;
 
-    let (events, synced) = lab.call(ops::Sync {}).await;
-    assert_eq!(synced, Ok(()));
-    assert_eq!(events[..3], engine_stopped(stream));
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (engine_stopped(stream), not_running())
+    );
+    assert_eq!(lifecycle_calls(&lab), ["start", "stop"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_cancelled_or_expired_while_a_stop_holds_the_engine_never_launches() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("stop");
+
+    let stop = lab.send(ops::Stop {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let cancelled = lab.send(ops::Start {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&cancelled).unwrap());
+    assert_eq!(
+        lab.finish(&cancelled).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    let expired = lab.send(ops::Start {}, 50);
+    assert_eq!(
+        lab.finish(&expired).await,
+        (Vec::new(), Err(AdapterError::DeadlineExpired))
+    );
+    gate.open();
+
+    assert_eq!(
+        lab.finish(&stop).await,
+        (
+            vec![
+                Event::PageClosed { tab_id: tab() },
+                Event::LaunchConfiguration {
+                    configuration: None
+                },
+            ],
+            Ok(())
+        )
+    );
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(lab.call(ops::Sync {}).await, (Vec::new(), not_running()));
+    assert_eq!(lifecycle_calls(&lab), ["start", "stop"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_cancelled_or_expired_while_the_engine_starts_stops_it_and_frees_the_lifecycle() {
+    let (mut lab, _) = Lab::connected().await;
+    lab.next().await;
+    let gate = lab.backend.gate("start");
+    let stopped = || Event::LaunchConfiguration {
+        configuration: None,
+    };
+
+    let cancelled = lab.send(ops::Start {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&cancelled).unwrap());
+    assert_eq!(
+        lab.finish(&cancelled).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (vec![stopped()], not_running())
+    );
+
+    let expired = lab.send(ops::Start {}, 50);
+    let sent = Instant::now();
+    assert_eq!(
+        lab.finish(&expired).await,
+        (Vec::new(), Err(AdapterError::DeadlineExpired))
+    );
+    assert_eq!(sent.elapsed().as_millis(), 50);
+    gate.open();
+
+    let (events, started) = lab.call(ops::Start {}).await;
+    assert_eq!(started, Ok(()));
     assert!(
         matches!(
-            &events[3..],
-            [Event::LaunchConfiguration {
-                configuration: Some(_)
-            }]
+            events.as_slice(),
+            [
+                Event::LaunchConfiguration {
+                    configuration: None
+                },
+                Event::LaunchConfiguration {
+                    configuration: Some(_)
+                }
+            ]
         ),
         "{events:?}"
+    );
+    assert_eq!(lab.call(ops::Stop {}).await, (vec![stopped()], Ok(())));
+    assert_eq!(
+        lifecycle_calls(&lab),
+        ["start", "stop", "start", "stop", "start", "stop"]
     );
 }
 

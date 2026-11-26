@@ -377,9 +377,12 @@ impl Backend for FakeBackend {
     }
 
     async fn start(&self, events: EventSink) -> Result<LaunchConfiguration, LaunchFailed> {
-        let mut state = self.state();
-        state.calls.push("start".to_owned());
-        state.events = Some(events);
+        {
+            let mut state = self.state();
+            state.calls.push("start".to_owned());
+            state.events = Some(events);
+        }
+        self.pass("start").await;
         Ok(LaunchConfiguration {
             browser_mode: BrowserMode::Headless,
             browser_build: "fake 1.0".to_owned(),

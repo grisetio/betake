@@ -1,6 +1,6 @@
 # Lab
 
-How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). None of it is built yet. Each entry was decided by the orchestrator under #552, on the user's delegation of 2026-11-20, from the design for #544.
+How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). Each entry not marked user was decided by the orchestrator, on the user's delegation of 2026-11-20, from the design for #544.
 
 ## A lab target is an origin the user declared theirs (2026-11-20, orchestrator under #552)
 
@@ -65,13 +65,17 @@ Rejected:
 - A packet-filter rule for a dedicated account, because it needs root and a second login session for windows, and still leaks names through the system resolver.
 - A Linux virtual machine without a network card. It is airtight, but the Mac would then show Linux rendering, which defeats running Chrome on the Mac.
 
-## macOS: the proxy port is open on every address of the Mac, so the lab waits for the user (2026-11-26, orchestrator under #659)
+## macOS: the proxy port is open on every address of the Mac, and the user accepts it (2026-11-26, user)
 
-An outside constraint, observed on macOS 26.5 (build 25F71) on Apple silicon. A Seatbelt network filter takes only "*" or "localhost" as its host. A numeric address such as 127.0.0.1, with or without "/32", fails to parse with "host must be * or localhost in network address". "localhost" matches every address the Mac holds, not loopback only. With outbound TCP allowed only to localhost on the proxy port, a connection to the Mac's LAN address on that port gets ECONNREFUSED from TCP instead of EPERM from the sandbox, and a listener bound to that address and port accepts it. Other ports on that address, and outside addresses, stay denied. Adding a filter on the local address changes nothing. The proxy cannot take the port on every address first, because another program can still bind the LAN address on that port with SO_REUSEADDR.
+An outside constraint, observed on macOS 26.5 (build 25F71) on Apple silicon. A Seatbelt network filter takes only "*" or "localhost" as its host. A numeric address such as 127.0.0.1, with or without "/32", fails to parse with "host must be * or localhost in network address". "localhost" matches every address the Mac holds, not loopback only. With outbound TCP allowed only to localhost on the proxy port, a connection to the Mac's LAN address on that port gets ECONNREFUSED from TCP instead of EPERM from the sandbox, and a listener bound to that address and port accepts it. Adding a filter on the local address changes nothing.
 
-A lab engine on the Mac can therefore reach a program that listens on the proxy's port at another address of the Mac, without passing the proxy. The broker picks a free port, so such a listener would have to appear after it.
+What the profile still denies was probed: no packet the engine sends leaves the Mac. Remote hosts, LAN peers, every other port on every address, UDP and name lookups all fail, the connections with EPERM. The one opening is a program on the Mac itself that listens on a non-loopback address of the Mac, on the proxy's exact port.
 
-Until the user accepts that weaker guarantee, the macOS sandbox refuses to start, with one line that names the acceptance. Whether to accept it is not decided.
+The user accepted this weaker guarantee on 2026-11-26, after a review by three reviewers, so the macOS sandbox starts without a further acceptance. The test that expects such a listener to be reached stays as a canary: if a macOS release denies it, the test fails, and this entry can narrow.
+
+The proxy must take its port from the kernel by binding port 0 on 127.0.0.1, never a chosen port. On macOS 26.5 the kernel's pick skips every port that a TCP socket holds on any address, including 0.0.0.0 and dual-stack [::], with or without SO_REUSEADDR. An explicit bind to a chosen port succeeds next to a wildcard listener when SO_REUSEADDR is set, and Rust's standard library sets it. The port is therefore free on every address when the proxy takes it, and only a listener that binds it afterwards can be reached. The proxy cannot hold the port on every address, because another program of the same user can still bind the LAN address on that port with SO_REUSEADDR.
+
+Rejected: refusing to start the macOS sandbox until the user accepts, because the user has accepted.
 
 Not tried: a proxy on a Unix socket, which Seatbelt can name by path. It changes what #659 hands the engine, and whether Chrome on the Mac can use such a proxy is unverified.
 

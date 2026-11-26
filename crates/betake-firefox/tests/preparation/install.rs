@@ -522,16 +522,12 @@ fn the_cached_copy_keeps_the_seal_and_the_install_adds_only_its_policies() {
     )
     .unwrap();
 
+    let added = fs::canonicalize(install.join(Platform::Macos.distribution()))
+        .unwrap()
+        .join(POLICIES);
     assert!(codesign(&STRICT, &copy).unwrap());
     assert!(!codesign(&STRICT, &install).unwrap());
-    assert_eq!(
-        vec![
-            fs::canonicalize(install.join(Platform::Macos.distribution()))
-                .unwrap()
-                .join(POLICIES)
-        ],
-        added_to_the_seal(&install).unwrap()
-    );
+    assert_eq!(vec![added.clone()], added_to_the_seal(&install).unwrap());
     for name in [
         "Contents/MacOS/firefox",
         "Contents/MacOS/XUL",
@@ -549,6 +545,8 @@ fn the_cached_copy_keeps_the_seal_and_the_install_adds_only_its_policies() {
             "{name}"
         );
     }
+    fs::remove_file(&added).unwrap();
+    assert!(codesign(&STRICT, &install).unwrap());
     make_removable(scratch.path()).unwrap();
     scratch.remove();
 }

@@ -56,7 +56,7 @@ Rejected:
 
 ## macOS: Seatbelt through the system's sandbox command, failing closed (2026-11-20, orchestrator under #552)
 
-The engine runs under a profile that denies by default and allows one loopback port. Apple deprecated the command in 2017 and has shipped it since, and no supported replacement can say "one loopback port". If the command disappears, the lab is unavailable with one line. An engine never runs unsandboxed.
+The engine runs under a profile that denies by default and allows one port on the Mac's own addresses, because Seatbelt cannot name loopback alone, as the next entry records. Apple deprecated the command in 2017 and has shipped it since, and no supported replacement can say "one loopback port". If the command disappears, the lab is unavailable with one line. An engine never runs unsandboxed.
 
 Rejected:
 
@@ -64,6 +64,16 @@ Rejected:
 - A Network Extension content filter. It is the right mechanism in the long term, but it is a signed system extension that needs Apple's entitlement, the user's approval in System Settings, and Swift.
 - A packet-filter rule for a dedicated account, because it needs root and a second login session for windows, and still leaks names through the system resolver.
 - A Linux virtual machine without a network card. It is airtight, but the Mac would then show Linux rendering, which defeats running Chrome on the Mac.
+
+## macOS: the proxy port is open on every address of the Mac, so the lab waits for the user (2026-11-26, orchestrator under #659)
+
+An outside constraint, observed on macOS 26.5 (build 25F71) on Apple silicon. A Seatbelt network filter takes only "*" or "localhost" as its host. A numeric address such as 127.0.0.1, with or without "/32", fails to parse with "host must be * or localhost in network address". "localhost" matches every address the Mac holds, not loopback only. With outbound TCP allowed only to localhost on the proxy port, a connection to the Mac's LAN address on that port gets ECONNREFUSED from TCP instead of EPERM from the sandbox, and a listener bound to that address and port accepts it. Other ports on that address, and outside addresses, stay denied. Adding a filter on the local address changes nothing. The proxy cannot take the port on every address first, because another program can still bind the LAN address on that port with SO_REUSEADDR.
+
+A lab engine on the Mac can therefore reach a program that listens on the proxy's port at another address of the Mac, without passing the proxy. The broker picks a free port, so such a listener would have to appear after it.
+
+Until the user accepts that weaker guarantee, the macOS sandbox refuses to start, with one line that names the acceptance. Whether to accept it is not decided.
+
+Not tried: a proxy on a Unix socket, which Seatbelt can name by path. It changes what #659 hands the engine, and whether Chrome on the Mac can use such a proxy is unverified.
 
 ## Accepted risks of the macOS sandbox (2026-11-20, orchestrator under #552)
 

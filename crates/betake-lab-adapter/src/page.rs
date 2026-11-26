@@ -49,6 +49,10 @@ impl<'a, B: Backend> Runner<'a, B> {
         self.row(frame).and_then(|row| row.parent)
     }
 
+    pub(crate) fn frame_key(&self, frame: u32) -> Option<FrameKey> {
+        self.row(frame).map(|row| row.key.clone())
+    }
+
     fn row(&self, frame: u32) -> Option<&FrameRow> {
         self.rows.iter().find(|row| row.index == frame)
     }

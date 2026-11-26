@@ -2114,3 +2114,177 @@ async fn view_and_input_serve_pictures_emit_input_visible_before_results_and_tra
         ]
     );
 }
+
+async fn started_view_and_input() -> Lab {
+    let (pipe, theirs) = tokio::io::duplex(1 << 20);
+    let (input, output) = tokio::io::split(theirs);
+    let backend = ViewAndInputBackend::default();
+    let served = tokio::spawn(serve(backend.clone(), input, output));
+    let mut lab = Lab {
+        session: BrokerSession::new(MINORS.to_vec()).unwrap(),
+        pipe,
+        backend: backend.0,
+        served,
+    };
+    lab.flush().await;
+    assert!(matches!(lab.next().await, FromAdapter::Welcomed(_)));
+    lab.start().await
+}
+
+fn point(x: f64, y: f64) -> Point {
+    Point {
+        x: FiniteF64::new(x).unwrap(),
+        y: FiniteF64::new(y).unwrap(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drag_whose_deadline_expires_during_the_hold_pause_releases_the_button() {
+    let mut lab = started_view_and_input().await;
+
+    let ticket = lab.send(
+        ops::DragAt {
+            tab_id: tab(),
+            start: point(50.0, 50.0),
+            end: point(200.0, 150.0),
+            scroll: point(0.0, 0.0),
+            hold: false,
+        },
+        40,
+    );
+    let (events, outcome) = lab.finish(&ticket).await;
+    assert_eq!(outcome, Err(AdapterError::DeadlineExpired));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::PointerHeld { .. })),
+        "{events:?}"
+    );
+    lab.quiet().await;
+
+    let calls = lab.backend.calls();
+    let pressed = calls.iter().position(|call| call == "mouse_press");
+    let released = calls.iter().position(|call| call == "mouse_release");
+    assert!(
+        matches!((pressed, released), (Some(p), Some(r)) if r > p),
+        "expected mouse_release after mouse_press: {calls:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drag_whose_move_fails_releases_the_button_without_emitting_pointer_held() {
+    let mut lab = started_view_and_input().await;
+    lab.backend.fail("mouse_drag");
+
+    let ticket = lab.send(
+        ops::DragAt {
+            tab_id: tab(),
+            start: point(50.0, 50.0),
+            end: point(200.0, 150.0),
+            scroll: point(0.0, 0.0),
+            hold: false,
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, outcome) = lab.finish(&ticket).await;
+    assert!(matches!(outcome, Err(AdapterError::DriverFailure(_))));
+    assert_eq!(events, vec![Event::InputVisible { request_id: id }]);
+
+    let calls = lab.backend.calls();
+    let pressed = calls.iter().position(|call| call == "mouse_press");
+    let dragged = calls.iter().position(|call| call == "mouse_drag");
+    let released = calls.iter().position(|call| call == "mouse_release");
+    assert!(
+        matches!((pressed, dragged, released), (Some(p), Some(d), Some(r)) if p < d && d < r),
+        "expected press -> failed drag -> release: {calls:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chord_that_fails_midway_releases_its_pressed_modifiers() {
+    let mut lab = started_view_and_input().await;
+    lab.backend.fail("key_raw_down a");
+
+    let (_, outcome) = lab
+        .call(ops::Press {
+            tab_id: tab(),
+            key: "Cmd+a".to_owned(),
+            target: None,
+        })
+        .await;
+    assert!(matches!(outcome, Err(AdapterError::DriverFailure(_))));
+
+    let modifier = if cfg!(target_os = "macos") {
+        "Meta"
+    } else {
+        "Control"
+    };
+    let calls = lab.backend.calls();
+    let down = calls
+        .iter()
+        .position(|call| call == &format!("key_raw_down {modifier}"));
+    let up = calls
+        .iter()
+        .position(|call| call == &format!("key_up {modifier}"));
+    assert!(
+        matches!((down, up), (Some(d), Some(u)) if u > d),
+        "expected modifier release after failed chord: {calls:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_watch_capture_does_not_abort_click_at_or_release_drag() {
+    let mut lab = started_view_and_input().await;
+
+    let (_, held) = lab
+        .call(ops::DragAt {
+            tab_id: tab(),
+            start: point(50.0, 50.0),
+            end: point(200.0, 150.0),
+            scroll: point(0.0, 0.0),
+            hold: true,
+        })
+        .await;
+    assert_eq!(held, Ok(()));
+
+    let watch = Bounds {
+        x: FiniteF64::new(10.0).unwrap(),
+        y: FiniteF64::new(20.0).unwrap(),
+        width: FiniteF64::new(40.0).unwrap(),
+        height: FiniteF64::new(30.0).unwrap(),
+    };
+    lab.backend.fail("capture_screenshot");
+    let (_, clicked) = lab
+        .call(ops::ClickAt {
+            tab_id: tab(),
+            point: point(60.0, 70.0),
+            scroll: point(0.0, 0.0),
+            watch: Some(watch.clone()),
+        })
+        .await;
+    assert_eq!(clicked, Ok(None));
+
+    lab.backend.fail("capture_screenshot");
+    let (events, released) = lab
+        .call(ops::ReleaseDrag {
+            tab_id: tab(),
+            watch: Some(watch),
+        })
+        .await;
+    assert_eq!(released, Ok(None));
+    assert!(
+        events.contains(&Event::PointerHeld {
+            tab_id: tab(),
+            point: None,
+        }),
+        "{events:?}"
+    );
+    let releases = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call == "mouse_release")
+        .count();
+    assert_eq!(releases, 2);
+}

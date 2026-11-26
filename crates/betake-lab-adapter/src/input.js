@@ -509,7 +509,8 @@ globalThis.betakeLabInput = (() => {
     if (found.localName !== "input" || !SEGMENTED_TYPES.has(found.type)) {
       return null;
     }
-    const locales = undefined;
+    const inherited = found.closest("[lang]");
+    const locales = inherited && inherited.lang ? inherited.lang : undefined;
     const options = {};
     if (found.type !== "date") {
       options.hour = options.minute = "numeric";

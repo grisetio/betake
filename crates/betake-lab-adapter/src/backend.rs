@@ -326,4 +326,14 @@ pub trait Backend: Send + Sync + 'static {
         page: PageKey,
         text: &str,
     ) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    fn laid_out_segments(
+        &self,
+        _page: PageKey,
+        _frame: &FrameKey,
+        _document: &str,
+        _handle: &str,
+    ) -> impl Future<Output = Result<Option<Vec<String>>, Failure>> + Send {
+        std::future::ready(Ok(None))
+    }
 }

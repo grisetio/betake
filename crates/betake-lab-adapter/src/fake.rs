@@ -681,6 +681,7 @@ impl Backend for FakeBackend {
     }
 
     async fn capture_screenshot(&self, _: PageKey, clip: ScreenshotClip) -> Result<Bytes, Failure> {
+        self.started("capture_screenshot")?;
         self.started(&format!(
             "capture_screenshot {},{} {}x{} @{}",
             clip.x, clip.y, clip.width, clip.height, clip.scale
@@ -689,13 +690,27 @@ impl Backend for FakeBackend {
     }
 
     async fn dispatch_mouse(&self, _: PageKey, events: Vec<MouseEvent>) -> Result<(), Failure> {
-        self.started(&format!("dispatch_mouse {}", events.len()))
-            .map(drop)
+        self.started("dispatch_mouse")?;
+        for event in events {
+            let kind = match event {
+                MouseEvent::Move { buttons: 0, .. } => "mouse_move",
+                MouseEvent::Move { .. } => "mouse_drag",
+                MouseEvent::Press { .. } => "mouse_press",
+                MouseEvent::Release { .. } => "mouse_release",
+                MouseEvent::Wheel { .. } => "mouse_wheel",
+            };
+            self.started(kind)?;
+        }
+        Ok(())
     }
 
     async fn dispatch_key(&self, _: PageKey, event: KeyEvent) -> Result<(), Failure> {
-        self.started(&format!("dispatch_key {:?} {}", event.kind, event.key))
-            .map(drop)
+        let kind = match event.kind {
+            crate::backend::KeyEventKind::Down => "key_down",
+            crate::backend::KeyEventKind::RawDown => "key_raw_down",
+            crate::backend::KeyEventKind::Up => "key_up",
+        };
+        self.started(&format!("{kind} {}", event.key)).map(drop)
     }
 
     async fn insert_text(&self, _: PageKey, text: &str) -> Result<(), Failure> {

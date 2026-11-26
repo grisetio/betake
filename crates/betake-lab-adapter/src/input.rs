@@ -5,11 +5,12 @@ use std::time::Duration;
 use betake_adapter_protocol::types::{Point, Scroll, ScrollDirection, ScrollStop};
 use betake_adapter_protocol::{Bytes, ElementTarget, Event, FiniteF64, RequestId, TabId, ops};
 use serde_json::{Value, json};
+use tokio::sync::{Notify, OwnedMutexGuard};
 use tokio::time::{Instant, sleep};
 
 use crate::backend::{Backend, MouseButton, MouseEvent};
 use crate::keys::{
-    Chord, Editing, Key, Segment, SegmentFacts, SegmentedKind, chord_events, segment_keys,
+    Chord, Editing, Key, Segment, SegmentFacts, SegmentedKind, key_down, key_up, segment_keys,
 };
 use crate::mirror::Mirror;
 use crate::page::{Runner, number};
@@ -299,36 +300,162 @@ async fn send_mouse<B: Backend>(
     Ok(())
 }
 
-fn set_held<B: Backend>(core: &Shared<B>, tab_id: &TabId, point: Option<Point>) {
-    if let Ok(state) = core.tabs().get_mut(tab_id) {
-        state.held = point.clone();
-    }
-    core.mirror.emit(Event::PointerHeld {
-        tab_id: tab_id.clone(),
-        point,
-    });
+#[derive(Clone, Copy)]
+struct ReadyGrace {
+    started: Instant,
 }
 
-async fn send_chord<B: Backend>(
+impl ReadyGrace {
+    fn start() -> Self {
+        Self {
+            started: Instant::now(),
+        }
+    }
+
+    fn expired(self) -> bool {
+        self.started.elapsed() >= TARGET_READY_GRACE
+    }
+}
+
+struct CancelGuard {
+    cancelled: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+    armed: bool,
+}
+
+impl CancelGuard {
+    fn new() -> (Self, Arc<AtomicBool>, Arc<Notify>) {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let notify = Arc::new(Notify::new());
+        (
+            Self {
+                cancelled: Arc::clone(&cancelled),
+                notify: Arc::clone(&notify),
+                armed: true,
+            },
+            cancelled,
+            notify,
+        )
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            self.cancelled.store(true, Ordering::Release);
+            self.notify.notify_waiters();
+        }
+    }
+}
+
+async fn pause_or_cancel(duration: Duration, cancelled: &AtomicBool, notify: &Notify) -> bool {
+    let notified = notify.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
+    if cancelled.load(Ordering::Acquire) {
+        return true;
+    }
+    tokio::select! {
+        biased;
+        () = &mut notified => true,
+        () = sleep(duration) => cancelled.load(Ordering::Acquire),
+    }
+}
+
+fn set_held<B: Backend>(core: &Shared<B>, tab_id: &TabId, point: Option<Point>) {
+    let emit = match core.tabs().get_mut(tab_id) {
+        Ok(state) => {
+            let was_held = state.held.is_some();
+            state.held = point.clone();
+            point.is_some() || was_held
+        }
+        Err(_) => false,
+    };
+    if emit {
+        core.mirror.emit(Event::PointerHeld {
+            tab_id: tab_id.clone(),
+            point,
+        });
+    }
+}
+
+async fn dispatch_chord_in_place<B: Backend>(
     core: &Shared<B>,
     tab_id: &TabId,
     chord: &Chord,
+    editing: Editing,
+    cancelled: &AtomicBool,
 ) -> Result<(), Refusal> {
     let page = core.page(tab_id)?;
-    let editing = Editing::current();
-    for event in chord_events(chord, editing) {
-        core.backend.dispatch_key(page, event).await?;
+    let mut pressed = Vec::new();
+    let mut held = 0u32;
+    let mut outcome = Ok(());
+    for key in chord.keys() {
+        if cancelled.load(Ordering::Acquire) {
+            outcome = Err(Refusal::Stopped);
+            break;
+        }
+        let next_held = held | key.modifier_bit();
+        match core
+            .backend
+            .dispatch_key(page, key_down(key, next_held, editing))
+            .await
+        {
+            Ok(()) => {
+                held = next_held;
+                pressed.push(key);
+            }
+            Err(error) => {
+                outcome = Err(error.into());
+                break;
+            }
+        }
     }
-    Ok(())
+    for key in pressed.into_iter().rev() {
+        held &= !key.modifier_bit();
+        if let Err(error) = core.backend.dispatch_key(page, key_up(key, held)).await
+            && outcome.is_ok()
+        {
+            outcome = Err(error.into());
+        }
+    }
+    outcome
+}
+
+async fn send_chord<B: Backend>(
+    core: &Arc<Shared<B>>,
+    tab_id: &TabId,
+    serial: OwnedMutexGuard<()>,
+    chord: &Chord,
+) -> Result<OwnedMutexGuard<()>, Refusal> {
+    let (mut guard, cancelled, _) = CancelGuard::new();
+    let owned = Arc::clone(core);
+    let tab = tab_id.clone();
+    let chord = chord.clone();
+    let editing = Editing::current();
+    let result = core
+        .run_to_end(async move {
+            let outcome = dispatch_chord_in_place(&owned, &tab, &chord, editing, &cancelled).await;
+            (serial, outcome)
+        })
+        .await;
+    guard.disarm();
+    let (serial, outcome) = result.ok_or(Refusal::Stopped)?;
+    outcome?;
+    Ok(serial)
 }
 
 async fn send_typed<B: Backend>(
-    core: &Shared<B>,
+    core: &Arc<Shared<B>>,
     tab_id: &TabId,
+    mut serial: OwnedMutexGuard<()>,
     text: &str,
-) -> Result<(), Refusal> {
+) -> Result<OwnedMutexGuard<()>, Refusal> {
     let page = core.page(tab_id)?;
-    let editing = Editing::current();
     let mut non_ascii = String::new();
     for ch in text.chars() {
         if let Some(key) = Key::printable(ch) {
@@ -341,9 +468,7 @@ async fn send_typed<B: Backend>(
             } else {
                 Chord::new(Vec::new(), key)
             };
-            for event in chord_events(&chord, editing) {
-                core.backend.dispatch_key(page, event).await?;
-            }
+            serial = send_chord(core, tab_id, serial, &chord).await?;
         } else {
             non_ascii.push(ch);
         }
@@ -351,7 +476,7 @@ async fn send_typed<B: Backend>(
     if !non_ascii.is_empty() {
         core.backend.insert_text(page, &non_ascii).await?;
     }
-    Ok(())
+    Ok(serial)
 }
 
 async fn read_viewport<B: Backend>(
@@ -471,8 +596,8 @@ async fn ready<B: Backend>(
     target: &Target,
     states: &[&str],
     aim: Option<&(dyn Fn(Rect) -> (f64, f64) + Sync)>,
+    grace: ReadyGrace,
 ) -> Result<(Rect, ViewportInfo, Option<(f64, f64)>), Refusal> {
-    let started = Instant::now();
     let mut last_reason: Option<String> = None;
     loop {
         let reply = match runner
@@ -513,7 +638,7 @@ async fn ready<B: Backend>(
         {
             last_reason = Some(detail.to_owned());
         }
-        if started.elapsed() >= TARGET_READY_GRACE {
+        if grace.expired() {
             return Err(match last_reason {
                 Some(reason) => unready_refusal(&reason),
                 None => Refusal::InvalidTarget("the ref is not ready"),
@@ -529,23 +654,24 @@ async fn pointer_target<B: Backend>(
     states: &[&str],
     point: Option<&Point>,
     aim: Option<&(dyn Fn(Rect) -> (f64, f64) + Sync)>,
+    grace: ReadyGrace,
 ) -> Result<(Rect, ViewportInfo, (f64, f64)), Refusal> {
-    let (rect, _view, spot) = if let Some(point) = point {
-        let (rect, _, _) = ready(runner, target, &["visible"], None).await?;
+    let (rect, view, spot) = if let Some(point) = point {
+        let (rect, _, _) = ready(runner, target, &["visible"], None, grace).await?;
         let px = point.x.get();
         let py = point.y.get();
         if !(0.0 <= px && px <= rect.width && 0.0 <= py && py <= rect.height) {
             return Err(Refusal::InvalidTarget(POINT_OUTSIDE_DETAIL));
         }
         reveal(runner, target).await?;
-        let (rect, view, _) = ready(runner, target, &["visible"], None).await?;
+        let (rect, view, _) = ready(runner, target, &["visible"], None, grace).await?;
         (rect, view, (rect.x + px, rect.y + py))
     } else {
-        ready(runner, target, states, None).await?;
+        ready(runner, target, states, None, grace).await?;
         reveal(runner, target).await?;
         let default_aim = |rect: Rect| rect.center();
         let aim_fn: &(dyn Fn(Rect) -> (f64, f64) + Sync) = aim.unwrap_or(&default_aim);
-        let (rect, view, aimed) = ready(runner, target, states, Some(aim_fn)).await?;
+        let (rect, view, aimed) = ready(runner, target, states, Some(aim_fn), grace).await?;
         let spot = aimed.unwrap_or_else(|| rect.center());
         (rect, view, spot)
     };
@@ -553,33 +679,75 @@ async fn pointer_target<B: Backend>(
     if !top.contains(spot) {
         return Err(Refusal::InvalidTarget(OUTSIDE_VIEW_DETAIL));
     }
+    if target.frame != TOP_FRAME {
+        let offset = frame_offset(runner, target.frame).await?;
+        let local = (spot.0 - offset.0, spot.1 - offset.1);
+        if !view.contains(local) {
+            return Err(Refusal::InvalidTarget(OUTSIDE_VIEW_DETAIL));
+        }
+    }
     Ok((rect, top, spot))
 }
 
-async fn press_at<B: Backend>(
-    core: &Shared<B>,
+async fn press_and_release<B: Backend>(
+    core: &Arc<Shared<B>>,
     tab_id: &TabId,
+    serial: OwnedMutexGuard<()>,
     spot: (f64, f64),
-) -> Result<(), Refusal> {
+) -> Result<OwnedMutexGuard<()>, Refusal> {
+    let owned = Arc::clone(core);
+    let tab = tab_id.clone();
+    let (serial, outcome) = core
+        .run_to_end(async move {
+            let outcome = send_mouse(
+                &owned,
+                &tab,
+                vec![
+                    MouseEvent::Press {
+                        x: spot.0,
+                        y: spot.1,
+                        button: MouseButton::Left,
+                        buttons: 1,
+                        click_count: 1,
+                        modifiers: 0,
+                    },
+                    MouseEvent::Release {
+                        x: spot.0,
+                        y: spot.1,
+                        button: MouseButton::Left,
+                        buttons: 0,
+                        click_count: 1,
+                        modifiers: 0,
+                    },
+                ],
+            )
+            .await;
+            (serial, outcome)
+        })
+        .await
+        .ok_or(Refusal::Stopped)?;
+    outcome?;
+    Ok(serial)
+}
+
+async fn press_target_at<B: Backend>(
+    core: &Arc<Shared<B>>,
+    tab_id: &TabId,
+    runner: &Runner<'_, B>,
+    target: Option<&Target>,
+    serial: OwnedMutexGuard<()>,
+    spot: (f64, f64),
+) -> Result<OwnedMutexGuard<()>, Refusal> {
     let start = pointer_start(core, tab_id, spot);
-    let mut events = glide_moves(start, spot, 0);
-    events.push(MouseEvent::Press {
-        x: spot.0,
-        y: spot.1,
-        button: MouseButton::Left,
-        buttons: 1,
-        click_count: 1,
-        modifiers: 0,
-    });
-    events.push(MouseEvent::Release {
-        x: spot.0,
-        y: spot.1,
-        button: MouseButton::Left,
-        buttons: 0,
-        click_count: 1,
-        modifiers: 0,
-    });
-    send_mouse(core, tab_id, events).await
+    send_mouse(core, tab_id, glide_moves(start, spot, 0)).await?;
+    if let Some(target) = target
+        && let Some(blocker) = covering(runner, target, spot).await?
+    {
+        return Err(Refusal::InvalidTargetDetail(format!(
+            "{COVERED_REF_DETAIL}: {blocker}"
+        )));
+    }
+    press_and_release(core, tab_id, serial, spot).await
 }
 
 fn clear_areas(area: Rect, avoid: &[Rect]) -> Vec<Rect> {
@@ -645,12 +813,13 @@ async fn read_choice<B: Backend>(
 }
 
 async fn press_choice_point<B: Backend>(
-    core: &Shared<B>,
+    core: &Arc<Shared<B>>,
     tab_id: &TabId,
     runner: &Runner<'_, B>,
     target: &Target,
+    serial: OwnedMutexGuard<()>,
     visible: &VisibleInput,
-) -> Result<bool, Refusal> {
+) -> Result<(OwnedMutexGuard<()>, bool), Refusal> {
     let listed = match runner
         .run(
             target.frame,
@@ -664,7 +833,7 @@ async fn press_choice_point<B: Backend>(
         Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
     };
     let Some(items) = listed.as_array() else {
-        return Ok(false);
+        return Ok((serial, false));
     };
     let offset = frame_offset(runner, target.frame).await?;
     let top = read_viewport(runner, TOP_FRAME).await?;
@@ -712,22 +881,23 @@ async fn press_choice_point<B: Backend>(
             continue;
         }
         visible.mark();
-        press_at(core, tab_id, spot).await?;
-        return Ok(true);
+        let serial = press_target_at(core, tab_id, runner, Some(target), serial, spot).await?;
+        return Ok((serial, true));
     }
     if !items.is_empty() && crowded == items.len() {
         return Err(Refusal::InvalidTarget(CROWDED_LABEL_DETAIL));
     }
-    Ok(false)
+    Ok((serial, false))
 }
 
 async fn focus_by_keyboard<B: Backend>(
-    core: &Shared<B>,
+    core: &Arc<Shared<B>>,
     tab_id: &TabId,
     runner: &Runner<'_, B>,
     target: &Target,
+    mut serial: OwnedMutexGuard<()>,
     visible: &VisibleInput,
-) -> Result<(), Refusal> {
+) -> Result<OwnedMutexGuard<()>, Refusal> {
     let distance = match runner
         .run(
             target.frame,
@@ -741,7 +911,7 @@ async fn focus_by_keyboard<B: Backend>(
         Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
     };
     if distance == Some(0) {
-        return Ok(());
+        return Ok(serial);
     }
     let Some(distance) = distance.filter(|distance| distance.unsigned_abs() <= TAB_LIMIT as u64)
     else {
@@ -756,7 +926,7 @@ async fn focus_by_keyboard<B: Backend>(
         } else {
             Chord::new(vec![Key::SHIFT], Key::TAB)
         };
-        send_chord(core, tab_id, &chord).await?;
+        serial = send_chord(core, tab_id, serial, &chord).await?;
         let reached = match runner
             .run(
                 target.frame,
@@ -770,7 +940,7 @@ async fn focus_by_keyboard<B: Backend>(
             Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
         };
         if reached == Some(0) {
-            return Ok(());
+            return Ok(serial);
         }
         let focused = match runner
             .run(TOP_FRAME, scripts::INPUT_FOCUSED, Value::Null, None)
@@ -796,14 +966,16 @@ async fn focus_by_keyboard<B: Backend>(
 }
 
 async fn press_hidden_choice<B: Backend>(
-    core: &Shared<B>,
+    core: &Arc<Shared<B>>,
     tab_id: &TabId,
     runner: &Runner<'_, B>,
     target: &Target,
+    serial: OwnedMutexGuard<()>,
+    grace: ReadyGrace,
     visible: &VisibleInput,
-) -> Result<(), Refusal> {
-    ready(runner, target, &["enabled"], None).await?;
-    focus_by_keyboard(core, tab_id, runner, target, visible).await?;
+) -> Result<OwnedMutexGuard<()>, Refusal> {
+    ready(runner, target, &["enabled"], None, grace).await?;
+    let mut serial = focus_by_keyboard(core, tab_id, runner, target, serial, visible).await?;
     let steps = match runner
         .run(
             target.frame,
@@ -821,7 +993,7 @@ async fn press_hidden_choice<B: Backend>(
     };
     visible.mark();
     if steps == 0 {
-        send_chord(core, tab_id, &Chord::new(Vec::new(), Key::SPACE)).await?;
+        serial = send_chord(core, tab_id, serial, &Chord::new(Vec::new(), Key::SPACE)).await?;
     } else {
         let key = if steps > 0 {
             Key::ARROW_DOWN
@@ -829,10 +1001,10 @@ async fn press_hidden_choice<B: Backend>(
             Key::ARROW_UP
         };
         for _ in 0..steps.unsigned_abs() {
-            send_chord(core, tab_id, &Chord::new(Vec::new(), key)).await?;
+            serial = send_chord(core, tab_id, serial, &Chord::new(Vec::new(), key)).await?;
         }
     }
-    Ok(())
+    Ok(serial)
 }
 
 async fn require_look_view<B: Backend>(
@@ -860,23 +1032,44 @@ pub(crate) async fn click<B: Backend>(
     visible: VisibleInput,
 ) -> Result<(), Refusal> {
     let target = scoped(&call.target)?;
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &call.tab_id).await?;
+    let grace = ReadyGrace::start();
     if call.point.is_none() {
         let choice = read_choice(&runner, &target).await?;
         let hidden = choice.get("hidden").is_some_and(|value| !value.is_null());
         let labelled = choice.get("labelled") == Some(&Value::Bool(true));
         if hidden && !labelled {
-            if !press_choice_point(&core, &call.tab_id, &runner, &target, &visible).await? {
-                press_hidden_choice(&core, &call.tab_id, &runner, &target, &visible).await?;
+            let (serial, pressed) =
+                press_choice_point(&core, &call.tab_id, &runner, &target, serial, &visible).await?;
+            if !pressed {
+                let _serial = press_hidden_choice(
+                    &core,
+                    &call.tab_id,
+                    &runner,
+                    &target,
+                    serial,
+                    grace,
+                    &visible,
+                )
+                .await?;
             }
             return Ok(());
         }
     }
-    let (_, _, spot) =
-        pointer_target(&runner, &target, POINTER_STATES, call.point.as_ref(), None).await?;
+    let (_, _, spot) = pointer_target(
+        &runner,
+        &target,
+        POINTER_STATES,
+        call.point.as_ref(),
+        None,
+        grace,
+    )
+    .await?;
     visible.mark();
-    press_at(&core, &call.tab_id, spot).await
+    let check_target = call.point.is_none().then_some(&target);
+    let _serial = press_target_at(&core, &call.tab_id, &runner, check_target, serial, spot).await?;
+    Ok(())
 }
 
 pub(crate) async fn click_at<B: Backend>(
@@ -884,43 +1077,19 @@ pub(crate) async fn click_at<B: Backend>(
     call: ops::ClickAt,
     visible: VisibleInput,
 ) -> Result<Option<Bytes>, Refusal> {
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &call.tab_id).await?;
     require_look_view(&runner, &call.scroll, &[&call.point]).await?;
     let spot = (call.point.x.get(), call.point.y.get());
     let start = pointer_start(&core, &call.tab_id, spot);
-    if let Some(watch) = &call.watch {
-        visible.mark();
-        send_mouse(&core, &call.tab_id, glide_moves(start, spot, 0)).await?;
-        let before = view::capture_pixels_box(&core, &call.tab_id, watch).await?;
-        send_mouse(
-            &core,
-            &call.tab_id,
-            vec![
-                MouseEvent::Press {
-                    x: spot.0,
-                    y: spot.1,
-                    button: MouseButton::Left,
-                    buttons: 1,
-                    click_count: 1,
-                    modifiers: 0,
-                },
-                MouseEvent::Release {
-                    x: spot.0,
-                    y: spot.1,
-                    button: MouseButton::Left,
-                    buttons: 0,
-                    click_count: 1,
-                    modifiers: 0,
-                },
-            ],
-        )
-        .await?;
-        return Ok(before);
-    }
     visible.mark();
-    press_at(&core, &call.tab_id, spot).await?;
-    Ok(None)
+    send_mouse(&core, &call.tab_id, glide_moves(start, spot, 0)).await?;
+    let before = match &call.watch {
+        Some(watch) => view::capture_pixels_box(&core, &call.tab_id, watch).await,
+        None => None,
+    };
+    let _serial = press_and_release(&core, &call.tab_id, serial, spot).await?;
+    Ok(before)
 }
 
 pub(crate) async fn hover<B: Backend>(
@@ -929,88 +1098,116 @@ pub(crate) async fn hover<B: Backend>(
     visible: VisibleInput,
 ) -> Result<(), Refusal> {
     let target = scoped(&call.target)?;
-    let _serial = core.input.lock().await;
+    let _serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &call.tab_id).await?;
-    let (_, _, spot) = pointer_target(&runner, &target, HOVER_STATES, None, None).await?;
+    let (_, _, spot) = pointer_target(
+        &runner,
+        &target,
+        HOVER_STATES,
+        None,
+        None,
+        ReadyGrace::start(),
+    )
+    .await?;
     let start = pointer_start(&core, &call.tab_id, spot);
     visible.mark();
     send_mouse(&core, &call.tab_id, glide_moves(start, spot, 0)).await
 }
 
 async fn perform_drag<B: Backend>(
-    core: &Shared<B>,
+    core: &Arc<Shared<B>>,
     tab_id: &TabId,
+    serial: OwnedMutexGuard<()>,
     start: (f64, f64),
     end: (f64, f64),
     already_held: bool,
     hold: bool,
-) -> Result<(), Refusal> {
-    if !already_held {
-        let from = pointer_start(core, tab_id, start);
-        let mut approach = glide_moves(from, start, 0);
-        approach.push(MouseEvent::Press {
-            x: start.0,
-            y: start.1,
-            button: MouseButton::Left,
-            buttons: 1,
-            click_count: 1,
-            modifiers: 0,
-        });
-        send_mouse(core, tab_id, approach).await?;
-        sleep(DRAG_HOLD_PAUSE).await;
-    }
-    let mut moves = glide_moves(start, end, 1);
-    moves.push(MouseEvent::Move {
-        x: end.0 + 1.0,
-        y: end.1,
-        buttons: 1,
-        modifiers: 0,
-    });
-    moves.push(MouseEvent::Move {
-        x: end.0,
-        y: end.1,
-        buttons: 1,
-        modifiers: 0,
-    });
-    if let Err(error) = send_mouse(core, tab_id, moves).await {
-        let _ = send_mouse(
-            core,
-            tab_id,
-            vec![MouseEvent::Release {
-                x: end.0,
-                y: end.1,
-                button: MouseButton::Left,
-                buttons: 0,
-                click_count: 1,
-                modifiers: 0,
-            }],
-        )
+) -> Result<OwnedMutexGuard<()>, Refusal> {
+    let end_point = make_point(end.0, end.1)?;
+    let (mut guard, cancelled, notify) = CancelGuard::new();
+    let owned = Arc::clone(core);
+    let tab = tab_id.clone();
+    let result = core
+        .run_to_end(async move {
+            let mut pressed = already_held;
+            let mut position = start;
+            let mut outcome: Result<(), Refusal> = Ok(());
+            if !already_held {
+                let from = pointer_start(&owned, &tab, start);
+                let mut approach = glide_moves(from, start, 0);
+                approach.push(MouseEvent::Press {
+                    x: start.0,
+                    y: start.1,
+                    button: MouseButton::Left,
+                    buttons: 1,
+                    click_count: 1,
+                    modifiers: 0,
+                });
+                if let Err(error) = send_mouse(&owned, &tab, approach).await {
+                    outcome = Err(error);
+                } else {
+                    pressed = true;
+                    if pause_or_cancel(DRAG_HOLD_PAUSE, &cancelled, &notify).await {
+                        outcome = Err(Refusal::Stopped);
+                    }
+                }
+            }
+            if outcome.is_ok() {
+                let mut moves = glide_moves(start, end, 1);
+                moves.push(MouseEvent::Move {
+                    x: end.0 + 1.0,
+                    y: end.1,
+                    buttons: 1,
+                    modifiers: 0,
+                });
+                moves.push(MouseEvent::Move {
+                    x: end.0,
+                    y: end.1,
+                    buttons: 1,
+                    modifiers: 0,
+                });
+                if let Err(error) = send_mouse(&owned, &tab, moves).await {
+                    outcome = Err(error);
+                } else {
+                    position = end;
+                    if cancelled.load(Ordering::Acquire) {
+                        outcome = Err(Refusal::Stopped);
+                    }
+                }
+            }
+            if outcome.is_ok() && hold {
+                set_held(&owned, &tab, Some(end_point));
+                return (serial, Ok(()));
+            }
+            if outcome.is_ok() && !hold {
+                let _ = pause_or_cancel(DRAG_DROP_PAUSE, &cancelled, &notify).await;
+            }
+            if pressed {
+                let release = send_mouse(
+                    &owned,
+                    &tab,
+                    vec![MouseEvent::Release {
+                        x: position.0,
+                        y: position.1,
+                        button: MouseButton::Left,
+                        buttons: 0,
+                        click_count: 1,
+                        modifiers: 0,
+                    }],
+                )
+                .await;
+                if outcome.is_ok() {
+                    outcome = release;
+                }
+                set_held(&owned, &tab, None);
+            }
+            (serial, outcome)
+        })
         .await;
-        set_held(core, tab_id, None);
-        return Err(error);
-    }
-    if hold {
-        set_held(core, tab_id, Some(make_point(end.0, end.1)?));
-        return Ok(());
-    }
-    sleep(DRAG_DROP_PAUSE).await;
-    send_mouse(
-        core,
-        tab_id,
-        vec![MouseEvent::Release {
-            x: end.0,
-            y: end.1,
-            button: MouseButton::Left,
-            buttons: 0,
-            click_count: 1,
-            modifiers: 0,
-        }],
-    )
-    .await?;
-    if already_held {
-        set_held(core, tab_id, None);
-    }
-    Ok(())
+    guard.disarm();
+    let (serial, outcome) = result.ok_or(Refusal::Stopped)?;
+    outcome?;
+    Ok(serial)
 }
 
 pub(crate) async fn drag_at<B: Backend>(
@@ -1018,19 +1215,21 @@ pub(crate) async fn drag_at<B: Backend>(
     call: ops::DragAt,
     visible: VisibleInput,
 ) -> Result<(), Refusal> {
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &call.tab_id).await?;
     require_look_view(&runner, &call.scroll, &[&call.start, &call.end]).await?;
     visible.mark();
-    perform_drag(
+    let _serial = perform_drag(
         &core,
         &call.tab_id,
+        serial,
         (call.start.x.get(), call.start.y.get()),
         (call.end.x.get(), call.end.y.get()),
         false,
         call.hold,
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 pub(crate) async fn drag_held<B: Backend>(
@@ -1038,7 +1237,7 @@ pub(crate) async fn drag_held<B: Backend>(
     call: ops::DragHeld,
     visible: VisibleInput,
 ) -> Result<(), Refusal> {
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let held = core
         .tabs()
         .get(&call.tab_id)?
@@ -1056,15 +1255,17 @@ pub(crate) async fn drag_held<B: Backend>(
         }
     }
     visible.mark();
-    perform_drag(
+    let _serial = perform_drag(
         &core,
         &call.tab_id,
+        serial,
         (held.x.get(), held.y.get()),
         end,
         true,
         call.hold,
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 pub(crate) async fn release_drag<B: Backend>(
@@ -1072,7 +1273,7 @@ pub(crate) async fn release_drag<B: Backend>(
     call: ops::ReleaseDrag,
     visible: VisibleInput,
 ) -> Result<Option<Bytes>, Refusal> {
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let held = core
         .tabs()
         .get(&call.tab_id)?
@@ -1081,23 +1282,35 @@ pub(crate) async fn release_drag<B: Backend>(
         .ok_or(Refusal::InvalidTarget(NOTHING_HELD_DETAIL))?;
     visible.mark();
     let before = match &call.watch {
-        Some(watch) => view::capture_pixels_box(&core, &call.tab_id, watch).await?,
+        Some(watch) => view::capture_pixels_box(&core, &call.tab_id, watch).await,
         None => None,
     };
-    send_mouse(
-        &core,
-        &call.tab_id,
-        vec![MouseEvent::Release {
-            x: held.x.get(),
-            y: held.y.get(),
-            button: MouseButton::Left,
-            buttons: 0,
-            click_count: 1,
-            modifiers: 0,
-        }],
-    )
-    .await?;
-    set_held(&core, &call.tab_id, None);
+    let owned = Arc::clone(&core);
+    let tab = call.tab_id.clone();
+    let outcome = core
+        .run_to_end(async move {
+            let _serial = serial;
+            let outcome = send_mouse(
+                &owned,
+                &tab,
+                vec![MouseEvent::Release {
+                    x: held.x.get(),
+                    y: held.y.get(),
+                    button: MouseButton::Left,
+                    buttons: 0,
+                    click_count: 1,
+                    modifiers: 0,
+                }],
+            )
+            .await;
+            if outcome.is_ok() {
+                set_held(&owned, &tab, None);
+            }
+            outcome
+        })
+        .await
+        .ok_or(Refusal::Stopped)?;
+    outcome?;
     Ok(before)
 }
 
@@ -1108,8 +1321,9 @@ async fn drag_ends<B: Backend>(
     destination: Option<&Target>,
     destination_point: Option<&Point>,
     offset: Option<&Point>,
+    grace: ReadyGrace,
 ) -> Result<((f64, f64), (f64, f64), ViewportInfo), Refusal> {
-    let (source_rect, _, _) = ready(runner, source, ENABLED_STATES, None).await?;
+    let (source_rect, _, _) = ready(runner, source, ENABLED_STATES, None, grace).await?;
     let top = read_viewport(runner, TOP_FRAME).await?;
     let top_rect = Rect {
         x: 0.0,
@@ -1131,7 +1345,7 @@ async fn drag_ends<B: Backend>(
     let end = match (destination, offset) {
         (None, Some(offset)) => (start.0 + offset.x.get(), start.1 + offset.y.get()),
         (Some(drop), None) => {
-            let (drop_rect, _, _) = ready(runner, drop, &["visible"], None).await?;
+            let (drop_rect, _, _) = ready(runner, drop, &["visible"], None, grace).await?;
             match destination_point {
                 None => drop_rect.center(),
                 Some(point) => {
@@ -1166,8 +1380,9 @@ pub(crate) async fn drag<B: Backend>(
             "a drag needs a destination ref or an offset",
         ));
     }
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &call.tab_id).await?;
+    let grace = ReadyGrace::start();
     let (mut start, mut end, top) = drag_ends(
         &runner,
         &source,
@@ -1175,6 +1390,7 @@ pub(crate) async fn drag<B: Backend>(
         destination.as_ref(),
         call.destination_point.as_ref(),
         call.offset.as_ref(),
+        grace,
     )
     .await?;
     if !(top.contains(start) && top.contains(end)) {
@@ -1187,6 +1403,7 @@ pub(crate) async fn drag<B: Backend>(
             destination.as_ref(),
             call.destination_point.as_ref(),
             call.offset.as_ref(),
+            grace,
         )
         .await?;
         if !next_top.contains(next_end) {
@@ -1202,7 +1419,8 @@ pub(crate) async fn drag<B: Backend>(
         end = next_end;
     }
     visible.mark();
-    perform_drag(&core, &call.tab_id, start, end, false, call.hold).await
+    let _serial = perform_drag(&core, &call.tab_id, serial, start, end, false, call.hold).await?;
+    Ok(())
 }
 
 async fn choose<B: Backend>(
@@ -1213,8 +1431,9 @@ async fn choose<B: Backend>(
     visible: VisibleInput,
 ) -> Result<(), Refusal> {
     let target = scoped(&target)?;
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &tab_id).await?;
+    let grace = ReadyGrace::start();
     let choice = read_choice(&runner, &target).await?;
     if choice.get("checkable") != Some(&Value::Bool(true)) {
         return Err(Refusal::InvalidTarget(INVALID_CHECK_DETAIL));
@@ -1226,13 +1445,20 @@ async fn choose<B: Backend>(
     if hidden == Some("radio") && !desired {
         return Err(Refusal::InvalidTarget(INVALID_CHECK_DETAIL));
     }
-    if hidden.is_none() {
-        let (_, _, spot) = pointer_target(&runner, &target, POINTER_STATES, None, None).await?;
+    let _serial = if hidden.is_none() {
+        let (_, _, spot) =
+            pointer_target(&runner, &target, POINTER_STATES, None, None, grace).await?;
         visible.mark();
-        press_at(&core, &tab_id, spot).await?;
-    } else if !press_choice_point(&core, &tab_id, &runner, &target, &visible).await? {
-        press_hidden_choice(&core, &tab_id, &runner, &target, &visible).await?;
-    }
+        press_target_at(&core, &tab_id, &runner, Some(&target), serial, spot).await?
+    } else {
+        let (serial, pressed) =
+            press_choice_point(&core, &tab_id, &runner, &target, serial, &visible).await?;
+        if pressed {
+            serial
+        } else {
+            press_hidden_choice(&core, &tab_id, &runner, &target, serial, grace, &visible).await?
+        }
+    };
     let after = read_choice(&runner, &target).await?;
     if after.get("checked") != Some(&Value::Bool(desired)) {
         return Err(Refusal::InvalidTarget(UNCHANGED_CHOICE_DETAIL));
@@ -1256,18 +1482,33 @@ pub(crate) async fn uncheck<B: Backend>(
     choose(core, call.tab_id, call.target, false, visible).await
 }
 
+struct Action<'a, B: Backend> {
+    core: &'a Arc<Shared<B>>,
+    tab_id: &'a TabId,
+    runner: &'a Runner<'a, B>,
+    grace: ReadyGrace,
+    visible: &'a VisibleInput,
+}
+
 async fn focus_editable<B: Backend>(
-    core: &Shared<B>,
-    tab_id: &TabId,
-    runner: &Runner<'_, B>,
+    action: &Action<'_, B>,
     target: &Target,
+    serial: OwnedMutexGuard<()>,
     kind: Option<&str>,
     aim: Option<&(dyn Fn(Rect) -> (f64, f64) + Sync)>,
-    visible: &VisibleInput,
-) -> Result<Option<ElementTarget>, Refusal> {
-    let (_, _, spot) = pointer_target(runner, target, EDITABLE_STATES, None, aim).await?;
+) -> Result<(OwnedMutexGuard<()>, Option<ElementTarget>), Refusal> {
+    let (_, _, spot) = pointer_target(
+        action.runner,
+        target,
+        EDITABLE_STATES,
+        None,
+        aim,
+        action.grace,
+    )
+    .await?;
     let focus_before = if kind.is_some() {
-        runner
+        action
+            .runner
             .run(
                 target.frame,
                 scripts::INPUT_FOCUSED_ELEMENT,
@@ -1280,9 +1521,17 @@ async fn focus_editable<B: Backend>(
     } else {
         None
     };
-    visible.mark();
-    press_at(core, tab_id, spot).await?;
-    let offset = frame_offset(runner, target.frame).await?;
+    action.visible.mark();
+    let serial = press_target_at(
+        action.core,
+        action.tab_id,
+        action.runner,
+        Some(target),
+        serial,
+        spot,
+    )
+    .await?;
+    let offset = frame_offset(action.runner, target.frame).await?;
     let local_point = [spot.0 - offset.0, spot.1 - offset.1];
     let stand_in = kind.map(|kind| {
         json!({
@@ -1290,7 +1539,8 @@ async fn focus_editable<B: Backend>(
             "before": focus_before.unwrap_or(Value::Null),
         })
     });
-    let focus = match runner
+    let focus = match action
+        .runner
         .run(
             target.frame,
             scripts::INPUT_TYPING_FOCUS,
@@ -1304,7 +1554,9 @@ async fn focus_editable<B: Backend>(
         .await
     {
         Ok(value) => value,
-        Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
+        Err(ran) => {
+            return Err(element_failure(action.runner, ran, Some(target), INPUT_FAILURE).await);
+        }
     };
     if focus.get("focused") != Some(&Value::Bool(true)) {
         if focus.get("detached") == Some(&Value::Bool(true)) {
@@ -1316,12 +1568,12 @@ async fn focus_editable<B: Backend>(
         return Err(Refusal::InvalidTarget(FOCUS_MISSED_DETAIL));
     }
     let Some(replacement) = focus.get("replacement").filter(|value| !value.is_null()) else {
-        return Ok(None);
+        return Ok((serial, None));
     };
     let replacement = target_from_wire(replacement, target.frame)
         .and_then(|target| target.token())
         .ok_or(Refusal::InvalidTarget(FOCUS_MISSED_DETAIL))?;
-    Ok(Some(replacement))
+    Ok((serial, Some(replacement)))
 }
 
 fn parse_segments(value: &Value) -> Option<(SegmentFacts, Area, f64, bool)> {
@@ -1375,15 +1627,14 @@ fn parse_segments(value: &Value) -> Option<(SegmentFacts, Area, f64, bool)> {
 }
 
 async fn key_segments<B: Backend>(
-    core: &Shared<B>,
-    tab_id: &TabId,
-    runner: &Runner<'_, B>,
+    action: &Action<'_, B>,
     target: &Target,
+    serial: OwnedMutexGuard<()>,
     text: &str,
     kind: &str,
-    visible: &VisibleInput,
 ) -> Result<Option<ElementTarget>, Refusal> {
-    let raw = match runner
+    let raw = match action
+        .runner
         .run(
             target.frame,
             scripts::INPUT_SEGMENTS,
@@ -1393,16 +1644,29 @@ async fn key_segments<B: Backend>(
         .await
     {
         Ok(value) => value,
-        Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
+        Err(ran) => {
+            return Err(element_failure(action.runner, ran, Some(target), INPUT_FAILURE).await);
+        }
     };
     let (facts, insets, lead, rtl) =
         parse_segments(&raw).ok_or(Refusal::InvalidTarget(UNTYPABLE_TARGET_DETAIL))?;
+    let laid_out = match action.runner.frame_key(target.frame) {
+        Some(frame_key) => {
+            let page = action.core.page(action.tab_id)?;
+            action
+                .core
+                .backend
+                .laid_out_segments(page, &frame_key, &target.document, &target.handle)
+                .await?
+        }
+        None => None,
+    };
+    let segments = facts
+        .resolve_segments(laid_out.as_deref())
+        .map_err(|error| Refusal::InvalidTargetDetail(error.to_string()))?;
     let keys = if text.is_empty() {
         None
     } else {
-        let segments = facts
-            .segments()
-            .map_err(|error| Refusal::InvalidTargetDetail(error.to_string()))?;
         Some(
             segment_keys(facts.kind, text, &segments)
                 .map_err(|error| Refusal::InvalidTargetDetail(error.to_string()))?,
@@ -1425,19 +1689,38 @@ async fn key_segments<B: Backend>(
         }
         .center()
     };
-    let replacement = focus_editable(
-        core,
-        tab_id,
-        runner,
-        target,
-        Some(kind),
-        Some(&aim),
-        visible,
-    )
-    .await?;
+    let (mut serial, replacement) =
+        focus_editable(action, target, serial, Some(kind), Some(&aim)).await?;
     match keys {
-        None => send_chord(core, tab_id, &Editing::current().clear_segments()).await?,
-        Some(keys) => send_typed(core, tab_id, &keys).await?,
+        None => {
+            let next_key = if rtl {
+                Key::ARROW_LEFT
+            } else {
+                Key::ARROW_RIGHT
+            };
+            for index in 0..segments.len() {
+                if index > 0 {
+                    serial = send_chord(
+                        action.core,
+                        action.tab_id,
+                        serial,
+                        &Chord::new(Vec::new(), next_key),
+                    )
+                    .await?;
+                }
+                serial = send_chord(
+                    action.core,
+                    action.tab_id,
+                    serial,
+                    &Chord::new(Vec::new(), Key::BACKSPACE),
+                )
+                .await?;
+            }
+            drop(serial);
+        }
+        Some(keys) => {
+            let _serial = send_typed(action.core, action.tab_id, serial, &keys).await?;
+        }
     }
     Ok(replacement)
 }
@@ -1470,33 +1753,34 @@ pub(crate) async fn fill<B: Backend>(
     visible: VisibleInput,
 ) -> Result<Option<ElementTarget>, Refusal> {
     let target = scoped(&call.target)?;
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &call.tab_id).await?;
+    let action = Action {
+        core: &core,
+        tab_id: &call.tab_id,
+        runner: &runner,
+        grace: ReadyGrace::start(),
+        visible: &visible,
+    };
     let kind = read_typable(&runner, &target).await?;
     if SegmentedKind::named(&kind).is_some() {
-        return key_segments(
-            &core,
-            &call.tab_id,
-            &runner,
-            &target,
-            &call.text,
-            &kind,
-            &visible,
-        )
-        .await;
+        return key_segments(&action, &target, serial, &call.text, &kind).await;
     }
-    let replacement = focus_editable(
+    let (serial, replacement) = focus_editable(&action, &target, serial, Some(&kind), None).await?;
+    let serial = send_chord(
         &core,
         &call.tab_id,
-        &runner,
-        &target,
-        Some(&kind),
-        None,
-        &visible,
+        serial,
+        &Editing::current().select_all(),
     )
     .await?;
-    send_chord(&core, &call.tab_id, &Editing::current().select_all()).await?;
-    send_chord(&core, &call.tab_id, &Chord::new(Vec::new(), Key::BACKSPACE)).await?;
+    let _serial = send_chord(
+        &core,
+        &call.tab_id,
+        serial,
+        &Chord::new(Vec::new(), Key::BACKSPACE),
+    )
+    .await?;
     if !call.text.is_empty() {
         let page = core.page(&call.tab_id)?;
         core.backend.insert_text(page, &call.text).await?;
@@ -1510,34 +1794,23 @@ pub(crate) async fn type_text<B: Backend>(
     visible: VisibleInput,
 ) -> Result<Option<ElementTarget>, Refusal> {
     let target = scoped(&call.target)?;
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &call.tab_id).await?;
+    let action = Action {
+        core: &core,
+        tab_id: &call.tab_id,
+        runner: &runner,
+        grace: ReadyGrace::start(),
+        visible: &visible,
+    };
     let kind = read_typable(&runner, &target).await?;
     if SegmentedKind::named(&kind).is_some() {
-        return key_segments(
-            &core,
-            &call.tab_id,
-            &runner,
-            &target,
-            &call.text,
-            &kind,
-            &visible,
-        )
-        .await;
+        return key_segments(&action, &target, serial, &call.text, &kind).await;
     }
-    let replacement = focus_editable(
-        &core,
-        &call.tab_id,
-        &runner,
-        &target,
-        Some(&kind),
-        None,
-        &visible,
-    )
-    .await?;
-    send_chord(&core, &call.tab_id, &Editing::current().to_end()).await?;
+    let (serial, replacement) = focus_editable(&action, &target, serial, Some(&kind), None).await?;
+    let serial = send_chord(&core, &call.tab_id, serial, &Editing::current().to_end()).await?;
     if !call.text.is_empty() {
-        send_typed(&core, &call.tab_id, &call.text).await?;
+        let _serial = send_typed(&core, &call.tab_id, serial, &call.text).await?;
     }
     Ok(replacement)
 }
@@ -1550,15 +1823,17 @@ pub(crate) async fn press<B: Backend>(
     let chord = Editing::current()
         .page_chord(&call.key)
         .map_err(|error| Refusal::InvalidTargetDetail(error.to_string()))?;
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let Some(token) = &call.target else {
         core.page(&call.tab_id)?;
         visible.mark();
-        return send_chord(&core, &call.tab_id, &chord).await;
+        let _serial = send_chord(&core, &call.tab_id, serial, &chord).await?;
+        return Ok(());
     };
     let target = scoped(token)?;
     let runner = Runner::open(&core, &call.tab_id).await?;
-    ready(&runner, &target, ENABLED_STATES, None).await?;
+    let grace = ReadyGrace::start();
+    ready(&runner, &target, ENABLED_STATES, None, grace).await?;
     let control = match runner
         .run(
             target.frame,
@@ -1575,7 +1850,8 @@ pub(crate) async fn press<B: Backend>(
         && control.get("documentFocused") == Some(&Value::Bool(true))
     {
         visible.mark();
-        return send_chord(&core, &call.tab_id, &chord).await;
+        let _serial = send_chord(&core, &call.tab_id, serial, &chord).await?;
+        return Ok(());
     }
     let editable = runner
         .run(
@@ -1588,12 +1864,21 @@ pub(crate) async fn press<B: Backend>(
         .ok()
         .is_some_and(|value| value.get("ready") == Some(&Value::Bool(true)));
     if editable {
-        focus_editable(&core, &call.tab_id, &runner, &target, None, None, &visible).await?;
-        return send_chord(&core, &call.tab_id, &chord).await;
+        let action = Action {
+            core: &core,
+            tab_id: &call.tab_id,
+            runner: &runner,
+            grace,
+            visible: &visible,
+        };
+        let (serial, _) = focus_editable(&action, &target, serial, None, None).await?;
+        let _serial = send_chord(&core, &call.tab_id, serial, &chord).await?;
+        return Ok(());
     }
-    focus_by_keyboard(&core, &call.tab_id, &runner, &target, &visible).await?;
+    let serial = focus_by_keyboard(&core, &call.tab_id, &runner, &target, serial, &visible).await?;
     visible.mark();
-    send_chord(&core, &call.tab_id, &chord).await
+    let _serial = send_chord(&core, &call.tab_id, serial, &chord).await?;
+    Ok(())
 }
 
 pub(crate) async fn select<B: Backend>(
@@ -1602,8 +1887,9 @@ pub(crate) async fn select<B: Backend>(
     visible: VisibleInput,
 ) -> Result<(), Refusal> {
     let target = scoped(&call.target)?;
-    let _serial = core.input.lock().await;
+    let serial = Arc::clone(&core.input).lock_owned().await;
     let runner = Runner::open(&core, &call.tab_id).await?;
+    let grace = ReadyGrace::start();
     let option = match runner
         .run(
             target.frame,
@@ -1624,7 +1910,7 @@ pub(crate) async fn select<B: Backend>(
         .and_then(Value::as_i64)
         .filter(|index| *index >= 0)
         .ok_or(Refusal::InvalidTarget(MISSING_OPTION_DETAIL))?;
-    ready(&runner, &target, ENABLED_STATES, None).await?;
+    ready(&runner, &target, ENABLED_STATES, None, grace).await?;
     if option.get("listbox") == Some(&Value::Bool(true)) {
         reveal(&runner, &target).await?;
         let refreshed = match runner
@@ -1648,7 +1934,9 @@ pub(crate) async fn select<B: Backend>(
             .ok_or(Refusal::InvalidTarget(MISSING_OPTION_DETAIL))?
             .shifted(offset);
         visible.mark();
-        return press_at(&core, &call.tab_id, rect.center()).await;
+        let _serial =
+            press_target_at(&core, &call.tab_id, &runner, None, serial, rect.center()).await?;
+        return Ok(());
     }
     if option.get("selectedIndex").and_then(Value::as_i64) == Some(index) {
         return Ok(());
@@ -1942,7 +2230,7 @@ pub(crate) async fn scroll<B: Backend>(
         return Ok(Some(scrolled));
     };
     let target = scoped(token)?;
-    ready(&runner, &target, HOVER_STATES, None).await?;
+    ready(&runner, &target, HOVER_STATES, None, ReadyGrace::start()).await?;
     let offset = frame_offset(&runner, target.frame).await?;
     let local_pointer = core
         .tabs()

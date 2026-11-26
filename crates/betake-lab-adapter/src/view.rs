@@ -499,6 +499,7 @@ pub(crate) async fn capture_view<B: Backend>(
             scroll = scroll_point(&scroll_raw)?;
         }
         Some(target) => {
+            let _serial = core.input.lock().await;
             input::reveal(&runner, target).await?;
             let measured = match bounding_box(&runner, target).await {
                 Ok(measured) => measured,
@@ -506,6 +507,7 @@ pub(crate) async fn capture_view<B: Backend>(
                     return Err(element_failure(&runner, ran, Some(target), CAPTURE_FAILURE).await);
                 }
             };
+            drop(_serial);
             let (Some(visible), Some(measured)) = (intersect(measured, viewport), measured) else {
                 return Err(Refusal::NotFound("the ref has no visible area"));
             };
@@ -684,33 +686,24 @@ pub(crate) async fn capture_pixels<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::CapturePixels,
 ) -> Result<Option<Bytes>, Refusal> {
-    capture_pixels_box(&core, &call.tab_id, &call.r#box).await
+    Ok(capture_pixels_box(&core, &call.tab_id, &call.r#box).await)
 }
 
 pub(crate) async fn capture_pixels_box<B: Backend>(
     core: &Shared<B>,
     tab_id: &betake_adapter_protocol::TabId,
     bounds: &Bounds,
-) -> Result<Option<Bytes>, Refusal> {
-    let page = core.page(tab_id)?;
-    let runner = Runner::open(core, tab_id).await?;
-    let viewport_raw = match runner
+) -> Option<Bytes> {
+    let page = core.page(tab_id).ok()?;
+    let runner = Runner::open(core, tab_id).await.ok()?;
+    let viewport_raw = runner
         .run(TOP_FRAME, scripts::VIEWPORT, Value::Null, None)
         .await
-    {
-        Ok(value) => value,
-        Err(Ran::Refused(refusal)) => return Err(refusal),
-        Err(Ran::Stale | Ran::Gone | Ran::Thrown | Ran::Malformed) => return Ok(None),
-    };
-    let Ok(viewport) = viewport_box(&viewport_raw) else {
-        return Ok(None);
-    };
+        .ok()?;
+    let viewport = viewport_box(&viewport_raw).ok()?;
     let region = Area::from_bounds(bounds);
-    let Some(area) = intersect(Some(pixel_aligned(VIEWPORT_ORIGIN, region)), viewport) else {
-        return Ok(None);
-    };
-    let png = core
-        .backend
+    let area = intersect(Some(pixel_aligned(VIEWPORT_ORIGIN, region)), viewport)?;
+    core.backend
         .capture_screenshot(
             page,
             ScreenshotClip {
@@ -721,6 +714,6 @@ pub(crate) async fn capture_pixels_box<B: Backend>(
                 scale: CSS_PIXEL_SCALE,
             },
         )
-        .await?;
-    Ok(Some(png))
+        .await
+        .ok()
 }

@@ -382,10 +382,6 @@ impl Editing {
         }
     }
 
-    pub(crate) fn clear_segments(self) -> Chord {
-        Chord::new(vec![self.command()], Key::BACKSPACE)
-    }
-
     pub(crate) fn key_named(self, name: &str) -> Result<Key, KeyError> {
         if COMMAND_ALIASES.contains(&name) {
             return Ok(self.command());
@@ -581,6 +577,7 @@ pub(crate) fn key_up(key: Key, modifiers: u32) -> KeyEvent {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn chord_events(chord: &Chord, editing: Editing) -> Vec<KeyEvent> {
     let mut events = Vec::new();
     let mut held = 0u32;
@@ -672,6 +669,7 @@ impl Segment {
             Self::Hour,
             Self::Minute,
             Self::Second,
+            Self::Millisecond,
             Self::DayPeriod,
         ]
         .into_iter()
@@ -839,6 +837,27 @@ pub(crate) struct SegmentFacts {
 }
 
 impl SegmentFacts {
+    pub(crate) fn resolve_segments(
+        &self,
+        laid_out: Option<&[String]>,
+    ) -> Result<Vec<Segment>, SegmentError> {
+        if let Some(names) = laid_out {
+            let order: Vec<Segment> = names
+                .iter()
+                .filter_map(|name| Segment::laid_out(name))
+                .collect();
+            if self
+                .kind
+                .required()
+                .iter()
+                .all(|segment| order.contains(segment))
+            {
+                return Ok(order);
+            }
+        }
+        self.segments()
+    }
+
     pub(crate) fn segments(&self) -> Result<Vec<Segment>, SegmentError> {
         let order = match self.kind {
             SegmentedKind::Date => self.minutes.clone(),

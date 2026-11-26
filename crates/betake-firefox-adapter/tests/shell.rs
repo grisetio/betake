@@ -458,10 +458,15 @@ fn both_wires_carry_requests_events_and_a_cancel_with_its_cleanup() {
     );
     assert_eq!(
         adapter.events,
-        [Event::TabNavigated {
-            tab_id: tab("tab-2"),
-            url: "https://example.test/".into(),
-        }]
+        [
+            Event::TabNavigated {
+                tab_id: tab("tab-2"),
+                url: "https://example.test/".into(),
+            },
+            Event::DocumentChanged {
+                tab_id: tab("tab-2"),
+            },
+        ]
     );
 
     let stuck = adapter.send(ops::CreateTab {
@@ -548,12 +553,16 @@ fn an_event_written_with_its_response_always_precedes_the_result() {
     adapter.flush();
 
     let mut navigated = BTreeSet::new();
+    let mut changed = 0;
     let mut completed = 0;
     while completed < ROUNDS {
         match adapter.next() {
             Some(FromAdapter::Event(Event::TabNavigated { url, .. })) => {
                 let id = url.strip_prefix("https://example.test/").unwrap();
                 navigated.insert(id.parse::<usize>().unwrap());
+            }
+            Some(FromAdapter::Event(Event::DocumentChanged { .. })) => {
+                changed += 1;
             }
             Some(FromAdapter::Completed(completion)) => {
                 assert_eq!(completion.id(), ids[completed]);
@@ -568,6 +577,7 @@ fn an_event_written_with_its_response_always_precedes_the_result() {
         }
     }
     assert_eq!(navigated.len(), ROUNDS);
+    assert_eq!(changed, ROUNDS);
     assert!(adapter.close().0.success());
 }
 

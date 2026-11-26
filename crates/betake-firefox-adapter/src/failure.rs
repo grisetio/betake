@@ -18,7 +18,7 @@ use crate::extension_wire::WireError;
 
 pub const UNEXPECTED_FAILURE_DETAIL: &str = "request failed unexpectedly";
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Failure {
     #[error("the request was cancelled")]
     Cancelled,
@@ -63,8 +63,47 @@ pub enum Failure {
     AlreadyStarted,
     #[error("this adapter does not support {0}")]
     Unsupported(Operation),
+    #[error("{}", display_adapter_error(.0))]
+    Page(AdapterError),
     #[error(transparent)]
     Wire(#[from] WireError),
+}
+
+fn display_adapter_error(error: &AdapterError) -> String {
+    match error {
+        AdapterError::Failed(failure) => failure.detail.clone(),
+        AdapterError::DriverFailure(failure) => failure.detail.clone(),
+        AdapterError::NavigationFailed(failure) => {
+            format!(
+                "navigation failed: {}",
+                navigation_reason_name(failure.reason)
+            )
+        }
+        AdapterError::LaunchFailed(failure) => failure.detail.clone(),
+        AdapterError::MachineSetupFailed(failure) => failure.detail.clone(),
+        AdapterError::ObservationFailed(_) => "observation failed".to_owned(),
+        AdapterError::UnsupportedCodec => "unsupported codec".to_owned(),
+        AdapterError::ViewerShown => "a file viewer is shown".to_owned(),
+        AdapterError::DeadlineExpired => "the request's deadline expired".to_owned(),
+        AdapterError::Cancelled => "the request was cancelled".to_owned(),
+        AdapterError::Unexpected(failure) => failure.detail.clone(),
+    }
+}
+
+fn navigation_reason_name(reason: NavigationFailureReason) -> &'static str {
+    match reason {
+        NavigationFailureReason::NameNotResolved => "name_not_resolved",
+        NavigationFailureReason::ConnectionRefused => "connection_refused",
+        NavigationFailureReason::ConnectionReset => "connection_reset",
+        NavigationFailureReason::ConnectionTimedOut => "connection_timed_out",
+        NavigationFailureReason::ConnectionFailed => "connection_failed",
+        NavigationFailureReason::TlsFailed => "tls_failed",
+        NavigationFailureReason::Aborted => "aborted",
+        NavigationFailureReason::RedirectLoop => "redirect_loop",
+        NavigationFailureReason::Blocked => "blocked",
+        NavigationFailureReason::DownloadStarted => "download_started",
+        NavigationFailureReason::Failed => "failed",
+    }
 }
 
 impl Failure {
@@ -233,6 +272,7 @@ impl From<Failure> for AdapterError {
             Failure::AlreadyStarted | Failure::Wire(_) => {
                 return Self::Unexpected(Unexpected { detail });
             }
+            Failure::Page(error) => return error,
             Failure::ProfileInUse(_) => ErrorCode::ProfileInUse,
             Failure::IdentityIncompatible(_) => ErrorCode::IdentityIncompatible,
             Failure::NotRunning

@@ -30,7 +30,7 @@ use betake_firefox::preparation::{
 };
 use betake_firefox::wire::command::{Command as FirefoxCommand, DataWatch};
 use betake_firefox::wire::error::{ErrorCode as EngineErrorCode, Outcome as EngineOutcome};
-use betake_firefox::wire::json::{Json as WireJson, Number as WireNumber, Object as WireObject};
+use betake_firefox::wire::json::Json as WireJson;
 use betake_private_fs::PrivateFsError;
 use betake_profile_guard::{
     Clock as GuardClock, ProcessProbe, ProcessTable, PsProcessTable, SystemClock, SystemProbe,
@@ -49,7 +49,9 @@ use crate::channel::{
 };
 use crate::clock::SystemWallClock;
 use crate::config::Config;
-use crate::extension_wire::{CHANNEL_ENV, FrameDecoder, failure as extension_failure};
+use crate::extension_wire::{
+    CHANNEL_ENV, FrameDecoder, failure as extension_failure, value_to_wire_json,
+};
 use crate::failure::{Failure, UNEXPECTED_FAILURE_DETAIL, from_launch_error, from_lifecycle_error};
 use crate::machine::{MachineSource, SystemMachine};
 use crate::private_files::{PrivateFs, browser_output_stdio, ensure_installation_directories};
@@ -299,7 +301,7 @@ impl LifecycleExtension for ChannelHandle {
                 detail: "the browser channel closed".to_owned(),
             })?;
         match timeout(limit, pending.reply()).await {
-            Ok(Ok(Ok(value))) => Ok(protocol_value_to_wire_json(&value)),
+            Ok(Ok(Ok(value))) => Ok(value_to_wire_json(&value)),
             Ok(Ok(Err(error))) => Err(error.outcome()),
             Ok(Err(_)) => Err(EngineOutcome::Failed {
                 code: EngineErrorCode::BrowserCrashed,
@@ -314,35 +316,6 @@ impl LifecycleExtension for ChannelHandle {
 
     async fn close(&mut self) {
         self.0.close();
-    }
-}
-
-fn protocol_value_to_wire_json(value: &Value) -> WireJson {
-    match value {
-        Value::Null => WireJson::Null,
-        Value::Bool(flag) => WireJson::Bool(*flag),
-        Value::Integer(integer) => integer
-            .as_i64()
-            .map(WireJson::from)
-            .or_else(|| WireJson::parse(integer.as_str()).ok())
-            .unwrap_or(WireJson::Null),
-        Value::Float(float) => WireNumber::from_f64(float.get())
-            .map(WireJson::Number)
-            .unwrap_or(WireJson::Null),
-        Value::String(text) => WireJson::String(String::from_utf16_lossy(text.units())),
-        Value::Array(items) => {
-            WireJson::Array(items.iter().map(protocol_value_to_wire_json).collect())
-        }
-        Value::Object(entries) => {
-            let mut object = WireObject::new();
-            for (key, item) in entries.iter() {
-                object = object.with(
-                    &String::from_utf16_lossy(key.units()),
-                    protocol_value_to_wire_json(item),
-                );
-            }
-            WireJson::Object(object)
-        }
     }
 }
 
@@ -550,7 +523,7 @@ where
             reader
                 .run(&reader_channel, |event| {
                     if reader_adapter.is_active_channel(&reader_channel) {
-                        reader_adapter.extension_event(&event);
+                        reader_adapter.extension_event(event);
                     }
                 })
                 .await;
@@ -1099,7 +1072,7 @@ async fn quit(channel: &Rc<ExtensionChannel>) {
 
 impl Adapter {
     fn take_scripted(&self) -> Option<ScriptedBrowser> {
-        self.tabs.borrow_mut().clear();
+        self.reset_tabs();
         match &mut *self.browser.borrow_mut() {
             Browser::Scripted(browser) => Some(std::mem::take(browser)),
             Browser::Real(_) => None,
@@ -1107,7 +1080,7 @@ impl Adapter {
     }
 
     fn take_real_driver(&self) -> Option<Box<dyn RealLifecycle>> {
-        self.tabs.borrow_mut().clear();
+        self.reset_tabs();
         match &mut *self.browser.borrow_mut() {
             Browser::Real(real) => {
                 real.channel = None;
@@ -1322,10 +1295,15 @@ impl Adapter {
                 if let Browser::Scripted(browser) = &mut *self.browser.borrow_mut() {
                     browser.channel = Some(Rc::clone(&channel));
                 }
+                let reader_channel = Rc::clone(&channel);
                 let adapter = Rc::clone(self);
                 tokio::task::spawn_local(async move {
                     reader
-                        .run(&channel, |event| adapter.extension_event(&event))
+                        .run(&reader_channel, |event| {
+                            if adapter.is_active_channel(&reader_channel) {
+                                adapter.extension_event(event);
+                            }
+                        })
                         .await;
                 });
                 Ok(())

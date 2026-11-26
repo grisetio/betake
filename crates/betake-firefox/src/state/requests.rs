@@ -30,6 +30,10 @@ impl RequestsInFlight {
         self.started_within(tab, now, SETTLE_REQUEST_HOLD)
     }
 
+    pub fn requests(&self, tab: &TabId) -> impl Iterator<Item = &NetworkRequest> {
+        self.started.get(tab).into_iter().flat_map(BTreeMap::keys)
+    }
+
     pub fn started_within(&self, tab: &TabId, now: Duration, within: Duration) -> usize {
         self.started.get(tab).map_or(0, |requests| {
             requests

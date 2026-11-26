@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     AdapterError, BrowserMode as ProtocolBrowserMode, Capabilities, EngineInfo,
@@ -17,12 +18,16 @@ use betake_firefox::launch::{
     LaunchConfiguration as FirefoxLaunchConfiguration, PatchedBuild, Platform as LaunchPlatform,
     Release, launch_configuration, read_release,
 };
+use betake_firefox::state::Bookkeeping;
+use betake_firefox::wire::command::Command as FirefoxCommand;
+use betake_firefox::wire::json::Json as WireJson;
 use betake_protocol::{Integer, Object, Value};
 use tokio::sync::{Mutex, Notify};
 
 use crate::channel::{ExtensionChannel, Pending};
+use crate::clock::Stopwatch;
 use crate::config::Config;
-use crate::extension_wire::failure;
+use crate::extension_wire::{failure, value_to_wire_json};
 use crate::failure::Failure;
 use crate::lifecycle::{Browser, find_app_checked};
 use crate::outbox::Outbox;
@@ -46,6 +51,8 @@ pub struct Adapter {
     pub(crate) lifecycle: Arc<Mutex<()>>,
     pub(crate) browser: RefCell<Browser>,
     pub(crate) tabs: RefCell<Tabs>,
+    pub(crate) bookkeeping: RefCell<Bookkeeping>,
+    clock: Stopwatch,
     last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
     stopped_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
     running_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
@@ -79,6 +86,8 @@ impl Adapter {
             lifecycle: Arc::new(Mutex::new(())),
             browser: RefCell::new(browser),
             tabs: RefCell::new(Tabs::default()),
+            bookkeeping: RefCell::new(Bookkeeping::default()),
+            clock: Stopwatch::start(),
             last_configuration: RefCell::new(None),
             stopped_configuration: RefCell::new(stopped_configuration),
             running_configuration: RefCell::new(None),
@@ -346,14 +355,30 @@ impl Adapter {
         answered
     }
 
-    pub(crate) async fn call(
+    pub(crate) fn now(&self) -> Duration {
+        self.clock.elapsed()
+    }
+
+    pub(crate) fn reset_tabs(&self) {
+        self.tabs.borrow_mut().clear();
+        self.bookkeeping.borrow_mut().reset();
+    }
+
+    pub(crate) async fn call_command(
         &self,
         request: &Request,
-        method: &str,
-        params: Object,
-    ) -> Result<Value, Failure> {
-        self.exchange(request, method, budgeted(request, params))
-            .await
+        command: &FirefoxCommand,
+    ) -> Result<WireJson, Failure> {
+        admitted(request)?;
+        let budget = request.deadline.remaining_ms();
+        let mut pending = self
+            .channel()?
+            .request_command_with_timeout(command, Some(budget))?;
+        let answered = self.answer(request, &mut pending).await;
+        if answered.is_err() {
+            pending.abandon();
+        }
+        answered.map(|value| value_to_wire_json(&value))
     }
 }
 

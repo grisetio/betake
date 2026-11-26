@@ -980,3 +980,20 @@ async fn a_closed_input_stops_the_engine_while_the_output_is_full_and_unread() {
     assert!(matches!(served, Ok(Ok(Ok(())))), "{served:?}");
     assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_request_read_while_the_output_is_full_is_answered_once_the_output_drains() {
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(200);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let ticket = lab.send(ops::GetUrl { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    let answered = tokio::time::timeout(Duration::from_secs(5), lab.finish(&ticket)).await;
+    let (events, outcome) =
+        answered.expect("the request read during a full output was never answered");
+    assert_eq!(events.len(), 200);
+    assert_eq!(outcome, Ok("about:blank".to_owned()));
+}

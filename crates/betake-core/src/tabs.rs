@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU64, NonZeroUsize};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use thiserror::Error;
 
@@ -81,8 +82,19 @@ impl<E: Coded> LocateError<E> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TableId(u64);
+
+impl TableId {
+    fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Reservation {
+    table: TableId,
     owner: SessionId,
     number: NonZeroU64,
 }
@@ -196,8 +208,9 @@ impl<E> TabClosed<E> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Tabs<E> {
+    id: TableId,
     limit: TabLimit,
     accepting: bool,
     records: Vec<TabRecord>,
@@ -213,8 +226,9 @@ pub struct Tabs<E> {
 }
 
 impl<E: Clone> Tabs<E> {
-    pub const fn new(limit: TabLimit) -> Self {
+    pub fn new(limit: TabLimit) -> Self {
         Self {
+            id: TableId::next(),
             limit,
             accepting: false,
             records: Vec::new(),
@@ -393,12 +407,12 @@ impl<E: Clone> Tabs<E> {
     }
 
     pub fn creation_failed(&mut self, reservation: Reservation) {
-        self.pending.remove(&reservation.number);
+        self.release(&reservation);
     }
 
     pub fn assign(&mut self, reservation: Reservation, tab: ShownTab, kind: TabKind) -> Assignment {
         let closed = self.closed_before_recording.remove(&tab.id);
-        let Some((owner, role)) = self.pending.remove(&reservation.number) else {
+        let Some((owner, role)) = self.release(&reservation) else {
             return Assignment::Reset {
                 close_page: !closed,
             };
@@ -425,7 +439,7 @@ impl<E: Clone> Tabs<E> {
 
     pub fn assignment_failed(&mut self, reservation: Reservation, tab: TabId) -> bool {
         let closed = self.closed_before_recording.remove(&tab);
-        self.pending.remove(&reservation.number);
+        self.release(&reservation);
         !closed
     }
 
@@ -797,7 +811,18 @@ impl<E: Clone> Tabs<E> {
         let number = self.next_reservation;
         self.next_reservation = number.saturating_add(1);
         self.pending.insert(number, (owner, role));
-        Reservation { owner, number }
+        Reservation {
+            table: self.id,
+            owner,
+            number,
+        }
+    }
+
+    fn release(&mut self, reservation: &Reservation) -> Option<(SessionId, Role)> {
+        if reservation.table != self.id {
+            return None;
+        }
+        self.pending.remove(&reservation.number)
     }
 
     fn remove_owned_id(&mut self, owner: SessionId, tab: TabId) {
@@ -1186,5 +1211,37 @@ mod tests {
             vec![(two(), vec![tab(2)]), (ONE, vec![tab(3)])],
             tabs.remembered()
         );
+    }
+
+    #[test]
+    fn a_reservation_from_another_table_takes_no_slot() {
+        let mut first = opened(3);
+        let mut second = opened(3);
+        let foreign = reserved(&mut first, ONE);
+        let foreign_failure = reserved(&mut first, ONE);
+        let foreign_assignment = reserved(&mut first, ONE);
+        let own = reserved(&mut second, two());
+        let own_failure = reserved(&mut second, two());
+        let own_assignment = reserved(&mut second, two());
+
+        assert_eq!(
+            Assignment::Reset { close_page: true },
+            second.assign(foreign, blank(1), TabKind::SignedIn)
+        );
+        second.creation_failed(foreign_failure);
+        assert!(second.assignment_failed(foreign_assignment, tab(2)));
+        assert_eq!(3, second.reserved(two()));
+        assert_eq!(0, second.reserved(ONE));
+        assert!(second.records().is_empty());
+
+        assert_eq!(
+            Assignment::Assigned,
+            second.assign(own, blank(3), TabKind::SignedIn)
+        );
+        second.creation_failed(own_failure);
+        assert!(second.assignment_failed(own_assignment, tab(4)));
+        assert_eq!(0, second.reserved(two()));
+        assert_eq!(vec![(two(), vec![tab(3)])], second.remembered());
+        assert_eq!(3, first.reserved(ONE));
     }
 }

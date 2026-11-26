@@ -7,8 +7,9 @@ use std::path::PathBuf;
 
 use betake_adapter_protocol::types::{
     AdapterError, BrowserMode, Capabilities, Capability, LaunchConfiguration, LaunchFailureCause,
+    LoadState, Tab,
 };
-use betake_adapter_protocol::{Event, FromAdapter, ops};
+use betake_adapter_protocol::{Event, FromAdapter, Outcome, TabId, ops};
 use betake_cdp::EXECUTABLE_IN_DIRECTORY;
 use betake_chrome_adapter::{EMPTY_IDENTITY_DIGEST, pinned_version};
 
@@ -183,4 +184,94 @@ exec sleep 1000
             .all(|listed| listed.pid != browser_pid || listed.zombie())
     );
     assert!(!profile.exists());
+}
+
+struct Scripted {
+    fake: FakeChromeDir,
+}
+
+impl Scripted {
+    fn new(scenario: &str) -> Self {
+        let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".into());
+        let script = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/scripted_chrome.py"
+        );
+        let fake = FakeChromeDir::new(
+            scenario,
+            &format!(
+                "exec '{python}' '{script}' '{}' '{scenario}' \"$FAKE/log\"\n",
+                pinned_version()
+            ),
+        );
+        Self { fake }
+    }
+
+    async fn started(&self) -> AdapterProcess {
+        let mut adapter = AdapterProcess::spawn(Some(&self.fake.root));
+        adapter.connect().await;
+        adapter.next().await;
+        assert_eq!(adapter.call(ops::Start {}).await.1, Ok(()));
+        adapter
+    }
+}
+
+async fn open_tab(adapter: &mut AdapterProcess, name: &str) -> TabId {
+    let tab = TabId::new(name);
+    let (_, created) = adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab.clone()),
+            jar: None,
+        })
+        .await;
+    assert_eq!(created.unwrap().tab_id, tab);
+    tab
+}
+
+async fn overlapping_reloads(scenario: &str) -> (Outcome<Tab>, Outcome<Tab>) {
+    let scripted = Scripted::new(scenario);
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "tab-1").await;
+    let first = adapter.send(
+        ops::Reload {
+            tab_id: tab.clone(),
+            wait_until: LoadState::Domcontentloaded,
+        },
+        3_000,
+    );
+    let second = adapter.send(
+        ops::Reload {
+            tab_id: tab,
+            wait_until: LoadState::Domcontentloaded,
+        },
+        3_000,
+    );
+    adapter.flush().await;
+    let (mut first_outcome, mut second_outcome) = (None, None);
+    while first_outcome.is_none() || second_outcome.is_none() {
+        let FromAdapter::Completed(completion) = adapter.next().await else {
+            continue;
+        };
+        match first.claim(completion) {
+            Ok(outcome) => first_outcome = Some(outcome),
+            Err(other) => second_outcome = Some(second.claim(other).unwrap()),
+        }
+    }
+    assert!(adapter.wait_exit().await.success());
+    (first_outcome.unwrap(), second_outcome.unwrap())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_reload_issued_during_another_completes_on_its_own_document() {
+    let (first, second) = overlapping_reloads("both-reloads-load").await;
+    assert_eq!(first.unwrap().title, "Reload 1");
+    assert_eq!(second.unwrap().title, "Reload 2");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_reload_leaves_the_reload_after_it_waiting_on_its_own_document() {
+    let (first, second) = overlapping_reloads("first-reload-refused").await;
+    assert!(first.is_err(), "{first:?}");
+    assert_eq!(second.unwrap().title, "Reload 2");
 }

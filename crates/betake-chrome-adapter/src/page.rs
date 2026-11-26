@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use betake_adapter_protocol::types::{HistoryDirection, NavigationFailureReason};
@@ -12,12 +12,13 @@ use betake_lab_adapter::{
     NavigateFailure, PageKey,
 };
 use serde_json::Value;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::error::{is_context_gone, map_failure, navigation_reason};
 
 const ISOLATED_WORLD_NAME: &str = "betake";
+const LOADER_RECORDS: usize = 32;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -27,24 +28,68 @@ enum PageControl {
     Barrier(oneshot::Sender<()>),
 }
 
-enum NavigationWaiter {
-    ForLoader {
-        loader_id: LoaderId,
-        reply: oneshot::Sender<Result<(), NavigateFailure>>,
-    },
-    NextLoad {
-        previous_loader: Option<LoaderId>,
-        reply: oneshot::Sender<Result<(), NavigateFailure>>,
-    },
+enum Awaited {
+    Loader(LoaderId),
+    LoadAfter(u64),
+}
+
+struct NavigationWaiter {
+    id: u64,
+    awaited: Awaited,
+    reply: oneshot::Sender<Result<(), NavigateFailure>>,
 }
 
 impl NavigationWaiter {
     fn complete(self, result: Result<(), NavigateFailure>) {
-        match self {
-            Self::ForLoader { reply, .. } | Self::NextLoad { reply, .. } => {
-                drop(reply.send(result));
+        drop(self.reply.send(result));
+    }
+}
+
+#[derive(Default)]
+struct LoaderRecord {
+    seen: u64,
+    status: Option<i64>,
+    dom_content_loaded: bool,
+    failed: Option<NavigationFailureReason>,
+    load_emitted: bool,
+}
+
+#[derive(Default)]
+struct Loaders {
+    next_seen: u64,
+    order: VecDeque<LoaderId>,
+    records: HashMap<LoaderId, LoaderRecord>,
+}
+
+impl Loaders {
+    fn get(&self, loader_id: &LoaderId) -> Option<&LoaderRecord> {
+        self.records.get(loader_id)
+    }
+
+    fn record(&mut self, loader_id: &LoaderId) -> &mut LoaderRecord {
+        if !self.records.contains_key(loader_id) {
+            while self.order.len() >= LOADER_RECORDS {
+                let Some(oldest) = self.order.pop_front() else {
+                    break;
+                };
+                self.records.remove(&oldest);
             }
+            self.order.push_back(loader_id.clone());
+            let seen = self.next_seen;
+            self.next_seen = seen.saturating_add(1);
+            self.records.insert(
+                loader_id.clone(),
+                LoaderRecord {
+                    seen,
+                    ..LoaderRecord::default()
+                },
+            );
         }
+        self.records.entry(loader_id.clone()).or_default()
+    }
+
+    fn mark(&self) -> u64 {
+        self.next_seen
     }
 }
 
@@ -53,16 +98,20 @@ struct PageState {
     url: String,
     title: String,
     loader_id: Option<LoaderId>,
-    document_statuses: HashMap<LoaderId, i64>,
-    dom_content_loaded: HashSet<LoaderId>,
-    failed_loaders: HashMap<LoaderId, NavigationFailureReason>,
-    emitted_loads: HashSet<LoaderId>,
+    loaders: Loaders,
     in_flight: HashSet<RequestId>,
     pending_documents: HashMap<RequestId, LoaderId>,
     isolated_worlds: HashMap<FrameId, ExecutionContextId>,
     waiter: Option<NavigationWaiter>,
+    next_waiter: u64,
     ready_to_emit: bool,
     closed: bool,
+}
+
+enum Arrived {
+    Pending,
+    Loaded,
+    Failed(NavigationFailureReason),
 }
 
 impl PageState {
@@ -72,14 +121,12 @@ impl PageState {
             url,
             title,
             loader_id: None,
-            document_statuses: HashMap::new(),
-            dom_content_loaded: HashSet::new(),
-            failed_loaders: HashMap::new(),
-            emitted_loads: HashSet::new(),
+            loaders: Loaders::default(),
             in_flight: HashSet::new(),
             pending_documents: HashMap::new(),
             isolated_worlds: HashMap::new(),
             waiter: None,
+            next_waiter: 0,
             ready_to_emit,
             closed: false,
         }
@@ -91,22 +138,63 @@ impl PageState {
             .is_some_and(|main| main == frame_id)
     }
 
-    fn replace_waiter(&mut self, waiter: NavigationWaiter) {
+    fn is_main_document(&self, frame_id: Option<&FrameId>) -> bool {
+        frame_id.is_none_or(|frame| self.main_frame_id.is_none() || self.is_main_frame(frame))
+    }
+
+    fn arrival(&self, loader_id: &LoaderId) -> Arrived {
+        match self.loaders.get(loader_id) {
+            Some(LoaderRecord {
+                failed: Some(reason),
+                ..
+            }) => Arrived::Failed(*reason),
+            Some(LoaderRecord {
+                dom_content_loaded: true,
+                ..
+            }) => Arrived::Loaded,
+            Some(_) | None => Arrived::Pending,
+        }
+    }
+
+    fn arm(
+        &mut self,
+        awaited: Awaited,
+    ) -> Result<(u64, oneshot::Receiver<Result<(), NavigateFailure>>), Failure> {
+        if self.closed {
+            return Err(Failure::Gone);
+        }
+        let id = self.next_waiter;
+        self.next_waiter = id.saturating_add(1);
+        let (reply, rx) = oneshot::channel();
+        let waiter = NavigationWaiter { id, awaited, reply };
         if let Some(previous) = self.waiter.replace(waiter) {
             previous.complete(Err(NavigateFailure::Refused(
                 NavigationFailureReason::Aborted,
             )));
         }
+        Ok((id, rx))
+    }
+
+    fn arm_next_load(
+        &mut self,
+    ) -> Result<(u64, oneshot::Receiver<Result<(), NavigateFailure>>), Failure> {
+        let mark = self.loaders.mark();
+        self.arm(Awaited::LoadAfter(mark))
+    }
+
+    fn disarm(&mut self, id: u64) {
+        if self.waiter.as_ref().is_some_and(|waiter| waiter.id == id) {
+            self.waiter = None;
+        }
     }
 
     fn complete_for_loader(&mut self, loader_id: &LoaderId, result: Result<(), NavigateFailure>) {
-        let matches = match self.waiter.as_ref() {
-            Some(NavigationWaiter::ForLoader {
-                loader_id: wanted, ..
-            }) => wanted == loader_id,
-            Some(NavigationWaiter::NextLoad {
-                previous_loader, ..
-            }) => previous_loader.as_ref() != Some(loader_id),
+        let matches = match self.waiter.as_ref().map(|waiter| &waiter.awaited) {
+            Some(Awaited::Loader(wanted)) => wanted == loader_id,
+            Some(Awaited::LoadAfter(mark)) => self
+                .loaders
+                .get(loader_id)
+                .is_some_and(|record| record.seen >= *mark),
             None => false,
         };
         if matches && let Some(waiter) = self.waiter.take() {
@@ -115,7 +203,10 @@ impl PageState {
     }
 
     fn complete_next_load(&mut self, result: Result<(), NavigateFailure>) {
-        if matches!(self.waiter, Some(NavigationWaiter::NextLoad { .. }))
+        if self
+            .waiter
+            .as_ref()
+            .is_some_and(|waiter| matches!(waiter.awaited, Awaited::LoadAfter(_)))
             && let Some(waiter) = self.waiter.take()
         {
             waiter.complete(result);
@@ -127,6 +218,76 @@ impl PageState {
             waiter.complete(Err(failure.into()));
         }
     }
+
+    fn main_frame_navigated(&mut self, frame_id: FrameId, loader_id: LoaderId, url: &str) {
+        self.loaders.record(&loader_id);
+        self.main_frame_id = Some(frame_id);
+        self.loader_id = Some(loader_id);
+        self.url = url.to_owned();
+    }
+
+    fn document_requested(&mut self, request_id: &RequestId, loader_id: &LoaderId) {
+        self.loaders.record(loader_id);
+        self.pending_documents
+            .insert(request_id.clone(), loader_id.clone());
+    }
+
+    fn document_answered(
+        &mut self,
+        request_id: &RequestId,
+        loader_id: Option<LoaderId>,
+        status: i64,
+    ) {
+        if let Some(loader_id) =
+            loader_id.or_else(|| self.pending_documents.get(request_id).cloned())
+        {
+            self.loaders.record(&loader_id).status = Some(status);
+        }
+    }
+
+    fn document_failed(&mut self, request_id: &RequestId, error_text: &str) {
+        if let Some(loader_id) = self.pending_documents.remove(request_id) {
+            let reason = navigation_reason(error_text);
+            self.loaders.record(&loader_id).failed = Some(reason);
+            self.complete_for_loader(&loader_id, Err(NavigateFailure::Refused(reason)));
+        }
+    }
+
+    fn content_loaded(&mut self, loader_id: &LoaderId) {
+        self.loaders.record(loader_id).dom_content_loaded = true;
+        self.complete_for_loader(loader_id, Ok(()));
+    }
+
+    fn take_load(&mut self, loader_id: &LoaderId) -> Option<(String, Option<i64>)> {
+        if !self.ready_to_emit {
+            return None;
+        }
+        let record = self.loaders.record(loader_id);
+        if record.load_emitted {
+            return None;
+        }
+        record.load_emitted = true;
+        let status = record.status;
+        Some((self.url.clone(), status))
+    }
+}
+
+struct Armed<'a> {
+    state: &'a Mutex<PageState>,
+    id: u64,
+}
+
+impl Drop for Armed<'_> {
+    fn drop(&mut self) {
+        lock(self.state).disarm(self.id);
+    }
+}
+
+#[derive(Clone)]
+struct Owner {
+    page_key: PageKey,
+    state: Arc<Mutex<PageState>>,
+    events: EventSink,
 }
 
 pub(crate) struct ChromePage {
@@ -135,6 +296,7 @@ pub(crate) struct ChromePage {
     context_id: Option<BrowserContextId>,
     events: EventSink,
     state: Arc<Mutex<PageState>>,
+    navigation: AsyncMutex<()>,
     control: mpsc::UnboundedSender<PageControl>,
     task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -153,23 +315,19 @@ impl ChromePage {
         let cdp = Arc::new(cdp);
         let state = Arc::new(Mutex::new(PageState::new(url, title, ready_to_emit)));
         let (control, controls) = mpsc::unbounded_channel();
-        let loop_cdp = Arc::clone(&cdp);
-        let loop_state = Arc::clone(&state);
-        let loop_events = events.clone();
-        let handle = tokio::spawn(page_event_loop(
+        let owner = Owner {
             page_key,
-            loop_cdp,
-            stream,
-            controls,
-            loop_state,
-            loop_events,
-        ));
+            state: Arc::clone(&state),
+            events: events.clone(),
+        };
+        let handle = tokio::spawn(page_event_loop(Arc::clone(&cdp), stream, controls, owner));
         Ok(Arc::new(Self {
             page_key,
             cdp,
             context_id,
             events,
             state,
+            navigation: AsyncMutex::new(()),
             control,
             task: Mutex::new(Some(handle)),
         }))
@@ -270,6 +428,7 @@ impl ChromePage {
     }
 
     pub(crate) async fn navigate(&self, url: &str) -> Result<(), NavigateFailure> {
+        let _serial = self.navigation.lock().await;
         let navigated = self
             .cdp
             .call(page::Navigate {
@@ -281,23 +440,22 @@ impl ChromePage {
             return Err(NavigateFailure::Refused(navigation_reason(&error_text)));
         }
         if let Some(loader_id) = navigated.loader_id {
-            let rx = {
+            let armed = {
                 let mut state = lock(&self.state);
                 if state.closed {
                     return Err(Failure::Gone.into());
                 }
-                if let Some(reason) = state.failed_loaders.get(&loader_id).copied() {
-                    return Err(NavigateFailure::Refused(reason));
-                }
-                if state.dom_content_loaded.contains(&loader_id) {
-                    None
-                } else {
-                    let (reply, rx) = oneshot::channel();
-                    state.replace_waiter(NavigationWaiter::ForLoader { loader_id, reply });
-                    Some(rx)
+                match state.arrival(&loader_id) {
+                    Arrived::Failed(reason) => return Err(NavigateFailure::Refused(reason)),
+                    Arrived::Loaded => None,
+                    Arrived::Pending => Some(state.arm(Awaited::Loader(loader_id))?),
                 }
             };
-            if let Some(rx) = rx {
+            if let Some((id, rx)) = armed {
+                let _armed = Armed {
+                    state: &self.state,
+                    id,
+                };
                 rx.await.map_err(|_| Failure::Gone)??;
             }
         }
@@ -305,11 +463,17 @@ impl ChromePage {
     }
 
     pub(crate) async fn reload(&self) -> Result<(), NavigateFailure> {
-        let rx = self.arm_next_load()?;
-        if let Err(error) = self.cdp.call(page::Reload::default()).await {
-            self.clear_waiter();
-            return Err(map_failure(error).into());
-        }
+        let _serial = self.navigation.lock().await;
+        self.sync_events().await;
+        let (id, rx) = lock(&self.state).arm_next_load()?;
+        let _armed = Armed {
+            state: &self.state,
+            id,
+        };
+        self.cdp
+            .call(page::Reload::default())
+            .await
+            .map_err(map_failure)?;
         rx.await.map_err(|_| Failure::Gone)??;
         self.finish_navigation().await
     }
@@ -318,6 +482,7 @@ impl ChromePage {
         &self,
         direction: HistoryDirection,
     ) -> Result<(), NavigateFailure> {
+        let _serial = self.navigation.lock().await;
         let history = self
             .cdp
             .call(page::GetNavigationHistory {})
@@ -334,35 +499,18 @@ impl ChromePage {
             return Ok(());
         };
         let entry_id = entry.id;
-        let rx = self.arm_next_load()?;
-        if let Err(error) = self
-            .cdp
+        self.sync_events().await;
+        let (id, rx) = lock(&self.state).arm_next_load()?;
+        let _armed = Armed {
+            state: &self.state,
+            id,
+        };
+        self.cdp
             .call(page::NavigateToHistoryEntry { entry_id })
             .await
-        {
-            self.clear_waiter();
-            return Err(map_failure(error).into());
-        }
+            .map_err(map_failure)?;
         rx.await.map_err(|_| Failure::Gone)??;
         self.finish_navigation().await
-    }
-
-    fn arm_next_load(&self) -> Result<oneshot::Receiver<Result<(), NavigateFailure>>, Failure> {
-        let mut state = lock(&self.state);
-        if state.closed {
-            return Err(Failure::Gone);
-        }
-        let previous_loader = state.loader_id.clone();
-        let (reply, rx) = oneshot::channel();
-        state.replace_waiter(NavigationWaiter::NextLoad {
-            previous_loader,
-            reply,
-        });
-        Ok(rx)
-    }
-
-    fn clear_waiter(&self) {
-        lock(&self.state).waiter = None;
     }
 
     async fn finish_navigation(&self) -> Result<(), NavigateFailure> {
@@ -487,12 +635,10 @@ fn collect_frames(tree: &FrameTree, out: &mut Vec<FrameInfo>) {
 }
 
 async fn page_event_loop(
-    page_key: PageKey,
     cdp: Arc<CdpPage>,
     mut stream: EventStream,
     mut controls: mpsc::UnboundedReceiver<PageControl>,
-    state: Arc<Mutex<PageState>>,
-    events: EventSink,
+    owner: Owner,
 ) {
     loop {
         tokio::select! {
@@ -502,12 +648,10 @@ async fn page_event_loop(
                     Some(PageControl::Barrier(done)) => {
                         loop {
                             match stream.try_next() {
-                                Ok(Some(event)) => {
-                                    handle_page_event(page_key, &cdp, event, &state, &events).await;
-                                }
+                                Ok(Some(event)) => handle_page_event(&cdp, event, &owner).await,
                                 Ok(None) => break,
                                 Err(error) => {
-                                    finish_page_loop(&state, error);
+                                    finish_page_loop(&owner.state, error);
                                     let _ = done.send(());
                                     return;
                                 }
@@ -520,9 +664,9 @@ async fn page_event_loop(
             }
             next = stream.next() => {
                 match next {
-                    Ok(event) => handle_page_event(page_key, &cdp, event, &state, &events).await,
+                    Ok(event) => handle_page_event(&cdp, event, &owner).await,
                     Err(error) => {
-                        finish_page_loop(&state, error);
+                        finish_page_loop(&owner.state, error);
                         return;
                     }
                 }
@@ -537,18 +681,13 @@ fn finish_page_loop(state: &Mutex<PageState>, error: CdpError) {
     guard.fail_waiter(map_failure(error));
 }
 
-async fn refresh_title_from_history(
-    page_key: PageKey,
-    cdp: &CdpPage,
-    state: &Mutex<PageState>,
-    events: &EventSink,
-) {
+async fn refresh_title_from_history(cdp: &CdpPage, owner: &Owner) {
     if let Ok(history) = cdp.call(page::GetNavigationHistory {}).await
         && let Some(current) = history.entries.get(history.current_index)
     {
         let title = current.title.clone();
         let emit = {
-            let mut guard = lock(state);
+            let mut guard = lock(&owner.state);
             if guard.title == title {
                 false
             } else {
@@ -557,53 +696,45 @@ async fn refresh_title_from_history(
             }
         };
         if emit {
-            events.send(BackendEvent::Titled {
-                page: page_key,
+            owner.events.send(BackendEvent::Titled {
+                page: owner.page_key,
                 title,
             });
         }
     }
 }
 
-async fn handle_page_event(
-    page_key: PageKey,
-    cdp: &CdpPage,
-    event: CdpEvent,
-    state: &Mutex<PageState>,
-    events: &EventSink,
-) {
+async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
     match event {
-        CdpEvent::Page(page_event) => {
-            handle_page_domain(page_key, cdp, page_event, state, events).await;
-        }
-        CdpEvent::Network(network_event) => {
-            handle_network_domain(page_key, network_event, state, events);
-        }
-        CdpEvent::Runtime(runtime_event) => handle_runtime_domain(runtime_event, state),
+        CdpEvent::Page(page_event) => handle_page_domain(cdp, page_event, owner).await,
+        CdpEvent::Network(network_event) => handle_network_domain(owner, network_event),
+        CdpEvent::Runtime(runtime_event) => handle_runtime_domain(runtime_event, &owner.state),
         CdpEvent::Target(_) | CdpEvent::Unrecognized(_) => {}
     }
 }
 
-async fn handle_page_domain(
-    page_key: PageKey,
-    cdp: &CdpPage,
-    event: page::Event,
-    state: &Mutex<PageState>,
-    events: &EventSink,
-) {
+async fn emit_load(cdp: &CdpPage, owner: &Owner, loaded: Option<(String, Option<i64>)>) {
+    if let Some((url, status)) = loaded {
+        refresh_title_from_history(cdp, owner).await;
+        owner.events.send(BackendEvent::Loaded {
+            page: owner.page_key,
+            url,
+            status,
+        });
+    }
+}
+
+async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
     match event {
         page::Event::FrameNavigated(navigated) => {
             let url = navigated.frame.full_url();
             let frame_id = navigated.frame.id;
-            let loader_id = navigated.frame.loader_id;
             let is_main = navigated.frame.parent_id.is_none();
             let emit = {
-                let mut guard = lock(state);
+                let mut guard = lock(&owner.state);
                 guard.isolated_worlds.remove(&frame_id);
                 if is_main {
-                    guard.main_frame_id = Some(frame_id);
-                    guard.loader_id = Some(loader_id);
-                    guard.url.clone_from(&url);
+                    guard.main_frame_navigated(frame_id, navigated.frame.loader_id, &url);
                     if navigated.kind == Some(NavigationType::BackForwardCacheRestore) {
                         guard.complete_next_load(Ok(()));
                     }
@@ -613,15 +744,15 @@ async fn handle_page_domain(
                 }
             };
             if emit {
-                events.send(BackendEvent::Navigated {
-                    page: page_key,
+                owner.events.send(BackendEvent::Navigated {
+                    page: owner.page_key,
                     url,
                 });
             }
         }
         page::Event::NavigatedWithinDocument(navigated) => {
             let emit = {
-                let mut guard = lock(state);
+                let mut guard = lock(&owner.state);
                 if guard.is_main_frame(&navigated.frame_id) {
                     guard.url.clone_from(&navigated.url);
                     guard.complete_next_load(Ok(()));
@@ -631,144 +762,101 @@ async fn handle_page_domain(
                 }
             };
             if emit {
-                events.send(BackendEvent::Navigated {
-                    page: page_key,
+                owner.events.send(BackendEvent::Navigated {
+                    page: owner.page_key,
                     url: navigated.url,
                 });
             }
         }
         page::Event::LifecycleEvent(lifecycle) => {
             let loaded = {
-                let mut guard = lock(state);
+                let mut guard = lock(&owner.state);
                 if !guard.is_main_frame(&lifecycle.frame_id) {
                     None
                 } else if lifecycle.name == "DOMContentLoaded" {
-                    guard.dom_content_loaded.insert(lifecycle.loader_id.clone());
-                    guard.complete_for_loader(&lifecycle.loader_id, Ok(()));
+                    guard.content_loaded(&lifecycle.loader_id);
                     None
                 } else if lifecycle.name == "load" {
-                    guard.dom_content_loaded.insert(lifecycle.loader_id.clone());
-                    guard.complete_for_loader(&lifecycle.loader_id, Ok(()));
-                    if guard.ready_to_emit
-                        && guard.emitted_loads.insert(lifecycle.loader_id.clone())
-                    {
-                        let status = guard.document_statuses.get(&lifecycle.loader_id).copied();
-                        Some((guard.url.clone(), status))
-                    } else {
-                        None
-                    }
+                    guard.content_loaded(&lifecycle.loader_id);
+                    guard.take_load(&lifecycle.loader_id)
                 } else {
                     None
                 }
             };
-            if let Some((url, status)) = loaded {
-                refresh_title_from_history(page_key, cdp, state, events).await;
-                events.send(BackendEvent::Loaded {
-                    page: page_key,
-                    url,
-                    status,
-                });
-            }
+            emit_load(cdp, owner, loaded).await;
         }
         page::Event::LoadEventFired(_) => {
             let loaded = {
-                let mut guard = lock(state);
-                if let Some(loader_id) = guard.loader_id.clone()
-                    && guard.ready_to_emit
-                    && guard.emitted_loads.insert(loader_id.clone())
-                {
-                    let status = guard.document_statuses.get(&loader_id).copied();
-                    Some((guard.url.clone(), status))
-                } else {
-                    None
-                }
+                let mut guard = lock(&owner.state);
+                guard
+                    .loader_id
+                    .clone()
+                    .and_then(|loader_id| guard.take_load(&loader_id))
             };
-            if let Some((url, status)) = loaded {
-                refresh_title_from_history(page_key, cdp, state, events).await;
-                events.send(BackendEvent::Loaded {
-                    page: page_key,
-                    url,
-                    status,
-                });
-            }
+            emit_load(cdp, owner, loaded).await;
         }
         page::Event::DomContentEventFired(_) | page::Event::FrameStoppedLoading(_) => {}
     }
 }
 
-fn handle_network_domain(
-    page_key: PageKey,
-    event: network::Event,
-    state: &Mutex<PageState>,
-    events: &EventSink,
-) {
+fn handle_network_domain(owner: &Owner, event: network::Event) {
+    let page = owner.page_key;
     match event {
         network::Event::RequestWillBeSent(sent) => {
             let emit = {
-                let mut guard = lock(state);
+                let mut guard = lock(&owner.state);
                 if sent.kind == Some(ResourceType::Document)
-                    && sent.frame_id.as_ref().is_none_or(|frame| {
-                        guard.main_frame_id.is_none() || guard.is_main_frame(frame)
-                    })
+                    && guard.is_main_document(sent.frame_id.as_ref())
                 {
-                    guard
-                        .pending_documents
-                        .insert(sent.request_id.clone(), sent.loader_id);
+                    guard.document_requested(&sent.request_id, &sent.loader_id);
                 }
                 guard.ready_to_emit && guard.in_flight.insert(sent.request_id.clone())
             };
             if emit {
-                events.send(BackendEvent::RequestStarted {
-                    page: page_key,
+                owner.events.send(BackendEvent::RequestStarted {
+                    page,
                     request: sent.request_id.as_str().to_owned(),
                 });
             }
         }
         network::Event::ResponseReceived(received) => {
             if received.kind == ResourceType::Document {
-                let mut guard = lock(state);
-                let main = received.frame_id.as_ref().is_none_or(|frame| {
-                    guard.main_frame_id.is_none() || guard.is_main_frame(frame)
-                });
-                if main
-                    && let Some(loader_id) = received
-                        .loader_id
-                        .or_else(|| guard.pending_documents.get(&received.request_id).cloned())
-                {
-                    guard
-                        .document_statuses
-                        .insert(loader_id, i64::from(received.response.status));
+                let mut guard = lock(&owner.state);
+                if guard.is_main_document(received.frame_id.as_ref()) {
+                    guard.document_answered(
+                        &received.request_id,
+                        received.loader_id,
+                        i64::from(received.response.status),
+                    );
                 }
             }
         }
         network::Event::LoadingFinished(finished) => {
             let emit = {
-                let mut guard = lock(state);
+                let mut guard = lock(&owner.state);
                 guard.pending_documents.remove(&finished.request_id);
                 guard.in_flight.remove(&finished.request_id)
             };
             if emit {
-                events.send(BackendEvent::RequestEnded {
-                    page: page_key,
+                owner.events.send(BackendEvent::RequestEnded {
+                    page,
                     request: finished.request_id.as_str().to_owned(),
                 });
             }
         }
         network::Event::LoadingFailed(failed) => {
             let emit = {
-                let mut guard = lock(state);
-                if let Some(loader_id) = guard.pending_documents.remove(&failed.request_id)
-                    && failed.kind == ResourceType::Document
-                {
-                    let reason = navigation_reason(&failed.error_text);
-                    guard.failed_loaders.insert(loader_id.clone(), reason);
-                    guard.complete_for_loader(&loader_id, Err(NavigateFailure::Refused(reason)));
+                let mut guard = lock(&owner.state);
+                if failed.kind == ResourceType::Document {
+                    guard.document_failed(&failed.request_id, &failed.error_text);
+                } else {
+                    guard.pending_documents.remove(&failed.request_id);
                 }
                 guard.in_flight.remove(&failed.request_id)
             };
             if emit {
-                events.send(BackendEvent::RequestEnded {
-                    page: page_key,
+                owner.events.send(BackendEvent::RequestEnded {
+                    page,
                     request: failed.request_id.as_str().to_owned(),
                 });
             }
@@ -787,5 +875,71 @@ fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>) {
             lock(state).isolated_worlds.clear();
         }
         runtime::Event::ConsoleApiCalled(_) | runtime::Event::ExceptionThrown(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_cdp::protocol::network::{LoaderId, RequestId};
+    use betake_cdp::protocol::page::FrameId;
+
+    use super::{LOADER_RECORDS, PageState};
+
+    fn loader(index: usize) -> LoaderId {
+        serde_json::from_value(serde_json::json!(format!("L{index}"))).unwrap()
+    }
+
+    fn request(index: usize) -> RequestId {
+        serde_json::from_value(serde_json::json!(format!("R{index}"))).unwrap()
+    }
+
+    fn navigated(state: &mut PageState, index: usize) {
+        state.document_requested(&request(index), &loader(index));
+        state.document_answered(&request(index), Some(loader(index)), 200);
+        state.main_frame_navigated(FrameId::new("main"), loader(index), "http://lab/");
+        state.content_loaded(&loader(index));
+        state.take_load(&loader(index));
+        state.pending_documents.remove(&request(index));
+    }
+
+    #[test]
+    fn repeated_navigations_keep_a_bounded_number_of_loader_records() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        for index in 0..10 * LOADER_RECORDS {
+            navigated(&mut state, index);
+        }
+        assert_eq!(LOADER_RECORDS, state.loaders.records.len());
+        assert_eq!(LOADER_RECORDS, state.loaders.order.len());
+        let newest = loader(10 * LOADER_RECORDS - 1);
+        assert_eq!(Some(200), state.loaders.get(&newest).and_then(|r| r.status));
+        assert!(state.loaders.get(&loader(0)).is_none());
+        assert!(state.pending_documents.is_empty());
+    }
+
+    #[test]
+    fn a_load_waiter_ignores_documents_seen_before_it_was_armed() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        state.document_requested(&request(1), &loader(1));
+        let (_, mut rx) = state.arm_next_load().unwrap();
+
+        state.content_loaded(&loader(1));
+        assert!(rx.try_recv().is_err());
+
+        state.document_requested(&request(2), &loader(2));
+        state.content_loaded(&loader(2));
+        assert_eq!(Ok(Ok(())), rx.try_recv());
+    }
+
+    #[test]
+    fn disarming_a_finished_call_leaves_the_next_calls_waiter_in_place() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        let (first, _) = state.arm_next_load().unwrap();
+        state.disarm(first);
+        let (_, mut second) = state.arm_next_load().unwrap();
+
+        state.disarm(first);
+        state.document_requested(&request(1), &loader(1));
+        state.content_loaded(&loader(1));
+        assert_eq!(Ok(Ok(())), second.try_recv());
     }
 }

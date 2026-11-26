@@ -51,6 +51,8 @@ Without unprivileged user namespaces there is no airtight route, and the lab is 
 
 Accepted risk: every mount is the object the check opened, not whatever its path names later, but what a directory holds can still change after the check. A directory under the shared temporary directory is therefore trusted to be the lab's own. The check refuses that directory itself and the socket directories the display server keeps in it, not another program's directory beside the lab's.
 
+The shared temporary directory is /tmp, or the one TMPDIR names. All of /var is refused, its temporary directory included, because the rest of it holds daemons' state and sockets, and a list of its safe parts would never be complete.
+
 Rejected:
 
 - Landlock as the wall, because on the network it covers TCP and UDP ports only.

@@ -22,7 +22,7 @@ const HOST_ROOTS: [&str; 14] = [
     "/tmp/.ICE-unix",
 ];
 const HOST_ROOT_VARIABLES: [&str; 2] = ["HOME", "XDG_RUNTIME_DIR"];
-const SHARED_ROOTS: [&str; 2] = ["/tmp", "/var/tmp"];
+const SHARED_ROOTS: [&str; 1] = ["/tmp"];
 const SHARED_ROOT_VARIABLES: [&str; 1] = ["TMPDIR"];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -599,6 +599,18 @@ mod tests {
                 ScratchDirectory::resolve(home, &roots),
                 Err(PathRefused::HostDirectory { .. })
             ));
+        }
+        let var_tmp = Path::new("/var/tmp").join(format!("bs-{}", std::process::id()));
+        if std::fs::create_dir(&var_tmp).is_ok() {
+            let refused = ScratchDirectory::resolve(&var_tmp, &roots).err();
+            std::fs::remove_dir(&var_tmp).ok();
+            assert!(
+                matches!(
+                    &refused,
+                    Some(PathRefused::HostDirectory { root, .. }) if root == Path::new("/var")
+                ),
+                "{refused:?}"
+            );
         }
         let host = Host::new();
         let alias = host.at("tmp/lab/etc");

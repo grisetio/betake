@@ -1,8 +1,13 @@
 use betake_adapter_protocol::Operation;
 use betake_adapter_protocol::types::{
     AdapterError, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed, LaunchFailureCause,
-    NavigationFailed, NavigationFailureReason, PlainFailure, SanitizedCause, Unexpected,
+    MachineSetupFailed, NavigationFailed, NavigationFailureReason, PlainFailure, SanitizedCause,
+    Unexpected,
 };
+use betake_firefox::launch::{
+    LaunchError, LaunchFailureCause as FirefoxLaunchCause, Refusal, classify_launch_failure,
+};
+use betake_firefox::lifecycle::LifecycleError;
 use betake_firefox::wire::error::{
     self as engine, ExtensionError, FailureCause, FailureStage, Outcome,
 };
@@ -35,8 +40,16 @@ pub enum Failure {
     #[error("{detail}")]
     Launch {
         cause: LaunchFailureCause,
-        detail: &'static str,
+        detail: String,
     },
+    #[error("{0}")]
+    ProfileInUse(String),
+    #[error("{0}")]
+    IdentityIncompatible(String),
+    #[error("{0}")]
+    MachineSetup(String),
+    #[error("{0}")]
+    BrowserCrashed(String),
     #[error("the browser exited while starting")]
     ExitedWhileStarting,
     #[error("the browser failed to start and its process did not exit")]
@@ -54,6 +67,87 @@ pub enum Failure {
 impl Failure {
     pub fn answered_by_the_browser(&self) -> bool {
         matches!(self, Self::Extension(_) | Self::TabNotFound)
+    }
+
+    pub fn launch(cause: LaunchFailureCause, detail: impl Into<String>) -> Self {
+        Self::Launch {
+            cause,
+            detail: detail.into(),
+        }
+    }
+}
+
+pub fn launch_cause(cause: FirefoxLaunchCause) -> LaunchFailureCause {
+    match cause {
+        FirefoxLaunchCause::ReadOnlyFilesystem => LaunchFailureCause::ReadOnlyFilesystem,
+        FirefoxLaunchCause::PermissionDenied => LaunchFailureCause::PermissionDenied,
+        FirefoxLaunchCause::FileMissing => LaunchFailureCause::FileMissing,
+        FirefoxLaunchCause::NoSpace => LaunchFailureCause::NoSpace,
+        FirefoxLaunchCause::ResourcesExhausted => LaunchFailureCause::ResourcesExhausted,
+        FirefoxLaunchCause::AddressInUse => LaunchFailureCause::AddressInUse,
+        FirefoxLaunchCause::ProfileInUse => LaunchFailureCause::ProfileInUse,
+        FirefoxLaunchCause::IdentityIncompatible => LaunchFailureCause::IdentityIncompatible,
+        FirefoxLaunchCause::SecurityUpdatePending => LaunchFailureCause::SecurityUpdatePending,
+        FirefoxLaunchCause::Timeout => LaunchFailureCause::Timeout,
+        FirefoxLaunchCause::ExperimentUnavailable => LaunchFailureCause::ExperimentUnavailable,
+        FirefoxLaunchCause::ExperimentsDisabled => LaunchFailureCause::ExperimentsDisabled,
+        FirefoxLaunchCause::UpdaterEnabled => LaunchFailureCause::UpdaterEnabled,
+        FirefoxLaunchCause::RemoteProtocolActive => LaunchFailureCause::RemoteProtocolActive,
+        FirefoxLaunchCause::AutomationFlagged => LaunchFailureCause::AutomationFlagged,
+        FirefoxLaunchCause::NotHeadless => LaunchFailureCause::NotHeadless,
+        FirefoxLaunchCause::PatchManifestMismatch => LaunchFailureCause::PatchManifestMismatch,
+        FirefoxLaunchCause::BrowserVersionMismatch => LaunchFailureCause::BrowserVersionMismatch,
+        FirefoxLaunchCause::ChannelRefused => LaunchFailureCause::ChannelRefused,
+        FirefoxLaunchCause::DriverProtocolIncompatible => {
+            LaunchFailureCause::DriverProtocolIncompatible
+        }
+        FirefoxLaunchCause::OsError => LaunchFailureCause::OsError,
+        FirefoxLaunchCause::Unclassified => LaunchFailureCause::Unclassified,
+    }
+}
+
+pub fn from_launch_error(error: &LaunchError) -> Failure {
+    match error {
+        LaunchError::Check { cause, detail } => Failure::Launch {
+            cause: launch_cause(*cause),
+            detail: detail.clone(),
+        },
+        LaunchError::Refused { refusal, detail } => match refusal {
+            Refusal::ProfileInUse => Failure::ProfileInUse(detail.clone()),
+            Refusal::IdentityIncompatible => Failure::IdentityIncompatible(detail.clone()),
+            Refusal::SecurityUpdatePending => Failure::Launch {
+                cause: LaunchFailureCause::SecurityUpdatePending,
+                detail: detail.clone(),
+            },
+        },
+        LaunchError::TimedOut => Failure::Launch {
+            cause: LaunchFailureCause::Timeout,
+            detail: error.to_string(),
+        },
+        LaunchError::Os(_) | LaunchError::Failed { .. } => {
+            let cause = classify_launch_failure(error);
+            if cause == FirefoxLaunchCause::Unclassified {
+                Failure::BrowserCrashed(error.to_string())
+            } else {
+                Failure::Launch {
+                    cause: launch_cause(cause),
+                    detail: error.to_string(),
+                }
+            }
+        }
+    }
+}
+
+pub fn from_lifecycle_error(error: LifecycleError, abort: Option<Failure>) -> Failure {
+    match error {
+        LifecycleError::AlreadyRunning => Failure::AlreadyStarted,
+        LifecycleError::NotExited => Failure::DidNotExit,
+        LifecycleError::LaunchNotExited(_) => Failure::StartLeftAProcess,
+        LifecycleError::CloseFailed(_) | LifecycleError::Release(_) => {
+            Failure::BrowserCrashed(error.to_string())
+        }
+        LifecycleError::Profile(profile) => Failure::ProfileInUse(profile.to_string()),
+        LifecycleError::Launch(launch) => abort.unwrap_or_else(|| from_launch_error(&launch)),
     }
 }
 
@@ -87,13 +181,19 @@ impl From<Failure> for AdapterError {
             Failure::Launch { cause, .. } => {
                 return Self::LaunchFailed(LaunchFailed { cause, detail });
             }
+            Failure::MachineSetup(_) => {
+                return Self::MachineSetupFailed(MachineSetupFailed { detail });
+            }
             Failure::AlreadyStarted | Failure::Wire(_) => {
                 return Self::Unexpected(Unexpected { detail });
             }
+            Failure::ProfileInUse(_) => ErrorCode::ProfileInUse,
+            Failure::IdentityIncompatible(_) => ErrorCode::IdentityIncompatible,
             Failure::NotRunning
             | Failure::ProbeFailed
             | Failure::TabNotCreated
             | Failure::TabNotDescribed
+            | Failure::BrowserCrashed(_)
             | Failure::ExitedWhileStarting
             | Failure::StartLeftAProcess
             | Failure::DidNotExit => ErrorCode::BrowserCrashed,

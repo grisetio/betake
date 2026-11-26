@@ -6,7 +6,9 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use betake_firefox::wire::command::{Command as FirefoxCommand, Request as FirefoxRequest};
 use betake_firefox::wire::error::ExtensionError;
+use betake_firefox::wire::ids::RequestId as FirefoxRequestId;
 use betake_protocol::{Object, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -89,6 +91,24 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
     socket.bind(path)?;
     fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE))?;
     socket.listen(ACCEPTED_CONNECTIONS)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerFailure {
+    Unidentified,
+    WrongPeer,
+}
+
+pub fn verify_peer(stream: &UnixStream, expected_pid: Option<u32>) -> Result<(), PeerFailure> {
+    let cred = stream.peer_cred().map_err(|_| PeerFailure::Unidentified)?;
+    let Some(peer_pid) = cred.pid().and_then(|pid| u32::try_from(pid).ok()) else {
+        return Err(PeerFailure::Unidentified);
+    };
+    let expected_uid = rustix::process::geteuid().as_raw();
+    if cred.uid() != expected_uid || Some(peer_pid) != expected_pid {
+        return Err(PeerFailure::WrongPeer);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,6 +216,29 @@ impl ExtensionChannel {
     pub fn request(self: &Rc<Self>, method: &str, params: Object) -> Result<Pending, CallError> {
         let id = self.last_id.get() + 1;
         let frame = encode_request(id, method, params).map_err(CallError::Wire)?;
+        self.send_frame(id, frame)
+    }
+
+    pub fn request_command(
+        self: &Rc<Self>,
+        command: &FirefoxCommand,
+    ) -> Result<Pending, CallError> {
+        let id = self.last_id.get() + 1;
+        let request_id = u64::try_from(id)
+            .ok()
+            .and_then(FirefoxRequestId::new)
+            .ok_or(CallError::Wire(WireError::TooLarge))?;
+        let frame = FirefoxRequest {
+            id: request_id,
+            command: command.clone(),
+            timeout_ms: None,
+        }
+        .encode()
+        .map_err(|_| CallError::Wire(WireError::TooLarge))?;
+        self.send_frame(id, frame)
+    }
+
+    fn send_frame(self: &Rc<Self>, id: i64, frame: Vec<u8>) -> Result<Pending, CallError> {
         let frames = self.frames.borrow();
         let frames = frames.as_ref().ok_or(CallError::Lost)?;
         let (resolve, reply) = oneshot::channel();

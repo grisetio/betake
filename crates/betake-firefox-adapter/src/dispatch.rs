@@ -7,13 +7,10 @@ use crate::{lifecycle, tabs};
 
 impl Adapter {
     pub(crate) fn dispatch(self: &Rc<Self>, received: Received) {
-        let launches = self.config.scripted_browser.is_some();
         match received {
-            Received::Start(incoming) if launches => self.run(incoming, lifecycle::start),
-            Received::Start(incoming) => self.refuse(incoming),
+            Received::Start(incoming) => self.run(incoming, lifecycle::start),
             Received::Stop(incoming) => self.run(incoming, lifecycle::stop),
-            Received::Recover(incoming) if launches => self.run(incoming, lifecycle::recover),
-            Received::Recover(incoming) => self.refuse(incoming),
+            Received::Recover(incoming) => self.run(incoming, lifecycle::recover),
             Received::CheckHealth(incoming) => self.run(incoming, lifecycle::check_health),
             Received::Sync(incoming) => self.run(incoming, lifecycle::sync),
             Received::CreateTab(incoming) => self.run(incoming, tabs::create_tab),

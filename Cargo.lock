@@ -151,7 +151,11 @@ name = "betake-installation"
 version = "0.1.0"
 dependencies = [
  "betake-core",
+ "betake-firefox",
+ "betake-machine",
+ "betake-private-fs",
  "betake-protocol",
+ "rustix",
  "serde_json",
  "thiserror",
 ]

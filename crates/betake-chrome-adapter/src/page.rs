@@ -5,12 +5,16 @@ use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    HistoryDirection, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
+    Dialog, DialogKind, Frame, HistoryDirection, NavigationFailureReason, ShownDocument,
+    ShownDocumentState, ShownFile,
 };
+use betake_cdp::protocol::browser;
 use betake_cdp::protocol::dom::{self, Node};
 use betake_cdp::protocol::input::{self, KeyEventType, MouseEventType};
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType, Response};
-use betake_cdp::protocol::page::{self, FrameId, ImageFormat, NavigationType, Viewport};
+use betake_cdp::protocol::page::{
+    self, DialogType, FrameId, ImageFormat, NavigationType, Viewport,
+};
 use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId, ObjectGroup};
 use betake_cdp::protocol::target::{
     self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
@@ -33,6 +37,7 @@ const OWNER_GROUP: &str = "betake-owners";
 const LOADER_RECORDS: usize = 32;
 const SHOWN_BODY_WAIT: Duration = Duration::from_secs(2);
 const SHOWN_BODY_POLL: Duration = Duration::from_millis(50);
+const FRAME_QUALITY: u8 = 70;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -165,6 +170,8 @@ struct PageState {
     ready_to_emit: bool,
     unsettled: bool,
     closed: bool,
+    dialog_session: Option<SessionId>,
+    screencasting: bool,
 }
 
 enum Arrived {
@@ -190,6 +197,8 @@ impl PageState {
             ready_to_emit,
             unsettled: false,
             closed: false,
+            dialog_session: None,
+            screencasting: false,
         }
     }
 
@@ -411,6 +420,7 @@ pub(crate) struct ChromePage {
     set_up: watch::Sender<bool>,
     control: mpsc::UnboundedSender<PageControl>,
     task: Mutex<Option<JoinHandle<()>>>,
+    pub(crate) normal: Mutex<Option<browser::Bounds>>,
 }
 
 impl ChromePage {
@@ -452,6 +462,7 @@ impl ChromePage {
             set_up: watch::Sender::new(false),
             control,
             task: Mutex::new(Some(handle)),
+            normal: Mutex::new(None),
         }))
     }
 
@@ -468,6 +479,8 @@ impl ChromePage {
             self.cdp.call(network::Enable {}),
             self.cdp.call(runtime::Enable {}),
             self.cdp.call(attach_to_frames()),
+            self.cdp
+                .call(page::SetInterceptFileChooserDialog { enabled: true }),
         )
         .map_err(map_failure)?;
         let tree = self
@@ -915,6 +928,82 @@ impl ChromePage {
         Ok(document::file(url, shown.as_ref()))
     }
 
+    fn session(&self, session: Option<&SessionId>) -> Result<Arc<CdpPage>, Failure> {
+        match session {
+            Some(session) if session != self.cdp.session() => {
+                lock(&self.sessions).get(session).ok_or(Failure::Gone)
+            }
+            Some(_) | None => Ok(Arc::clone(&self.cdp)),
+        }
+    }
+
+    pub(crate) async fn answer_dialog(
+        &self,
+        accept: bool,
+        text: Option<String>,
+    ) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        let session = lock(&self.state).dialog_session.clone();
+        let host = self.session(session.as_ref())?;
+        match host
+            .call(page::HandleJavaScriptDialog {
+                accept,
+                prompt_text: text,
+            })
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(error) if is_refusal(&error) => Ok(()),
+            Err(error) => Err(map_failure(error)),
+        }
+    }
+
+    pub(crate) async fn start_frames(&self) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        lock(&self.state).screencasting = true;
+        let started = self
+            .cdp
+            .call(page::StartScreencast {
+                format: ImageFormat::Jpeg,
+                quality: FRAME_QUALITY,
+                every_nth_frame: 1,
+            })
+            .await;
+        if let Err(error) = started {
+            lock(&self.state).screencasting = false;
+            return Err(map_failure(error));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn stop_frames(&self) -> Result<(), Failure> {
+        lock(&self.state).screencasting = false;
+        self.until_set_up().await?;
+        self.cdp
+            .call(page::StopScreencast {})
+            .await
+            .map(drop)
+            .map_err(map_failure)
+    }
+
+    pub(crate) async fn viewport(&self) -> Result<Value, Failure> {
+        let main = lock(&self.state)
+            .main_frame_id
+            .clone()
+            .ok_or(Failure::Gone)?;
+        let evaluation = Evaluation {
+            function: VIEWPORT_FUNCTION.to_owned(),
+            argument: Value::Null,
+            owners: Vec::new(),
+        };
+        self.evaluate(&FrameKey::new(main.as_str()), evaluation)
+            .await
+            .map_err(|failure| match failure {
+                EvaluateFailure::Failure(failure) => failure,
+                EvaluateFailure::Thrown(thrown) => Failure::Engine(thrown),
+            })
+    }
+
     pub(crate) async fn capture_screenshot(&self, clip: ScreenshotClip) -> Result<Bytes, Failure> {
         self.until_set_up().await?;
         let metrics = self
@@ -1206,6 +1295,9 @@ fn chromium_vk(code: &str, key_code: u16) -> u16 {
     }
 }
 
+const VIEWPORT_FUNCTION: &str =
+    "() => [innerWidth, innerHeight, (screen.availTop ?? 0) + screen.availHeight]";
+
 fn attach_to_frames() -> SetSessionAutoAttach {
     SetSessionAutoAttach(SetAutoAttach {
         auto_attach: true,
@@ -1241,7 +1333,7 @@ fn adopt_child(parent: &CdpPage, attached: AttachedToTarget, owner: &Owner) {
     ));
 }
 
-fn handle_child_event(
+async fn handle_child_event(
     child: &CdpPage,
     event: CdpEvent,
     owner: &Owner,
@@ -1269,10 +1361,64 @@ fn handle_child_event(
         CdpEvent::Runtime(runtime_event) => {
             handle_runtime_domain(runtime_event, &owner.state, child.session());
         }
-        CdpEvent::Target(_)
-        | CdpEvent::Page(_)
-        | CdpEvent::Browser(_)
-        | CdpEvent::Unrecognized(_) => {}
+        CdpEvent::Page(page_event) => handle_activity(child, page_event, owner).await,
+        CdpEvent::Browser(_) | CdpEvent::Target(_) | CdpEvent::Unrecognized(_) => {}
+    }
+}
+
+async fn handle_activity(session: &CdpPage, event: page::Event, owner: &Owner) {
+    let page = owner.page_key;
+    match event {
+        page::Event::JavascriptDialogOpening(opening) => {
+            let kind = match opening.kind {
+                DialogType::Alert => DialogKind::Alert,
+                DialogType::Confirm => DialogKind::Confirm,
+                DialogType::Prompt => DialogKind::Prompt,
+                DialogType::Beforeunload => {
+                    drop(
+                        session
+                            .call(page::HandleJavaScriptDialog {
+                                accept: true,
+                                prompt_text: None,
+                            })
+                            .await,
+                    );
+                    return;
+                }
+            };
+            lock(&owner.state).dialog_session = Some(session.session().clone());
+            owner.events.send(BackendEvent::DialogOpened {
+                page,
+                dialog: Dialog {
+                    kind,
+                    message: opening.message,
+                    default_value: opening.default_prompt.unwrap_or_default(),
+                },
+            });
+        }
+        page::Event::JavascriptDialogClosed(_) => {
+            let ours = {
+                let mut state = lock(&owner.state);
+                let ours = state.dialog_session.as_ref() == Some(session.session());
+                if ours {
+                    state.dialog_session = None;
+                }
+                ours
+            };
+            if ours {
+                owner.events.send(BackendEvent::DialogClosed { page });
+            }
+        }
+        page::Event::FileChooserOpened(_) => {
+            owner.events.send(BackendEvent::FileChooserOpened { page });
+        }
+        page::Event::FrameNavigated(_)
+        | page::Event::NavigatedWithinDocument(_)
+        | page::Event::FrameStoppedLoading(_)
+        | page::Event::LifecycleEvent(_)
+        | page::Event::DomContentEventFired(_)
+        | page::Event::LoadEventFired(_)
+        | page::Event::ScreencastFrame(_) => {}
     }
 }
 
@@ -1284,9 +1430,11 @@ async fn child_session_loop(
     mut controls: mpsc::UnboundedReceiver<PageControl>,
 ) {
     let enabled = tokio::try_join!(
+        child.call(page::Enable {}),
         child.call(network::Enable {}),
         child.call(runtime::Enable {}),
         child.call(attach_to_frames()),
+        child.call(page::SetInterceptFileChooserDialog { enabled: true }),
     );
     if waiting_for_debugger && enabled.is_ok() {
         drop(child.call(runtime::RunIfWaitingForDebugger {}).await);
@@ -1301,7 +1449,9 @@ async fn child_session_loop(
                 };
                 loop {
                     match stream.try_next() {
-                        Ok(Some(event)) => handle_child_event(&child, event, &owner, &mut requests),
+                        Ok(Some(event)) => {
+                            handle_child_event(&child, event, &owner, &mut requests).await;
+                        }
                         Ok(None) => break,
                         Err(_) => {
                             end_child_session(&child, &owner, requests);
@@ -1316,7 +1466,7 @@ async fn child_session_loop(
                 let Ok(event) = next else {
                     break;
                 };
-                handle_child_event(&child, event, &owner, &mut requests);
+                handle_child_event(&child, event, &owner, &mut requests).await;
             }
         }
     }
@@ -1424,7 +1574,7 @@ async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
         CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
             adopt_child(cdp, attached, owner);
         }
-        CdpEvent::Target(_) | CdpEvent::Browser(_) | CdpEvent::Unrecognized(_) => {}
+        CdpEvent::Browser(_) | CdpEvent::Target(_) | CdpEvent::Unrecognized(_) => {}
     }
 }
 
@@ -1510,12 +1660,35 @@ async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
             };
             emit_load(cdp, owner, loaded).await;
         }
-        page::Event::DomContentEventFired(_)
-        | page::Event::FrameStoppedLoading(_)
-        | page::Event::JavascriptDialogOpening(_)
+        page::Event::ScreencastFrame(frame) => {
+            let acknowledged = cdp.call(page::ScreencastFrameAck {
+                session_id: frame.session_id,
+            });
+            let streaming = lock(&owner.state).screencasting;
+            if streaming {
+                owner.events.send(BackendEvent::Frame {
+                    page: owner.page_key,
+                    frame: Frame {
+                        jpeg: Bytes::from(frame.data),
+                        width: pixels(frame.metadata.device_width),
+                        height: pixels(frame.metadata.device_height),
+                    },
+                });
+            }
+            drop(acknowledged.await);
+        }
+        event @ (page::Event::JavascriptDialogOpening(_)
         | page::Event::JavascriptDialogClosed(_)
-        | page::Event::FileChooserOpened(_)
-        | page::Event::ScreencastFrame(_) => {}
+        | page::Event::FileChooserOpened(_)) => handle_activity(cdp, event, owner).await,
+        page::Event::DomContentEventFired(_) | page::Event::FrameStoppedLoading(_) => {}
+    }
+}
+
+fn pixels(side: f64) -> i64 {
+    if side.is_finite() {
+        side.round_ties_even() as i64
+    } else {
+        0
     }
 }
 

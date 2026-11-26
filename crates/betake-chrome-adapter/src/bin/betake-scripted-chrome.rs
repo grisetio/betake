@@ -30,6 +30,7 @@ enum Scenario {
     FramesStall,
     ViewAndInput,
     ViewScale2,
+    Activity,
 }
 
 impl Scenario {
@@ -48,6 +49,7 @@ impl Scenario {
             "frames-stall" => Self::FramesStall,
             "view-and-input" => Self::ViewAndInput,
             "view-scale-2" => Self::ViewScale2,
+            "activity" => Self::Activity,
             _ => return None,
         })
     }
@@ -88,6 +90,12 @@ const REMOTE_OWNER: i64 = 12;
 const INSTALL_OPENING: &str = "() => {\n  if (typeof globalThis.betakePage";
 const TINY_PNG_BASE64: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const VIEWPORT_OPENING: &str = "() => [innerWidth, innerHeight";
+const FRAME_JPEG: &str = "/9j/2Q==";
+const WINDOW_TOP: i64 = 20;
+const WINDOW_CHROME_HEIGHT: i64 = 80;
+const SCREEN_BOTTOM: i64 = 900;
+const NORMAL_WINDOW: (i64, i64) = (1280, 800);
 
 type Deferred = Box<dyn FnOnce(&mut Chrome) + Send>;
 
@@ -109,6 +117,7 @@ struct Chrome {
     outbox: Vec<Value>,
     deferred: Vec<(Duration, Deferred)>,
     closing: bool,
+    windows: HashMap<i64, (i64, i64)>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -147,6 +156,79 @@ impl Chrome {
 
     fn later(&mut self, after: Duration, action: impl FnOnce(&mut Self) + Send + 'static) {
         self.deferred.push((after, Box::new(action)));
+    }
+
+    fn window(&self, window: i64) -> (i64, i64) {
+        self.windows.get(&window).copied().unwrap_or(NORMAL_WINDOW)
+    }
+
+    fn activity(&mut self, message: &Value, method: &str, session: &str, target_id: &str) -> bool {
+        let Some(frame) = self
+            .targets
+            .get(target_id)
+            .map(|target| target.frame.clone())
+        else {
+            return false;
+        };
+        let params = &message["params"];
+        match method {
+            "Page.navigate" => {
+                self.answer(message, json!({"frameId": frame}));
+                let url = params["url"].as_str().unwrap_or_default();
+                let fragment = url.rsplit_once('#').map_or("", |(_, fragment)| fragment);
+                let dialog = |kind: &str, text: &str| json!({"url": url, "message": text, "type": kind, "hasBrowserHandler": false, "defaultPrompt": if kind == "prompt" { "Ada" } else { "" }});
+                match fragment {
+                    "confirm" => self.emit(
+                        "Page.javascriptDialogOpening",
+                        dialog("confirm", "Proceed?"),
+                        Some(session),
+                    ),
+                    "prompt" => self.emit(
+                        "Page.javascriptDialogOpening",
+                        dialog("prompt", "Name?"),
+                        Some(session),
+                    ),
+                    "chooser" => self.emit(
+                        "Page.fileChooserOpened",
+                        json!({"frameId": frame, "mode": "selectSingle", "backendNodeId": 7}),
+                        Some(session),
+                    ),
+                    _ => {}
+                }
+            }
+            "Page.handleJavaScriptDialog" => {
+                self.answer(message, json!({}));
+                self.emit(
+                    "Page.javascriptDialogClosed",
+                    json!({"result": params["accept"], "userInput": params["promptText"].as_str().unwrap_or_default()}),
+                    Some(session),
+                );
+            }
+            "Page.startScreencast" => {
+                self.answer(message, json!({}));
+                self.emit(
+                    "Page.screencastFrame",
+                    json!({"data": FRAME_JPEG, "metadata": {"offsetTop": 0, "pageScaleFactor": 1, "deviceWidth": 800, "deviceHeight": 600, "scrollOffsetX": 0, "scrollOffsetY": 0}, "sessionId": 1}),
+                    Some(session),
+                );
+            }
+            "Page.createIsolatedWorld" => {
+                self.answer(message, json!({"executionContextId": 1}));
+            }
+            "Runtime.callFunctionOn"
+                if params["functionDeclaration"]
+                    .as_str()
+                    .is_some_and(|function| function.starts_with(VIEWPORT_OPENING)) =>
+            {
+                let (width, height) = self.window(window_of(target_id));
+                self.answer(
+                    message,
+                    json!({"result": {"type": "object", "value": [width, height - WINDOW_CHROME_HEIGHT, SCREEN_BOTTOM]}}),
+                );
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn info(&self, target_id: &str) -> Value {
@@ -315,6 +397,27 @@ impl Chrome {
                 } else {
                     self.answer(message, json!({}));
                 }
+            }
+            "Browser.getWindowForTarget" if self.scenario == Scenario::Activity => {
+                let window = window_of(params["targetId"].as_str().unwrap_or_default());
+                let (width, height) = self.window(window);
+                self.answer(
+                    message,
+                    json!({"windowId": window, "bounds": {"left": 0, "top": WINDOW_TOP, "width": width, "height": height, "windowState": "normal"}}),
+                );
+            }
+            "Browser.setWindowBounds" if self.scenario == Scenario::Activity => {
+                let window = params["windowId"].as_i64().unwrap_or_default();
+                let bounds = &params["bounds"];
+                let (width, height) = self.window(window);
+                self.windows.insert(
+                    window,
+                    (
+                        bounds["width"].as_i64().unwrap_or(width),
+                        bounds["height"].as_i64().unwrap_or(height),
+                    ),
+                );
+                self.answer(message, json!({}));
             }
             "Browser.close" => {
                 self.answer(message, json!({}));
@@ -701,6 +804,11 @@ impl Chrome {
         let context = target.context.clone();
         let popup = target.opener.is_some();
         let top = target.frame.clone();
+        if self.scenario == Scenario::Activity
+            && self.activity(message, method, session, &target_id)
+        {
+            return;
+        }
         match method {
             "Page.enable" => {
                 let message = message.clone();
@@ -826,6 +934,13 @@ impl Chrome {
             self.browser_command(message, &method, &params);
         }
     }
+}
+
+fn window_of(target_id: &str) -> i64 {
+    target_id
+        .strip_prefix('T')
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_default()
 }
 
 struct Wire {
@@ -955,6 +1070,7 @@ fn main() -> ExitCode {
         outbox: Vec::new(),
         deferred: Vec::new(),
         closing: false,
+        windows: HashMap::new(),
     };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -1,0 +1,700 @@
+#![cfg(test)]
+
+mod scripted;
+mod support;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use betake_adapter_protocol::types::{
+    Dialog, DialogKind, Frame, LoadState, WindowRoom, WindowSize,
+};
+use betake_adapter_protocol::{Bytes, Event, FromAdapter, HoldId, Json, StreamId, TabId, ops};
+use betake_cdp::{DIRECTORY_VARIABLE, Executable};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+use crate::scripted::Scripted;
+use crate::support::{AdapterProcess, assert_no_browser_running};
+
+const EVENT_WAIT: Duration = Duration::from_secs(10);
+
+fn scratch_left(adapter_pid: u32) -> Vec<std::path::PathBuf> {
+    let marker = format!("betake-cdp-{adapter_pid}-");
+    std::fs::read_dir(std::env::temp_dir())
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_name().to_string_lossy().starts_with(&marker))
+                .map(|entry| entry.path())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+async fn assert_no_scratch_left(adapter_pid: u32) {
+    for _ in 0..100 {
+        if scratch_left(adapter_pid).is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let left = scratch_left(adapter_pid);
+    panic!("scratch directories of adapter {adapter_pid} outlived it: {left:#?}");
+}
+
+type Responder = fn(&str) -> Option<(String, Vec<u8>)>;
+
+fn html(body: &str) -> Option<(String, Vec<u8>)> {
+    Some((
+        "Content-Type: text/html; charset=utf-8".to_owned(),
+        format!("<!doctype html><html><head><meta charset=\"utf-8\"><title>Lab</title></head><body>{body}</body></html>").into_bytes(),
+    ))
+}
+
+fn pages(path: &str) -> Option<(String, Vec<u8>)> {
+    match path {
+        "/dialogs" => html("<p id=\"out\">none</p>"),
+        "/stream" => html(
+            "<style>@keyframes turn { to { transform: rotate(360deg); } } #spin { width: 80px; height: 80px; background: teal; animation: turn 1s linear infinite; }</style><div id=\"spin\"></div>",
+        ),
+        "/window" => html("<p>window</p>"),
+        _ => None,
+    }
+}
+
+struct Site {
+    origin: String,
+}
+
+impl Site {
+    async fn start(respond: Responder) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let respond = Arc::new(respond);
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let respond = Arc::clone(&respond);
+                tokio::spawn(async move {
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n")
+                        && stream.read(&mut byte).await.unwrap_or(0) == 1
+                    {
+                        head.push(byte[0]);
+                    }
+                    let text = String::from_utf8_lossy(&head);
+                    let path = text
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split(' ').nth(1))
+                        .unwrap_or("/")
+                        .to_owned();
+                    let (status, headers, body) = match respond(&path) {
+                        Some((headers, body)) => ("200 OK", headers, body),
+                        None => (
+                            "404 Not Found",
+                            "Content-Type: text/plain".to_owned(),
+                            b"not found".to_vec(),
+                        ),
+                    };
+                    let head = format!(
+                        "HTTP/1.1 {status}\r\n{headers}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    drop(stream.write_all(head.as_bytes()).await);
+                    drop(stream.write_all(&body).await);
+                });
+            }
+        });
+        Self { origin }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.origin)
+    }
+}
+
+struct Lab {
+    adapter: AdapterProcess,
+    site: Site,
+    tab: TabId,
+}
+
+fn chrome_dir() -> Option<PathBuf> {
+    let directory = Executable::from_environment()
+        .unwrap()
+        .and(std::env::var_os(DIRECTORY_VARIABLE))
+        .map(PathBuf::from);
+    if directory.is_none() {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+    }
+    directory
+}
+
+impl Lab {
+    async fn open(respond: Responder) -> Option<Self> {
+        let directory = chrome_dir()?;
+        let site = Site::start(respond).await;
+        let mut adapter = AdapterProcess::spawn(Some(&directory));
+        adapter.connect().await;
+        adapter.next().await;
+        assert_eq!(adapter.call(ops::Start {}).await.1, Ok(()));
+        let tab = TabId::new("lab");
+        let (_, created) = adapter
+            .call(ops::CreateTab {
+                url: None,
+                tab_id: Some(tab.clone()),
+                jar: None,
+            })
+            .await;
+        assert_eq!(created.unwrap().tab_id, tab);
+        Some(Self { adapter, site, tab })
+    }
+
+    async fn close(self) {
+        let pid = self.adapter.pid;
+        assert!(self.adapter.wait_exit().await.success());
+        assert_no_browser_running(pid).await;
+        assert_no_scratch_left(pid).await;
+    }
+
+    async fn visit(&mut self, path: &str) -> Vec<Event> {
+        let url = self.site.url(path);
+        let (events, navigated) = self
+            .adapter
+            .call(ops::Navigate {
+                tab_id: self.tab.clone(),
+                url: url.clone(),
+                wait_until: LoadState::Domcontentloaded,
+            })
+            .await;
+        assert_eq!(navigated.unwrap().url, url);
+        events
+    }
+
+    async fn script(&mut self, script: &str) -> Value {
+        let (_, ran) = self
+            .adapter
+            .call(ops::RunPageScript {
+                tab_id: self.tab.clone(),
+                script: script.to_owned(),
+                argument: Json::Null,
+            })
+            .await;
+        plain(&ran.unwrap())
+    }
+
+    async fn event(&mut self, wanted: impl Fn(&Event) -> bool) -> Event {
+        tokio::time::timeout(EVENT_WAIT, async {
+            loop {
+                if let FromAdapter::Event(event) = self.adapter.next().await
+                    && wanted(&event)
+                {
+                    return event;
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn until_shown(&mut self, script: &str, wanted: &Value) {
+        let waited = tokio::time::Instant::now();
+        loop {
+            let shown = self.script(script).await;
+            if shown == *wanted {
+                return;
+            }
+            assert!(
+                waited.elapsed() < EVENT_WAIT,
+                "the page shows {shown}, not {wanted}"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+fn plain(json: &Json) -> Value {
+    match json {
+        Json::Null => Value::Null,
+        Json::Bool(flag) => json!(flag),
+        Json::Int(number) => json!(number),
+        Json::Float(number) => json!(number.get()),
+        Json::String(text) => json!(text),
+        Json::Array(items) => Value::Array(items.iter().map(plain).collect()),
+        Json::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.to_owned(), plain(value)))
+                .collect(),
+        ),
+    }
+}
+
+const SHOWN_ANSWER: &str = "() => document.querySelector('#out').textContent";
+
+fn ask(kind: &str) -> String {
+    format!(
+        "() => {{ setTimeout(() => {{ document.querySelector('#out').textContent = String({kind}); }}, 0); return true; }}"
+    )
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
+    let Some(mut lab) = Lab::open(pages).await else {
+        return;
+    };
+    lab.visit("/dialogs").await;
+    let hold = lab.adapter.send(
+        ops::HoldDialogs {
+            tab_id: lab.tab.clone(),
+        },
+        30_000,
+    );
+    assert_eq!(lab.adapter.finish(&hold).await.1, Ok(()));
+
+    lab.script(&ask("confirm('Proceed?')")).await;
+    let opened = lab
+        .event(|event| matches!(event, Event::DialogOpened { .. }))
+        .await;
+    assert_eq!(
+        opened,
+        Event::DialogOpened {
+            tab_id: lab.tab.clone(),
+            dialog: Dialog {
+                kind: DialogKind::Confirm,
+                message: "Proceed?".to_owned(),
+                default_value: String::new(),
+            },
+            held: true,
+        }
+    );
+    let (events, answered) = lab
+        .adapter
+        .call(ops::AnswerDialog {
+            tab_id: lab.tab.clone(),
+            accept: true,
+            text: None,
+        })
+        .await;
+    assert_eq!(answered, Ok(()));
+    assert!(
+        events.contains(&Event::DialogClosed {
+            tab_id: lab.tab.clone()
+        }),
+        "{events:?}"
+    );
+    lab.until_shown(SHOWN_ANSWER, &json!("true")).await;
+
+    lab.script(&ask("prompt('Name?', 'Ada')")).await;
+    let opened = lab
+        .event(|event| matches!(event, Event::DialogOpened { .. }))
+        .await;
+    let Event::DialogOpened { dialog, held, .. } = opened else {
+        unreachable!();
+    };
+    assert_eq!(
+        (dialog.kind, dialog.default_value.as_str(), held),
+        (DialogKind::Prompt, "Ada", true)
+    );
+    let (_, answered) = lab
+        .adapter
+        .call(ops::AnswerDialog {
+            tab_id: lab.tab.clone(),
+            accept: true,
+            text: Some("Grace".to_owned()),
+        })
+        .await;
+    assert_eq!(answered, Ok(()));
+    lab.until_shown(SHOWN_ANSWER, &json!("Grace")).await;
+
+    let (_, released) = lab
+        .adapter
+        .call(ops::ReleaseDialogs {
+            hold: HoldId::from(hold.id()),
+        })
+        .await;
+    assert_eq!(released, Ok(()));
+    lab.script(&ask("confirm('Again?')")).await;
+    let opened = lab
+        .event(|event| matches!(event, Event::DialogOpened { .. }))
+        .await;
+    assert!(
+        matches!(opened, Event::DialogOpened { held: false, .. }),
+        "{opened:?}"
+    );
+    lab.until_shown(SHOWN_ANSWER, &json!("false")).await;
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_frame_stream_carries_pictures_of_the_page_until_it_closes() {
+    let Some(mut lab) = Lab::open(pages).await else {
+        return;
+    };
+    lab.visit("/stream").await;
+    let open = lab.adapter.send(
+        ops::StreamFramesOpen {
+            tab_id: lab.tab.clone(),
+        },
+        30_000,
+    );
+    let stream = StreamId::from(open.id());
+    let (_, opened) = lab.adapter.finish(&open).await;
+    assert_eq!(opened, Ok(()));
+    for _ in 0..3 {
+        let Event::StreamFrame { stream: of, frame } = lab
+            .event(|event| matches!(event, Event::StreamFrame { .. }))
+            .await
+        else {
+            unreachable!();
+        };
+        assert_eq!(of, stream);
+        assert!(frame.jpeg.starts_with(&[0xff, 0xd8]), "not a JPEG");
+        assert!(frame.width > 0 && frame.height > 0, "{frame:?}");
+    }
+    let (_, closed) = lab.adapter.call(ops::StreamClose { stream }).await;
+    assert_eq!(closed, Ok(()));
+    assert_eq!(lab.adapter.call(ops::Sync {}).await.1, Ok(()));
+    let (events, _) = lab.adapter.call(ops::Sync {}).await;
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::StreamFrame { .. })),
+        "{events:?}"
+    );
+    lab.close().await;
+}
+
+const INNER_SIZE: &str = "() => [innerWidth, innerHeight]";
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_window_is_sized_to_fit_and_restored_to_its_normal_size() {
+    let Some(mut lab) = Lab::open(pages).await else {
+        return;
+    };
+    lab.visit("/window").await;
+    let (_, room) = lab
+        .adapter
+        .call(ops::WindowRoom {
+            tab_id: lab.tab.clone(),
+        })
+        .await;
+    let room = room.unwrap().unwrap();
+    assert!(
+        room.normal.width > 0 && room.normal.height > 0 && room.available_height >= 0,
+        "{room:?}"
+    );
+    let inner = |size: WindowSize| {
+        json!([
+            size.width - room.chrome.width,
+            size.height - room.chrome.height
+        ])
+    };
+
+    let fitted = WindowSize {
+        width: 640,
+        height: 480,
+    };
+    let (_, sized) = lab
+        .adapter
+        .call(ops::SizeWindow {
+            tab_id: lab.tab.clone(),
+            size: Some(fitted.clone()),
+        })
+        .await;
+    assert_eq!(sized, Ok(()));
+    lab.until_shown(INNER_SIZE, &inner(fitted)).await;
+    let (_, fitted_room) = lab
+        .adapter
+        .call(ops::WindowRoom {
+            tab_id: lab.tab.clone(),
+        })
+        .await;
+    assert_eq!(fitted_room.unwrap().unwrap().normal, room.normal);
+
+    let (_, restored) = lab
+        .adapter
+        .call(ops::SizeWindow {
+            tab_id: lab.tab.clone(),
+            size: None,
+        })
+        .await;
+    assert_eq!(restored, Ok(()));
+    lab.until_shown(INNER_SIZE, &inner(room.normal.clone()))
+        .await;
+    lab.close().await;
+}
+
+async fn next_event(adapter: &mut AdapterProcess, wanted: impl Fn(&Event) -> bool) -> Event {
+    tokio::time::timeout(EVENT_WAIT, async {
+        loop {
+            if let FromAdapter::Event(event) = adapter.next().await
+                && wanted(&event)
+            {
+                return event;
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+struct ScriptedLab {
+    scripted: Scripted,
+    adapter: AdapterProcess,
+    tab: TabId,
+    seen: Vec<Event>,
+}
+
+impl ScriptedLab {
+    async fn open() -> Self {
+        let scripted = Scripted::new("activity");
+        let mut adapter = scripted.started().await;
+        let tab = TabId::new("scripted");
+        let (_, created) = adapter
+            .call(ops::CreateTab {
+                url: None,
+                tab_id: Some(tab.clone()),
+                jar: None,
+            })
+            .await;
+        assert_eq!(created.unwrap().tab_id, tab);
+        Self {
+            scripted,
+            adapter,
+            tab,
+            seen: Vec::new(),
+        }
+    }
+
+    async fn visit(&mut self, fragment: &str) {
+        let (events, navigated) = self
+            .adapter
+            .call(ops::Navigate {
+                tab_id: self.tab.clone(),
+                url: format!("about:blank#{fragment}"),
+                wait_until: LoadState::Domcontentloaded,
+            })
+            .await;
+        navigated.unwrap();
+        self.seen.extend(events);
+    }
+
+    async fn event(&mut self, wanted: impl Fn(&Event) -> bool) -> Event {
+        if let Some(index) = self.seen.iter().position(&wanted) {
+            return self.seen.remove(index);
+        }
+        next_event(&mut self.adapter, wanted).await
+    }
+
+    async fn answer(&mut self, accept: bool, text: Option<&str>) -> Vec<Event> {
+        let (events, answered) = self
+            .adapter
+            .call(ops::AnswerDialog {
+                tab_id: self.tab.clone(),
+                accept,
+                text: text.map(str::to_owned),
+            })
+            .await;
+        assert_eq!(answered, Ok(()));
+        events
+    }
+
+    async fn close(self) {
+        let pid = self.adapter.pid;
+        assert!(self.adapter.wait_exit().await.success());
+        assert_no_browser_running(pid).await;
+        assert_no_scratch_left(pid).await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn scripted_dialogs_are_held_and_answered_in_their_session_or_dismissed() {
+    let mut lab = ScriptedLab::open().await;
+    let hold = lab.adapter.send(
+        ops::HoldDialogs {
+            tab_id: lab.tab.clone(),
+        },
+        30_000,
+    );
+    assert_eq!(lab.adapter.finish(&hold).await.1, Ok(()));
+
+    lab.visit("confirm").await;
+    let opened = lab
+        .event(|event| matches!(event, Event::DialogOpened { .. }))
+        .await;
+    assert_eq!(
+        opened,
+        Event::DialogOpened {
+            tab_id: lab.tab.clone(),
+            dialog: Dialog {
+                kind: DialogKind::Confirm,
+                message: "Proceed?".to_owned(),
+                default_value: String::new(),
+            },
+            held: true,
+        }
+    );
+    let closed = Event::DialogClosed {
+        tab_id: lab.tab.clone(),
+    };
+    assert!(lab.answer(true, None).await.contains(&closed));
+
+    lab.visit("prompt").await;
+    let opened = lab
+        .event(|event| matches!(event, Event::DialogOpened { .. }))
+        .await;
+    let Event::DialogOpened { dialog, held, .. } = opened else {
+        unreachable!();
+    };
+    assert_eq!(
+        (dialog.kind, dialog.default_value.as_str(), held),
+        (DialogKind::Prompt, "Ada", true)
+    );
+    assert!(lab.answer(true, Some("Grace")).await.contains(&closed));
+
+    let (_, released) = lab
+        .adapter
+        .call(ops::ReleaseDialogs {
+            hold: HoldId::from(hold.id()),
+        })
+        .await;
+    assert_eq!(released, Ok(()));
+    lab.visit("confirm").await;
+    let opened = lab
+        .event(|event| matches!(event, Event::DialogOpened { .. }))
+        .await;
+    assert!(matches!(opened, Event::DialogOpened { held: false, .. }));
+    assert_eq!(lab.adapter.call(ops::Sync {}).await.1, Ok(()));
+    let session = lab.scripted.logged("Page.handleJavaScriptDialog")[0]["sessionId"].clone();
+    assert_eq!(session, json!("S1"));
+    assert_eq!(
+        lab.scripted.sent("Page.handleJavaScriptDialog"),
+        [
+            json!({"accept": true}),
+            json!({"accept": true, "promptText": "Grace"}),
+            json!({"accept": false}),
+        ]
+    );
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_scripted_file_chooser_no_upload_answered_is_reported_for_its_tab() {
+    let mut lab = ScriptedLab::open().await;
+    assert_eq!(
+        lab.scripted.sent("Page.setInterceptFileChooserDialog"),
+        [json!({"enabled": true})]
+    );
+    lab.visit("chooser").await;
+    let opened = lab
+        .event(|event| matches!(event, Event::FileChooserOpened { .. }))
+        .await;
+    assert_eq!(
+        opened,
+        Event::FileChooserOpened {
+            tab_id: lab.tab.clone()
+        }
+    );
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_scripted_screencast_frame_is_streamed_acknowledged_and_stopped() {
+    let mut lab = ScriptedLab::open().await;
+    let open = lab.adapter.send(
+        ops::StreamFramesOpen {
+            tab_id: lab.tab.clone(),
+        },
+        30_000,
+    );
+    let stream = StreamId::from(open.id());
+    assert_eq!(lab.adapter.finish(&open).await.1, Ok(()));
+    let frame = lab
+        .event(|event| matches!(event, Event::StreamFrame { .. }))
+        .await;
+    assert_eq!(
+        frame,
+        Event::StreamFrame {
+            stream,
+            frame: Frame {
+                jpeg: Bytes::from_static(&[0xff, 0xd8, 0xff, 0xd9]),
+                width: 800,
+                height: 600,
+            },
+        }
+    );
+    assert_eq!(
+        lab.adapter.call(ops::StreamClose { stream }).await.1,
+        Ok(())
+    );
+    assert_eq!(
+        lab.scripted.sent("Page.startScreencast"),
+        [json!({"format": "jpeg", "quality": 70, "everyNthFrame": 1})]
+    );
+    assert_eq!(
+        lab.scripted.sent("Page.screencastFrameAck"),
+        [json!({"sessionId": 1})]
+    );
+    assert_eq!(lab.scripted.sent("Page.stopScreencast").len(), 1);
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_scripted_window_reports_its_room_and_is_sized_then_restored() {
+    let mut lab = ScriptedLab::open().await;
+    let normal = WindowSize {
+        width: 1280,
+        height: 800,
+    };
+    let room = WindowRoom {
+        normal: normal.clone(),
+        chrome: WindowSize {
+            width: 0,
+            height: 80,
+        },
+        available_height: 880,
+    };
+    let read_room = async |lab: &mut ScriptedLab| {
+        let (_, room) = lab
+            .adapter
+            .call(ops::WindowRoom {
+                tab_id: lab.tab.clone(),
+            })
+            .await;
+        room.unwrap()
+    };
+    assert_eq!(read_room(&mut lab).await, Some(room.clone()));
+    let (_, sized) = lab
+        .adapter
+        .call(ops::SizeWindow {
+            tab_id: lab.tab.clone(),
+            size: Some(WindowSize {
+                width: 640,
+                height: 480,
+            }),
+        })
+        .await;
+    assert_eq!(sized, Ok(()));
+    assert_eq!(read_room(&mut lab).await, Some(room));
+    let (_, restored) = lab
+        .adapter
+        .call(ops::SizeWindow {
+            tab_id: lab.tab.clone(),
+            size: None,
+        })
+        .await;
+    assert_eq!(restored, Ok(()));
+    assert_eq!(
+        lab.scripted.sent("Browser.setWindowBounds"),
+        [
+            json!({"windowId": 1, "bounds": {"width": 640, "height": 480}}),
+            json!({"windowId": 1, "bounds": {"left": 0, "top": 20, "width": 1280, "height": 800}}),
+        ]
+    );
+    lab.close().await;
+}

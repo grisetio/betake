@@ -7,7 +7,9 @@ use betake_adapter_protocol::types::{
     BrowserMode, Capability, HistoryDirection, LaunchConfiguration, LaunchFailed,
     LaunchFailureCause, LoadState, ShownDocument, ShownFile, WindowRoom, WindowSize,
 };
-use betake_cdp::protocol::browser;
+use betake_cdp::protocol::browser::{
+    self, Bounds, GetWindowForTarget, SetWindowBounds, WindowForTarget, WindowState,
+};
 use betake_cdp::protocol::target::{
     self, BrowserContextId, CloseTarget, CreateBrowserContext, CreateTarget, DetachFromTarget,
     DisposeBrowserContext, SessionId, SetAutoAttach, SetDiscoverTargets, TargetFilterEntry,
@@ -27,6 +29,8 @@ use crate::page::ChromePage;
 use crate::pin::{EMPTY_IDENTITY_DIGEST, pinned_version, verify_version};
 
 const GRACEFUL_CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
+const WINDOW_SETTLE: Duration = Duration::from_secs(1);
+const WINDOW_POLL: Duration = Duration::from_millis(20);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -128,6 +132,26 @@ impl Running {
             .get(&page_key)
             .cloned()
             .ok_or(Failure::Gone)
+    }
+
+    async fn window(&self, page: &ChromePage) -> Result<WindowForTarget, Failure> {
+        self.browser
+            .call(GetWindowForTarget {
+                target_id: page.target_id().clone(),
+            })
+            .await
+            .map_err(map_failure)
+    }
+
+    async fn resize(&self, window: &WindowForTarget, bounds: Bounds) -> Result<(), Failure> {
+        self.browser
+            .call(SetWindowBounds {
+                window_id: window.window_id,
+                bounds,
+            })
+            .await
+            .map(drop)
+            .map_err(map_failure)
     }
 
     async fn sync_browser_events(&self) {
@@ -484,6 +508,10 @@ impl Backend for ChromeBackend {
         Capability::PageScript,
         Capability::View,
         Capability::Input,
+        Capability::PageActivity,
+        Capability::Dialogs,
+        Capability::FrameStream,
+        Capability::Window,
     ];
 
     fn version(&self) -> String {
@@ -719,34 +747,106 @@ impl Backend for ChromeBackend {
         running.page(page_key)?.shown_file().await
     }
 
-    async fn answer_dialog(&self, _: PageKey, _: bool, _: Option<String>) -> Result<(), Failure> {
-        Err(Failure::Engine(
-            "dialogs capability is not declared".to_owned(),
-        ))
+    async fn answer_dialog(
+        &self,
+        page_key: PageKey,
+        accept: bool,
+        text: Option<String>,
+    ) -> Result<(), Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.answer_dialog(accept, text).await
     }
 
-    async fn start_frames(&self, _: PageKey) -> Result<(), Failure> {
-        Err(Failure::Engine(
-            "frame_stream capability is not declared".to_owned(),
-        ))
+    async fn start_frames(&self, page_key: PageKey) -> Result<(), Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.start_frames().await
     }
 
-    async fn stop_frames(&self, _: PageKey) -> Result<(), Failure> {
-        Err(Failure::Engine(
-            "frame_stream capability is not declared".to_owned(),
-        ))
+    async fn stop_frames(&self, page_key: PageKey) -> Result<(), Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.stop_frames().await
     }
 
-    async fn window_room(&self, _: PageKey) -> Result<Option<WindowRoom>, Failure> {
-        Err(Failure::Engine(
-            "window capability is not declared".to_owned(),
-        ))
+    async fn window_room(&self, page_key: PageKey) -> Result<Option<WindowRoom>, Failure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        let window = running.window(&page).await?;
+        let normal = lock(&page.normal).unwrap_or(window.bounds);
+        let Some([inner_width, inner_height, screen_bottom]) = sides(&page.viewport().await?)
+        else {
+            return Ok(None);
+        };
+        let (Some(width), Some(height)) = (window.bounds.width, window.bounds.height) else {
+            return Ok(None);
+        };
+        let (Some(normal_width), Some(normal_height)) = (normal.width, normal.height) else {
+            return Ok(None);
+        };
+        Ok(Some(WindowRoom {
+            normal: WindowSize {
+                width: normal_width,
+                height: normal_height,
+            },
+            chrome: WindowSize {
+                width: (width - inner_width).max(0),
+                height: (height - inner_height).max(0),
+            },
+            available_height: (screen_bottom - normal.top.unwrap_or(0)).max(0),
+        }))
     }
 
-    async fn size_window(&self, _: PageKey, _: Option<WindowSize>) -> Result<(), Failure> {
-        Err(Failure::Engine(
-            "window capability is not declared".to_owned(),
-        ))
+    async fn size_window(
+        &self,
+        page_key: PageKey,
+        size: Option<WindowSize>,
+    ) -> Result<(), Failure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        let window = running.window(&page).await?;
+        let wanted = match size {
+            Some(size) => {
+                lock(&page.normal).get_or_insert(window.bounds);
+                Bounds {
+                    width: Some(size.width),
+                    height: Some(size.height),
+                    ..Bounds::default()
+                }
+            }
+            None => {
+                let Some(normal) = lock(&page.normal).take() else {
+                    return Ok(());
+                };
+                Bounds {
+                    window_state: None,
+                    ..normal
+                }
+            }
+        };
+        if window
+            .bounds
+            .window_state
+            .is_some_and(|state| state != WindowState::Normal)
+        {
+            running
+                .resize(
+                    &window,
+                    Bounds {
+                        window_state: Some(WindowState::Normal),
+                        ..Bounds::default()
+                    },
+                )
+                .await?;
+        }
+        running.resize(&window, wanted).await?;
+        let settle = tokio::time::Instant::now() + WINDOW_SETTLE;
+        while tokio::time::Instant::now() < settle {
+            let now = running.window(&page).await?.bounds;
+            if now.width == wanted.width && now.height == wanted.height {
+                break;
+            }
+            tokio::time::sleep(WINDOW_POLL).await;
+        }
+        Ok(())
     }
 
     async fn capture_screenshot(
@@ -790,4 +890,15 @@ impl Backend for ChromeBackend {
             .laid_out_segments(frame, document, handle)
             .await
     }
+}
+
+fn sides(viewport: &Value) -> Option<[i64; 3]> {
+    let read = |index: usize| {
+        viewport
+            .get(index)
+            .and_then(Value::as_f64)
+            .filter(|side| side.is_finite())
+            .map(|side| side.round_ties_even() as i64)
+    };
+    Some([read(0)?, read(1)?, read(2)?])
 }

@@ -4,13 +4,14 @@ import configparser
 import json
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, cast
 
+from benchmark.isolation import BROWSER_DIR_ENV
 from benchmark.synthetic_identity import synthetic_identity_record
-from tests.live_engines import Engine
 
 REPOSITORY: Final = Path(__file__).resolve().parents[2]
 LAUNCH_IDENTITY_PATH: Final = (
@@ -34,6 +35,17 @@ RELEASE_TAG: Final = re.compile(
 class ReleaseLine(StrEnum):
     RAPID = "rapid"
     ESR = "esr"
+
+
+class Engine(StrEnum):
+    FIREFOX_PATCHED = "firefox-patched"
+    FIREFOX_SIGNED = "firefox-signed"
+
+
+BROWSER_DIR_ENVS: Final[Mapping[Engine, str]] = {
+    Engine.FIREFOX_PATCHED: BROWSER_DIR_ENV,
+    Engine.FIREFOX_SIGNED: "BETAKE_FIREFOX_SIGNED_BROWSER_DIR",
+}
 
 
 class BenchmarkError(RuntimeError):

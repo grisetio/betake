@@ -11,13 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from benchmark.binaries import BinaryMissing
-from benchmark.engine.builds import identify
+from benchmark.engine.builds import BROWSER_DIR_ENVS, Engine, identify
 from benchmark.engine.extract import recounted
-from benchmark.engine.live import (
-    DEFAULT_QUIET_LIMIT_SECONDS,
-    Metric,
-    run,
-)
+from benchmark.engine.metrics import DEFAULT_QUIET_LIMIT_SECONDS, Metric
 from benchmark.engine.scoring import (
     BASELINE,
     CANDIDATE,
@@ -32,7 +28,6 @@ from benchmark.engine.scoring import (
     score,
     term_rows,
 )
-from tests.live_engines import BROWSER_DIR_ENVS, Engine
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SIGNED_DIR_ENV = BROWSER_DIR_ENVS[Engine.FIREFOX_SIGNED]
@@ -196,6 +191,8 @@ def parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
 
 
 def measure(arguments: argparse.Namespace, argv: Sequence[str]) -> dict[str, Any]:
+    from benchmark.engine.live import run
+
     baseline_dir = arguments.baseline or (
         Path(os.environ[SIGNED_DIR_ENV]) if os.environ.get(SIGNED_DIR_ENV) else None
     )

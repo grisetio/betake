@@ -198,11 +198,14 @@ class ScriptedViewer:
             if isinstance(received, dict) and received.get("type") == kind:
                 return received
 
-    def close(self) -> None:
+    def end(self) -> None:
         try:
             self._send_frame(0x8, struct.pack(">H", 1000))
         except OSError:
             pass
+
+    def close(self) -> None:
+        self.end()
         self._connection.close()
 
 

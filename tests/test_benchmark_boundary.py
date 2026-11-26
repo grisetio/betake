@@ -11,16 +11,22 @@ import tomllib
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 from benchmark import binaries, handoff_viewer, isolation, trace
-from benchmark.engine import builds
+from benchmark.engine import builds, stream
+from benchmark.engine.scoring import BASELINE, CANDIDATE, RESULTS_SCHEMA
+from benchmark.handoff_viewer import ScriptedViewer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from betake import firefox_driver, installation
 from betake.diagnostics import DiagnosticStage
+from betake.driver import DriverPoint, PointerButton, PointerMove, PointerPress
 from betake.firefox_identity import firefox_presentation
 from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
+from betake.handoff import parse_viewer_message
 from betake.registry import HANDOFF_PERSON_ACTIVE_SECONDS
 from betake.session import SESSION_ENVIRONMENT_VARIABLE
+from tests import live_engines
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -30,34 +36,20 @@ SUPPORT = "tests"
 IMPORTERS = frozenset({"__import__", "import_module"})
 WRITE_VARIABLE = "BETAKE_WRITE_ENGINE_LAUNCH"
 EME_PREF = "media.eme.enabled"
-IN_PROCESS = {
-    "benchmark/engine/stream.py": (
-        "the stream metric times the driver's own frames and forwarded input, "
-        "which no command returns; it moves when the Firefox adapter runs as a "
-        "process the benchmark can speak to"
-    ),
-}
 TEST_SUPPORT = {
-    "benchmark/engine/__main__.py": {"tests.live_engines"},
-    "benchmark/engine/builds.py": {"tests.live_engines"},
-    "benchmark/engine/extract.py": {"tests.firefox_lines"},
     "benchmark/engine/live.py": {
         "tests.firefox_build_support",
         "tests.firefox_lines",
         "tests.live_engines",
         "tests.live_gate",
     },
-    "benchmark/engine/stream.py": {
-        "tests.firefox_build_support",
-        "tests.live_engines",
-        "tests.machine_identity_fixtures",
-    },
+    "benchmark/engine/stream.py": {"tests.firefox_build_support"},
 }
-BETAKE_FREE_HARNESSES = ("benchmark", "benchmark.viewbench")
-STARTS_WITHOUT_BETAKE = (
+BETAKE_FREE_HARNESSES = ("benchmark", "benchmark.engine", "benchmark.viewbench")
+WITHOUT_BETAKE = (
     "import runpy, sys\n"
     "sys.modules['betake'] = None\n"
-    "sys.argv = [sys.argv[1], '--help']\n"
+    "sys.argv = sys.argv[1:]\n"
     "runpy.run_module(sys.argv[0], run_name='__main__')\n"
 )
 
@@ -119,32 +111,73 @@ def recorded(document: object) -> str:
     return json.dumps(document, indent=2, sort_keys=True) + "\n"
 
 
+def without_betake(*argv: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-c", WITHOUT_BETAKE, *argv],
+        cwd=REPOSITORY,
+        env={
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith("BETAKE_")
+        },
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+class SentMessages:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, object]] = []
+
+    def send(self, message: dict[str, object]) -> None:
+        self.sent.append(message)
+
+
 class IsolationTests(unittest.TestCase):
-    def test_only_the_listed_benchmark_modules_import_betake(self) -> None:
-        self.assertEqual(sorted(IN_PROCESS), sorted(importers_of(PACKAGE)))
+    def test_no_benchmark_module_imports_betake(self) -> None:
+        self.assertEqual({}, importers_of(PACKAGE))
 
     def test_only_the_engine_benchmark_leans_on_test_support(self) -> None:
         self.assertEqual(TEST_SUPPORT, importers_of(SUPPORT))
 
-    def test_the_agent_and_view_harnesses_start_without_betake(self) -> None:
-        environment = {
-            name: value
-            for name, value in os.environ.items()
-            if not name.startswith("BETAKE_")
-        }
+    def test_every_harness_starts_without_betake(self) -> None:
         for harness in BETAKE_FREE_HARNESSES:
             with self.subTest(harness=harness):
-                started = subprocess.run(
-                    [sys.executable, "-c", STARTS_WITHOUT_BETAKE, harness],
-                    cwd=REPOSITORY,
-                    env=environment,
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
-                    check=False,
-                )
+                started = without_betake(harness, "--help")
                 self.assertEqual(0, started.returncode, started.stderr)
                 self.assertIn(f"python -m {harness}", started.stdout)
+
+    def test_the_engine_benchmark_scores_a_recorded_run_without_betake(self) -> None:
+        records = [
+            {
+                "role": role,
+                "round": 0,
+                "metric": "memory_1",
+                "value": 790.0,
+                "conditions": {"displays_asleep": True, "load_average": [1.0] * 3},
+            }
+            for role in (CANDIDATE, BASELINE)
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            results = Path(directory) / "run.json"
+            results.write_text(
+                json.dumps(
+                    {
+                        "schema": RESULTS_SCHEMA,
+                        "builds": {},
+                        "records": records,
+                        "tells": {},
+                        "gate": None,
+                    }
+                )
+            )
+            scored = without_betake(
+                "benchmark.engine", "score", "--results", str(results)
+            )
+        self.assertEqual(0, scored.returncode, scored.stderr)
+        self.assertIn("memory_1", scored.stdout)
 
 
 class ParityTests(unittest.TestCase):
@@ -178,6 +211,36 @@ class ParityTests(unittest.TestCase):
                 isolation.SESSION_ENV,
                 isolation.PATCHED_ENGINE,
             ),
+        )
+
+    def test_the_engines_and_their_browser_variables_are_the_live_suite_s(
+        self,
+    ) -> None:
+        self.assertEqual(
+            {
+                engine.value: name
+                for engine, name in live_engines.BROWSER_DIR_ENVS.items()
+            },
+            {engine.value: name for engine, name in builds.BROWSER_DIR_ENVS.items()},
+        )
+        self.assertEqual(
+            {engine.name: engine.value for engine in live_engines.Engine},
+            {engine.name: engine.value for engine in builds.Engine},
+        )
+
+    def test_a_stream_click_is_the_input_the_in_process_benchmark_sent(
+        self,
+    ) -> None:
+        viewer = SentMessages()
+        stream.click_pad(cast("ScriptedViewer", viewer))
+        pad = DriverPoint(550, 400)
+        self.assertEqual(
+            [
+                PointerMove(pad),
+                PointerPress(pad, PointerButton.LEFT, True),
+                PointerPress(pad, PointerButton.LEFT, False),
+            ],
+            [parse_viewer_message(json.dumps(message)) for message in viewer.sent],
         )
 
     def test_the_binary_names_are_the_project_s_entry_points(self) -> None:

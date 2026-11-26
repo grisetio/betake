@@ -22,6 +22,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Self
 
+from benchmark.engine.report_paths import TIMING_KEYS
 from betake.firefox_driver import DRIVER_PREFS, GPU_PROCESS_PREF
 from betake.firefox_identity import DISPLAY_EARLY_FRAMES, EARLY_FRAMES_GATE
 
@@ -35,7 +36,6 @@ MOZILLA_APP_ENV = "BETAKE_FIREFOX_MOZILLA_APP"
 LAUNCH_TIMEOUT_SECONDS = 90.0
 LOG_TAIL_CHARS = 4000
 STOP_TIMEOUT_SECONDS = 15.0
-TIMING_KEYS = frozenset({"rafMedianMs"})
 DRIVER_GPU_PROCESS: Mapping[str, object] = {
     GPU_PROCESS_PREF: DRIVER_PREFS[GPU_PROCESS_PREF]
 }

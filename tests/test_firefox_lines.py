@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from benchmark.efficiency.usage import ProcessRecord
+from benchmark.engine import report_paths
 from tests import firefox_lines
 
 
@@ -25,17 +26,17 @@ class DifferenceTests(unittest.TestCase):
         right = report(screen={"width": 1440, "depth": 30})
 
         self.assertEqual(
-            firefox_lines.differing_paths(left, right), {("screen", "depth")}
+            report_paths.differing_paths(left, right), {("screen", "depth")}
         )
 
     def test_a_key_present_in_one_report_only_is_a_difference(self) -> None:
         self.assertEqual(
-            firefox_lines.differing_paths(report(), report(extra=1)), {("extra",)}
+            report_paths.differing_paths(report(), report(extra=1)), {("extra",)}
         )
 
     def test_top_level_timing_keys_are_ignored(self) -> None:
         self.assertEqual(
-            firefox_lines.differing_paths(report(), report(rafMedianMs=8.3)), set()
+            report_paths.differing_paths(report(), report(rafMedianMs=8.3)), set()
         )
 
     def test_only_differences_seen_in_every_pairing_and_absent_within_a_build_count(
@@ -47,12 +48,12 @@ class DifferenceTests(unittest.TestCase):
             report(jitterMs=0.1, fonts=["Helvetica"]),
         ]
 
-        self.assertEqual(firefox_lines.stable_differences(esr, rapid), [("fonts",)])
-        self.assertEqual(firefox_lines.unstable_paths(esr), [("jitterMs",)])
+        self.assertEqual(report_paths.stable_differences(esr, rapid), [("fonts",)])
+        self.assertEqual(report_paths.unstable_paths(esr), [("jitterMs",)])
 
     def test_value_at_follows_a_path_and_tolerates_a_missing_key(self) -> None:
-        self.assertEqual(firefox_lines.value_at(report(), ("screen", "depth")), 24)
-        self.assertIsNone(firefox_lines.value_at(report(), ("screen", "hdr")))
+        self.assertEqual(report_paths.value_at(report(), ("screen", "depth")), 24)
+        self.assertIsNone(report_paths.value_at(report(), ("screen", "hdr")))
 
 
 class TermsOfUseTests(unittest.TestCase):

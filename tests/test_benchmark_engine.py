@@ -7,7 +7,10 @@ import itertools
 import json
 import math
 import os
+import socket
+import struct
 import tempfile
+import threading
 import time
 import unittest
 from datetime import UTC, datetime
@@ -28,6 +31,7 @@ from benchmark.efficiency.pages import (
     SEARCH_FIELD,
     LoopbackSite,
 )
+from benchmark.efficiency.usage import TreeUsage
 from benchmark.engine.__main__ import (
     REPOSITORY,
     TrackedOutputError,
@@ -44,6 +48,7 @@ from benchmark.engine.builds import (
     PATCH_MANIFEST_IN_APP,
     BenchmarkError,
     Build,
+    Engine,
     ReleaseLine,
     identify,
     launch_identity,
@@ -62,7 +67,14 @@ from benchmark.engine.extract import (
     tells,
     without,
 )
-from benchmark.engine.live import Metric, Recorder, Runner, opened_tabs
+from benchmark.engine.live import (
+    Recorder,
+    Runner,
+    broker_commands,
+    needs_binaries,
+    opened_tabs,
+)
+from benchmark.engine.metrics import Metric
 from benchmark.engine.plan import mouse_plan
 from benchmark.engine.scoring import (
     BASELINE,
@@ -86,12 +98,12 @@ from benchmark.engine.scoring import (
     summary,
     verdict,
 )
-from benchmark.engine.stream import frame_is_lit
-from betake.driver import DriverFrame
+from benchmark.engine.stream import STREAM_PAD, STREAM_REASON, frame_is_lit, streamed
+from benchmark.handoff_viewer import FRAME_HEADER, StreamedFrame
 from tests.broker_client import run_cli
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
 from tests.firefox_build_support import FixtureServer
-from tests.live_engines import QUIET_SERVICE_PREFS, Engine, loopback_only_prefs
+from tests.live_engines import QUIET_SERVICE_PREFS, loopback_only_prefs
 
 PERIOD_MS = 1000 / 120
 SAME_CADENCE = {
@@ -498,15 +510,107 @@ class StreamTests(unittest.TestCase):
         self.assertIsNone(page_frame_rate(counts, 2500.0, 2900.0))
 
     def test_a_white_probe_block_reads_as_lit(self) -> None:
-        def frame(colour: int) -> DriverFrame:
-            image = Image.new("L", (800, 450), 255 - colour)
-            image.paste(colour, (0, 0, 80, 80))
-            out = io.BytesIO()
-            image.convert("RGB").save(out, "JPEG", quality=70)
-            return DriverFrame(out.getvalue(), 800, 450)
+        self.assertTrue(frame_is_lit(probe_frame(255), (1600.0, 900.0)))
+        self.assertFalse(frame_is_lit(probe_frame(0), (1600.0, 900.0)))
 
-        self.assertTrue(frame_is_lit(frame(255), (1600.0, 900.0)))
-        self.assertFalse(frame_is_lit(frame(0), (1600.0, 900.0)))
+
+def probe_frame(colour: int) -> StreamedFrame:
+    image = Image.new("L", (800, 450), 255 - colour)
+    image.paste(colour, (0, 0, 80, 80))
+    out = io.BytesIO()
+    image.convert("RGB").save(out, "JPEG", quality=70)
+    return StreamedFrame(800, 450, out.getvalue())
+
+
+def view_frame(opcode: int, payload: bytes) -> bytes:
+    length = len(payload)
+    if length < 126:
+        return struct.pack(">BB", 0x80 | opcode, length) + payload
+    if length < 1 << 16:
+        return struct.pack(">BBH", 0x80 | opcode, 126, length) + payload
+    return struct.pack(">BBQ", 0x80 | opcode, 127, length) + payload
+
+
+def read_exactly(connection: socket.socket, count: int) -> bytes:
+    data = b""
+    while len(data) < count:
+        chunk = connection.recv(count - len(data))
+        if not chunk:
+            raise ConnectionError("viewer went away")
+        data += chunk
+    return data
+
+
+class StreamView:
+    def __init__(self, server: FixtureServer, viewers: int) -> None:
+        self._server = server
+        self._viewers = viewers
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.link = f"http://127.0.0.1:{self._listener.getsockname()[1]}/h/view/"
+        self.frames = {lit: probe_frame(255 if lit else 0) for lit in (False, True)}
+        self.lit = False
+        self.received: list[list[dict[str, object]]] = []
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        for _ in range(self._viewers):
+            connection, _ = self._listener.accept()
+            with connection:
+                self._watch(connection)
+
+    def _watch(self, connection: socket.socket) -> None:
+        head = b""
+        while b"\r\n\r\n" not in head:
+            head += connection.recv(4096)
+        connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+        connection.sendall(view_frame(0x1, json.dumps({"type": "handoff"}).encode()))
+        messages: list[dict[str, object]] = []
+        self.received.append(messages)
+        watching = threading.Event()
+        watching.set()
+        sender = threading.Thread(target=self._send, args=(connection, watching))
+        sender.start()
+        try:
+            while True:
+                first, second = read_exactly(connection, 2)
+                length = second & 0x7F
+                if length == 126:
+                    (length,) = struct.unpack(">H", read_exactly(connection, 2))
+                mask = read_exactly(connection, 4)
+                payload = bytes(
+                    byte ^ mask[index % 4]
+                    for index, byte in enumerate(read_exactly(connection, length))
+                )
+                if first & 0x0F == 0x8:
+                    return
+                message = json.loads(payload)
+                messages.append(message)
+                if message["type"] == "down":
+                    with self._server.condition:
+                        self.lit = not self.lit
+                        self._server.reports["down"].append(
+                            [time.time() * 1000, True, self.lit]
+                        )
+        except (ConnectionError, OSError):
+            return
+        finally:
+            watching.clear()
+            sender.join()
+
+    def _send(self, connection: socket.socket, watching: threading.Event) -> None:
+        while watching.is_set():
+            frame = self.frames[self.lit]
+            header = FRAME_HEADER.pack(frame.width, frame.height)
+            try:
+                connection.sendall(view_frame(0x2, header + frame.jpeg))
+            except OSError:
+                return
+            time.sleep(0.01)
+
+    def close(self) -> None:
+        self._listener.close()
+        self._thread.join(5)
 
 
 def tells_static(**changes: Any) -> dict[str, Any]:
@@ -748,7 +852,10 @@ def fake_app(
         "[App]\nVersion=159.0\nBuildID=20261102114232\n"
     )
     if patched:
-        manifest: dict[str, object] = {"format": 1, "patches": [{"name": "0001-Report"}]}
+        manifest: dict[str, object] = {
+            "format": 1,
+            "patches": [{"name": "0001-Report"}],
+        }
         if tag is not None:
             manifest["tag"] = tag
         (app / PATCH_MANIFEST_IN_APP).write_text(json.dumps(manifest))
@@ -914,6 +1021,60 @@ class DrivenTests(unittest.TestCase):
                     line.value,
                     launched(self.root)["variables"]["BETAKE_FIREFOX_RELEASE_LINE"],
                 )
+
+    def test_the_stream_is_watched_and_clicked_through_the_handoff_view(
+        self,
+    ) -> None:
+        with FixtureServer() as server:
+            view = StreamView(server, viewers=2)
+            self.addCleanup(view.close)
+            runner = self.runner(
+                {"handoff": {"status": "succeeded", "result": {"link": view.link}}}
+            )
+            server.reports["ready"].append([1600, 900])
+            with (
+                mock.patch.multiple(
+                    "benchmark.engine.stream",
+                    STREAM_SETTLE_SECONDS=0.0,
+                    STREAM_IDLE_SECONDS=0.05,
+                    STREAM_WARM_SECONDS=0.05,
+                    STREAM_SECONDS=0.3,
+                    STREAM_CLICKS=3,
+                    STREAM_CLICK_GAP_SECONDS=(0.1, 0.1),
+                    STREAM_TAIL_SECONDS=0.2,
+                ),
+                runner.driven_broker(self.build) as broker,
+            ):
+                found = streamed(
+                    self.build,
+                    broker_commands(broker),
+                    server,
+                    lambda: TreeUsage(()),
+                    lambda: 0.0,
+                )
+            page = f"{server.base_url}/stream.html"
+
+        self.assertEqual(
+            [
+                ["tab", "list"],
+                ["open", page, "--json"],
+                ["handoff", STREAM_REASON, "--json"],
+            ],
+            [entry["argv"] for entry in issued(self.root)],
+        )
+        click = [
+            {"type": "move", **STREAM_PAD},
+            {"type": "down", **STREAM_PAD, "button": "left"},
+            {"type": "up", **STREAM_PAD, "button": "left"},
+        ]
+        self.assertEqual([click, click * 3], view.received)
+        self.assertEqual(0.0, found["stream_unseen_clicks"])
+        self.assertGreater(found["stream_fps"], 0.0)
+        self.assertEqual(len(view.frames[True].jpeg) / 1000, found["stream_frame_kb"])
+        self.assertLessEqual(0.0, found["stream_down_to_frame_p50"])
+
+    def test_the_stream_runs_on_the_named_binaries(self) -> None:
+        self.assertTrue(needs_binaries({CANDIDATE: self.build}, [Metric.STREAM]))
 
     def test_driven_tells_reach_the_page_through_the_named_cli(self) -> None:
         runner = self.runner(

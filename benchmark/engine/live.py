@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import dataclasses
 import json
@@ -12,7 +11,6 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 
@@ -34,10 +32,12 @@ from benchmark.efficiency.usage import (
 )
 from benchmark.engine.builds import (
     BENCHMARK_IDENTITY,
+    BROWSER_DIR_ENVS,
     EXECUTABLE_IN_APP,
     REFRESH_RATE,
     BenchmarkError,
     Build,
+    Engine,
     identity_record,
     launch_identity,
 )
@@ -47,6 +47,7 @@ from benchmark.engine.extract import (
     cadence_metrics,
     tells,
 )
+from benchmark.engine.metrics import DEFAULT_QUIET_LIMIT_SECONDS, Metric
 from benchmark.engine.plan import mouse_plan
 from benchmark.engine.scoring import (
     BASELINE,
@@ -54,7 +55,7 @@ from benchmark.engine.scoring import (
     REFERENCE,
     RESULTS_SCHEMA,
 )
-from benchmark.engine.stream import streamed
+from benchmark.engine.stream import receiver_seconds, streamed
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     LOG_TAIL_CHARS,
@@ -78,10 +79,8 @@ from tests.firefox_lines import (
     interleaved,
 )
 from tests.live_engines import (
-    BROWSER_DIR_ENVS,
     LIVE_PATTERN,
     QUIET_SERVICE_PREFS,
-    Engine,
     kill_browsers_launched_under,
     loopback_only_prefs,
     release_tree_acls,
@@ -111,21 +110,9 @@ TYPED_TELLS_TEXT: Final = "tells"
 SCROLL_PIXELS: Final = "600"
 IDENTITY_TESTS: Final = "test_live_machine_identity.py"
 ORIGIN_PLACEHOLDER: Final = "ORIGIN"
-DEFAULT_QUIET_LIMIT_SECONDS: Final = 600.0
-
-
-class Metric(StrEnum):
-    COLD_START = "cold_start"
-    TABS = "tabs"
-    ANIMATION = "animation"
-    CADENCE = "cadence"
-    STREAM = "stream"
-    COMMANDS = "commands"
-    TELLS = "tells"
 
 
 DRIVER_METRICS: Final = frozenset({Metric.STREAM, Metric.COMMANDS, Metric.TELLS})
-BINARY_METRICS: Final = frozenset({Metric.COMMANDS, Metric.TELLS})
 
 
 def host_record() -> dict[str, object]:
@@ -393,7 +380,7 @@ class Runner:
                 if Metric.CADENCE in self.metrics:
                     self.cadence(build, round_index)
                 if Metric.STREAM in self.metrics and driven(build):
-                    asyncio.run(self.stream(build, round_index))
+                    self.stream(build, round_index)
                 if Metric.COMMANDS in self.metrics and driven(build):
                     self.commands(build, round_index, site)
                 self.recorder.save()
@@ -497,10 +484,16 @@ class Runner:
         for metric, value in found.items():
             self.recorder.add(build.role, round_index, metric, value, measured)
 
-    async def stream(self, build: Build, round_index: int) -> None:
-        measured = await asyncio.to_thread(self.conditions)
-        with scratch("lwe-stream-") as root, FixtureServer() as server:
-            found = await streamed(build, root, server, tree_reader(build.app))
+    def stream(self, build: Build, round_index: int) -> None:
+        measured = self.conditions()
+        with FixtureServer() as server, self.driven_broker(build) as broker:
+            found = streamed(
+                build,
+                broker_commands(broker),
+                server,
+                tree_reader(build.app),
+                receiver_seconds(broker.pid),
+            )
         for metric, value in found.items():
             self.recorder.add(build.role, round_index, metric, value, measured)
 
@@ -683,7 +676,7 @@ def broker_commands(broker: IsolatedBroker) -> Commands:
 
 
 def needs_binaries(builds: Mapping[str, Build], metrics: Sequence[Metric]) -> bool:
-    return bool(BINARY_METRICS & set(metrics)) and any(
+    return bool(DRIVER_METRICS & set(metrics)) and any(
         driven(build) for role, build in builds.items() if role != REFERENCE
     )
 

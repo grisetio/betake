@@ -102,51 +102,36 @@ impl LoopbackProxy {
     }
 }
 
-const SERVICES_THAT_CARRY_TRAFFIC: [&str; 10] = [
-    "com.apple.dnssd.",
-    "com.apple.mDNSResponder",
-    "com.apple.nsurlsessiond",
-    "com.apple.networkd",
-    "com.apple.trustd",
-    "com.apple.ocspd",
-    "com.apple.coreservices.launchservicesd",
-    "com.apple.lsd.",
-    "com.apple.coreservices.appleevents",
-    "com.apple.pasteboard.",
-];
+const REVIEWED_SERVICES: [&str; 0] = [];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServiceRefused {
-    #[error("{name:?} is not a service name of letters, digits, dots, hyphens and underscores")]
-    Malformed { name: String },
-    #[error("the service {name} reaches the network or other programs for its caller")]
-    CarriesTraffic { name: String },
+    #[error("the service {name:?} is not on the lab sandbox's reviewed list")]
+    NotReviewed { name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct MachService(String);
+pub struct MachService(&'static str);
 
 impl MachService {
     pub fn reviewed(name: &str) -> Result<Self, ServiceRefused> {
-        let name = name.to_owned();
-        let well_formed = !name.is_empty()
-            && name.chars().all(|character| {
-                character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
-            });
-        if !well_formed {
-            return Err(ServiceRefused::Malformed { name });
-        }
-        if SERVICES_THAT_CARRY_TRAFFIC
+        REVIEWED_SERVICES
             .iter()
-            .any(|family| name.starts_with(family))
-        {
-            return Err(ServiceRefused::CarriesTraffic { name });
-        }
-        Ok(Self(name))
+            .copied()
+            .find(|reviewed| *reviewed == name)
+            .map(Self)
+            .ok_or_else(|| ServiceRefused::NotReviewed {
+                name: name.to_owned(),
+            })
+    }
+
+    #[cfg(test)]
+    pub(super) fn unreviewed(name: &'static str) -> Self {
+        Self(name)
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        self.0
     }
 }
 
@@ -157,7 +142,8 @@ mod tests {
     use std::os::unix::ffi::OsStrExt;
 
     use super::{
-        LoopbackProxy, MachService, PathRefused, ProxyRefused, SandboxPath, ServiceRefused,
+        LoopbackProxy, MachService, PathRefused, ProxyRefused, REVIEWED_SERVICES, SandboxPath,
+        ServiceRefused,
     };
 
     #[test]
@@ -259,40 +245,62 @@ mod tests {
         );
     }
 
+    const SERVICES_THAT_CARRY_TRAFFIC: [&str; 10] = [
+        "com.apple.dnssd.",
+        "com.apple.mDNSResponder",
+        "com.apple.nsurlsessiond",
+        "com.apple.networkd",
+        "com.apple.trustd",
+        "com.apple.ocspd",
+        "com.apple.coreservices.launchservicesd",
+        "com.apple.lsd.",
+        "com.apple.coreservices.appleevents",
+        "com.apple.pasteboard.",
+    ];
+
     #[test]
-    fn a_service_that_carries_traffic_for_its_caller_cannot_be_reviewed_in() {
+    fn no_service_is_reviewed_until_one_is_needed() {
+        assert!(REVIEWED_SERVICES.is_empty());
+    }
+
+    #[test]
+    fn a_reviewed_service_is_quotable_and_carries_no_traffic() {
+        for name in REVIEWED_SERVICES {
+            assert!(
+                !name.is_empty()
+                    && name.chars().all(|character| {
+                        character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+                    }),
+                "{name}"
+            );
+            assert!(
+                !SERVICES_THAT_CARRY_TRAFFIC
+                    .iter()
+                    .any(|family| name.starts_with(family)),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_service_off_the_reviewed_list_is_refused() {
         for name in [
+            "com.apple.fonts",
+            "com.apple.windowserver.active",
+            "com.example.relay",
             "com.apple.dnssd.service",
             "com.apple.mDNSResponder",
-            "com.apple.nsurlsessiond",
-            "com.apple.networkd",
             "com.apple.networkd_privileged",
-            "com.apple.trustd",
-            "com.apple.trustd.agent",
-            "com.apple.ocspd",
-            "com.apple.coreservices.launchservicesd",
             "com.apple.lsd.openurl",
-            "com.apple.coreservices.appleevents",
-            "com.apple.pasteboard.1",
+            "",
+            "com.apple.fonts\") (allow network*",
         ] {
             assert_eq!(
                 MachService::reviewed(name),
-                Err(ServiceRefused::CarriesTraffic {
+                Err(ServiceRefused::NotReviewed {
                     name: name.to_owned()
                 })
             );
         }
-        for name in ["", "com.apple.fonts\") (allow network*", "com.apple fonts"] {
-            assert_eq!(
-                MachService::reviewed(name),
-                Err(ServiceRefused::Malformed {
-                    name: name.to_owned()
-                })
-            );
-        }
-        assert_eq!(
-            MachService::reviewed("com.apple.fonts").map(|service| service.as_str().to_owned()),
-            Ok("com.apple.fonts".to_owned())
-        );
     }
 }

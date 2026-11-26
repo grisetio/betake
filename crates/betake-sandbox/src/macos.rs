@@ -95,11 +95,11 @@ mod tests {
     }
 
     #[test]
-    fn reviewed_services_are_the_only_mach_lookups() {
+    fn listed_services_are_the_only_mach_lookups() {
         let mut sandbox = chrome();
         sandbox.services = vec![
-            MachService::reviewed("com.apple.fonts").unwrap(),
-            MachService::reviewed("com.apple.windowserver.active").unwrap(),
+            MachService::unreviewed("com.apple.fonts"),
+            MachService::unreviewed("com.apple.windowserver.active"),
         ];
         let expected = format!(
             "{CHROME_PROFILE}(allow mach-lookup\n  (global-name \"com.apple.fonts\")\n  (global-name \"com.apple.windowserver.active\"))\n"

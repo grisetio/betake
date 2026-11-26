@@ -5,6 +5,7 @@ mod support;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     AdapterError, BrowserMode, Capabilities, Capability, LaunchConfiguration, LaunchFailureCause,
@@ -275,6 +276,35 @@ async fn a_popup_attached_while_its_opener_closes_keeps_its_context() {
     );
 
     let (_, closed) = adapter.call(ops::CloseTab { tab_id: popup }).await;
+    assert_eq!(closed, Ok(()));
+    assert_eq!(
+        scripted.sent("Target.disposeBrowserContext"),
+        [serde_json::json!({"browserContextId": "C1"})]
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_tab_opens_while_a_closed_tabs_context_is_still_being_disposed() {
+    let scripted = Scripted::new("dispose-stalls");
+    let mut adapter = scripted.started().await;
+    let closing = open_tab(&mut adapter, "tab-1").await;
+
+    let closed = adapter.send(ops::CloseTab { tab_id: closing }, 10_000);
+    adapter.flush().await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let opened = adapter.send(
+        ops::CreateTab {
+            url: None,
+            tab_id: Some(TabId::new("tab-2")),
+            jar: None,
+        },
+        1_000,
+    );
+    let (_, created) = adapter.finish(&opened).await;
+    assert_eq!(created.map(|tab| tab.tab_id), Ok(TabId::new("tab-2")));
+
+    let (_, closed) = adapter.finish(&closed).await;
     assert_eq!(closed, Ok(()));
     assert_eq!(
         scripted.sent("Target.disposeBrowserContext"),

@@ -9,8 +9,8 @@ use betake_adapter_protocol::types::{
 use betake_cdp::protocol::browser;
 use betake_cdp::protocol::target::{
     self, BrowserContextId, CloseTarget, CreateBrowserContext, CreateTarget, DetachFromTarget,
-    DisposeBrowserContext, SetAutoAttach, SetDiscoverTargets, TargetFilterEntry, TargetId,
-    TargetInfo, TargetType,
+    DisposeBrowserContext, SessionId, SetAutoAttach, SetDiscoverTargets, TargetFilterEntry,
+    TargetId, TargetInfo, TargetType,
 };
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
 use betake_lab_adapter::{
@@ -247,9 +247,7 @@ async fn browser_event_loop(
                     Some(BrowserControl::Barrier(done)) => {
                         loop {
                             match stream.try_next() {
-                                Ok(Some(event)) => {
-                                    handle_browser_event(&browser, event, &state, &events).await;
-                                }
+                                Ok(Some(event)) => handle_browser_event(&browser, event, &state, &events),
                                 Ok(None) => break,
                                 Err(_) => {
                                     handle_browser_disconnect(&browser, &state, &events, &running_slot);
@@ -265,7 +263,7 @@ async fn browser_event_loop(
             }
             next = stream.next() => {
                 match next {
-                    Ok(event) => handle_browser_event(&browser, event, &state, &events).await,
+                    Ok(event) => handle_browser_event(&browser, event, &state, &events),
                     Err(_) => {
                         handle_browser_disconnect(&browser, &state, &events, &running_slot);
                         return;
@@ -303,7 +301,46 @@ fn handle_browser_disconnect(
     }
 }
 
-async fn handle_browser_event(
+fn detach(browser: &Arc<Browser>, session_id: SessionId) {
+    browser.discard_session(&session_id);
+    let browser = Arc::clone(browser);
+    tokio::spawn(async move {
+        drop(
+            browser
+                .call(DetachFromTarget {
+                    session_id: Some(session_id),
+                })
+                .await,
+        );
+    });
+}
+
+fn dispose_then_release(
+    browser: &Arc<Browser>,
+    dispose: Option<BrowserContextId>,
+    closers: Vec<oneshot::Sender<()>>,
+) {
+    let release = move || {
+        for closer in closers {
+            closer.send(()).ok();
+        }
+    };
+    let Some(browser_context_id) = dispose else {
+        release();
+        return;
+    };
+    let browser = Arc::clone(browser);
+    tokio::spawn(async move {
+        drop(
+            browser
+                .call(DisposeBrowserContext { browser_context_id })
+                .await,
+        );
+        release();
+    });
+}
+
+fn handle_browser_event(
     browser: &Arc<Browser>,
     event: CdpEvent,
     state: &Mutex<BrowserState>,
@@ -315,14 +352,7 @@ async fn handle_browser_event(
     match target_event {
         target::Event::AttachedToTarget(attached) => {
             if attached.target_info.kind != TargetType::Page {
-                browser.discard_session(&attached.session_id);
-                drop(
-                    browser
-                        .call(DetachFromTarget {
-                            session_id: Some(attached.session_id),
-                        })
-                        .await,
-                );
+                detach(browser, attached.session_id);
                 return;
             }
             let context_id = attached.target_info.browser_context_id.clone();
@@ -363,14 +393,7 @@ async fn handle_browser_event(
                 }
             };
             let Some(opener_page) = opener else {
-                browser.discard_session(&attached.session_id);
-                drop(
-                    browser
-                        .call(DetachFromTarget {
-                            session_id: Some(attached.session_id),
-                        })
-                        .await,
-                );
+                detach(browser, attached.session_id);
                 return;
             };
             let Ok(cdp) =
@@ -408,7 +431,10 @@ async fn handle_browser_event(
                 url: initial_url,
                 title: initial_title,
             });
-            drop(popup_page.enable(attached.waiting_for_debugger).await);
+            let waiting_for_debugger = attached.waiting_for_debugger;
+            tokio::spawn(async move {
+                drop(popup_page.enable(waiting_for_debugger).await);
+            });
         }
         target::Event::TargetInfoChanged(changed) => {
             let page = {
@@ -426,22 +452,11 @@ async fn handle_browser_event(
         target::Event::TargetCreated(created) => lock(state).track(&created.target_info),
         target::Event::TargetDestroyed(destroyed) => {
             let forgotten = lock(state).forget(&destroyed.target_id);
-            if let Some((_, page)) = &forgotten.page {
+            if let Some((page_key, page)) = forgotten.page {
                 page.shutdown(Failure::Gone);
-            }
-            if let Some(browser_context_id) = forgotten.dispose {
-                drop(
-                    browser
-                        .call(DisposeBrowserContext { browser_context_id })
-                        .await,
-                );
-            }
-            if let Some((page_key, _)) = forgotten.page {
                 events.send(BackendEvent::PageClosed { page: page_key });
             }
-            for closer in forgotten.closers {
-                closer.send(()).ok();
-            }
+            dispose_then_release(browser, forgotten.dispose, forgotten.closers);
         }
         target::Event::TargetCrashed(crashed) => {
             let page = {

@@ -31,6 +31,8 @@ pub enum CloseRefused {
     ForeignLease,
     #[error("the graceful window was opened by another tracker")]
     ForeignWindow,
+    #[error("the browser's processes could not be surveyed before the close")]
+    Unsurveyed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -266,7 +268,9 @@ impl BrowserProcesses {
         clock: &impl Clock,
     ) -> Result<GracefulWindow, CloseRefused> {
         let window = self.graceful_window(lease, clock)?;
-        self.adopt(table);
+        if self.survey(table).is_err() && !self.tracking() {
+            return Err(CloseRefused::Unsurveyed);
+        }
         Ok(window)
     }
 

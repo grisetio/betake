@@ -14,7 +14,7 @@ use crate::authority::{Authority, FileIdentity, ProfileLease, unlink_if_unchange
 use crate::error::{ProfileGuardError, ReleaseError};
 use crate::host::hostname;
 use crate::probe::ProcessProbe;
-use crate::processes::CloseRefused;
+use crate::processes::{CloseOutcome, ClosePhase, CloseRefused};
 use crate::proof::{ExitProof, LeftoversCleared};
 use crate::record::AuthorityRecord;
 use crate::table::{ProcessRecord, Signal};
@@ -341,6 +341,64 @@ fn a_window_opened_by_one_tracker_does_not_finish_a_close_on_another_for_the_sam
     assert_eq!(Some(CloseRefused::ForeignWindow), finished.err());
     assert_eq!(Vec::<(i64, Signal)>::new(), *table.sent.borrow());
     assert!(table.records.borrow().contains_key(&600));
+}
+
+fn partial_launch(profile: &Path) -> FakeTable {
+    let table = FakeTable::default();
+    table.put([
+        owned_browser(profile),
+        ProcessRecord {
+            pid: 601,
+            parent_pid: 600,
+            command: "plugin-container -contentproc".to_owned(),
+            ..owned_browser(profile)
+        },
+    ]);
+    table
+}
+
+#[test]
+fn a_close_that_cannot_survey_an_untracked_launch_refuses_before_the_graceful_step() {
+    let space = Workspace::new();
+    let table = partial_launch(&space.profile_dir);
+    let lease = ProfileLease::unbacked(space.profile_dir.to_str().unwrap());
+    let clock = FakeClock::default();
+    let mut processes = processes_of(&space.profile_dir);
+    table.failing.set(true);
+
+    let refused = processes.begin_close(&lease, &table, &clock);
+    let tracking_after_refusal = processes.tracking();
+    table.failing.set(false);
+    let window = processes.begin_close(&lease, &table, &clock).unwrap();
+    table.remove([600]);
+    let outcome = processes.finish_close(window, &table, &clock).unwrap();
+
+    assert_eq!(Some(CloseRefused::Unsurveyed), refused.err());
+    assert!(!tracking_after_refusal);
+    assert!(matches!(
+        outcome,
+        CloseOutcome::Exited {
+            phase: ClosePhase::Terminate,
+            ..
+        }
+    ));
+    assert_eq!(vec![(601, Signal::Terminate)], *table.sent.borrow());
+}
+
+#[test]
+fn a_close_of_a_tracked_launch_opens_its_window_when_the_survey_fails() {
+    let space = Workspace::new();
+    let table = partial_launch(&space.profile_dir);
+    let lease = ProfileLease::unbacked(space.profile_dir.to_str().unwrap());
+    let clock = FakeClock::default();
+    let mut processes = processes_of(&space.profile_dir);
+    processes.adopt(&table);
+    table.failing.set(true);
+
+    let began = processes.begin_close(&lease, &table, &clock);
+
+    assert!(began.is_ok());
+    assert!(processes.tracking());
 }
 
 #[test]

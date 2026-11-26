@@ -12,7 +12,7 @@ use crate::authority::{Authority, ProfileLease};
 use crate::clock::{Clock, SystemClock};
 use crate::error::ProfileGuardError;
 use crate::probe::{ProcessProbe, SystemProbe, run_ps};
-use crate::processes::{BrowserProcesses, CloseOutcome, ClosePhase, ShutdownPolicy};
+use crate::processes::{BrowserProcesses, CloseOutcome, ClosePhase, CloseRefused, ShutdownPolicy};
 use crate::python::strip;
 use crate::table::{
     PROCESS_COLUMNS, ProcessKey, ProcessRecord, ProcessTable, ProcessTableError, PsProcessTable,
@@ -298,11 +298,12 @@ fn without_ps_nothing_is_signalled_and_no_proof_or_clearance_is_returned() {
     let lease = ProfileLease::unbacked(space.profile_dir.to_str().unwrap());
 
     let listed = table.snapshot();
-    let window = processes.begin_close(&lease, &table, &clock).unwrap();
-    let outcome = processes.finish_close(window, &table, &clock).unwrap();
+    let began = processes.begin_close(&lease, &table, &clock);
+    let outcome = processes.close(&lease, &table, &clock).unwrap();
     let cleared = processes.reap_leftovers(&authority, &space.root.join("firefox"), &table, &clock);
 
     assert_eq!(Err(ProcessTableError), listed);
+    assert_eq!(Some(CloseRefused::Unsurveyed), began.err());
     assert!(matches!(outcome, CloseOutcome::Stuck));
     assert_eq!(Some(ProfileGuardError::OutsideBrowser), cleared.err());
     assert_eq!(Vec::<(i64, Signal)>::new(), table.sent());

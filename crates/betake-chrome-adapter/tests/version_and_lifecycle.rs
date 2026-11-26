@@ -368,6 +368,24 @@ async fn a_tab_opened_under_a_closing_tabs_id_outlives_that_close() {
     assert!(adapter.wait_exit().await.success());
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn sync_reports_a_request_queued_on_a_frame_session_that_is_still_starting() {
+    let scripted = Scripted::new("frame-request");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "tab-1").await;
+
+    let (events, synced) = adapter.call(ops::Sync {}).await;
+    assert_eq!(synced, Ok(()));
+    assert!(
+        events.contains(&Event::NetworkRequestStarted {
+            tab_id: tab,
+            request: "T1-frame-request".to_owned(),
+        }),
+        "{events:?}"
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
 async fn overlapping_reloads(scenario: &str) -> (Outcome<Tab>, Outcome<Tab>) {
     let scripted = Scripted::new(scenario);
     let mut adapter = scripted.started().await;

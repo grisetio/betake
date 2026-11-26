@@ -30,6 +30,35 @@ enum PageControl {
     Barrier(oneshot::Sender<()>),
 }
 
+async fn barrier(control: &mpsc::UnboundedSender<PageControl>) {
+    let (tx, rx) = oneshot::channel();
+    if control.send(PageControl::Barrier(tx)).is_ok() {
+        drop(rx.await);
+    }
+}
+
+#[derive(Default)]
+struct FrameSessions {
+    next: u64,
+    controls: Vec<(u64, mpsc::UnboundedSender<PageControl>)>,
+}
+
+impl FrameSessions {
+    fn add(&mut self, control: mpsc::UnboundedSender<PageControl>) {
+        self.controls.retain(|(_, known)| !known.is_closed());
+        self.controls.push((self.next, control));
+        self.next = self.next.saturating_add(1);
+    }
+
+    fn after(&self, synced: Option<u64>) -> Vec<(u64, mpsc::UnboundedSender<PageControl>)> {
+        self.controls
+            .iter()
+            .filter(|(id, _)| synced.is_none_or(|synced| *id > synced))
+            .cloned()
+            .collect()
+    }
+}
+
 enum Awaited {
     Loader(LoaderId),
     LoadAfter(u64),
@@ -291,6 +320,7 @@ struct Owner {
     state: Arc<Mutex<PageState>>,
     events: EventSink,
     children: Arc<Mutex<JoinSet<()>>>,
+    frames: Arc<Mutex<FrameSessions>>,
 }
 
 pub(crate) struct ChromePage {
@@ -299,6 +329,7 @@ pub(crate) struct ChromePage {
     events: EventSink,
     state: Arc<Mutex<PageState>>,
     children: Arc<Mutex<JoinSet<()>>>,
+    frames: Arc<Mutex<FrameSessions>>,
     navigation: AsyncMutex<()>,
     control: mpsc::UnboundedSender<PageControl>,
     task: Mutex<Option<JoinHandle<()>>>,
@@ -318,11 +349,13 @@ impl ChromePage {
         let state = Arc::new(Mutex::new(PageState::new(url, title, ready_to_emit)));
         let (control, controls) = mpsc::unbounded_channel();
         let children = Arc::new(Mutex::new(JoinSet::new()));
+        let frames = Arc::new(Mutex::new(FrameSessions::default()));
         let owner = Owner {
             page_key,
             state: Arc::clone(&state),
             events: events.clone(),
             children: Arc::clone(&children),
+            frames: Arc::clone(&frames),
         };
         let handle = tokio::spawn(page_event_loop(Arc::clone(&cdp), stream, controls, owner));
         Ok(Arc::new(Self {
@@ -331,6 +364,7 @@ impl ChromePage {
             events,
             state,
             children,
+            frames,
             navigation: AsyncMutex::new(()),
             control,
             task: Mutex::new(Some(handle)),
@@ -410,9 +444,17 @@ impl ChromePage {
     }
 
     pub(crate) async fn sync_events(&self) {
-        let (tx, rx) = oneshot::channel();
-        if self.control.send(PageControl::Barrier(tx)).is_ok() {
-            drop(rx.await);
+        barrier(&self.control).await;
+        let mut synced = None;
+        loop {
+            let pending = lock(&self.frames).after(synced);
+            let Some((last, _)) = pending.last() else {
+                return;
+            };
+            synced = Some(*last);
+            for (_, control) in &pending {
+                barrier(control).await;
+            }
         }
     }
 
@@ -653,16 +695,56 @@ fn adopt_child(parent: &CdpPage, attached: AttachedToTarget, owner: &Owner) {
     else {
         return;
     };
+    let (control, controls) = mpsc::unbounded_channel();
+    lock(&owner.frames).add(control);
     let mut children = lock(&owner.children);
     while children.try_join_next().is_some() {}
     children.spawn(child_session_loop(
         child,
         attached.waiting_for_debugger,
         owner.clone(),
+        controls,
     ));
 }
 
-async fn child_session_loop(mut child: CdpPage, waiting_for_debugger: bool, owner: Owner) {
+fn handle_child_event(
+    child: &CdpPage,
+    event: CdpEvent,
+    owner: &Owner,
+    requests: &mut HashSet<RequestId>,
+) {
+    match event {
+        CdpEvent::Network(network_event) => {
+            match &network_event {
+                network::Event::RequestWillBeSent(sent) => {
+                    requests.insert(sent.request_id.clone());
+                }
+                network::Event::LoadingFinished(finished) => {
+                    requests.remove(&finished.request_id);
+                }
+                network::Event::LoadingFailed(failed) => {
+                    requests.remove(&failed.request_id);
+                }
+                network::Event::ResponseReceived(_) => {}
+            }
+            handle_network_domain(owner, network_event);
+        }
+        CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
+            adopt_child(child, attached, owner);
+        }
+        CdpEvent::Target(_)
+        | CdpEvent::Page(_)
+        | CdpEvent::Runtime(_)
+        | CdpEvent::Unrecognized(_) => {}
+    }
+}
+
+async fn child_session_loop(
+    mut child: CdpPage,
+    waiting_for_debugger: bool,
+    owner: Owner,
+    mut controls: mpsc::UnboundedReceiver<PageControl>,
+) {
     let Some(mut stream) = child.take_events() else {
         return;
     };
@@ -674,30 +756,24 @@ async fn child_session_loop(mut child: CdpPage, waiting_for_debugger: bool, owne
         drop(child.call(runtime::RunIfWaitingForDebugger {}).await);
     }
     let mut requests = HashSet::new();
-    while let Ok(event) = stream.next().await {
-        match event {
-            CdpEvent::Network(network_event) => {
-                match &network_event {
-                    network::Event::RequestWillBeSent(sent) => {
-                        requests.insert(sent.request_id.clone());
-                    }
-                    network::Event::LoadingFinished(finished) => {
-                        requests.remove(&finished.request_id);
-                    }
-                    network::Event::LoadingFailed(failed) => {
-                        requests.remove(&failed.request_id);
-                    }
-                    network::Event::ResponseReceived(_) => {}
+    loop {
+        tokio::select! {
+            biased;
+            control = controls.recv() => {
+                let Some(PageControl::Barrier(done)) = control else {
+                    break;
+                };
+                while let Ok(Some(event)) = stream.try_next() {
+                    handle_child_event(&child, event, &owner, &mut requests);
                 }
-                handle_network_domain(&owner, network_event);
+                done.send(()).ok();
             }
-            CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
-                adopt_child(&child, attached, &owner);
+            next = stream.next() => {
+                let Ok(event) = next else {
+                    break;
+                };
+                handle_child_event(&child, event, &owner, &mut requests);
             }
-            CdpEvent::Target(_)
-            | CdpEvent::Page(_)
-            | CdpEvent::Runtime(_)
-            | CdpEvent::Unrecognized(_) => {}
         }
     }
     let ended: Vec<RequestId> = {

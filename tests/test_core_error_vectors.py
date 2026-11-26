@@ -516,7 +516,7 @@ def handoff() -> list[dict[str, object]]:
                 ),
                 tab=tab,
             )
-            for tab in ("tab-3", None)
+            for tab in ("tab-3", "tab-01", None)
         ),
     ]
 

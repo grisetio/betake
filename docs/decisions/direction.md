@@ -73,6 +73,9 @@ Rejected:
 - Porting without boundary tests (2026-11-20, user), because they are the only parity oracle.
 - clap (2026-11-20, user), because its help and error text cannot match the text the registry generates.
 - A rust-toolchain.toml (2026-11-20, user), because devenv.lock already pins the toolchain, and a second pin would drift from it.
+- A nixpkgs input or a lock file for `flake.nix` (2026-11-20, #620), for the same reason: the flake fetches the nixpkgs that `devenv.lock` pins, so the compiler the checks run is the compiler that builds what ships. It imports the nixpkgs that devenv-nixpkgs pins with devenv-nixpkgs' overlays and without its patches (2026-11-25, #677), because applying patches is import-from-derivation, which the Oracle check refuses; a patch that reaches the Rust toolchain would part the two compilers.
+- crane or a vendored crate directory for the Nix package (2026-11-20, #620), because `Cargo.lock` already carries each crate's checksum and `deny.toml` forbids the git dependencies that would need a hash kept by hand.
+- Fully static Linux binaries as the default package (2026-11-20, #620), because static means musl, whose allocator is slower where the broker measures images and whose compiler nixpkgs does not always cache, and because under Nix a binary's closure is exact either way. The default package links the C library and nothing else, which is the one rule macOS can also keep, and a static output stays buildable so that the cost can be measured.
 
 ## Performance (2026-11-15, user)
 

@@ -239,6 +239,7 @@ class FirefoxResponseTap:
     def _responded(
         self, tab_id: str, request: str, message: Mapping[str, object]
     ) -> None:
+        _unsent(self._taken(tab_id, request))
         url = message.get("url")
         declared = message.get("declared")
         length = message.get("length")
@@ -264,19 +265,28 @@ class FirefoxResponseTap:
 
         return body
 
-    def _arrived(self, tab_id: str, request: str, value: object) -> None:
+    def _taken(self, tab_id: str, request: str) -> asyncio.Future[bytes] | None:
         arriving = self._arriving.get(tab_id, {})
         future = arriving.pop(request, None)
         if not arriving:
             self._arriving.pop(tab_id, None)
-        if future is None or future.done():
+        return None if future is None or future.done() else future
+
+    def _arrived(self, tab_id: str, request: str, value: object) -> None:
+        future = self._taken(tab_id, request)
+        if future is None:
             return
         content = decoded_body(value, DATA_BODY_MAX_BYTES)
         if content is None:
-            future.set_exception(BodyNotSent())
-            future.exception()
+            _unsent(future)
         else:
             future.set_result(content)
+
+
+def _unsent(future: asyncio.Future[bytes] | None) -> None:
+    if future is not None:
+        future.set_exception(BodyNotSent())
+        future.exception()
 
 
 class FirefoxPageData(FirefoxPageReads):

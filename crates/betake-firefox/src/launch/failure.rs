@@ -86,21 +86,21 @@ pub enum LaunchError {
 }
 
 impl LaunchError {
-    pub(crate) fn check(cause: LaunchFailureCause, detail: &str) -> Self {
+    pub fn check(cause: LaunchFailureCause, detail: &str) -> Self {
         Self::Check {
             cause,
             detail: detail.to_owned(),
         }
     }
 
-    pub(crate) fn failed(detail: String) -> Self {
+    pub fn failed(detail: String) -> Self {
         Self::Failed {
             detail,
             source: None,
         }
     }
 
-    pub(crate) fn failed_by(detail: String, source: impl Into<LaunchError>) -> Self {
+    pub fn failed_by(detail: String, source: impl Into<LaunchError>) -> Self {
         Self::Failed {
             detail,
             source: Some(Box::new(source.into())),

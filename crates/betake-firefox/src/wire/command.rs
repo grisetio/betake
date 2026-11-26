@@ -1,6 +1,12 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use betake_core::downloads::DOWNLOAD_MAX_BYTES;
+use betake_core::page_media::{MEDIA_RESPONSES_PER_TAB, MEDIA_TAB_MAX_BYTES};
+use betake_core::shown_documents::DOCUMENT_PAGE_TYPES;
+
+use crate::state::responses::{DATA_BODY_MAX_BYTES, DATA_MAX_READING};
+
 use super::base64;
 use super::frame::{FrameError, encode_message};
 use super::ids::{
@@ -120,6 +126,36 @@ pub struct DataWatch {
     pub json: JsonWatch,
     pub media: MediaWatch,
     pub document: DocumentWatch,
+}
+
+impl DataWatch {
+    pub fn default_watch() -> Self {
+        Self {
+            json: JsonWatch {
+                kinds: vec!["fetch".to_owned(), "xhr".to_owned()],
+                types: vec![
+                    "application/json".to_owned(),
+                    "application/x-json".to_owned(),
+                    "text/json".to_owned(),
+                ],
+                family: vec!["application/".to_owned(), "+json".to_owned()],
+                max_body_bytes: DATA_BODY_MAX_BYTES as u64,
+                max_reading: DATA_MAX_READING as u64,
+            },
+            media: MediaWatch {
+                max_entries: MEDIA_RESPONSES_PER_TAB as u64,
+                max_bytes: MEDIA_TAB_MAX_BYTES as u64,
+                max_body_bytes: DOWNLOAD_MAX_BYTES as u64,
+            },
+            document: DocumentWatch {
+                page_types: DOCUMENT_PAGE_TYPES
+                    .iter()
+                    .map(|kind| (*kind).to_owned())
+                    .collect(),
+                max_body_bytes: DOWNLOAD_MAX_BYTES as u64,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

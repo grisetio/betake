@@ -662,12 +662,15 @@ pub async fn serve<B: Backend>(
         requests: JoinSet::new(),
     };
     let served = server.serve(items, &mut input, &mut output).await;
-    let flushed = if matches!(served, Err(ServeError::Overwhelmed(_))) {
-        Ok(Flushed::Written)
-    } else {
+    let flushed = if matches!(
+        served,
+        Err(ServeError::Violation(_) | ServeError::Refused(_))
+    ) {
         server
             .flush(&mut input, &mut output, Reading::Discard)
             .await
+    } else {
+        Ok(Flushed::Written)
     };
     drop(server);
     core.backend.stop().await;

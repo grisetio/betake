@@ -1,5 +1,10 @@
 #![cfg(test)]
 
+use std::io;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
@@ -22,7 +27,9 @@ use betake_lab_adapter::{
     PageKey, ServeError, declared, serve,
 };
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::io::{
+    AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf, ReadHalf, WriteHalf,
+};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -67,8 +74,20 @@ impl Lab {
     }
 
     async fn connected_through(pipe_bytes: usize) -> (Self, FromAdapter) {
+        Self::connected_via(pipe_bytes, |input, output| (input, output)).await
+    }
+
+    async fn connected_via<I, O>(
+        pipe_bytes: usize,
+        wrap: impl FnOnce(ReadHalf<DuplexStream>, WriteHalf<DuplexStream>) -> (I, O),
+    ) -> (Self, FromAdapter)
+    where
+        I: AsyncRead + Unpin + Send + 'static,
+        O: AsyncWrite + Unpin + Send + 'static,
+    {
         let (pipe, theirs) = tokio::io::duplex(pipe_bytes);
         let (input, output) = tokio::io::split(theirs);
+        let (input, output) = wrap(input, output);
         let backend = FakeBackend::default();
         let served = tokio::spawn(serve(backend.clone(), input, output));
         let mut lab = Self {
@@ -87,10 +106,13 @@ impl Lab {
     }
 
     async fn started_through(pipe_bytes: usize) -> Self {
-        let (mut lab, _) = Self::connected_through(pipe_bytes).await;
-        lab.next().await;
-        lab.call(ops::Start {}).await.1.unwrap();
-        let created = lab
+        Self::connected_through(pipe_bytes).await.0.start().await
+    }
+
+    async fn start(mut self) -> Self {
+        self.next().await;
+        self.call(ops::Start {}).await.1.unwrap();
+        let created = self
             .call(ops::CreateTab {
                 url: None,
                 tab_id: Some(tab()),
@@ -98,7 +120,7 @@ impl Lab {
             })
             .await;
         assert_eq!(created.0, []);
-        lab
+        self
     }
 
     async fn flush(&mut self) {
@@ -1418,4 +1440,89 @@ async fn a_broker_that_floods_requests_while_the_output_is_full_is_dropped() {
     lab.flood().await;
 
     overwhelmed(&mut lab).await;
+}
+
+struct EndingInput {
+    inner: ReadHalf<DuplexStream>,
+    ended: Arc<AtomicBool>,
+}
+
+impl AsyncRead for EndingInput {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buffer.filled().len();
+        let polled = Pin::new(&mut self.inner).poll_read(context, buffer);
+        if matches!(polled, Poll::Ready(Ok(()))) && buffer.filled().len() == before {
+            self.ended.store(true, Ordering::SeqCst);
+        }
+        polled
+    }
+}
+
+struct EndedOutput {
+    inner: WriteHalf<DuplexStream>,
+    ended: Arc<AtomicBool>,
+}
+
+impl EndedOutput {
+    fn broken(&self) -> Option<io::Error> {
+        self.ended
+            .load(Ordering::SeqCst)
+            .then(|| io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+impl AsyncWrite for EndedOutput {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        match self.broken() {
+            Some(broken) => Poll::Ready(Err(broken)),
+            None => Pin::new(&mut self.inner).poll_write(context, data),
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match self.broken() {
+            Some(broken) => Poll::Ready(Err(broken)),
+            None => Pin::new(&mut self.inner).poll_flush(context),
+        }
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(context)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_input_ends_cleanly_when_the_broker_closes_the_output_with_it() {
+    let ended = Arc::new(AtomicBool::new(false));
+    let (lab, _) = Lab::connected_via(4096, |input, output| {
+        (
+            EndingInput {
+                inner: input,
+                ended: Arc::clone(&ended),
+            },
+            EndedOutput {
+                inner: output,
+                ended: Arc::clone(&ended),
+            },
+        )
+    })
+    .await;
+    let mut lab = lab.start().await;
+
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.pipe.shutdown().await.unwrap();
+
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(matches!(served, Ok(Ok(Ok(())))), "{served:?}");
+    assert!(ended.load(Ordering::SeqCst));
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
 }

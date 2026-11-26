@@ -6,6 +6,7 @@ use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTi
 use crate::fetch::REDIRECT_STATUSES;
 
 const CONTINUE: u16 = 100;
+const MAX_INTERIM_RESPONSES: usize = 100;
 const INTERIM_STATUSES: std::ops::Range<u16> = 101..200;
 const HOST_FIELD: &[u8] = b"host: ";
 const FRAMING_HEADERS: [&str; 2] = ["transfer-encoding", "content-length"];
@@ -16,6 +17,8 @@ const SPARE_INPUT_BYTES: usize = 10 * 1024;
 pub enum Stop {
     #[error("the response head is an interim {0} that urllib returns as the response")]
     Interim(u16),
+    #[error("more 100 Continue heads arrived than http.client reads")]
+    TooManyContinues,
 }
 
 #[derive(Debug, Default)]
@@ -23,6 +26,7 @@ struct Exchange {
     request: Option<(Vec<u8>, Vec<u8>)>,
     head: Vec<u8>,
     head_read: bool,
+    continues: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -38,6 +42,7 @@ impl Wire {
         exchange.request = Some((target.as_bytes().to_vec(), host));
         exchange.head.clear();
         exchange.head_read = false;
+        exchange.continues = 0;
     }
 
     pub fn header(&self, name: &str) -> Option<Vec<u8>> {
@@ -55,32 +60,34 @@ impl Exchange {
     }
 
     fn stop(&self) -> Option<Stop> {
+        if self.continues >= MAX_INTERIM_RESPONSES {
+            return Some(Stop::TooManyContinues);
+        }
         self.status()
             .filter(|status| INTERIM_STATUSES.contains(status))
             .map(Stop::Interim)
     }
 
-    fn capture(&mut self, input: &mut [u8]) {
-        if self.head_read {
-            return;
-        }
-        let mut rest = input;
-        loop {
-            let Some(length) = head_length(rest) else {
-                self.head = rest.to_vec();
+    fn capture(&mut self, input: &mut Vec<u8>) {
+        while !self.head_read && self.continues < MAX_INTERIM_RESPONSES {
+            let Some(length) = head_length(input) else {
+                self.head.clone_from(input);
                 return;
             };
-            let (head, after) = std::mem::take(&mut rest).split_at_mut(length);
-            let status = status_code(head);
-            if status != Some(CONTINUE) {
-                self.head = head.to_vec();
-                self.head_read = true;
-                if status.is_some_and(|status| REDIRECT_STATUSES.contains(&status)) {
-                    hide_framing(head);
-                }
-                return;
+            let status = status_code(input);
+            if status == Some(CONTINUE) {
+                input.drain(..length);
+                self.continues += 1;
+                continue;
             }
-            rest = after;
+            let Some(head) = input.get_mut(..length) else {
+                return;
+            };
+            self.head = head.to_vec();
+            self.head_read = true;
+            if status.is_some_and(|status| REDIRECT_STATUSES.contains(&status)) {
+                hide_framing(head);
+            }
         }
     }
 }
@@ -302,7 +309,7 @@ impl Transport for WireTransport {
 
 #[cfg(test)]
 mod tests {
-    use super::{Exchange, head_length, hide_framing, raw_header, status_code, with_request};
+    use super::{Exchange, Stop, head_length, hide_framing, raw_header, status_code, with_request};
 
     #[test]
     fn the_request_carries_the_target_and_host_urllib_sends() {
@@ -343,6 +350,27 @@ mod tests {
         early_hints
             .capture(&mut b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 302 Found\r\n\r\n".to_vec());
         assert_eq!(Some(103), status_code(&early_hints.head));
+    }
+
+    #[test]
+    fn continue_heads_are_counted_across_reads_and_kept_from_ureq() {
+        let mut exchange = Exchange::default();
+        let mut input = b"HTTP/1.1 100 Continue\r\n\r\n".repeat(99);
+        input.extend_from_slice(b"HTTP/1.1 100 Cont");
+        exchange.capture(&mut input);
+        assert_eq!(b"HTTP/1.1 100 Cont".to_vec(), input);
+        assert_eq!(None, exchange.stop());
+        input.extend_from_slice(b"inue\r\n\r\nHTTP/1.1 302 Found\r\n\r\n");
+        exchange.capture(&mut input);
+        assert_eq!(Some(Stop::TooManyContinues), exchange.stop());
+        assert!(!exchange.head_read);
+        let mut fewer = Exchange::default();
+        let mut input = b"HTTP/1.1 100 Continue\r\n\r\n".repeat(99);
+        input.extend_from_slice(b"HTTP/1.1 302 Found\r\n\r\n");
+        fewer.capture(&mut input);
+        assert_eq!(b"HTTP/1.1 302 Found\r\n\r\n".to_vec(), input);
+        assert_eq!(Some(302), fewer.status());
+        assert_eq!(None, fewer.stop());
     }
 
     #[test]

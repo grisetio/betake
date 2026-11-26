@@ -328,6 +328,7 @@ impl Fetch for PublicFetch {
                     Some(Stop::Interim(status)) => FetchError::Refused {
                         status: Some(status),
                     },
+                    Some(Stop::TooManyContinues) => FetchError::Crash(Crash::HTTPException),
                     None => refused,
                 })?;
             let status = response.status().as_u16();
@@ -654,8 +655,7 @@ mod tests {
         assert_eq!(vec!["/start"], paths);
     }
 
-    #[test]
-    fn a_standalone_interim_head_ends_the_fetch_without_waiting_for_another() {
+    fn fetch_then_stall(response: Vec<u8>) -> Result<Vec<u8>, FetchError> {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (fetched, stalled) = mpsc::channel::<()>();
@@ -663,14 +663,50 @@ mod tests {
             let (socket, _) = listener.accept().unwrap();
             let mut stream = accept_tls(socket);
             read_head(&mut stream);
-            stream.write_all(EARLY_HINTS).unwrap();
+            stream.write_all(&response).unwrap();
             stream.flush().unwrap();
             stalled.recv_timeout(Duration::from_secs(60)).ok();
         });
         let result = direct_fetch().fetch(&format!("https://127.0.0.1:{port}/start"));
         fetched.send(()).unwrap();
         server.join().unwrap();
-        assert_eq!(Err(FetchError::Refused { status: Some(103) }), result);
+        result
+    }
+
+    #[test]
+    fn a_standalone_interim_head_ends_the_fetch_without_waiting_for_another() {
+        assert_eq!(
+            Err(FetchError::Refused { status: Some(103) }),
+            fetch_then_stall(EARLY_HINTS.to_vec())
+        );
+    }
+
+    fn continued(heads: usize) -> Vec<u8> {
+        [
+            b"HTTP/1.1 100 Continue\r\n\r\n".repeat(heads),
+            redirect(302, "/done"),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn a_fetch_reads_no_more_100_continue_heads_than_http_client_reads() {
+        let (result, paths) = fetch_through(vec![continued(99), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/start", "/done"], paths);
+        for heads in [100, 101] {
+            let (result, paths) = fetch_through(vec![continued(heads)]);
+            assert_eq!(
+                Err(FetchError::Crash(Crash::HTTPException)),
+                result,
+                "{heads}"
+            );
+            assert_eq!(vec!["/start"], paths, "{heads}");
+        }
+        assert_eq!(
+            Err(FetchError::Crash(Crash::HTTPException)),
+            fetch_then_stall(b"HTTP/1.1 100 Continue\r\n\r\n".repeat(100))
+        );
     }
 
     #[test]

@@ -125,6 +125,10 @@ impl FakeBackend {
         self.state().failing.insert(call);
     }
 
+    pub fn capturing(&self) -> bool {
+        !self.state().streaming.is_empty()
+    }
+
     pub fn hog(&self, call: &'static str, duration: Duration) {
         self.state().hogs.insert(call, duration);
     }
@@ -556,11 +560,17 @@ impl Backend for FakeBackend {
         self.state().streaming.insert(page);
         self.frame(&events, page);
         self.pass("start_frames").await;
+        let mut state = self.state();
+        if state.failing.contains("start_frames") {
+            state.streaming.remove(&page);
+            return Err(Failure::Engine("start_frames failed".to_owned()));
+        }
         Ok(())
     }
 
     async fn stop_frames(&self, page: PageKey) -> Result<(), Failure> {
         self.started("stop_frames")?;
+        self.pass("stop_frames").await;
         self.state().streaming.remove(&page);
         Ok(())
     }

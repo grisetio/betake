@@ -91,6 +91,15 @@ impl<B: Backend> Shared<B> {
         cleanups.spawn_on(work, &runtime);
     }
 
+    pub(crate) async fn run_to_end(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let (done, finished) = oneshot::channel();
+        self.clean_up(async move {
+            work.await;
+            done.send(()).unwrap_or_default();
+        });
+        finished.await.unwrap_or_default();
+    }
+
     fn take_cleanups(&self) -> JoinSet<()> {
         std::mem::take(&mut *self.cleanups.lock().unwrap_or_else(PoisonError::into_inner))
     }

@@ -226,7 +226,7 @@ pub(crate) async fn close_tab<B: Backend>(
     closing.page = None;
     if let Err(failure) = closed {
         if close_ended(&core, page) {
-            resume(Arc::clone(&core), page).await;
+            core.run_to_end(resume(Arc::clone(&core), page)).await;
         }
         return Err(failure.into());
     }
@@ -397,7 +397,9 @@ pub(crate) async fn stream_close<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::StreamClose,
 ) -> Result<(), Refusal> {
-    core.release(call.stream).await;
+    let releasing = Arc::clone(&core);
+    core.run_to_end(async move { releasing.release(call.stream).await })
+        .await;
     Ok(())
 }
 

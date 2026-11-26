@@ -26,6 +26,7 @@ enum Scenario {
     DisposeStalls,
     FrameRequest,
     PopupSetupStalls,
+    Frames,
 }
 
 impl Scenario {
@@ -40,6 +41,7 @@ impl Scenario {
             "dispose-stalls" => Self::DisposeStalls,
             "frame-request" => Self::FrameRequest,
             "popup-setup-stalls" => Self::PopupSetupStalls,
+            "frames" => Self::Frames,
             _ => return None,
         })
     }
@@ -54,6 +56,18 @@ struct Target {
     title: String,
     opener: Option<String>,
 }
+
+struct World {
+    session: String,
+    frame: String,
+    generation: u64,
+    installed: bool,
+}
+
+const SAME_FRAME: &str = "same";
+const SAME_OWNER: i64 = 11;
+const REMOTE_OWNER: i64 = 12;
+const INSTALL_OPENING: &str = "() => {\n  if (typeof globalThis.betakePage";
 
 type Deferred = Box<dyn FnOnce(&mut Chrome) + Send>;
 
@@ -70,6 +84,8 @@ struct Chrome {
     closes: u64,
     reloads: u64,
     stale_reload: Option<String>,
+    worlds: HashMap<i64, World>,
+    generations: HashMap<String, u64>,
     outbox: Vec<Value>,
     deferred: Vec<(Duration, Deferred)>,
     closing: bool,
@@ -191,8 +207,16 @@ impl Chrome {
         let session = target.session.clone();
         let frame = target.frame.clone();
         let url = target.url.clone();
+        *self.generations.entry(session.clone()).or_default() += 1;
         if !self.enabled.contains(&session) {
             return;
+        }
+        if self.scenario == Scenario::Frames {
+            self.emit(
+                "Runtime.executionContextsCleared",
+                json!({}),
+                Some(&session),
+            );
         }
         self.emit(
             "Page.frameNavigated",
@@ -355,8 +379,186 @@ impl Chrome {
         );
     }
 
+    fn remote_frame(session: &str) -> Option<String> {
+        session
+            .strip_suffix("-frame")
+            .map(|page| format!("{page}-remote"))
+    }
+
+    fn attach_remote(&mut self, session: &str, target_id: &str) {
+        let Some(context) = self.targets.get(target_id).map(|t| t.context.clone()) else {
+            return;
+        };
+        let frame_session = format!("{session}-frame");
+        if !self.frame_sessions.insert(frame_session.clone()) {
+            return;
+        }
+        let Some(remote) = Self::remote_frame(&frame_session) else {
+            return;
+        };
+        self.emit(
+            "Target.attachedToTarget",
+            json!({
+                "sessionId": frame_session,
+                "targetInfo": {
+                    "targetId": remote,
+                    "type": "iframe",
+                    "title": "",
+                    "url": "http://remote.test/",
+                    "attached": true,
+                    "browserContextId": context,
+                },
+                "waitingForDebugger": true,
+            }),
+            Some(session),
+        );
+    }
+
+    fn create_world(&mut self, message: &Value, session: &str, frames: &[&str]) {
+        let frame = message["params"]["frameId"].as_str().unwrap_or_default();
+        if !frames.contains(&frame) {
+            self.refuse(message, "No frame for given id found");
+            return;
+        }
+        let page = session.strip_suffix("-frame").unwrap_or(session);
+        let generation = self.generations.get(page).copied().unwrap_or_default();
+        let context = i64::try_from(self.worlds.len()).unwrap_or_default() + 1;
+        self.worlds.insert(
+            context,
+            World {
+                session: session.to_owned(),
+                frame: frame.to_owned(),
+                generation,
+                installed: false,
+            },
+        );
+        self.answer(message, json!({"executionContextId": context}));
+    }
+
+    fn frame_owner(&mut self, message: &Value, remote: &str) {
+        let owner = match message["params"]["frameId"].as_str() {
+            Some(SAME_FRAME) => SAME_OWNER,
+            Some(frame) if frame == remote => REMOTE_OWNER,
+            Some(_) | None => {
+                self.refuse(message, "Frame with the given id was not found.");
+                return;
+            }
+        };
+        self.answer(message, json!({"backendNodeId": owner}));
+    }
+
+    fn resolve_node(&mut self, message: &Value) {
+        let params = &message["params"];
+        let object = format!(
+            "owner-{}-{}",
+            params["backendNodeId"], params["executionContextId"]
+        );
+        self.answer(
+            message,
+            json!({"object": {"type": "object", "objectId": object}}),
+        );
+    }
+
+    fn observed(frame: &str, document: &str, frames: &Value, owners: &[Value]) -> Value {
+        let context = document.strip_prefix("doc-").unwrap_or_default();
+        let held = |owner: i64| {
+            let object = json!(format!("owner-{owner}-{context}"));
+            owners
+                .iter()
+                .position(|known| known["objectId"] == object)
+                .map_or(Value::Null, |index| frames[index].clone())
+        };
+        let entries = match frame {
+            SAME_FRAME => {
+                json!([{"depth": 0, "role": "button", "name": "Same process", "ref": "1"}])
+            }
+            frame if frame.ends_with("-remote") => {
+                json!([{"depth": 0, "role": "button", "name": "Other process", "ref": "1"}])
+            }
+            _ => {
+                let mut same = json!({"depth": 0, "role": "iframe", "ref": "2"});
+                let mut remote = json!({"depth": 0, "role": "iframe", "ref": "3"});
+                for (entry, owner) in [(&mut same, SAME_OWNER), (&mut remote, REMOTE_OWNER)] {
+                    let frame = held(owner);
+                    if !frame.is_null() {
+                        entry["frame"] = frame;
+                    }
+                }
+                json!([{"depth": 0, "role": "heading", "name": "Scripted top", "ref": "1"}, same, remote])
+            }
+        };
+        json!({"ready": true, "document": document, "url": format!("http://{frame}.test/"), "entries": entries})
+    }
+
+    fn call_function(&mut self, message: &Value, session: &str) {
+        let params = &message["params"];
+        let context = params["executionContextId"].as_i64().unwrap_or_default();
+        let page = session.strip_suffix("-frame").unwrap_or(session);
+        let generation = self.generations.get(page).copied().unwrap_or_default();
+        let Some(world) = self
+            .worlds
+            .get_mut(&context)
+            .filter(|world| world.session == session && world.generation == generation)
+        else {
+            self.refuse(message, "Cannot find context with specified id");
+            return;
+        };
+        let function = params["functionDeclaration"].as_str().unwrap_or_default();
+        let value = if function.starts_with(INSTALL_OPENING) {
+            world.installed = true;
+            json!({"installed": true})
+        } else if !world.installed {
+            json!({"missing": true})
+        } else {
+            let arguments = params["arguments"].as_array().cloned().unwrap_or_default();
+            let argument = arguments.first().map(|first| first["value"].clone());
+            let argument = argument.unwrap_or_default();
+            let document = format!("doc-{context}");
+            let receiver = &argument["receiver"];
+            if !receiver.is_null() && receiver["$document"] != json!(document) {
+                json!({"stale": true})
+            } else if function.contains("betakePage.observe(spec)") {
+                let owners = arguments.get(1..).unwrap_or_default();
+                json!({"value": Self::observed(&world.frame, &document, &argument["frames"], owners)})
+            } else if function.contains("element.isConnected") {
+                json!({"value": true})
+            } else {
+                json!({"value": null})
+            }
+        };
+        self.answer(
+            message,
+            json!({"result": {"type": "object", "value": value}}),
+        );
+    }
+
+    fn frames_command(&mut self, message: &Value, method: &str, session: &str) -> bool {
+        let Some(remote) = Self::remote_frame(session) else {
+            return false;
+        };
+        let page_frame = session
+            .strip_suffix("-frame")
+            .and_then(|page| self.sessions.get(page))
+            .and_then(|target_id| self.targets.get(target_id))
+            .map(|target| target.frame.clone());
+        match method {
+            "Page.getFrameTree" => self.answer(
+                message,
+                json!({"frameTree": {"frame": {"id": remote, "parentId": page_frame, "loaderId": "LR", "url": "http://remote.test/"}}}),
+            ),
+            "Page.createIsolatedWorld" => self.create_world(message, session, &[&remote]),
+            "Runtime.callFunctionOn" => self.call_function(message, session),
+            _ => return false,
+        }
+        true
+    }
+
     fn frame_command(&mut self, message: &Value, method: &str) {
-        if method == "Network.enable" {
+        let session = message["sessionId"].as_str().unwrap_or_default().to_owned();
+        if self.scenario == Scenario::Frames && self.frames_command(message, method, &session) {
+            return;
+        }
+        if method == "Network.enable" && self.scenario == Scenario::FrameRequest {
             let message = message.clone();
             self.later(FRAME_NETWORK_STALL, move |chrome| {
                 chrome.answer(&message, json!({}));
@@ -385,6 +587,7 @@ impl Chrome {
         let title = target.title.clone();
         let context = target.context.clone();
         let popup = target.opener.is_some();
+        let top = target.frame.clone();
         match method {
             "Page.enable" => {
                 let message = message.clone();
@@ -405,7 +608,30 @@ impl Chrome {
                     self.create(context, Some(target_id));
                 }
             }
+            "Page.getFrameTree" if self.scenario == Scenario::Frames => {
+                let same = json!({"frame": {"id": SAME_FRAME, "parentId": top, "loaderId": "LS", "url": "http://same.test/"}});
+                self.answer(
+                    message,
+                    json!({"frameTree": {"frame": frame, "childFrames": [same]}}),
+                );
+            }
             "Page.getFrameTree" => self.answer(message, json!({"frameTree": {"frame": frame}})),
+            "Target.setAutoAttach" if self.scenario == Scenario::Frames => {
+                self.answer(message, json!({}));
+                self.attach_remote(session, &target_id);
+            }
+            "Page.createIsolatedWorld" if self.scenario == Scenario::Frames => {
+                self.create_world(message, session, &[&top, SAME_FRAME]);
+            }
+            "DOM.getFrameOwner" if self.scenario == Scenario::Frames => {
+                let remote = format!("{session}-remote");
+                self.frame_owner(message, &remote);
+            }
+            "DOM.resolveNode" if self.scenario == Scenario::Frames => self.resolve_node(message),
+            "Runtime.callFunctionOn" if self.scenario == Scenario::Frames => {
+                let session = session.to_owned();
+                self.call_function(message, &session);
+            }
             "Page.getNavigationHistory" => {
                 if self.scenario == Scenario::FrameRequest {
                     self.attach_frame(&target_id);
@@ -516,6 +742,7 @@ async fn run(chrome: Chrome, mut log: File) -> Result<(), String> {
             let logged = json!({
                 "method": message["method"],
                 "params": message.get("params").cloned().unwrap_or_else(|| json!({})),
+                "sessionId": message.get("sessionId").cloned().unwrap_or_default(),
             });
             writeln!(log, "{logged}").map_err(|error| error.to_string())?;
             if !deliver(&wire, |chrome| chrome.command(&message)).await {
@@ -559,6 +786,8 @@ fn main() -> ExitCode {
         closes: 0,
         reloads: 0,
         stale_reload: None,
+        worlds: HashMap::new(),
+        generations: HashMap::new(),
         outbox: Vec::new(),
         deferred: Vec::new(),
         closing: false,

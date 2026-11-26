@@ -121,6 +121,9 @@ impl<'a, B: Backend> Runner<'a, B> {
             self.evaluate(&row.key, install, &left).await?;
             drop(installing);
             reply = self.evaluate(&row.key, evaluation, &left).await?;
+            if missing(&reply) {
+                return Err(left);
+            }
         }
         let Value::Object(mut outcome) = reply else {
             return Err(Ran::Malformed);

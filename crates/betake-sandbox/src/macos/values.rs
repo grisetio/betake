@@ -22,7 +22,7 @@ pub enum PathRefused {
 pub struct SandboxPath(String);
 
 impl SandboxPath {
-    pub fn new(path: impl AsRef<Path>) -> Result<Self, PathRefused> {
+    fn lexical(path: impl AsRef<Path>) -> Result<Self, PathRefused> {
         let path = path.as_ref();
         let Some(text) = path.to_str() else {
             return Err(PathRefused::NotUtf8 {
@@ -59,7 +59,12 @@ impl SandboxPath {
                 path: path.to_string_lossy().into_owned(),
                 reason: error.to_string(),
             })?;
-        Self::new(resolved)
+        Self::lexical(resolved)
+    }
+
+    #[cfg(test)]
+    pub(super) fn unresolved(path: &str) -> Result<Self, PathRefused> {
+        Self::lexical(path)
     }
 
     pub fn as_str(&self) -> &str {
@@ -159,7 +164,7 @@ mod tests {
     fn a_path_that_could_end_its_quotes_in_the_profile_is_refused() {
         let escape = "/scratch\") (allow network*) (allow file-read* (subpath \"/Users";
         assert_eq!(
-            SandboxPath::new(escape),
+            SandboxPath::lexical(escape),
             Err(PathRefused::Unquotable {
                 path: escape.to_owned(),
                 character: '"',
@@ -167,7 +172,7 @@ mod tests {
         );
         for (path, character) in [("/scratch\\", '\\'), ("/scratch\n", '\n'), ("/a\0b", '\0')] {
             assert_eq!(
-                SandboxPath::new(path),
+                SandboxPath::lexical(path),
                 Err(PathRefused::Unquotable {
                     path: path.to_owned(),
                     character,
@@ -179,28 +184,28 @@ mod tests {
     #[test]
     fn only_a_normal_absolute_path_below_the_root_is_a_sandbox_path() {
         assert_eq!(
-            SandboxPath::new("/private/var/scratch").map(|path| path.as_str().to_owned()),
+            SandboxPath::lexical("/private/var/scratch").map(|path| path.as_str().to_owned()),
             Ok("/private/var/scratch".to_owned())
         );
         let path = |text: &str| text.to_owned();
         assert_eq!(
-            SandboxPath::new("scratch"),
+            SandboxPath::lexical("scratch"),
             Err(PathRefused::NotAbsolute {
                 path: path("scratch")
             })
         );
         assert_eq!(
-            SandboxPath::new("/"),
+            SandboxPath::lexical("/"),
             Err(PathRefused::Root { path: path("/") })
         );
         for text in ["/scratch/", "/a//b", "/a/./b", "/a/../b", "//"] {
             assert_eq!(
-                SandboxPath::new(text),
+                SandboxPath::lexical(text),
                 Err(PathRefused::NotNormal { path: path(text) })
             );
         }
         assert_eq!(
-            SandboxPath::new(OsStr::from_bytes(b"/scratch/\xff")),
+            SandboxPath::lexical(OsStr::from_bytes(b"/scratch/\xff")),
             Err(PathRefused::NotUtf8 {
                 path: path("/scratch/\u{fffd}")
             })
@@ -214,15 +219,25 @@ mod tests {
             .unwrap()
             .join(format!("betake-sandbox-path-{}", std::process::id()));
         std::fs::create_dir_all(base.join("target")).unwrap();
+        std::fs::create_dir_all(base.join("quote\"d")).unwrap();
         std::os::unix::fs::symlink(base.join("target"), base.join("link")).unwrap();
+        std::os::unix::fs::symlink(base.join("quote\"d"), base.join("plain")).unwrap();
         let resolved = SandboxPath::resolve(base.join("link").join(".").join("..").join("link"));
         let missing = SandboxPath::resolve(base.join("missing"));
+        let unquotable = SandboxPath::resolve(base.join("plain"));
         std::fs::remove_dir_all(&base).unwrap();
         assert_eq!(
             resolved.map(|path| path.as_str().to_owned()),
             Ok(base.join("target").display().to_string())
         );
         assert!(matches!(missing, Err(PathRefused::Unresolved { .. })));
+        assert_eq!(
+            unquotable,
+            Err(PathRefused::Unquotable {
+                path: base.join("quote\"d").display().to_string(),
+                character: '"',
+            })
+        );
     }
 
     #[test]

@@ -152,6 +152,10 @@ impl Lab {
     }
 
     fn sandbox(&self, routes: &[Route]) -> io::Result<SandboxedCommand> {
+        self.sandbox_in(&self.scratch, routes)
+    }
+
+    fn sandbox_in(&self, scratch: &Path, routes: &[Route]) -> io::Result<SandboxedCommand> {
         let path = |path: &Path| SandboxPath::resolve(path).map_err(io::Error::other);
         let store = Path::new(STORE);
         Ok(LabSandbox {
@@ -163,7 +167,7 @@ impl Lab {
             } else {
                 Vec::new()
             },
-            scratch: path(&self.scratch)?,
+            scratch: path(scratch)?,
             proxy: self.proxy()?,
             services: Vec::new(),
         }
@@ -413,6 +417,24 @@ fn inside_the_sandbox_only_the_proxy_port_and_the_scratch_directory_are_reached(
         Err(ErrorKind::WouldBlock)
     );
     assert!(!lab.outside.join("written").exists());
+    assert_eq!(std::fs::read(lab.scratch.join("written")).unwrap(), PAYLOAD);
+}
+
+#[test]
+fn a_scratch_directory_named_through_a_link_is_writable_inside_the_sandbox() {
+    let lab = Lab::new().unwrap();
+    let link = lab.outside.join("scratch-link");
+    std::os::unix::fs::symlink(&lab.scratch, &link).unwrap();
+    let routes = [Route::new(
+        "scratch-through-link",
+        "write",
+        link.join("written").display(),
+        "reached",
+        &["reached"],
+    )];
+    let command = lab.sandbox_in(&link, &routes).unwrap();
+    let report = report(Command::new(command.program()).args(command.arguments())).unwrap();
+    assert_eq!(outcome(&report, "scratch-through-link"), "reached");
     assert_eq!(std::fs::read(lab.scratch.join("written")).unwrap(), PAYLOAD);
 }
 

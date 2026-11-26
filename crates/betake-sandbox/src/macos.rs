@@ -48,7 +48,7 @@ mod tests {
     use super::{LAUNCHER, LabSandbox, LoopbackProxy, MachService, SandboxPath};
 
     fn path(text: &str) -> SandboxPath {
-        SandboxPath::new(text).unwrap()
+        SandboxPath::unresolved(text).unwrap()
     }
 
     fn chrome() -> LabSandbox {

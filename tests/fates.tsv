@@ -12,6 +12,7 @@ tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cas
 tests.firefox_state_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/state from the Python driver; the checked-in vectors stay as the contract of the Rust per-tab bookkeeping and the generator goes with the Python driver
 tests.firefox_wire_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/wire from the Python channel and stream checks; the checked-in vectors stay as the contract of the Rust wire and the generator goes with betake.firefox_channel
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
+tests.handoff_machine_stage	broker-core	dropped	open	drives the Python broker through handoffs and records each step for tests.test_handoff_machine_vectors; goes with betake.broker
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
 tests.journal_schema_support	journal	rust-unit	open	its schema helpers move with the journal tests it serves
 tests.journal_scripts	journal	dropped	open	runs the journal scripts through the Python journal for fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
@@ -191,6 +192,7 @@ tests.test_handoff.HandoffBrokerTests	broker-core	broker-boundary	open	needs the
 tests.test_handoff.ScriptedViewerTests	stays-python	dropped	open	pins a timeout of the scripted viewer in tests.handoff_viewer_support, not a betake behaviour
 tests.test_handoff.TailnetNotSetUpTests	broker-core	broker-boundary	open	
 tests.test_handoff.TakeBackGuardTests	broker-core	broker-boundary	open	needs the boundary runner to act as the viewer over HTTP and WebSocket
+tests.test_handoff_machine_vectors	broker-core	dropped	open	records what the Python broker does to a tab's custody through handoffs in fixtures/core/handoff/custody.json, which crates/betake-core/tests/handoff_machine_vectors.rs replays; goes with betake.broker, and the file stays as the record
 tests.test_handoff_messages.FieldReportTests	broker-core	broker-boundary	open	
 tests.test_handoff_messages.FilledLoginMessageTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
 tests.test_handoff_messages.PastedTextMessageTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)

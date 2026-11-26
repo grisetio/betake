@@ -79,22 +79,28 @@ mod ownership {
         query.answer(&[Some(0)])
     }
 
-    fn refused_held(refs: &mut WorkspaceRefs, document: &Document, held: &TabHeldRefs) {
-        let found = CheckedMatches::check(vec![ElementMatch {
+    fn found() -> CheckedMatches {
+        CheckedMatches::check(vec![ElementMatch {
             role: "button".to_owned(),
             name: Some("Save".to_owned()),
             target: Some(target("found")),
             text: None,
             name_mismatch: false,
         }])
-        .unwrap();
-        let find = FindRequest {
+        .unwrap()
+    }
+
+    fn find_request() -> FindRequest {
+        FindRequest {
             kind: LookupKind::Role,
             query: "button".to_owned(),
             name: None,
             extent: FindExtent::Limit(NonZeroUsize::new(DEFAULT_LIST_ITEMS).unwrap()),
             with_url: false,
-        };
+        }
+    }
+
+    fn refused_held(refs: &mut WorkspaceRefs, document: &Document, held: &TabHeldRefs) {
         assert_eq!(
             Some(ObservationError::StateChanged),
             refs.snapshot(document, &save("found"), held, request())
@@ -102,7 +108,7 @@ mod ownership {
         );
         assert_eq!(
             Some(ObservationError::StateChanged),
-            refs.find(document, &found, held, &find).err()
+            refs.find(document, &found(), held, &find_request()).err()
         );
         let surveyed = document.survey(&save("found"), Scope::Page);
         assert_eq!(
@@ -232,6 +238,37 @@ mod ownership {
             workspaces.first.replace(replacing, surveyed, LISTING_LIMIT)
         );
         assert_eq!(kept("second"), active(&workspaces.second));
+    }
+
+    fn invalidated() -> (WorkspaceRefs, Document, TabHeldRefs) {
+        let mut refs = WorkspaceRefs::default();
+        observed(&mut refs, &save("first"));
+        let before = refs.document(tab());
+        let held = held_first(&refs, &before, "found");
+        refs.invalidate_tab(tab());
+        let after = refs.document(tab());
+        (refs, after, held)
+    }
+
+    #[test]
+    fn a_held_answer_from_before_invalidation_never_revives_a_ref_in_a_snapshot() {
+        let (mut refs, document, held) = invalidated();
+        assert_eq!(
+            Some(ObservationError::StateChanged),
+            refs.snapshot(&document, &save("found"), &held, request())
+                .err()
+        );
+        assert_eq!(0, refs.active(tab()).count());
+    }
+
+    #[test]
+    fn a_held_answer_from_before_invalidation_never_revives_a_ref_in_a_find() {
+        let (mut refs, document, held) = invalidated();
+        assert_eq!(
+            Some(ObservationError::StateChanged),
+            refs.find(&document, &found(), &held, &find_request()).err()
+        );
+        assert_eq!(0, refs.active(tab()).count());
     }
 
     #[test]

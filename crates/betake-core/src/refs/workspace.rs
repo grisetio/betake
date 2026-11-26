@@ -190,7 +190,7 @@ impl WorkspaceRefs {
         document: &Document,
         held: &'h TabHeldRefs,
     ) -> Result<&'h HeldRefs, ObservationError> {
-        if held.document.tab == document.tab && self.owns(held.document) {
+        if held.document == *document && self.owns(held.document) {
             Ok(&held.refs)
         } else {
             Err(ObservationError::StateChanged)

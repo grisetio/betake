@@ -220,6 +220,21 @@ mod ownership {
     }
 
     #[test]
+    fn a_survey_from_another_workspace_never_lists_controls_here() {
+        let mut workspaces = workspaces();
+        let replacing = replacing(&mut workspaces);
+        let surveyed = workspaces
+            .second
+            .document(tab())
+            .survey(&page(&[("link", "Next", "next")]), Scope::Page);
+        assert_eq!(
+            Err(RefRefusal::Detached),
+            workspaces.first.replace(replacing, surveyed, LISTING_LIMIT)
+        );
+        assert_eq!(kept("second"), active(&workspaces.second));
+    }
+
+    #[test]
     fn a_held_answer_from_another_tab_never_supplies_a_ref() {
         let mut refs = WorkspaceRefs::default();
         observed(&mut refs, &save("first"));

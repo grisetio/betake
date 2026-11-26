@@ -301,20 +301,21 @@ impl WorkspaceRefs {
     ) -> Result<Replacement, RefRefusal> {
         let Replacing { scoped, wanted } = replacing;
         let tab = scoped.tab();
-        let replaced = if survey.tab() == tab && self.owns(scoped.document) {
-            self.parts(tab)
-                .0
-                .replacement(
-                    scoped.reference,
-                    wanted,
-                    &scoped.target,
-                    survey.page(),
-                    listing_limit,
-                )
-                .ok()
-        } else {
-            None
-        };
+        let replaced =
+            if survey.tab() == tab && self.owns(scoped.document) && self.owns(survey.document()) {
+                self.parts(tab)
+                    .0
+                    .replacement(
+                        scoped.reference,
+                        wanted,
+                        &scoped.target,
+                        survey.page(),
+                        listing_limit,
+                    )
+                    .ok()
+            } else {
+                None
+            };
         match replaced {
             Some(TableReplacement::Found(target)) => Ok(Replacement::Retry(RetryRef {
                 document: scoped.document,
@@ -340,6 +341,9 @@ impl WorkspaceRefs {
         listing: ReplacementListing,
         held: &TabHeldRefs,
     ) -> RefRefusal {
+        if !self.owns(listing.scoped.document) {
+            return RefRefusal::Detached;
+        }
         let attached = self.attach(&listing.surveyed, &listing.shown, held, false);
         self.expire_owned(listing.scoped.document, listing.scoped.reference);
         match attached {
@@ -356,5 +360,84 @@ impl WorkspaceRefs {
 
     pub fn retry_stale(&mut self, retry: RetryRef) {
         self.expire_owned(retry.document, retry.reference);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_observation::{
+        ElementTarget, ObservedPage, PageSnapshot, Ref, Scope, SnapshotDocument, SnapshotEntry,
+        SnapshotNode,
+    };
+
+    use super::{ReplacementListing, TabHeldRefs, WorkspaceRefs};
+    use crate::ids::TabId;
+    use crate::refs::refusal::RefRefusal;
+
+    fn tab() -> TabId {
+        TabId::parse("tab-1").unwrap()
+    }
+
+    fn page(role: &str, name: &str, target: &str) -> ObservedPage {
+        let node = |depth, role: &str, name: Option<&str>, target: Option<&str>| {
+            SnapshotEntry::Node(SnapshotNode {
+                depth,
+                role: role.to_owned(),
+                name: name.map(str::to_owned),
+                states: Vec::new(),
+                target: target.map(|token| ElementTarget::new(token).unwrap()),
+                interactive: target.is_some(),
+            })
+        };
+        ObservedPage::check(PageSnapshot {
+            url: "https://example.test/app".to_owned(),
+            document: SnapshotDocument {
+                entries: vec![
+                    node(0, "document", None, None),
+                    node(1, role, Some(name), Some(target)),
+                ],
+            },
+        })
+        .unwrap()
+    }
+
+    fn attached(refs: &mut WorkspaceRefs, target: &str) -> Ref {
+        let document = refs.document(tab());
+        let surveyed = document.survey(&page("button", "Save", target), Scope::Page);
+        refs.attach(
+            &surveyed,
+            surveyed.elements(),
+            &TabHeldRefs::none(document),
+            false,
+        )
+        .unwrap()[0]
+            .unwrap()
+    }
+
+    fn active(refs: &WorkspaceRefs) -> Vec<(Ref, ElementTarget)> {
+        refs.active(tab())
+            .map(|(reference, target)| (reference, target.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_listing_of_a_ref_from_another_workspace_never_attaches_here() {
+        let mut first = WorkspaceRefs::default();
+        let mut second = WorkspaceRefs::default();
+        let reference = attached(&mut first, "first");
+        assert_eq!(reference, attached(&mut second, "second"));
+        let before = active(&second);
+        let document = second.document(tab());
+        let surveyed = document.survey(&page("link", "Next", "next"), Scope::Page);
+        let listing = ReplacementListing {
+            scoped: first.resolve(tab(), reference).unwrap(),
+            shown: surveyed.elements().to_vec(),
+            surveyed,
+        };
+        assert_eq!(
+            RefRefusal::Detached,
+            second.replacement_listed(listing, &TabHeldRefs::none(document))
+        );
+        assert_eq!(before, active(&second));
     }
 }

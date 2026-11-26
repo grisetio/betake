@@ -237,6 +237,12 @@ impl Mirror {
                     self.emit(Event::TabNavigated { tab_id, url });
                 }
             }
+            BackendEvent::DocumentChanged { page } => {
+                if let Some((tab_id, state)) = tabs.on_page(page) {
+                    state.touch();
+                    self.emit(Event::DocumentChanged { tab_id });
+                }
+            }
             BackendEvent::Titled { page, title } => {
                 if let Some((_, state)) = tabs.on_page(page) {
                     state.title = title;

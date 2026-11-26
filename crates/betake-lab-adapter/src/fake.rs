@@ -164,6 +164,20 @@ impl FakeBackend {
         }
     }
 
+    pub fn change_documents(&self) {
+        let (events, mut pages) = {
+            let state = self.state();
+            let pages: Vec<PageKey> = state.pages.keys().copied().collect();
+            (state.events.clone(), pages)
+        };
+        pages.sort();
+        if let Some(events) = events {
+            for page in pages {
+                events.send(BackendEvent::DocumentChanged { page });
+            }
+        }
+    }
+
     pub fn close_pages(&self) {
         let (events, mut closed) = {
             let mut state = self.state();

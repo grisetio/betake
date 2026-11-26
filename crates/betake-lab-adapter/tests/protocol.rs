@@ -1650,3 +1650,15 @@ async fn a_request_without_a_deadline_or_with_the_largest_one_runs_to_its_end() 
     );
     assert_eq!(lab.finish(&waited).await, (Vec::new(), Ok(())));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_document_the_engine_replaces_is_reported_for_its_tab() {
+    let mut lab = Lab::started().await;
+
+    lab.backend.change_documents();
+
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (vec![Event::DocumentChanged { tab_id: tab() }], Ok(()))
+    );
+}

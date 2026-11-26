@@ -1,3 +1,4 @@
+pub mod adapter_client;
 mod broker;
 mod clock;
 mod connection;

@@ -8,9 +8,12 @@ mod dispatch;
 pub mod extension_wire;
 mod failure;
 mod lifecycle;
+mod machine;
 pub mod outbox;
 mod plan;
+mod private_files;
 mod pumps;
+mod reading;
 mod request;
 mod tabs;
 

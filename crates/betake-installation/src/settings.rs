@@ -277,12 +277,19 @@ pub struct Sources<'a, Identity> {
     pub search_engines: &'a [SearchEnginePlace],
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AdapterCommand {
+    #[default]
+    Default,
+    Override,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings<Identity> {
     pub socket_path: Option<PathBuf>,
     pub data_dir: DataDir,
     pub runtime_dir: RuntimeDir,
-    pub browser_dir: PathBuf,
+    pub browser_dir: Option<PathBuf>,
     pub engine: Engine,
     pub release_line: ReleaseLine,
     pub addons: Vec<AddonDir>,
@@ -305,27 +312,37 @@ impl<Identity> Settings<Identity> {
         environment: &Environment,
         sources: &Sources<'_, Identity>,
     ) -> Result<Self, SettingsError> {
+        Self::from_env_with(environment, sources, AdapterCommand::Default)
+    }
+
+    pub fn from_env_with(
+        environment: &Environment,
+        sources: &Sources<'_, Identity>,
+        adapter: AdapterCommand,
+    ) -> Result<Self, SettingsError> {
         let engine = engine(environment)?;
-        let required = [
-            Variable::DataDir,
-            Variable::RuntimeDir,
-            engine.browser_dir_variable(),
-        ];
-        let [Some(data_dir), Some(runtime_dir), Some(browser_dir)] =
-            required.map(|variable| environment.filled(variable))
-        else {
-            return Err(SettingsError::PathsNotConfigured {
-                missing: required
-                    .into_iter()
-                    .filter(|variable| environment.filled(*variable).is_none())
-                    .collect(),
-            });
+        let browser = engine.browser_dir_variable();
+        let required = match adapter {
+            AdapterCommand::Default => &[Variable::DataDir, Variable::RuntimeDir, browser][..],
+            AdapterCommand::Override => &[Variable::DataDir, Variable::RuntimeDir][..],
+        };
+        let missing: Vec<Variable> = required
+            .iter()
+            .copied()
+            .filter(|variable| environment.filled(*variable).is_none())
+            .collect();
+        let (true, Some(data_dir), Some(runtime_dir)) = (
+            missing.is_empty(),
+            environment.filled(Variable::DataDir),
+            environment.filled(Variable::RuntimeDir),
+        ) else {
+            return Err(SettingsError::PathsNotConfigured { missing });
         };
         Ok(Self {
             socket_path: path(environment, Variable::SocketPath),
             data_dir: DataDir(python::pure_path(data_dir)),
             runtime_dir: RuntimeDir(python::pure_path(runtime_dir)),
-            browser_dir: python::pure_path(browser_dir),
+            browser_dir: path(environment, browser),
             engine,
             release_line: release_line(environment)?,
             addons: addons(environment)?,
@@ -354,11 +371,27 @@ impl<Identity> Settings<Identity> {
         Self::from_env(environment, sources)?.into_views()
     }
 
+    pub fn broker_from_env(
+        environment: &Environment,
+        sources: &Sources<'_, Identity>,
+        adapter: AdapterCommand,
+    ) -> Result<BrokerSettings, SettingsError> {
+        if environment.filled(Variable::SocketPath).is_none() {
+            return Err(SettingsError::SocketNotConfigured);
+        }
+        Self::from_env_with(environment, sources, adapter)?.broker_view()
+    }
+
     pub fn into_views(self) -> Result<(BrokerSettings, FirefoxSettings<Identity>), SettingsError> {
+        let broker = self.broker_view()?;
+        Ok((broker, FirefoxSettings::try_from(self)?))
+    }
+
+    pub fn broker_view(&self) -> Result<BrokerSettings, SettingsError> {
         let Some(socket_path) = self.socket_path.clone() else {
             return Err(SettingsError::SocketNotConfigured);
         };
-        let broker = BrokerSettings {
+        Ok(BrokerSettings {
             socket_path,
             data_dir: self.data_dir.clone(),
             runtime_dir: self.runtime_dir.clone(),
@@ -374,8 +407,7 @@ impl<Identity> Settings<Identity> {
             },
             start_browser: self.start_browser,
             search_engines: self.search_engines.clone(),
-        };
-        Ok((broker, FirefoxSettings::from(self)))
+        })
     }
 
     pub fn tailnet(&self) -> Option<TailnetSettings> {
@@ -391,7 +423,7 @@ pub struct BrokerSettings {
     pub socket_path: PathBuf,
     pub data_dir: DataDir,
     pub runtime_dir: RuntimeDir,
-    pub browser_dir: PathBuf,
+    pub browser_dir: Option<PathBuf>,
     pub engine: Engine,
     pub release_line: ReleaseLine,
     pub account_sites: Vec<RegistrableDomain>,
@@ -424,16 +456,23 @@ impl<Identity> FirefoxSettings<Identity> {
         environment: &Environment,
         sources: &Sources<'_, Identity>,
     ) -> Result<Self, SettingsError> {
-        Settings::from_env(environment, sources).map(Self::from)
+        Settings::from_env(environment, sources).and_then(Self::try_from)
     }
 }
 
-impl<Identity> From<Settings<Identity>> for FirefoxSettings<Identity> {
-    fn from(settings: Settings<Identity>) -> Self {
-        Self {
+impl<Identity> TryFrom<Settings<Identity>> for FirefoxSettings<Identity> {
+    type Error = SettingsError;
+
+    fn try_from(settings: Settings<Identity>) -> Result<Self, SettingsError> {
+        let Some(browser_dir) = settings.browser_dir else {
+            return Err(SettingsError::PathsNotConfigured {
+                missing: vec![settings.engine.browser_dir_variable()],
+            });
+        };
+        Ok(Self {
             data_dir: settings.data_dir,
             runtime_dir: settings.runtime_dir,
-            browser_dir: settings.browser_dir,
+            browser_dir,
             engine: settings.engine,
             release_line: settings.release_line,
             addons: settings.addons,
@@ -444,7 +483,7 @@ impl<Identity> From<Settings<Identity>> for FirefoxSettings<Identity> {
             machine_identity: settings.machine_identity,
             browser_output: settings.browser_output,
             private_idle_stop: settings.private_idle_stop,
-        }
+        })
     }
 }
 
@@ -644,4 +683,79 @@ fn search_engines<Identity>(
             })
         })
         .collect::<Result<Vec<_>, _>>()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{AdapterCommand, Environment, FirefoxSettings, Settings, Sources};
+
+    fn sources() -> Sources<'static, ()> {
+        Sources {
+            registrable_site: &|_| None,
+            read_file: &|path| std::fs::read(path),
+            load_identity: &|_| Err(String::new()),
+            search_engines: &[],
+        }
+    }
+
+    #[test]
+    fn an_adapter_override_needs_no_browser_directory() {
+        let environment: Environment = [
+            ("BETAKE_SOCKET_PATH", "/run/broker.sock"),
+            ("BETAKE_DATA_DIR", "/data"),
+            ("BETAKE_RUNTIME_DIR", "/runtime"),
+        ]
+        .into_iter()
+        .collect();
+
+        let broker =
+            Settings::broker_from_env(&environment, &sources(), AdapterCommand::Override).unwrap();
+        assert_eq!(None, broker.browser_dir);
+        assert_eq!(
+            "installation paths are not configured: BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+            Settings::broker_from_env(&environment, &sources(), AdapterCommand::Default)
+                .unwrap_err()
+                .to_string()
+        );
+        let settings =
+            Settings::from_env_with(&environment, &sources(), AdapterCommand::Override).unwrap();
+        assert_eq!(
+            "installation paths are not configured: BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+            FirefoxSettings::try_from(settings).unwrap_err().to_string()
+        );
+    }
+
+    #[test]
+    fn an_adapter_override_keeps_a_browser_directory_it_is_given() {
+        let environment: Environment = [
+            ("BETAKE_SOCKET_PATH", "/run/broker.sock"),
+            ("BETAKE_DATA_DIR", "/data"),
+            ("BETAKE_FIREFOX_PATCHED_BROWSER_DIR", "/browser"),
+        ]
+        .into_iter()
+        .collect();
+
+        assert_eq!(
+            "installation paths are not configured: BETAKE_RUNTIME_DIR",
+            Settings::broker_from_env(&environment, &sources(), AdapterCommand::Override)
+                .unwrap_err()
+                .to_string()
+        );
+        let environment: Environment = [
+            ("BETAKE_SOCKET_PATH", "/run/broker.sock"),
+            ("BETAKE_DATA_DIR", "/data"),
+            ("BETAKE_RUNTIME_DIR", "/runtime"),
+            ("BETAKE_FIREFOX_PATCHED_BROWSER_DIR", "/browser"),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            Some(PathBuf::from("/browser")),
+            Settings::broker_from_env(&environment, &sources(), AdapterCommand::Override)
+                .unwrap()
+                .browser_dir
+        );
+    }
 }

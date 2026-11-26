@@ -2,23 +2,40 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use betake_adapter_protocol::types::{AdapterError, Capabilities, EngineInfo};
+use betake_adapter_protocol::types::{
+    AdapterError, BrowserMode as ProtocolBrowserMode, Capabilities, EngineInfo,
+    LaunchConfiguration as ProtocolLaunchConfiguration, MachineReport,
+};
 use betake_adapter_protocol::{
     AdapterSession, Call, DeadlineMs, Event, FromBroker, Incoming, MINORS, Outcome, RequestId,
     Responder,
 };
+use betake_firefox::addon_files::read_addons;
+use betake_firefox::launch::{
+    Browser as LaunchBrowser, BrowserMode as FirefoxBrowserMode, Build,
+    LaunchConfiguration as FirefoxLaunchConfiguration, PatchedBuild, Platform as LaunchPlatform,
+    Release, launch_configuration, read_release,
+};
+use betake_firefox::state::Bookkeeping;
+use betake_firefox::wire::command::Command as FirefoxCommand;
+use betake_firefox::wire::json::Json as WireJson;
 use betake_protocol::{Integer, Object, Value};
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, Notify, Semaphore};
 
 use crate::channel::{ExtensionChannel, Pending};
+use crate::clock::Stopwatch;
 use crate::config::Config;
 use crate::extension_wire::failure;
 use crate::failure::Failure;
-use crate::lifecycle::Browser;
+use crate::lifecycle::{Browser, find_app_checked};
 use crate::outbox::Outbox;
+use crate::reading::InputState;
 use crate::request::Request;
 use crate::tabs::Tabs;
+
+const MAX_CONCURRENT_REDACTIONS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flow {
@@ -26,7 +43,6 @@ pub enum Flow {
     Stop,
 }
 
-#[derive(Debug)]
 pub struct Adapter {
     pub(crate) config: Config,
     session: RefCell<AdapterSession>,
@@ -38,13 +54,28 @@ pub struct Adapter {
     pub(crate) lifecycle: Arc<Mutex<()>>,
     pub(crate) browser: RefCell<Browser>,
     pub(crate) tabs: RefCell<Tabs>,
+    pub(crate) bookkeeping: RefCell<Bookkeeping>,
+    pub(crate) input: InputState,
+    pub(crate) responses_changed: Notify,
+    pub(crate) redactions: Arc<Semaphore>,
+    clock: Stopwatch,
+    last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
+    stopped_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
+    running_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
+    pinned_release: RefCell<Option<Release>>,
 }
 
 impl Adapter {
     pub fn new(config: Config, outbox: Outbox) -> Rc<Self> {
+        let browser = Browser::new(&config);
+        Self::with_browser(config, outbox, browser)
+    }
+
+    pub(crate) fn with_browser(config: Config, outbox: Outbox, browser: Browser) -> Rc<Self> {
+        let (version, pinned_release, stopped_configuration) = initial_installation(&config);
         let engine = EngineInfo {
             name: config.engine.clone(),
-            version: String::new(),
+            version,
         };
         Rc::new(Self {
             config,
@@ -59,9 +90,75 @@ impl Adapter {
             closing: Cell::new(false),
             closed: Notify::new(),
             lifecycle: Arc::new(Mutex::new(())),
-            browser: RefCell::new(Browser::default()),
+            browser: RefCell::new(browser),
             tabs: RefCell::new(Tabs::default()),
+            bookkeeping: RefCell::new(Bookkeeping::default()),
+            input: InputState::default(),
+            responses_changed: Notify::new(),
+            redactions: Arc::new(Semaphore::new(MAX_CONCURRENT_REDACTIONS)),
+            clock: Stopwatch::start(),
+            last_configuration: RefCell::new(None),
+            stopped_configuration: RefCell::new(stopped_configuration),
+            running_configuration: RefCell::new(None),
+            pinned_release: RefCell::new(pinned_release),
         })
+    }
+
+    pub(crate) fn pinned_release(&self) -> Option<Release> {
+        self.pinned_release.borrow().clone()
+    }
+
+    pub(crate) fn pin_release_if_unset(&self, release: &Release) {
+        let mut pinned = self.pinned_release.borrow_mut();
+        if pinned.is_none() {
+            *pinned = Some(release.clone());
+        }
+    }
+
+    pub(crate) fn set_launch_configurations(
+        &self,
+        stopped: Option<ProtocolLaunchConfiguration>,
+        running: Option<ProtocolLaunchConfiguration>,
+    ) {
+        *self.stopped_configuration.borrow_mut() = stopped;
+        *self.running_configuration.borrow_mut() = running;
+        self.sync_launch_configuration();
+    }
+
+    pub(crate) fn clear_running_configuration(&self) {
+        *self.running_configuration.borrow_mut() = None;
+        self.sync_launch_configuration();
+    }
+
+    pub(crate) fn is_active_channel(&self, channel: &Rc<ExtensionChannel>) -> bool {
+        self.browser
+            .borrow()
+            .channel()
+            .is_some_and(|active| Rc::ptr_eq(&active, channel))
+    }
+
+    pub(crate) fn sync_launch_configuration(&self) {
+        if self.closing.get() {
+            return;
+        }
+        let current = self
+            .running_configuration
+            .borrow()
+            .clone()
+            .or_else(|| self.stopped_configuration.borrow().clone());
+        let changed = self.last_configuration.borrow().as_ref() != Some(&current);
+        if changed {
+            *self.last_configuration.borrow_mut() = Some(current.clone());
+            self.emit(Event::LaunchConfiguration {
+                configuration: current,
+            });
+        }
+    }
+
+    pub(crate) fn emit_machine_reports(&self, reports: Vec<MachineReport>) {
+        for report in reports {
+            self.emit(Event::MachineReport { report });
+        }
     }
 
     pub fn feed(self: &Rc<Self>, data: &[u8]) -> Flow {
@@ -70,9 +167,7 @@ impl Adapter {
             let message = self.session.borrow_mut().poll_message();
             self.flush();
             match message {
-                Ok(Some(FromBroker::Welcomed(_))) => self.emit(Event::LaunchConfiguration {
-                    configuration: None,
-                }),
+                Ok(Some(FromBroker::Welcomed(_))) => self.sync_launch_configuration(),
                 Ok(Some(FromBroker::Call(received))) => self.dispatch(received),
                 Ok(Some(FromBroker::Cancel(id))) => self.cancel(id),
                 Ok(Some(FromBroker::Refused(_))) => return Flow::Stop,
@@ -186,7 +281,7 @@ impl Adapter {
         }
     }
 
-    async fn closed(&self) {
+    pub(crate) async fn closed(&self) {
         loop {
             let closed = self.closed.notified();
             if self.closing.get() {
@@ -213,10 +308,8 @@ impl Adapter {
     pub(crate) fn channel(&self) -> Result<Rc<ExtensionChannel>, Failure> {
         self.browser
             .borrow()
-            .channel
-            .as_ref()
+            .channel()
             .filter(|channel| channel.is_open())
-            .cloned()
             .ok_or(Failure::NotRunning)
     }
 
@@ -238,7 +331,7 @@ impl Adapter {
         &self,
         request: &Request,
         pending: &mut Pending,
-    ) -> Result<Result<Value, Failure>, Failure> {
+    ) -> Result<Result<WireJson, Failure>, Failure> {
         self.bounded(request, async {
             Ok(match pending.reply().await {
                 Ok(Ok(value)) => Ok(value),
@@ -253,7 +346,7 @@ impl Adapter {
         &self,
         request: &Request,
         pending: &mut Pending,
-    ) -> Result<Value, Failure> {
+    ) -> Result<WireJson, Failure> {
         self.awaited(request, pending).await?
     }
 
@@ -262,7 +355,7 @@ impl Adapter {
         request: &Request,
         method: &str,
         params: Object,
-    ) -> Result<Value, Failure> {
+    ) -> Result<WireJson, Failure> {
         let mut pending = self.send(request, method, params)?;
         let answered = self.answer(request, &mut pending).await;
         if answered.is_err() {
@@ -271,15 +364,85 @@ impl Adapter {
         answered
     }
 
-    pub(crate) async fn call(
-        &self,
-        request: &Request,
-        method: &str,
-        params: Object,
-    ) -> Result<Value, Failure> {
-        self.exchange(request, method, budgeted(request, params))
-            .await
+    pub(crate) fn now(&self) -> Duration {
+        self.clock.elapsed()
     }
+
+    pub(crate) fn reset_tabs(&self) {
+        self.tabs.borrow_mut().clear();
+        self.bookkeeping.borrow_mut().reset();
+        self.input.clear();
+        self.responses_changed.notify_waiters();
+    }
+
+    pub(crate) async fn call_command_on(
+        &self,
+        channel: &Rc<ExtensionChannel>,
+        request: &Request,
+        command: &FirefoxCommand,
+    ) -> Result<WireJson, Failure> {
+        admitted(request)?;
+        if !channel.is_open() {
+            return Err(Failure::NotRunning);
+        }
+        let budget = request.deadline.remaining_ms();
+        let mut pending = channel.request_command_with_timeout(command, Some(budget))?;
+        let answered = self.answer(request, &mut pending).await;
+        if answered.is_err() {
+            pending.abandon();
+        }
+        answered
+    }
+}
+
+pub(crate) fn to_protocol_configuration(
+    configuration: &FirefoxLaunchConfiguration,
+) -> ProtocolLaunchConfiguration {
+    ProtocolLaunchConfiguration {
+        browser_mode: match configuration.browser_mode {
+            FirefoxBrowserMode::Headed => ProtocolBrowserMode::Headed,
+            FirefoxBrowserMode::Headless => ProtocolBrowserMode::Headless,
+        },
+        browser_build: configuration.browser_build.clone(),
+        addons: configuration.addons.clone(),
+        identity_digest: configuration.identity_digest.clone(),
+    }
+}
+
+fn initial_installation(
+    config: &Config,
+) -> (String, Option<Release>, Option<ProtocolLaunchConfiguration>) {
+    if config.scripted_browser.is_some() {
+        return (String::new(), None, None);
+    }
+    let platform = LaunchPlatform::current();
+    let Ok(app) = find_app_checked(&config.browser_dir, platform) else {
+        return (String::new(), None, None);
+    };
+    let Ok(release) = read_release(&app, platform) else {
+        return (String::new(), None, None);
+    };
+    let version = release.version.clone();
+    let configuration = read_addons(&config.addon_paths, config.disable_addons)
+        .ok()
+        .map(|addons| {
+            let build = if config.is_patched() {
+                Build::Patched(Box::new(PatchedBuild {
+                    app,
+                    gates: config.patch_gates.clone(),
+                    identity: config.machine_identity.clone(),
+                }))
+            } else {
+                Build::Signed
+            };
+            to_protocol_configuration(&launch_configuration(
+                &build,
+                &release,
+                addons.ids(),
+                LaunchBrowser::Stopped,
+            ))
+        });
+    (version, Some(release), configuration)
 }
 
 pub(crate) fn budgeted(request: &Request, mut params: Object) -> Object {

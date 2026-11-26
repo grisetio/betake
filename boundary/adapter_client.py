@@ -826,8 +826,29 @@ def shown(value: Any) -> str:
     )
 
 
+def without_attachment_digests(line: Any) -> Any:
+    if not isinstance(line, dict) or not isinstance(line.get("attachments"), list):
+        return line
+    return {
+        **line,
+        "attachments": [
+            {
+                key: value
+                for key, value in item.items()
+                if key not in ("bytes", "sha256")
+            }
+            if isinstance(item, dict)
+            else item
+            for item in line["attachments"]
+        ],
+    }
+
+
 def read_lines(
-    path: Path, names: frozenset[str], skipped: frozenset[str]
+    path: Path,
+    names: frozenset[str],
+    skipped: frozenset[str],
+    ignore_attachment_bytes: bool = False,
 ) -> list[tuple[str, Any]]:
     lines = read_text_lines(path)
     kept: list[tuple[str, Any]] = []
@@ -844,7 +865,10 @@ def read_lines(
             and value.get("event") in skipped
         ):
             continue
-        kept.append((f"{path}:{number}", without(canonical(value), names)))
+        normalized = canonical(value)
+        if ignore_attachment_bytes:
+            normalized = without_attachment_digests(normalized)
+        kept.append((f"{path}:{number}", without(normalized, names)))
     return kept
 
 
@@ -856,8 +880,8 @@ def ends(ended: Path, place: str, line: Any, sign: str) -> int:
 
 def compare(options: argparse.Namespace) -> int:
     names, skipped = frozenset(options.drop), frozenset(options.skip_event)
-    left = read_lines(options.left, names, skipped)
-    right = read_lines(options.right, names, skipped)
+    left = read_lines(options.left, names, skipped, options.ignore_attachment_bytes)
+    right = read_lines(options.right, names, skipped, options.ignore_attachment_bytes)
     for index in range(max(len(left), len(right))):
         if index == len(left):
             return ends(options.left, *right[index], "+")
@@ -967,6 +991,11 @@ def parser() -> argparse.ArgumentParser:
         default=[],
         metavar="EVENT",
         help="ignore every event of this name; repeatable",
+    )
+    differs.add_argument(
+        "--ignore-attachment-bytes",
+        action="store_true",
+        help="ignore attachment bytes and sha256 so images compare by dimensions and marks",
     )
     return root
 

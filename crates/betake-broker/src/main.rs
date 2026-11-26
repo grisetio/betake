@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use betake_broker::{Settings, run};
 
 fn main() -> ExitCode {
-    let settings = match Settings::read(env::args_os().skip(1), |name| env::var_os(name)) {
+    let settings = match Settings::read(env::args_os().skip(1), env::vars_os()) {
         Ok(settings) => settings,
         Err(error) => {
             eprintln!("betake-broker: {error}");

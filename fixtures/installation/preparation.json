@@ -13501,7 +13501,7 @@
     }
    ],
    "outcome": {
-    "removed": true
+    "refused": "BETAKE_DATA_DIR must hold a directory the broker can write: {root}/data"
    },
    "after": [
     {
@@ -13513,6 +13513,11 @@
      "path": "elsewhere",
      "kind": "directory",
      "mode": "0700"
+    },
+    {
+     "path": "elsewhere/admin.credential",
+     "kind": "file",
+     "mode": "0644"
     }
    ]
   },

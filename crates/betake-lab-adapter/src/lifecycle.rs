@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use betake_adapter_protocol::types::{DialogKind, LoadState, Tab, WindowRoom};
+use betake_adapter_protocol::types::{DialogKind, LoadState, StreamEndReason, Tab, WindowRoom};
 use betake_adapter_protocol::{Event, StreamId, TabId, ops};
 use serde_json::json;
 use tokio::runtime::Handle;
@@ -151,6 +151,23 @@ pub(crate) async fn get_title<B: Backend>(
     Ok(core.tabs().get(&call.tab_id)?.title.clone())
 }
 
+struct Closing<B: Backend> {
+    core: Arc<Shared<B>>,
+    tab: Option<TabId>,
+}
+
+impl<B: Backend> Drop for Closing<B> {
+    fn drop(&mut self) {
+        let Some(tab_id) = self.tab.take() else {
+            return;
+        };
+        match self.core.tabs().get_mut(&tab_id) {
+            Ok(state) => state.closing = false,
+            Err(_) => self.core.mirror.emit(Event::PageClosed { tab_id }),
+        }
+    }
+}
+
 pub(crate) async fn close_tab<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::CloseTab,
@@ -161,23 +178,21 @@ pub(crate) async fn close_tab<B: Backend>(
         state.closing = true;
         (state.page, !state.streams.is_empty())
     };
+    let mut closing = Closing {
+        core: Arc::clone(&core),
+        tab: Some(call.tab_id.clone()),
+    };
     if streaming {
         let _serial = core.streaming.lock().await;
         drop(core.backend.stop_frames(page).await);
     }
-    let closed = core.backend.close_page(page).await;
-    let mut tabs = core.tabs();
-    if let Err(failure) = closed {
-        if let Ok(state) = tabs.get_mut(&call.tab_id) {
-            state.closing = false;
-        }
-        return Err(failure.into());
-    }
-    if let Some(state) = tabs.close(&call.tab_id) {
+    core.backend.close_page(page).await?;
+    closing.tab = None;
+    if let Some(state) = core.tabs().close(&call.tab_id) {
         for stream in state.streams {
             core.mirror.emit(Event::StreamEnded {
                 stream,
-                reason: betake_adapter_protocol::types::StreamEndReason::TabClosed,
+                reason: StreamEndReason::TabClosed,
             });
         }
     }
@@ -312,6 +327,9 @@ pub(crate) async fn stream_frames_open<B: Backend>(
     let page = {
         let mut tabs = core.tabs();
         let state = tabs.get_mut(&call.tab_id)?;
+        if state.closing {
+            return Err(Refusal::TabClosed);
+        }
         state.streams.insert(stream);
         state.page
     };

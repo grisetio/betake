@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import select
 import sys
 from typing import BinaryIO, Final, TextIO
 
@@ -29,6 +30,7 @@ from betake.protocol import ProtocolError
 
 CODEC: Final = AdapterCodec()
 DEADLINE_MS: Final = 30_000
+READ_TIMEOUT_S: Final = 10.0
 FAKE_CAPABILITIES: Final = (
     "core",
     "observe",
@@ -50,10 +52,17 @@ def expect(actual: object, expected: object, what: str) -> None:
 
 
 class Broker:
-    def __init__(self, incoming: BinaryIO, outgoing: BinaryIO, log: TextIO) -> None:
+    def __init__(
+        self,
+        incoming: BinaryIO,
+        outgoing: BinaryIO,
+        log: TextIO,
+        read_timeout_s: float = READ_TIMEOUT_S,
+    ) -> None:
         self._incoming = incoming
         self._outgoing = outgoing
         self._log = log
+        self._read_timeout_s = read_timeout_s
         self._decoder = AdapterFrameDecoder()
         self._operations: dict[int, str] = {}
         self._read: list[AdapterMessage] = []
@@ -78,6 +87,11 @@ class Broker:
 
     def read(self) -> AdapterMessage:
         while not self._read:
+            ready, _, _ = select.select([self._incoming], [], [], self._read_timeout_s)
+            if not ready:
+                raise AssertionError(
+                    f"no message from the adapter within {self._read_timeout_s:g}s"
+                )
             data = os.read(self._incoming.fileno(), 65536)
             if not data:
                 raise AssertionError("the adapter closed its output")
@@ -208,7 +222,8 @@ def drive(broker: Broker) -> None:
 
 
 def main() -> None:
-    drive(Broker(sys.stdin.buffer, sys.stdout.buffer, sys.stderr))
+    read_timeout_s = float(sys.argv[1]) if len(sys.argv) > 1 else READ_TIMEOUT_S
+    drive(Broker(sys.stdin.buffer, sys.stdout.buffer, sys.stderr, read_timeout_s))
     sys.stdout.buffer.close()
     print("ok: the Python codec drove the lab adapter core", file=sys.stderr)
 

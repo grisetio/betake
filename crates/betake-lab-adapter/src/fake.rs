@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
@@ -8,6 +9,8 @@ use betake_adapter_protocol::types::{
     WindowRoom, WindowSize,
 };
 use serde_json::{Value, json};
+use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::backend::{
     Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
@@ -34,7 +37,7 @@ const CHILD: &str = "child";
 struct FakePage {
     url: String,
     title: String,
-    installed: HashSet<FrameKey>,
+    installed: HashMap<FrameKey, u32>,
 }
 
 #[derive(Debug, Default)]
@@ -45,6 +48,26 @@ struct State {
     frames: i64,
     requests: u64,
     calls: Vec<String>,
+    gates: HashMap<&'static str, watch::Receiver<bool>>,
+    hogs: HashMap<&'static str, Duration>,
+}
+
+#[derive(Debug)]
+pub struct Gate {
+    state: Arc<Mutex<State>>,
+    call: &'static str,
+    open: watch::Sender<bool>,
+}
+
+impl Gate {
+    pub fn open(self) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .gates
+            .remove(self.call);
+        self.open.send_replace(true);
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -58,13 +81,93 @@ impl FakeBackend {
     }
 
     fn started(&self, call: &str) -> Result<EventSink, Failure> {
-        let mut state = self.state();
-        state.calls.push(call.to_owned());
-        state.events.clone().ok_or(Failure::Stopped)
+        let (events, hog) = {
+            let mut state = self.state();
+            state.calls.push(call.to_owned());
+            (state.events.clone(), state.hogs.get(call).copied())
+        };
+        if let Some(hog) = hog {
+            let until = Instant::now() + hog;
+            while Instant::now() < until {
+                std::hint::spin_loop();
+            }
+        }
+        events.ok_or(Failure::Stopped)
+    }
+
+    async fn pass(&self, call: &str) {
+        let gate = self.state().gates.get(call).cloned();
+        if let Some(mut gate) = gate {
+            drop(gate.wait_for(|open| *open).await);
+        }
     }
 
     pub fn calls(&self) -> Vec<String> {
         self.state().calls.clone()
+    }
+
+    pub fn gate(&self, call: &'static str) -> Gate {
+        let (open, gate) = watch::channel(false);
+        self.state().gates.insert(call, gate);
+        Gate {
+            state: Arc::clone(&self.state),
+            call,
+            open,
+        }
+    }
+
+    pub fn hog(&self, call: &'static str, duration: Duration) {
+        self.state().hogs.insert(call, duration);
+    }
+
+    pub fn flood_frames(&self, count: usize) {
+        let (events, mut streaming) = {
+            let state = self.state();
+            let streaming: Vec<PageKey> = state.streaming.iter().copied().collect();
+            (state.events.clone(), streaming)
+        };
+        streaming.sort();
+        if let Some(events) = events {
+            for _ in 0..count {
+                for page in &streaming {
+                    self.frame(&events, *page);
+                }
+            }
+        }
+    }
+
+    pub fn flood_requests(&self, count: usize) {
+        let (events, mut pages) = {
+            let state = self.state();
+            let pages: Vec<PageKey> = state.pages.keys().copied().collect();
+            (state.events.clone(), pages)
+        };
+        pages.sort();
+        if let Some(events) = events {
+            for index in 0..count {
+                for page in &pages {
+                    events.send(BackendEvent::RequestStarted {
+                        page: *page,
+                        request: format!("flood-{index}"),
+                    });
+                }
+            }
+        }
+    }
+
+    pub fn close_pages(&self) {
+        let (events, mut closed) = {
+            let mut state = self.state();
+            state.streaming.clear();
+            let closed: Vec<PageKey> = state.pages.drain().map(|(page, _)| page).collect();
+            (state.events.clone(), closed)
+        };
+        closed.sort();
+        if let Some(events) = events {
+            for page in closed {
+                events.send(BackendEvent::PageClosed { page });
+            }
+        }
     }
 
     pub fn crash(&self) {
@@ -158,11 +261,11 @@ impl FakeBackend {
         Ok(())
     }
 
-    fn observed(&self, page: PageKey, frame: &FrameKey, argument: &Value) -> Value {
+    fn observed(&self, page: PageKey, frame: &FrameKey, argument: &Value, document: &str) -> Value {
         if frame.as_str() == CHILD {
             return json!({
                 "ready": true,
-                "document": "inner",
+                "document": document,
                 "url": INNER,
                 "entries": [
                     {"depth": 0, "role": "document"},
@@ -187,18 +290,25 @@ impl FakeBackend {
         if let Some(child) = argument.pointer("/frames/0") {
             entries.push(json!({"depth": 1, "role": "iframe", "ref": "e4", "frame": child}));
         }
-        json!({"ready": true, "document": "main", "url": url, "entries": entries})
+        json!({"ready": true, "document": document, "url": url, "entries": entries})
     }
 
-    fn ran(&self, page: PageKey, frame: &FrameKey, source: &str, argument: &Value) -> Value {
+    fn ran(
+        &self,
+        page: PageKey,
+        frame: &FrameKey,
+        source: &str,
+        argument: &Value,
+        document: &str,
+    ) -> Value {
         let receiver = argument
             .pointer("/receiver/$document")
             .and_then(Value::as_str);
-        if receiver.is_some_and(|document| document != "main" && document != "inner") {
+        if receiver.is_some_and(|receiver| receiver != document) {
             return json!({"stale": true});
         }
         let value = if source == scripts::OBSERVE {
-            self.observed(page, frame, argument)
+            self.observed(page, frame, argument, document)
         } else if source == scripts::RENDERED_BODY {
             json!({"frames": [], "parts": [{"text": "Fake page\n"}]})
         } else if source == scripts::CONNECTED || source == scripts::VISIBILITY {
@@ -283,6 +393,7 @@ impl Backend for FakeBackend {
 
     async fn close_page(&self, page: PageKey) -> Result<(), Failure> {
         self.started("close_page")?;
+        self.pass("close_page").await;
         let mut state = self.state();
         state.streaming.remove(&page);
         state.pages.remove(&page).map(drop).ok_or(Failure::Gone)
@@ -351,16 +462,19 @@ impl Backend for FakeBackend {
         frame: &FrameKey,
         evaluation: Evaluation,
     ) -> Result<Value, EvaluateFailure> {
+        tokio::task::yield_now().await;
         let installing = evaluation.function == scripts::install();
         let installed = {
             let mut state = self.state();
             let shown = state.pages.get_mut(&page).ok_or(Failure::Gone)?;
-            let installed = shown.installed.contains(frame);
             if installing {
-                shown.installed.insert(frame.clone());
+                *shown.installed.entry(frame.clone()).or_default() += 1;
                 state.calls.push(format!("install {}", frame.as_str()));
             }
-            installed
+            state
+                .pages
+                .get(&page)
+                .and_then(|shown| shown.installed.get(frame).copied())
         };
         if installing {
             return Ok(json!({"installed": true}));
@@ -370,10 +484,20 @@ impl Backend for FakeBackend {
                 "the fake page runs only the adapter's calls".to_owned(),
             ));
         };
-        if !installed {
+        let Some(installs) = installed else {
             return Ok(json!({"missing": true}));
-        }
-        Ok(self.ran(page, frame, source, &evaluation.argument))
+        };
+        let base = if frame.as_str() == CHILD {
+            "inner"
+        } else {
+            "main"
+        };
+        let document = if installs == 1 {
+            base.to_owned()
+        } else {
+            format!("{base}-{installs}")
+        };
+        Ok(self.ran(page, frame, source, &evaluation.argument, &document))
     }
 
     async fn shown_document(&self, page: PageKey) -> Result<ShownDocument, Failure> {
@@ -409,6 +533,7 @@ impl Backend for FakeBackend {
         let events = self.started("start_frames")?;
         self.state().streaming.insert(page);
         self.frame(&events, page);
+        self.pass("start_frames").await;
         Ok(())
     }
 

@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+use std::time::Duration;
+
 use betake_adapter_protocol::types::{
     AdapterError, Capabilities, Capability, Dialog, DialogKind, ElementMatch, ErrorCode, Frame,
     HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState, LookupKind, ObservationFailed,
@@ -61,7 +63,11 @@ fn node(depth: i64, role: &str, name: Option<&str>, token: Option<&str>) -> Snap
 
 impl Lab {
     async fn connected() -> (Self, FromAdapter) {
-        let (pipe, theirs) = tokio::io::duplex(1 << 20);
+        Self::connected_through(1 << 20).await
+    }
+
+    async fn connected_through(pipe_bytes: usize) -> (Self, FromAdapter) {
+        let (pipe, theirs) = tokio::io::duplex(pipe_bytes);
         let (input, output) = tokio::io::split(theirs);
         let backend = FakeBackend::default();
         let served = tokio::spawn(serve(backend.clone(), input, output));
@@ -77,7 +83,11 @@ impl Lab {
     }
 
     async fn started() -> Self {
-        let (mut lab, _) = Self::connected().await;
+        Self::started_through(1 << 20).await
+    }
+
+    async fn started_through(pipe_bytes: usize) -> Self {
+        let (mut lab, _) = Self::connected_through(pipe_bytes).await;
         lab.next().await;
         lab.call(ops::Start {}).await.1.unwrap();
         let created = lab
@@ -274,6 +284,23 @@ async fn a_cancelled_request_and_an_expired_one_each_end_with_exactly_one_result
     lab.quiet().await;
 }
 
+#[tokio::test]
+async fn a_request_that_waits_to_run_past_its_deadline_expires_before_it_reaches_the_engine() {
+    let mut lab = Lab::started().await;
+    lab.backend.hog("window_room", Duration::from_millis(100));
+
+    let hogging = lab.send(ops::WindowRoom { tab_id: tab() }, 30_000);
+    let late = lab.send(ops::CheckHealth {}, 20);
+    lab.flush().await;
+
+    assert!(lab.finish(&hogging).await.1.is_ok());
+    assert_eq!(
+        lab.finish(&late).await,
+        (Vec::new(), Err(AdapterError::DeadlineExpired))
+    );
+    assert!(!lab.backend.calls().contains(&"round_trip".to_owned()));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_snapshot_reads_the_page_and_its_frames_through_the_injected_code() {
     let mut lab = Lab::started().await;
@@ -358,6 +385,49 @@ async fn a_snapshot_reads_the_page_and_its_frames_through_the_injected_code() {
         unknown.unwrap_err(),
         failed(ErrorCode::NotFound, "tab was not found")
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_first_reads_install_the_page_code_once_and_keep_each_others_refs() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let capture = |token: Option<&str>| ops::Capture {
+        tab_id: tab(),
+        target: token.and_then(target),
+    };
+
+    let tickets = [
+        lab.send(capture(None), 30_000),
+        lab.send(capture(None), 30_000),
+    ];
+    lab.flush().await;
+    let mut captured = Vec::new();
+    while captured.len() < tickets.len() {
+        if let FromAdapter::Completed(completion) = lab.next().await {
+            let claimed = tickets[0]
+                .claim(completion)
+                .or_else(|completion| tickets[1].claim(completion))
+                .unwrap_or_else(|other| panic!("a result for request {}", other.id()));
+            captured.push(claimed.unwrap());
+        }
+    }
+    let [first, second] = captured.as_slice() else {
+        unreachable!();
+    };
+
+    assert_eq!(first.document.entries, second.document.entries);
+    assert_eq!(
+        first.document.entries.entries()[2],
+        node(1, "link", Some("More"), Some("0:main:e2"))
+    );
+    assert!(lab.call(capture(Some("0:main:e2"))).await.1.is_ok());
+    let installs: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("install"))
+        .collect();
+    assert_eq!(installs, ["install top"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -485,6 +555,134 @@ async fn a_frame_stream_carries_frames_from_its_open_to_its_close_and_no_further
         frames,
         ["start_frames", "stop_frames", "start_frames", "stop_frames"]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pending_open_sends_its_result_before_its_frames_and_later_results_after_them() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("start_frames");
+
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    let stream = StreamId::from(open.id());
+    let sync = lab.send(ops::Sync {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    gate.open();
+
+    let mut seen = Vec::new();
+    loop {
+        let message = lab.next().await;
+        if let FromAdapter::Event(Event::StreamFrame { stream: of, frame }) = &message
+            && *of == stream
+        {
+            seen.push(format!("frame {}", frame.width));
+            continue;
+        }
+        let FromAdapter::Completed(completion) = message else {
+            panic!("unexpected {message:?}");
+        };
+        match open.claim(completion) {
+            Ok(opened) => {
+                assert_eq!(opened, Ok(()));
+                seen.push("open".to_owned());
+            }
+            Err(completion) => {
+                assert_eq!(sync.claim(completion), Ok(Ok(())));
+                seen.push("sync".to_owned());
+                break;
+            }
+        }
+    }
+    assert_eq!(seen, ["open", "frame 1", "frame 2", "sync"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_flood_is_capped_while_its_stream_is_open_or_still_opening() {
+    let mut lab = Lab::started().await;
+    let frames = |events: &[Event]| {
+        events
+            .iter()
+            .map(|event| {
+                let Event::StreamFrame { frame, .. } = event else {
+                    panic!("unexpected {event:?}");
+                };
+                frame.width
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.finish(&open).await.1.unwrap();
+    lab.backend.flood_frames(1000);
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(synced, Ok(()));
+    let open_widths = frames(&events);
+    assert_eq!(open_widths.len(), 66);
+    assert!(open_widths.is_sorted());
+    lab.call(ops::StreamClose {
+        stream: StreamId::from(open.id()),
+    })
+    .await
+    .1
+    .unwrap();
+
+    let gate = lab.backend.gate("start_frames");
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_frames(1000);
+    gate.open();
+    assert_eq!(lab.finish(&open).await, (Vec::new(), Ok(())));
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(synced, Ok(()));
+    assert_eq!(frames(&events).len(), 65);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_falls_too_far_behind_is_dropped_and_the_engine_stopped() {
+    let mut lab = Lab::started().await;
+
+    lab.backend.flood_requests(20_000);
+
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(
+        matches!(served, Ok(Ok(Err(ServeError::Overwhelmed(_))))),
+        "{served:?}"
+    );
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closing_tab_opens_no_stream_and_a_cancelled_close_leaves_its_engine_close_reported() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    assert_eq!(
+        lab.finish(&open).await,
+        (
+            Vec::new(),
+            Err(failed(
+                ErrorCode::BrowserStateChanged,
+                "the tab closed during the request"
+            ))
+        )
+    );
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+
+    gate.open();
+    lab.backend.close_pages();
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (vec![Event::PageClosed { tab_id: tab() }], Ok(()))
+    );
+    assert!(!lab.backend.calls().contains(&"start_frames".to_owned()));
 }
 
 #[tokio::test(start_paused = true)]
@@ -768,4 +966,17 @@ async fn an_undeclared_capability_gets_unsupported_operation_and_invalid_sets_ar
             ))),
         })
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_input_stops_the_engine_while_the_output_is_full_and_unread() {
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.pipe.shutdown().await.unwrap();
+
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(matches!(served, Ok(Ok(Ok(())))), "{served:?}");
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
 }

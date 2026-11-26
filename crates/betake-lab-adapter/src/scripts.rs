@@ -33,13 +33,16 @@ const ARIA: &str = include_str!("../../../src/betake/firefox_experiment/aria.js"
 const PAGE: &str = include_str!("../../../src/betake/firefox_experiment/page.js");
 const LAB: &str = include_str!("lab.js");
 
+const INSTALLED: &str = "  if (typeof globalThis.betakePage === \"object\" && typeof globalThis.betakeLab === \"object\") {\n    return { installed: true };\n  }";
 const CALL_OPENING: &str = "(a, ...owners) => {\n  if (typeof betakePage !== \"object\" || typeof betakeLab !== \"object\") {\n    return { missing: true };\n  }\n  betakeLab.own(a.frames, owners);\n  return betakeLab.sent(betakePage.run((";
 const CALL_CLOSING: &str = "), a.receiver, a.arg));\n}";
 
 pub(crate) fn install() -> &'static str {
     static INSTALL: OnceLock<String> = OnceLock::new();
     INSTALL.get_or_init(|| {
-        format!("() => {{\n{ARIA}\n;\n{PAGE}\n;\n{LAB}\n  return {{ installed: true }};\n}}")
+        format!(
+            "() => {{\n{INSTALLED}\n{ARIA}\n;\n{PAGE}\n;\n{LAB}\n  return {{ installed: true }};\n}}"
+        )
     })
 }
 

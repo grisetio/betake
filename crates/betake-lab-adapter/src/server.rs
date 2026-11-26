@@ -1,19 +1,20 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{AdapterError, Capabilities, Capability, EngineInfo};
 use betake_adapter_protocol::{
-    AdapterSession, Call, Event, FromBroker, HoldId, Incoming, MINORS, Operation, Received,
-    RequestId, StreamId, TabId, Violation, ops,
+    AdapterSession, Call, Encoded, Event, FromBroker, HoldId, Incoming, MINORS, Operation,
+    Received, RequestId, StreamId, TabId, Violation, ops,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use crate::backend::{Backend, EventSink, PageKey};
-use crate::mirror::{Mirror, Timeline};
+use crate::mirror::{Answer, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
 use crate::{lifecycle, observe, reads};
@@ -29,6 +30,13 @@ pub const SERVED: &[Capability] = &[
 ];
 
 const READ_BYTES: usize = 64 * 1024;
+const INPUT_WHILE_WRITING: usize = 16 * READ_BYTES;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Flushed {
+    Written,
+    InputClosed,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
@@ -42,6 +50,8 @@ pub enum ServeError {
     Violation(#[from] Violation),
     #[error("the broker reported a violation: {reason}: {detail}")]
     Reported { reason: String, detail: String },
+    #[error("the broker fell {0} events and results behind")]
+    Overwhelmed(usize),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -88,8 +98,61 @@ struct Server<B> {
     core: Arc<Shared<B>>,
     session: AdapterSession,
     cancels: HashMap<RequestId, oneshot::Sender<()>>,
-    opening_streams: HashMap<StreamId, Vec<Event>>,
+    opening: HashSet<StreamId>,
+    held: VecDeque<Out>,
     requests: JoinSet<()>,
+}
+
+enum Out {
+    Event(Event),
+    Answer {
+        id: RequestId,
+        opens_stream: bool,
+        answer: Answer,
+    },
+}
+
+impl Out {
+    fn stream(&self) -> Option<StreamId> {
+        match self {
+            Self::Event(
+                Event::StreamFrame { stream, .. }
+                | Event::StreamEncoded { stream, .. }
+                | Event::StreamEnded { stream, .. },
+            ) => Some(*stream),
+            Self::Event(
+                Event::LaunchConfiguration { .. }
+                | Event::PageOpened { .. }
+                | Event::TabNavigated { .. }
+                | Event::PageClosed { .. }
+                | Event::PageLoaded { .. }
+                | Event::NetworkRequestStarted { .. }
+                | Event::NetworkRequestEnded { .. }
+                | Event::InputVisible { .. }
+                | Event::PointerHeld { .. }
+                | Event::DialogOpened { .. }
+                | Event::DialogClosed { .. }
+                | Event::DownloadStarted { .. }
+                | Event::FileChooserOpened { .. }
+                | Event::ExternalAppRequested { .. }
+                | Event::PrintRequested { .. },
+            )
+            | Self::Answer { .. } => None,
+        }
+    }
+}
+
+async fn within<T>(
+    deadline: Instant,
+    work: impl Future<Output = Result<T, Refusal>>,
+) -> Result<T, AdapterError> {
+    if Instant::now() >= deadline {
+        return Err(AdapterError::DeadlineExpired);
+    }
+    match tokio::time::timeout_at(deadline, work).await {
+        Ok(done) => done.map_err(AdapterError::from),
+        Err(_) => Err(AdapterError::DeadlineExpired),
+    }
 }
 
 async fn until_cancelled(cancelled: oneshot::Receiver<()>) {
@@ -110,18 +173,15 @@ impl<B: Backend> Server<B> {
         let (cancel, cancelled) = oneshot::channel();
         self.cancels.insert(id, cancel);
         let opens_stream = C::OPERATION == Operation::StreamFramesOpen;
-        let deadline =
-            Duration::from_millis(u64::try_from(responder.deadline().get()).unwrap_or(0));
+        let deadline = Instant::now()
+            + Duration::from_millis(u64::try_from(responder.deadline().get()).unwrap_or(0));
         let mirror = Arc::clone(&self.core.mirror);
         let work = work(Arc::clone(&self.core), call);
         self.requests.spawn(async move {
             let outcome = tokio::select! {
                 biased;
                 () = until_cancelled(cancelled) => Err(AdapterError::Cancelled),
-                finished = tokio::time::timeout(deadline, work) => match finished {
-                    Ok(done) => done.map_err(AdapterError::from),
-                    Err(_) => Err(AdapterError::DeadlineExpired),
-                },
+                finished = within(deadline, work) => finished,
             };
             mirror.answer(
                 id,
@@ -209,7 +269,7 @@ impl<B: Backend> Server<B> {
             Received::AnswerDialog(incoming) => self.run(incoming, lifecycle::answer_dialog),
             Received::StreamFramesOpen(incoming) => {
                 let stream = StreamId::from(incoming.responder.id());
-                self.opening_streams.insert(stream, Vec::new());
+                self.opening.insert(stream);
                 self.run(incoming, move |core, call| {
                     lifecycle::stream_frames_open(core, call, stream)
                 });
@@ -250,36 +310,12 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    fn timeline(&mut self, item: Timeline) {
+    fn timeline(&mut self, item: Timeline) -> Result<(), ServeError> {
         match item {
-            Timeline::Emit(event) => {
-                let opening = match &event {
-                    Event::StreamFrame { stream, .. }
-                    | Event::StreamEncoded { stream, .. }
-                    | Event::StreamEnded { stream, .. } => self.opening_streams.get_mut(stream),
-                    Event::LaunchConfiguration { .. }
-                    | Event::PageOpened { .. }
-                    | Event::TabNavigated { .. }
-                    | Event::PageClosed { .. }
-                    | Event::PageLoaded { .. }
-                    | Event::NetworkRequestStarted { .. }
-                    | Event::NetworkRequestEnded { .. }
-                    | Event::InputVisible { .. }
-                    | Event::PointerHeld { .. }
-                    | Event::DialogOpened { .. }
-                    | Event::DialogClosed { .. }
-                    | Event::DownloadStarted { .. }
-                    | Event::FileChooserOpened { .. }
-                    | Event::ExternalAppRequested { .. }
-                    | Event::PrintRequested { .. } => None,
-                };
-                if let Some(queued) = opening {
-                    queued.push(event);
-                } else {
-                    drop(self.session.event(event));
-                }
-            }
+            Timeline::Emit(event) => self.queue(Out::Event(event)),
+            Timeline::Overflowed => return Err(ServeError::Overwhelmed(QUEUED_ITEMS)),
             Timeline::Dismiss(page) => {
+                self.core.mirror.delivered(None);
                 let core = Arc::clone(&self.core);
                 self.requests.spawn(async move {
                     drop(core.backend.answer_dialog(page, false, None).await);
@@ -290,24 +326,88 @@ impl<B: Backend> Server<B> {
                 opens_stream,
                 answer,
             } => {
-                drop(answer(&mut self.session));
                 self.cancels.remove(&id);
-                if opens_stream {
-                    let stream = StreamId::from(id);
-                    let queued = self.opening_streams.remove(&stream).unwrap_or_default();
-                    if self.session.is_stream_open(stream) {
-                        for event in queued {
-                            drop(self.session.event(event));
-                        }
-                    } else {
-                        let core = Arc::clone(&self.core);
-                        self.requests
-                            .spawn(async move { core.release(stream).await });
-                    }
+                let out = Out::Answer {
+                    id,
+                    opens_stream,
+                    answer,
+                };
+                let stream = StreamId::from(id);
+                if opens_stream
+                    && self.opening.remove(&stream)
+                    && let Some(first) = self
+                        .held
+                        .iter()
+                        .position(|held| held.stream() == Some(stream))
+                {
+                    self.held.insert(first, out);
+                    self.release_held();
+                } else {
+                    self.queue(out);
                 }
             }
         }
         while self.requests.try_join_next().is_some() {}
+        Ok(())
+    }
+
+    fn blocks(&self, out: &Out) -> bool {
+        out.stream()
+            .is_some_and(|stream| self.opening.contains(&stream))
+    }
+
+    fn queue(&mut self, out: Out) {
+        if self.held.is_empty() && !self.blocks(&out) {
+            self.send(out);
+        } else {
+            self.held.push_back(out);
+        }
+    }
+
+    fn release_held(&mut self) {
+        while let Some(front) = self.held.front() {
+            if self.blocks(front) {
+                return;
+            }
+            if let Some(out) = self.held.pop_front() {
+                self.send(out);
+            }
+        }
+    }
+
+    fn unqueue(&self, out: &Out) {
+        self.core.mirror.delivered(match out {
+            Out::Event(event) => Some(event),
+            Out::Answer { .. } => None,
+        });
+    }
+
+    fn send(&mut self, out: Out) {
+        self.unqueue(&out);
+        match out {
+            Out::Event(event) => drop(self.session.event(event)),
+            Out::Answer {
+                id,
+                opens_stream,
+                answer,
+            } => {
+                drop(answer(&mut self.session));
+                let stream = StreamId::from(id);
+                if opens_stream && !self.session.is_stream_open(stream) {
+                    let held = std::mem::take(&mut self.held);
+                    for out in held {
+                        if out.stream() == Some(stream) {
+                            self.unqueue(&out);
+                        } else {
+                            self.held.push_back(out);
+                        }
+                    }
+                    let core = Arc::clone(&self.core);
+                    self.requests
+                        .spawn(async move { core.release(stream).await });
+                }
+            }
+        }
     }
 
     fn message(&mut self, message: FromBroker) -> Result<(), ServeError> {
@@ -336,24 +436,47 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    async fn flush(&mut self, output: &mut (impl AsyncWrite + Unpin)) -> std::io::Result<()> {
-        let mut wrote = false;
-        while let Some(encoded) = self.session.poll_transmit() {
-            for chunk in encoded.chunks() {
-                output.write_all(chunk).await?;
+    async fn flush(
+        &mut self,
+        input: &mut (impl AsyncRead + Unpin),
+        output: &mut (impl AsyncWrite + Unpin),
+    ) -> std::io::Result<Flushed> {
+        let outgoing: Vec<Encoded> = std::iter::from_fn(|| self.session.poll_transmit()).collect();
+        if outgoing.is_empty() {
+            return Ok(Flushed::Written);
+        }
+        let written = async {
+            for encoded in &outgoing {
+                for chunk in encoded.chunks() {
+                    output.write_all(chunk).await?;
+                }
             }
-            wrote = true;
+            output.flush().await
+        };
+        tokio::pin!(written);
+        loop {
+            let buffer = self.session.buffer_mut();
+            let room = buffer.len() < INPUT_WHILE_WRITING;
+            buffer.reserve(READ_BYTES);
+            tokio::select! {
+                biased;
+                done = &mut written => {
+                    done?;
+                    return Ok(Flushed::Written);
+                }
+                read = input.read_buf(buffer), if room => {
+                    if read? == 0 {
+                        return Ok(Flushed::InputClosed);
+                    }
+                }
+            }
         }
-        if wrote {
-            output.flush().await?;
-        }
-        Ok(())
     }
 
     async fn serve(
         &mut self,
         mut items: mpsc::UnboundedReceiver<Timeline>,
-        mut input: impl AsyncRead + Unpin,
+        input: &mut (impl AsyncRead + Unpin),
         output: &mut (impl AsyncWrite + Unpin),
     ) -> Result<(), ServeError> {
         loop {
@@ -362,12 +485,14 @@ impl<B: Backend> Server<B> {
                     Ok(Some(message)) => self.message(message)?,
                     Ok(None) => break,
                     Err(violation) => {
-                        self.flush(output).await?;
+                        self.flush(input, output).await?;
                         return Err(violation.into());
                     }
                 }
             }
-            self.flush(output).await?;
+            if self.flush(input, output).await? == Flushed::InputClosed {
+                return Ok(());
+            }
             self.session.buffer_mut().reserve(READ_BYTES);
             tokio::select! {
                 read = input.read_buf(self.session.buffer_mut()) => {
@@ -377,10 +502,10 @@ impl<B: Backend> Server<B> {
                 }
                 item = items.recv() => {
                     if let Some(item) = item {
-                        self.timeline(item);
+                        self.timeline(item)?;
                     }
                     while let Ok(item) = items.try_recv() {
-                        self.timeline(item);
+                        self.timeline(item)?;
                     }
                 }
             }
@@ -390,7 +515,7 @@ impl<B: Backend> Server<B> {
 
 pub async fn serve<B: Backend>(
     backend: B,
-    input: impl AsyncRead + Unpin,
+    mut input: impl AsyncRead + Unpin,
     mut output: impl AsyncWrite + Unpin,
 ) -> Result<(), ServeError> {
     let capabilities = declared::<B>()?;
@@ -408,12 +533,17 @@ pub async fn serve<B: Backend>(
         core: Arc::clone(&core),
         session: AdapterSession::new(engine, capabilities, MINORS.to_vec()),
         cancels: HashMap::new(),
-        opening_streams: HashMap::new(),
+        opening: HashSet::new(),
+        held: VecDeque::new(),
         requests: JoinSet::new(),
     };
-    let served = server.serve(items, input, &mut output).await;
-    let flushed = server.flush(&mut output).await;
+    let served = server.serve(items, &mut input, &mut output).await;
+    let flushed = if matches!(served, Err(ServeError::Overwhelmed(_))) {
+        Ok(Flushed::Written)
+    } else {
+        server.flush(&mut input, &mut output).await
+    };
     drop(server);
     core.backend.stop().await;
-    served.and(flushed.map_err(ServeError::from))
+    served.and(flushed.map(drop).map_err(ServeError::from))
 }

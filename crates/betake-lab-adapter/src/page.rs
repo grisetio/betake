@@ -105,14 +105,24 @@ impl<'a, B: Backend> Runner<'a, B> {
             owners: children.iter().map(|child| child.key.clone()).collect(),
         };
         let mut reply = self.evaluate(&row.key, evaluation.clone(), &left).await?;
-        if reply.get("missing") == Some(&Value::Bool(true)) {
-            let install = Evaluation {
-                function: scripts::install().to_owned(),
-                argument: Value::Null,
-                owners: Vec::new(),
-            };
-            self.evaluate(&row.key, install, &left).await?;
-            reply = self.evaluate(&row.key, evaluation, &left).await?;
+        if missing(&reply) {
+            let install = self
+                .core
+                .tabs()
+                .on_page(self.page)
+                .map(|(_, state)| state.frames.install(&row.key))
+                .ok_or_else(|| left.clone())?;
+            let _installing = install.lock().await;
+            reply = self.evaluate(&row.key, evaluation.clone(), &left).await?;
+            if missing(&reply) {
+                let install = Evaluation {
+                    function: scripts::install().to_owned(),
+                    argument: Value::Null,
+                    owners: Vec::new(),
+                };
+                self.evaluate(&row.key, install, &left).await?;
+                reply = self.evaluate(&row.key, evaluation, &left).await?;
+            }
         }
         let Value::Object(mut outcome) = reply else {
             return Err(Ran::Malformed);
@@ -231,6 +241,10 @@ impl<'a, B: Backend> Runner<'a, B> {
         }
         (current == crate::target::TOP_FRAME).then_some(offset)
     }
+}
+
+fn missing(reply: &Value) -> bool {
+    reply.get("missing") == Some(&Value::Bool(true))
 }
 
 pub(crate) fn number(value: &Value) -> Option<f64> {

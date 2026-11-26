@@ -62,6 +62,11 @@ pub struct Reload {
 command!(Reload => "Page.reload", PageScope, Empty);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct StopLoading {}
+
+command!(StopLoading => "Page.stopLoading", PageScope, Empty);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct GetNavigationHistory {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

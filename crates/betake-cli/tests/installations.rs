@@ -285,16 +285,37 @@ fn command_help_names_the_tabs_a_command_runs_on_only_when_a_lab_engine_is_insta
 }
 
 fn expected_guidance(variables: &[&str]) -> String {
-    let scope = match variables.len() {
-        0 => "",
-        1 => {
-            "\n\nLab tabs, from lab open, are not signed in. On a chrome tab, handoff and takeback do not work."
-        }
-        _ => {
-            "\n\nLab tabs, from lab open, are not signed in. On a chrome tab, handoff and takeback do not work. On a webkit tab, save, data, handoff, and takeback do not work."
-        }
+    let inline: &[(&str, &str)] = match variables.len() {
+        0 => return GUIDANCE.to_owned(),
+        1 => &[
+            (
+                "run handoff once, unasked.",
+                "run handoff once, unasked (not on a chrome tab).",
+            ),
+            (
+                "run takeback only after they reply.",
+                "run takeback only after they reply (not on a chrome tab).",
+            ),
+        ],
+        _ => &[
+            ("run data:", "run data (not on a webkit tab):"),
+            ("save its ref.", "save its ref (not on a webkit tab)."),
+            (
+                "run handoff once, unasked.",
+                "run handoff once, unasked (not on a chrome or webkit tab).",
+            ),
+            (
+                "run takeback only after they reply.",
+                "run takeback only after they reply (not on a chrome or webkit tab).",
+            ),
+        ],
     };
-    format!("{GUIDANCE}{scope}")
+    let mut guidance = GUIDANCE.to_owned();
+    for (plain, qualified) in inline {
+        assert_eq!(1, guidance.matches(plain).count(), "{plain}");
+        guidance = guidance.replacen(plain, qualified, 1);
+    }
+    format!("{guidance}\n\nLab tabs, from lab open, are not signed in.")
 }
 
 #[test]

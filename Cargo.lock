@@ -148,8 +148,14 @@ dependencies = [
 name = "betake-installation"
 version = "0.1.0"
 dependencies = [
+ "betake-artifacts",
  "betake-core",
+ "betake-journal",
+ "betake-machine",
+ "betake-private-fs",
+ "betake-profile-guard",
  "betake-protocol",
+ "betake-security-watch",
  "serde_json",
  "thiserror",
 ]

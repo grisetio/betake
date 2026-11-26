@@ -80,8 +80,19 @@ pub struct NavigationEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NavigationHistory {
-    pub current_index: usize,
+    pub current_index: i64,
     pub entries: Vec<NavigationEntry>,
+}
+
+impl NavigationHistory {
+    pub fn entry_at(&self, offset: i64) -> Option<&NavigationEntry> {
+        let index = usize::try_from(self.current_index.checked_add(offset)?).ok()?;
+        self.entries.get(index)
+    }
+
+    pub fn current_entry(&self) -> Option<&NavigationEntry> {
+        self.entry_at(0)
+    }
 }
 
 command!(
@@ -267,7 +278,7 @@ events! {
 
 #[cfg(test)]
 mod tests {
-    use super::{CreateIsolatedWorld, FrameId};
+    use super::{CreateIsolatedWorld, FrameId, NavigationHistory};
 
     #[test]
     fn an_isolated_world_is_requested_without_universal_access() {
@@ -279,5 +290,29 @@ mod tests {
             serde_json::json!({"frameId": "F", "worldName": "betake"}),
             serde_json::to_value(request).unwrap()
         );
+    }
+
+    #[test]
+    fn a_history_without_a_current_entry_has_no_current_or_neighbouring_entry() {
+        let history: NavigationHistory =
+            serde_json::from_value(serde_json::json!({"currentIndex": -1, "entries": []})).unwrap();
+        assert_eq!(None, history.current_entry());
+        assert_eq!(None, history.entry_at(-1));
+        assert_eq!(None, history.entry_at(1));
+    }
+
+    #[test]
+    fn a_history_finds_the_entries_around_its_current_one() {
+        let history: NavigationHistory = serde_json::from_value(serde_json::json!({
+            "currentIndex": 1,
+            "entries": [
+                {"id": 7, "url": "http://a/", "title": "A"},
+                {"id": 8, "url": "http://b/", "title": "B"},
+            ],
+        }))
+        .unwrap();
+        assert_eq!(Some(8), history.current_entry().map(|entry| entry.id));
+        assert_eq!(Some(7), history.entry_at(-1).map(|entry| entry.id));
+        assert_eq!(None, history.entry_at(1));
     }
 }

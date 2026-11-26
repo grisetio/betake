@@ -480,7 +480,7 @@ impl ChromePage {
             .await
             .map_err(map_failure)?;
         self.sync_events().await;
-        if let Some(current) = history.entries.get(history.current_index) {
+        if let Some(current) = history.current_entry() {
             self.update_title(current.title.clone());
         }
         Ok(())
@@ -591,14 +591,14 @@ impl ChromePage {
             .call(page::GetNavigationHistory {})
             .await
             .map_err(map_failure)?;
-        let target_index = match direction {
-            HistoryDirection::Back => history.current_index.checked_sub(1),
-            HistoryDirection::Forward => {
-                let next = history.current_index.saturating_add(1);
-                (next < history.entries.len()).then_some(next)
-            }
+        let offset = match direction {
+            HistoryDirection::Back => -1,
+            HistoryDirection::Forward => 1,
         };
-        let Some(entry) = target_index.and_then(|index| history.entries.get(index)) else {
+        let Some(entry) = history
+            .current_entry()
+            .and_then(|_| history.entry_at(offset))
+        else {
             return Ok(());
         };
         let entry_id = entry.id;
@@ -614,7 +614,7 @@ impl ChromePage {
     async fn finish_navigation(&self) -> Result<(), NavigateFailure> {
         self.sync_events().await;
         if let Ok(history) = self.cdp.call(page::GetNavigationHistory {}).await
-            && let Some(current) = history.entries.get(history.current_index)
+            && let Some(current) = history.current_entry()
         {
             self.update_title(current.title.clone());
         }
@@ -894,7 +894,7 @@ fn finish_page_loop(state: &Mutex<PageState>, error: CdpError) {
 
 async fn refresh_title_from_history(cdp: &CdpPage, owner: &Owner) {
     if let Ok(history) = cdp.call(page::GetNavigationHistory {}).await
-        && let Some(current) = history.entries.get(history.current_index)
+        && let Some(current) = history.current_entry()
     {
         let title = current.title.clone();
         let emit = {

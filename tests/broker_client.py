@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
+from benchmark.binaries import CLI_ENV, CLI_NAME
 from betake.protocol import decode_payload, encode_frame
 from tests.hang_guard import HANG_GUARD_SECONDS
 
@@ -132,8 +133,14 @@ def run_cli(
     )
 
 
-def project_cli() -> Path:
-    executable = Path(sys.executable).parent / "betake"
+def project_cli(environ: Mapping[str, str] = os.environ) -> Path:
+    named = environ.get(CLI_ENV)
+    if named:
+        executable = Path(named).absolute()
+        if not executable.is_file():
+            raise RuntimeError(f"{CLI_ENV} names no file: {executable}")
+        return executable
+    executable = Path(sys.executable).parent / CLI_NAME
     if not executable.is_file():
         raise RuntimeError(f"the project's betake CLI is not at {executable}")
     return executable

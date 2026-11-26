@@ -6,6 +6,7 @@ import io
 import itertools
 import json
 import math
+import os
 import sys
 import tempfile
 import time
@@ -18,6 +19,7 @@ from unittest import mock
 
 from PIL import Image
 
+from benchmark.binaries import CLI_ENV
 from benchmark.efficiency.metrics import TIMED_COMMANDS, HarnessSettings
 from benchmark.efficiency.pages import (
     ADD_BUTTON,
@@ -85,6 +87,7 @@ from benchmark.engine.scoring import (
 )
 from benchmark.engine.stream import frame_is_lit
 from betake.driver import DriverFrame
+from tests.broker_client import run_cli
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
 from tests.firefox_build_support import FixtureServer
 from tests.live_engines import QUIET_SERVICE_PREFS, Engine, loopback_only_prefs
@@ -904,6 +907,48 @@ class DrivenTests(unittest.TestCase):
             [CANDIDATE],
             [entry["role"] for entry in self.recorder.results["tells_conditions"]],
         )
+
+
+class GateTests(unittest.TestCase):
+    def test_the_gate_runs_the_cli_betake_bin_names(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        ran = root / "ran"
+        cli = root / "named-betake"
+        cli.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{ran}'\n")
+        cli.chmod(0o755)
+        build = Build(CANDIDATE, root / "build", Engine.FIREFOX_PATCHED)
+        recorder = Recorder(root / "out.json", {"records": []})
+        runner = Runner(
+            {CANDIDATE: build},
+            recorder,
+            rounds=1,
+            tell_runs=1,
+            metrics=[],
+            quiet_limit=0.0,
+            log=lambda _message: None,
+        )
+
+        def live_suite(
+            _engine: str, _pattern: str, environ: dict[str, str]
+        ) -> SimpleNamespace:
+            with mock.patch.dict(os.environ, environ, clear=True):
+                completed = run_cli(root, ["tab", "list"])
+            return SimpleNamespace(
+                passed_gate=completed.returncode == 0,
+                summary=lambda: "",
+                problems=[],
+            )
+
+        with (
+            mock.patch.dict(os.environ, {CLI_ENV: str(cli)}),
+            mock.patch("benchmark.engine.live.gate_engine", live_suite),
+        ):
+            runner.gate()
+
+        self.assertEqual("tab\nlist\n", ran.read_text())
+        self.assertIs(True, recorder.results["gate"]["passed"])
 
 
 class CommandTests(unittest.TestCase):

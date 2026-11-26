@@ -287,3 +287,19 @@ fn every_recorded_url_gets_the_site_python_gives_it() {
         );
     }
 }
+
+#[test]
+fn every_recorded_url_gets_the_document_key_python_gives_it() {
+    let classifier = classifier().as_ref().unwrap();
+    let vectors = fixture("keys.json").unwrap();
+    let keys = vectors["keys"].as_array().unwrap();
+    assert!(!keys.is_empty());
+    for entry in keys {
+        let url = entry["url"].as_str().unwrap();
+        assert_eq!(
+            classifier.document_key(url).as_deref(),
+            entry["key"].as_str(),
+            "{url:?}"
+        );
+    }
+}

@@ -23,6 +23,7 @@ from tests.live_engines import (
     DEFAULT_ENGINE,
     ENGINE_DRIVERS,
     ENGINE_ENV,
+    FIREFOX_BUILDS,
     LIVE_ALTERNATIVES,
     LIVE_DISPLAY_AWAKE,
     LIVE_LANES,
@@ -31,6 +32,7 @@ from tests.live_engines import (
     LIVE_QUARANTINES,
     LIVE_SUITE_ENV,
     TESTS_DIR,
+    BrowsingSettings,
     Engine,
     EngineNeutral,
     EngineSpecific,
@@ -47,6 +49,7 @@ from tests.live_engines import (
     browser_output_dir,
     declaration_of,
     display_awake_only,
+    firefox_config,
     lane_of,
     live_engine,
     live_modules,
@@ -58,6 +61,7 @@ from tests.live_engines import (
     serial_live,
     skip_reason,
 )
+from tests.live_firefox_adapter import firefox_config_from, live_adapter_config
 from tests.live_gate import (
     EngineResult,
     GateOutcome,
@@ -78,6 +82,7 @@ from tests.live_gate import (
     verdict,
     write_json_report,
 )
+from tests.test_installation import make_patched_build
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 LIVE_ENVIRONMENT = (
@@ -221,6 +226,35 @@ class EngineSelectionTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(LiveEngineSetupError, "no firefox-signed driver"):
             live_engine(environ, drivers)
+
+
+class LiveAdapterConfigTests(unittest.TestCase):
+    def test_the_adapter_process_runs_the_firefox_the_suite_configured(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = BrowsingSettings(
+                profile_dir=root / "profile",
+                profile_authority_path=root / "profile-authority.json",
+                ignore_https_errors=False,
+                disable_addons=True,
+                idle_stop_seconds=7.5,
+                firefox_prefs={"example.count": 3, "example.name": "live"},
+                outside_network=True,
+                browser_output=root / "browser-output.log",
+                addon_paths=(root / "addon",),
+                phishing_list=root / "phishing.txt",
+            )
+            config = firefox_config(
+                FIREFOX_BUILDS[Engine.FIREFOX_PATCHED],
+                make_patched_build(root),
+                settings,
+            )
+            fields = json.loads(json.dumps(live_adapter_config(config, 7.5)))
+
+            self.assertEqual(firefox_config_from(fields), config)
+            self.assertEqual(fields["idle_stop_seconds"], 7.5)
 
 
 class BrowserOutputTests(unittest.TestCase):
@@ -1359,105 +1393,149 @@ class LaneDeclarationTests(unittest.TestCase):
         self.assertEqual(["t1", "t2"], closed_tabs)
         self.assertEqual(created, stopped)
 
-    def test_shared_live_harness_reuses_broker_resets_tabs_and_discards_on_error(
-        self,
-    ) -> None:
+    def serving_brokers(self, driver: object) -> tuple[type, list[Any]]:
         from typing import Self
 
-        from tests import live_engines, live_support
-        from tests.broker_test_support import workspace_id_for
+        from tests.broker_test_support import RunningBroker
+        from tests.in_process_broker import Broker, SQLiteJournal
+        from tests.live_support import START_BROWSER_ENV
 
-        brokers_started: list[object] = []
-        brokers_stopped: list[object] = []
-        ports: list[str] = []
-        sessions_seen: list[str] = []
-        forgotten: list[str] = []
-        health_fail = {"next": False}
+        processes: list[Any] = []
 
-        class FakeRunningBroker:
-            def __init__(self, broker: object, *, start_browser: bool = True) -> None:
-                self.broker = broker
-                self.launched = False
+        class ServingBroker:
+            def __init__(
+                self,
+                socket_path: Path,
+                log_path: Path,
+                journal_path: Path,
+                environ: dict[str, str],
+                *,
+                kept: bool = False,
+            ) -> None:
+                self.socket_path = socket_path
+                self.journal_path = journal_path
+                self.start_browser = environ.get(START_BROWSER_ENV) == "1"
+                self.kept = kept
+                self.broker: Broker | None = None
+                self.serving: RunningBroker | None = None
+                self.stops = 0
+                processes.append(self)
+
+            @property
+            def alive(self) -> bool:
+                return self.serving is not None
+
+            def start(self) -> None:
+                if self.serving is not None:
+                    return
+                self.journal_path.parent.parent.mkdir(
+                    mode=0o700, parents=True, exist_ok=True
+                )
+                self.broker = Broker(
+                    self.socket_path,
+                    driver=cast("Any", driver),
+                    journal_factory=lambda: SQLiteJournal.open(
+                        self.journal_path.parent
+                    ),
+                    serve_view_on_loopback=True,
+                    harness_control=True,
+                )
+                self.serving = RunningBroker(
+                    self.broker, start_browser=self.start_browser
+                ).__enter__()
+
+            def stop(self) -> None:
+                serving, self.serving = self.serving, None
+                if serving is not None:
+                    serving.__exit__(None, None, None)
+                    self.stops += 1
 
             def __enter__(self) -> Self:
-                brokers_started.append(self.broker)
+                self.start()
                 return self
 
-            def launch_browser(self, timeout: float = 5) -> None:
-                self.launched = True
-
-            def stop_browser(self, timeout: float = 5) -> None:
-                self.launched = False
-
-            def forget_session(self, workspace_id: str, timeout: float = 10.0) -> None:
-                forgotten.append(workspace_id)
-
-            def check_health(self, timeout: float = 10.0) -> None:
-                if health_fail["next"]:
-                    health_fail["next"] = False
-                    raise RuntimeError("broker dead")
-
-            def has_open_cooldowns(self, timeout: float = 10.0) -> bool:
-                return False
-
             def __exit__(self, *args: object) -> None:
-                brokers_stopped.append(self.broker)
+                if not self.kept:
+                    self.stop()
 
-        class SharedBrokerCase(live_support.LiveHarness, unittest.TestCase):
-            shared_broker = True
+        return ServingBroker, processes
 
-            def broker(self) -> live_support.Broker:
-                self.current_broker = cast("live_support.Broker", object())
-                return self.current_broker
+    def run_live_case(self, case: type, serving: type) -> unittest.TestResult:
+        from tests import live_engines, live_support
 
-            def test_1_starts_and_tracks_session(self) -> None:
-                with self.running_broker():
-                    ports.append(self.pages.index_url)
-                    sessions_seen.append(self.session_name())
-                    (self.root / "downloads").mkdir(exist_ok=True)
-                    (self.root / "downloads" / "leftover.txt").write_text("x")
-                    (self.root / "uploads").mkdir(exist_ok=True)
-                    (self.root / "uploads" / "upload.txt").write_text("u")
-
-            def test_2_reuses_broker_and_sees_clean_dirs(self) -> None:
-                with self.running_broker():
-                    self.assertEqual(1, len(brokers_started))
-                    self.assertEqual([], list((self.root / "downloads").iterdir()))
-                    self.assertFalse((self.root / "uploads").exists())
-                    ports.append(self.pages.index_url)
-                    sessions_seen.append(self.session_name())
-                    health_fail["next"] = True
-
-            def test_3_restarts_after_unhealthy_reset(self) -> None:
-                with self.running_broker():
-                    self.assertEqual(2, len(brokers_started))
-                    ports.append(self.pages.index_url)
-                    sessions_seen.append(self.session_name())
-
-        suite = unittest.TestLoader().loadTestsFromTestCase(SharedBrokerCase)
+        suite = unittest.TestLoader().loadTestsFromTestCase(case)
         result = unittest.TestResult()
         with (
-            mock.patch.object(live_support, "RunningBroker", FakeRunningBroker),
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
+            mock.patch.object(live_support, "BrokerProcess", serving),
             mock.patch.object(live_engines, "live_engine", return_value=object()),
             mock.patch.object(
                 live_support, "kill_browsers_launched_under", return_value=[]
             ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
             mock.patch.object(live_engines, "assert_no_outside_requests"),
         ):
             suite.run(result)
+        return result
+
+    def test_shared_live_harness_reuses_broker_resets_tabs_and_discards_on_error(
+        self,
+    ) -> None:
+        from tests import live_support
+        from tests.broker_test_support import FakeDriver, RunningBroker
+
+        serving, processes = self.serving_brokers(FakeDriver())
+        ports: list[str] = []
+        sessions_seen: list[str] = []
+
+        class SharedBrokerCase(live_support.LiveHarness, unittest.TestCase):
+            shared_broker = True
+
+            def launch_environment(self) -> dict[str, str]:
+                return {}
+
+            def test_1_starts_and_tracks_session(self) -> None:
+                with self.broker():
+                    ports.append(self.pages.index_url)
+                    sessions_seen.append(self.session_name())
+                    (self.data_dir / "downloads").mkdir(exist_ok=True)
+                    (self.data_dir / "downloads" / "leftover.txt").write_text("x")
+                    (self.root / "uploads").mkdir(exist_ok=True)
+                    (self.root / "uploads" / "upload.txt").write_text("u")
+                    self.stop_broker()
+
+            def test_2_reuses_broker_and_sees_clean_dirs(self) -> None:
+                with self.broker():
+                    self.assertEqual(1, len(processes))
+                    self.assertTrue(processes[0].alive)
+                    self.assertEqual([], list((self.data_dir / "downloads").iterdir()))
+                    self.assertFalse((self.root / "uploads").exists())
+                    ports.append(self.pages.index_url)
+                    sessions_seen.append(self.session_name())
+                    RunningBroker.of(processes[0].broker).stop_browser()
+
+            def test_3_restarts_after_unhealthy_reset(self) -> None:
+                with self.broker():
+                    self.assertEqual(2, len(processes))
+                    ports.append(self.pages.index_url)
+                    sessions_seen.append(self.session_name())
+
+        result = self.run_live_case(SharedBrokerCase, serving)
 
         self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
         self.assertEqual(3, len(set(ports)))
         self.assertEqual(3, len(set(sessions_seen)))
-        self.assertEqual([workspace_id_for(s) for s in sessions_seen], forgotten)
-        self.assertEqual(brokers_started, brokers_stopped)
+        self.assertEqual([1, 1], [process.stops for process in processes])
 
     def test_live_harness_restarts_explicit_browser_across_sequential_brokers(
         self,
     ) -> None:
         from typing import ClassVar, Self
 
-        from tests import live_engines, live_support
+        from tests import in_process_broker, live_engines
+        from tests.in_process_broker import Broker
 
         launches: list[object] = []
 
@@ -1484,21 +1562,24 @@ class LaneDeclarationTests(unittest.TestCase):
             def __exit__(self, *args: object) -> None:
                 self._entered.pop(id(self.broker), None)
 
-        class TwoBrokerCase(live_support.LiveHarness, unittest.TestCase):
-            def broker(self) -> live_support.Broker:
-                self.current_broker = cast("live_support.Broker", object())
-                return self.current_broker
+        class TwoBrokerCase(in_process_broker.InProcessLiveHarness, unittest.TestCase):
+            def in_process_broker(self) -> Broker:
+                self.in_process = cast("Broker", object())
+                return self.in_process
 
             def test_two_direct_brokers_both_launch(self) -> None:
-                with TrackingRunningBroker(self.broker(), start_browser=False):
+                with TrackingRunningBroker(self.in_process_broker()):
                     self.start_browser()
-                with TrackingRunningBroker(self.broker(), start_browser=False):
+                with TrackingRunningBroker(self.in_process_broker()):
                     self.start_browser()
 
         suite = unittest.TestLoader().loadTestsFromTestCase(TwoBrokerCase)
         result = unittest.TestResult()
         with (
-            mock.patch.object(live_support, "RunningBroker", TrackingRunningBroker),
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
+            mock.patch.object(
+                in_process_broker, "RunningBroker", TrackingRunningBroker
+            ),
             mock.patch.object(live_engines, "live_engine", return_value=object()),
             mock.patch.object(
                 live_engines, "kill_browsers_launched_under", return_value=[]
@@ -1511,99 +1592,121 @@ class LaneDeclarationTests(unittest.TestCase):
         self.assertEqual(2, len(launches))
         self.assertIsNot(launches[0], launches[1])
 
-    def test_shared_live_harness_forgets_sessions_without_leaking_blank_tabs(
+    def test_shared_live_harness_ends_sessions_without_leaking_blank_tabs(
         self,
     ) -> None:
-        from tests import live_engines, live_support
+        from tests import live_support
         from tests.broker_test_support import FakeDriver
+        from tests.test_look import blank_png
 
         fake_driver = FakeDriver()
-        tabs_after_tests: list[int] = []
+        fake_driver.view_png = blank_png(320, 200)
+        fake_driver.view_size = (320, 200)
+        serving, processes = self.serving_brokers(fake_driver)
+        urls_after_tests: list[list[str]] = []
+        looks_after_tests: list[tuple[int, int]] = []
 
         class RealBrokerSharedCase(live_support.LiveHarness, unittest.TestCase):
             shared_broker = True
 
-            def broker(self) -> live_support.Broker:
-                self.current_broker = live_support.Broker(
-                    self.root / "broker.sock",
-                    driver=fake_driver,
-                    serve_view_on_loopback=True,
-                )
-                return self.current_broker
+            def launch_environment(self) -> dict[str, str]:
+                return {}
 
             def tearDown(self) -> None:
                 super().tearDown()
-                tabs_after_tests.append(len(fake_driver.tabs))
+                urls_after_tests.append(
+                    sorted(tab.url for tab in fake_driver.tabs.values())
+                )
+                broker = processes[0].broker
+                looks_after_tests.append(
+                    (len(broker._look_frames), len(broker._look_history))
+                )
 
-            def test_1_opens_tab(self) -> None:
-                with self.running_broker():
+            def test_1_opens_tabs(self) -> None:
+                with self.broker():
                     session = self.session_name()
                     self.session_result(session, "tab", "new", self.pages.index_url)
-                    self.assertGreaterEqual(len(fake_driver.tabs), 1)
+                    self.session_result(session, "tab", "new", self.pages.next_url)
+                    self.session_result(session, "look")
 
-            def test_2_opens_tab_after_clean_reset(self) -> None:
-                with self.running_broker():
-                    self.assertEqual(0, len(fake_driver.tabs))
+            def test_2_opens_a_tab_after_the_reset(self) -> None:
+                with self.broker():
                     session = self.session_name()
                     self.session_result(session, "tab", "new", self.pages.index_url)
 
-        suite = unittest.TestLoader().loadTestsFromTestCase(RealBrokerSharedCase)
-        result = unittest.TestResult()
-        with (
-            mock.patch.object(live_engines, "live_engine", return_value=object()),
-            mock.patch.object(
-                live_support, "kill_browsers_launched_under", return_value=[]
-            ),
-            mock.patch.object(live_engines, "assert_no_outside_requests"),
-        ):
-            suite.run(result)
+        result = self.run_live_case(RealBrokerSharedCase, serving)
 
         self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
-        self.assertEqual([0, 0], tabs_after_tests)
+        self.assertEqual([[], []], urls_after_tests)
+        self.assertEqual([(0, 0), (0, 0)], looks_after_tests)
+        self.assertEqual(1, len(processes))
 
-    def test_shared_live_harness_discards_broker_on_open_cooldown(self) -> None:
-        from tests import live_engines, live_support
+    def test_shared_live_harness_discards_broker_whose_browser_fails_its_probe(
+        self,
+    ) -> None:
+        from tests import live_support
         from tests.broker_test_support import FakeDriver
 
         fake_driver = FakeDriver()
-        brokers: list[live_support.Broker] = []
+        serving, processes = self.serving_brokers(fake_driver)
+
+        class WedgedSharedCase(live_support.LiveHarness, unittest.TestCase):
+            shared_broker = True
+
+            def launch_environment(self) -> dict[str, str]:
+                return {}
+
+            def test_1_wedges_the_browser_without_a_session(self) -> None:
+                with self.broker():
+                    fake_driver.crash()
+
+            def test_2_runs_on_a_fresh_broker(self) -> None:
+                fake_driver.healthy = True
+                with self.broker():
+                    self.assertEqual(2, len(processes))
+                    session = self.session_name()
+                    self.session_result(session, "tab", "new", self.pages.index_url)
+
+        result = self.run_live_case(WedgedSharedCase, serving)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual([1, 1], [process.stops for process in processes])
+
+    def test_shared_live_harness_discards_broker_on_open_cooldown(self) -> None:
+        import asyncio
+
+        from tests import live_support
+        from tests.broker_test_support import FakeDriver
+
+        serving, processes = self.serving_brokers(FakeDriver())
 
         class CooldownSharedCase(live_support.LiveHarness, unittest.TestCase):
             shared_broker = True
 
-            def broker(self) -> live_support.Broker:
-                broker = live_support.Broker(
-                    self.root / "broker.sock",
-                    driver=fake_driver,
-                    serve_view_on_loopback=True,
-                )
-                brokers.append(broker)
-                self.current_broker = broker
-                return broker
+            def launch_environment(self) -> dict[str, str]:
+                return {}
 
             def test_1_trips_loopback_cooldown(self) -> None:
-                with self.running_broker():
-                    self.current_broker._pacing.challenged("<loopback>")
+                with self.broker():
+                    broker = processes[-1].broker
+
+                    async def trip() -> None:
+                        broker._pacing.challenged("<loopback>")
+
+                    asyncio.run_coroutine_threadsafe(
+                        trip(), processes[-1].serving.loop
+                    ).result(5)
 
             def test_2_restarts_with_clean_pacing_and_opens_tab(self) -> None:
-                with self.running_broker():
-                    self.assertEqual(2, len(brokers))
+                with self.broker():
+                    self.assertEqual(2, len(processes))
                     session = self.session_name()
                     self.session_result(session, "tab", "new", self.pages.index_url)
 
-        suite = unittest.TestLoader().loadTestsFromTestCase(CooldownSharedCase)
-        result = unittest.TestResult()
-        with (
-            mock.patch.object(live_engines, "live_engine", return_value=object()),
-            mock.patch.object(
-                live_support, "kill_browsers_launched_under", return_value=[]
-            ),
-            mock.patch.object(live_engines, "assert_no_outside_requests"),
-        ):
-            suite.run(result)
+        result = self.run_live_case(CooldownSharedCase, serving)
 
         self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
-        self.assertEqual(2, len(brokers))
+        self.assertEqual([1, 1], [process.stops for process in processes])
 
     def test_failed_setup_cleans_up_fixture_pages_and_running_broker_threads(
         self,
@@ -1612,6 +1715,7 @@ class LaneDeclarationTests(unittest.TestCase):
 
         from tests import live_engines, live_support
         from tests.broker_test_support import RunningBroker
+        from tests.in_process_broker import Broker
 
         captured: dict[str, threading.Thread] = {}
 
@@ -1627,7 +1731,7 @@ class LaneDeclarationTests(unittest.TestCase):
                 super().setUp()
                 captured["pages_thread"] = self.pages._thread
                 running = RunningBroker(
-                    cast("live_support.Broker", FailingBroker()),
+                    cast("Broker", FailingBroker()),
                     start_browser=False,
                 )
                 captured["broker_thread"] = running.thread
@@ -1639,6 +1743,7 @@ class LaneDeclarationTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(FailingSetupCase)
         result = unittest.TestResult()
         with (
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
             mock.patch.object(live_engines, "live_engine", return_value=object()),
             mock.patch.object(live_engines, "assert_no_outside_requests"),
         ):
@@ -1939,8 +2044,8 @@ class LaneDeclarationTests(unittest.TestCase):
         self.assertLess(close_elapsed, 0.15)
 
     def test_running_broker_cleans_up_loop_and_thread_on_close_error(self) -> None:
-        from tests import live_support
         from tests.broker_test_support import RunningBroker
+        from tests.in_process_broker import Broker
 
         class FailingCloseBroker:
             async def start(self) -> None:
@@ -1950,7 +2055,7 @@ class LaneDeclarationTests(unittest.TestCase):
                 raise RuntimeError("close failed")
 
         running = RunningBroker(
-            cast("live_support.Broker", FailingCloseBroker()),
+            cast("Broker", FailingCloseBroker()),
             start_browser=False,
         )
         with self.assertRaisesRegex(RuntimeError, "close failed"), running:

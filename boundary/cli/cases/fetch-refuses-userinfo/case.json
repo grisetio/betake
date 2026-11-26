@@ -1,0 +1,7 @@
+{
+  "args": [
+    "fetch",
+    "https://other.example@challenged.example/"
+  ],
+  "exit": 2
+}

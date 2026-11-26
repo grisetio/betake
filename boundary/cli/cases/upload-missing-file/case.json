@@ -1,0 +1,8 @@
+{
+  "args": [
+    "upload",
+    "@e2",
+    "missing.png"
+  ],
+  "exit": 2
+}

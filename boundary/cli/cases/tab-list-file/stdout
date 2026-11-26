@@ -1,0 +1,4 @@
+tabs: 3/8
+* tab-1	https://a.test/survey.pdf	survey.pdf	file: "survey.pdf" application/pdf 2215244 bytes
+  tab-2	https://a.test/notes.txt	file: "notes \"draft\".txt" text/plain	(private)
+  tab-3	https://b.test/	B	(not loaded)

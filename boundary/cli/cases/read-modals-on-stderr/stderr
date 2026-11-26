@@ -1,0 +1,4 @@
+dismissed confirm "Leave?", which was left unanswered, before running the command
+refused consent in dialog "Cookies", which covered the page, before running the command
+dismissed alertdialog, which covered the page, before running the command
+dialog "Join our community" is open and 7 controls behind it are inert; close it with: betake click @e9

@@ -107,7 +107,7 @@ class LiveDialogUploadTests(LiveHarness, unittest.TestCase):
 
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:
-        with FixtureServer() as server, self.running_broker():
+        with FixtureServer() as server, self.broker():
             yield server, self.session_name()
 
     def open_widgets(self, session: str, cover: str, ready: str) -> None:

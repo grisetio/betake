@@ -1,0 +1,7 @@
+outcome: timed_out
+tab_id: tab-2
+url: https://example.com/account
+title: 
+view_fallback: the view fell back to frames over its WebSocket because the person's browser blocks WebRTC; tell them that allowing WebRTC in that browser, in its settings or an extension that blocks it, makes the view sharper and quicker the next time they open a handoff link
+Next:
+  betake read --tab tab-2

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
 from typing import Final
 
+from betake.adapter.process import adapter_command_from_environment
 from betake.firefox_driver import find_app, read_release
 from betake.firefox_install import LINUX, MACOS
 from betake.installation import InstallationPaths
@@ -15,7 +17,13 @@ from betake.protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from betake.registry import Gate, command_for_operation
 from boundary.broker.cases import Send, case_names, load
 from boundary.broker.journal import JOURNAL_FILE, QUERIES
-from boundary.broker.run import CLOCK_FLAG, Places, environment, make_stub_browser
+from boundary.broker.run import (
+    ADAPTER_LAUNCHER,
+    CLOCK_FLAG,
+    Places,
+    environment,
+    make_stub_browser,
+)
 
 RUNNER: Final = "boundary/broker/"
 
@@ -35,6 +43,14 @@ class BrokerBoundaryExpectationTests(unittest.TestCase):
             CONTROLLABLE_CLOCK_FLAG,
             CLOCK_FLAG,
             f"the broker takes another clock flag; update {RUNNER}run.py",
+        )
+
+    def test_the_launch_environment_names_the_adapter_the_broker_starts(self) -> None:
+        places = Places(Path("/nonexistent/scratch"))
+        self.assertEqual(
+            (sys.executable, str(ADAPTER_LAUNCHER), str(places.adapter)),
+            adapter_command_from_environment(environment(places, adapter=True)),
+            f"the broker reads its adapter command another way; update {RUNNER}run.py",
         )
 
     def test_the_stub_browser_passes_for_a_browser_on_both_platforms(self) -> None:
@@ -67,11 +83,14 @@ class BrokerBoundaryExpectationTests(unittest.TestCase):
                         "journal.py and rerecord the cases",
                     )
 
-    def test_every_case_sends_only_operations_that_need_no_browser(self) -> None:
+    def test_only_a_case_with_an_adapter_sends_operations_that_need_a_browser(
+        self,
+    ) -> None:
         gated = sorted(
             f"{name}: {step.frame['operation']}"
             for name in case_names()
-            for step in load(name).steps
+            if not (case := load(name)).adapter
+            for step in case.steps
             if isinstance(step, Send)
             and step.frame.get("type") == "request"
             and (command := command_for_operation(str(step.frame["operation"])))
@@ -81,8 +100,8 @@ class BrokerBoundaryExpectationTests(unittest.TestCase):
         self.assertEqual(
             [],
             gated,
-            "these operations now start the browser, which the broker cases do not "
-            "give; move them to a case with the fake adapter",
+            "these operations start the browser, which these cases do not give; "
+            "script an adapter for them under launch.adapter",
         )
 
 

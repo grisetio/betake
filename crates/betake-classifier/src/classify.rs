@@ -13,6 +13,7 @@ use crate::rules::{
 use crate::site::{Site, registrable_site};
 use crate::suffixes::PublicSuffixList;
 use crate::unicode::UnicodeData;
+use crate::url::without_fragment;
 
 const REGEX_SIZE_LIMIT: usize = 64 * 1024 * 1024;
 
@@ -170,6 +171,10 @@ impl PageClassifier {
 
     pub fn registrable_site(&self, url: &str) -> Option<Site> {
         registrable_site(&self.unicode, &self.suffixes, url)
+    }
+
+    pub fn document_key(&self, url: &str) -> Option<String> {
+        without_fragment(&self.unicode, url)
     }
 }
 

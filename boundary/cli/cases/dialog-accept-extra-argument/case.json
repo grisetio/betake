@@ -1,0 +1,9 @@
+{
+  "args": [
+    "dialog",
+    "accept",
+    "a",
+    "b"
+  ],
+  "exit": 2
+}

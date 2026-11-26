@@ -149,8 +149,9 @@ with its license, source repository, pinned version, and local changes.
   it; ureq receives no response bytes until the head is read whole, so a
   redirect head hides its framing headers from ureq, `100 Continue` heads
   are removed before ureq reads them, and an interim status or a head
-  http.client refuses ends the request through a transport error; a
-  redirect body is drained and discarded instead of read into memory; a
+  http.client refuses ends the request through a transport error; a reset
+  or aborted connection fails the read as the socket error does in Python,
+  where ureq would end the body; a redirect body is drained and discarded instead of read into memory; a
   Python exception that `fetch_public` catches as `OSError` or `ValueError`,
   such as the `ValueError` for a negative read length, becomes a refusal,
   and any other exception becomes a `Crash` value.

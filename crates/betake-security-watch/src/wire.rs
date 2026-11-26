@@ -18,6 +18,8 @@ const OLD_VERSIONS: [&str; 2] = ["HTTP/1.0", "HTTP/0.9"];
 const HEAD_ENDS: [&[u8]; 2] = [b"\r\n", b"\n"];
 const HOST_FIELD: &[u8] = b"host: ";
 const SPARE_INPUT_BYTES: usize = 10 * 1024;
+const BROKEN_CONNECTIONS: [ErrorKind; 2] =
+    [ErrorKind::ConnectionReset, ErrorKind::ConnectionAborted];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Stop {
@@ -34,6 +36,10 @@ pub enum Stop {
     #[error("the status line names a protocol http.client refuses")]
     UnknownProtocol,
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("the connection broke, which http.client raises instead of ending the body")]
+struct Broken(#[source] io::Error);
 
 #[derive(Debug, Default)]
 struct Exchange {
@@ -320,6 +326,9 @@ impl Transport for WireTransport {
                 if !head_read && error.kind() == ErrorKind::UnexpectedEof =>
             {
                 false
+            }
+            Err(ureq::Error::Io(error)) if BROKEN_CONNECTIONS.contains(&error.kind()) => {
+                return Err(ureq::Error::Io(io::Error::other(Broken(error))));
             }
             awaited => awaited?,
         };

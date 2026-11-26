@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ureq::config::AutoHeaderValue;
+use ureq::config::{AutoHeaderValue, Config};
 use ureq::http::Uri;
 use ureq::http::header::HOST;
 use ureq::http::uri::Authority;
@@ -254,7 +254,15 @@ fn agent(environment: &Environment, proxy: Option<Proxy>, wire: &Wire) -> Agent 
         .root_certs(RootCerts::new_with_certs(&root_certificates(environment)))
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
-    let config = Agent::config_builder()
+    Agent::with_parts(
+        config(tls, proxy),
+        DefaultConnector::new().chain(wire.clone()),
+        DefaultResolver::default(),
+    )
+}
+
+fn config(tls: TlsConfig, proxy: Option<Proxy>) -> Config {
+    Agent::config_builder()
         .tls_config(tls)
         .proxy(proxy)
         .https_only(true)
@@ -267,12 +275,7 @@ fn agent(environment: &Environment, proxy: Option<Proxy>, wire: &Wire) -> Agent 
         .timeout_connect(Some(FETCH_TIMEOUT))
         .timeout_per_read(Some(FETCH_TIMEOUT))
         .timeout_per_write(Some(FETCH_TIMEOUT))
-        .build();
-    Agent::with_parts(
-        config,
-        DefaultConnector::new().chain(wire.clone()),
-        DefaultResolver::default(),
-    )
+        .build()
 }
 
 impl PublicFetch {
@@ -394,21 +397,146 @@ impl Fetch for PublicFetch {
 #[cfg(test)]
 mod tests {
     use super::{
-        Environment, Fetch, FetchError, MAX_RESPONSE_BYTES, PublicFetch, bypasses_proxy,
+        Environment, Fetch, FetchError, MAX_RESPONSE_BYTES, PublicFetch, bypasses_proxy, config,
         hashed_name, illegal_header_value,
     };
     use crate::crash::Crash;
     use crate::proxy::{ProxySettings, SystemProxies};
+    use crate::wire::Wire;
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
     use rustls::{ServerConfig, ServerConnection, StreamOwned};
+    use std::collections::VecDeque;
     use std::ffi::{OsStr, OsString};
-    use std::io::{Read, Write};
+    use std::io::{ErrorKind, Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::path::PathBuf;
-    use std::sync::{Arc, mpsc};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
     use std::time::Duration;
+    use ureq::Agent;
+    use ureq::tls::TlsConfig;
+    use ureq::unversioned::resolver::DefaultResolver;
+    use ureq::unversioned::transport::{
+        Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport,
+    };
+
+    const SCRIPTED_BYTES: usize = 64 * 1024;
+
+    type Reads = VecDeque<Result<Vec<u8>, ErrorKind>>;
+
+    #[derive(Debug)]
+    struct Script(Mutex<Reads>);
+
+    #[derive(Debug)]
+    struct Scripted {
+        buffers: LazyBuffers,
+        reads: Reads,
+    }
+
+    impl Connector for Script {
+        type Out = Box<dyn Transport>;
+
+        fn connect(
+            &self,
+            _: &ConnectionDetails,
+            _: Option<()>,
+        ) -> Result<Option<Self::Out>, ureq::Error> {
+            Ok(Some(Box::new(Scripted {
+                buffers: LazyBuffers::new(SCRIPTED_BYTES, SCRIPTED_BYTES),
+                reads: std::mem::take(&mut *self.0.lock().unwrap()),
+            })))
+        }
+    }
+
+    impl Transport for Scripted {
+        fn buffers(&mut self) -> &mut dyn Buffers {
+            &mut self.buffers
+        }
+
+        fn transmit_output(&mut self, _: usize, _: NextTimeout) -> Result<(), ureq::Error> {
+            Ok(())
+        }
+
+        fn await_input(&mut self, _: NextTimeout) -> Result<bool, ureq::Error> {
+            match self.reads.pop_front() {
+                Some(Ok(bytes)) => {
+                    self.buffers
+                        .input_append_buf()
+                        .get_mut(..bytes.len())
+                        .unwrap()
+                        .copy_from_slice(&bytes);
+                    self.buffers.input_appended(bytes.len());
+                    Ok(!bytes.is_empty())
+                }
+                Some(Err(kind)) => Err(ureq::Error::Io(kind.into())),
+                None => Ok(false),
+            }
+        }
+
+        fn is_open(&mut self) -> bool {
+            true
+        }
+
+        fn is_tls(&self) -> bool {
+            true
+        }
+    }
+
+    fn fetch_scripted(response: &[u8], end: Option<ErrorKind>) -> Result<Vec<u8>, FetchError> {
+        let reads = [Ok(response.to_vec())].into_iter().chain(end.map(Err));
+        let wire = Wire::default();
+        let agent = Agent::with_parts(
+            config(TlsConfig::default(), None),
+            Script(Mutex::new(reads.collect())).chain(wire.clone()),
+            DefaultResolver::default(),
+        );
+        PublicFetch {
+            agent: Some(agent.clone()),
+            no_proxy_agent: agent,
+            proxies: ProxySettings::Environment {
+                https: None,
+                no_proxy: None,
+            },
+            wire,
+        }
+        .fetch("https://127.0.0.1:1/start")
+    }
+
+    #[test]
+    fn a_broken_connection_fails_the_fetch_where_a_closed_one_ends_the_body() {
+        let short = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nab";
+        let until_close = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nab";
+        let moved = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nContent-Length: 10\r\n\r\nab";
+        for response in [&short[..], until_close] {
+            for broken in [ErrorKind::ConnectionReset, ErrorKind::ConnectionAborted] {
+                assert_eq!(
+                    Err(FetchError::Refused { status: None }),
+                    fetch_scripted(response, Some(broken)),
+                    "{broken:?} {response:?}"
+                );
+            }
+            for closed in [None, Some(ErrorKind::UnexpectedEof)] {
+                assert_eq!(
+                    Ok(b"ab".to_vec()),
+                    fetch_scripted(response, closed),
+                    "{closed:?} {response:?}"
+                );
+            }
+        }
+        assert_eq!(
+            Err(FetchError::Refused { status: None }),
+            fetch_scripted(moved, Some(ErrorKind::ConnectionReset))
+        );
+        assert_eq!(
+            Err(FetchError::Crash(Crash::IncompleteRead)),
+            fetch_scripted(moved, Some(ErrorKind::UnexpectedEof))
+        );
+        assert_eq!(
+            Err(FetchError::Refused { status: None }),
+            fetch_scripted(b"HTTP/1.1 200 OK\r\nCont", Some(ErrorKind::ConnectionReset))
+        );
+    }
 
     fn tls_fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))

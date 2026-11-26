@@ -93,6 +93,9 @@ in
     ''
     + lib.optionalString (chromeForTestingExecutable != null) ''
       export BETAKE_CHROME_FOR_TESTING="''${BETAKE_CHROME_FOR_TESTING:-${chromeForTesting}}"
+    ''
+    + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+      export BETAKE_PS_BIN=${pkgs.procps}/bin/ps
     '';
 
   enterTest = ''

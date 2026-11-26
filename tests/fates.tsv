@@ -52,7 +52,21 @@ tests.test_broker_socket	broker-core	broker-boundary	open
 tests.test_broker_usage	journal	broker-boundary	open	
 tests.test_browser_lifecycle	broker-core	broker-boundary	open	
 tests.test_browser_on_demand	install-supervision	broker-boundary	open	
-tests.test_browser_processes	firefox-adapter	rust-unit	open	
+tests.test_browser_processes.BrowserExitTests.test_a_defunct_process_counts_as_exited	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_a_later_close_finishes_the_job_for_the_tracked_survivor	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_an_unavailable_process_table_cannot_confirm_exit	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_graceful_close_that_exits_the_tree_sends_no_signal	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_hung_close_escalates_to_terminate_and_is_not_awaited_forever	firefox-adapter	rust-unit	open	the escalation is a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays; bounding and cancelling the hung shutdown, which the adapter runs between begin_close and finish_close, is the adapter's
+tests.test_browser_processes.BrowserExitTests.test_shutdown_error_within_the_graceful_window_is_reported	firefox-adapter	rust-unit	open	the adapter runs the shutdown between begin_close and finish_close and reports its error beside the CloseOutcome, which carries only the exit and its proof
+tests.test_browser_processes.BrowserExitTests.test_slow_exit_after_a_completed_close_is_awaited_not_signalled	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_survivor_of_kill_is_reported_as_not_exited	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_terminate_ignored_escalates_to_kill	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserIdentificationTests	install-supervision	rust-unit	open	surveys and scenarios in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.LeftoverBrowserTests	install-supervision	rust-unit	open	reaping scenarios in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.ProcessTableParsingTests	install-supervision	rust-unit	open	parsed listings in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.RealLeftoverTests	install-supervision	rust-unit	open	its refusals are reaping scenarios in fixtures/profile-guard/processes.json; reaping a real orphan is not yet a Rust test
+tests.test_browser_processes.RealProcessTests	install-supervision	rust-unit	open	runs against real children in crates/betake-profile-guard: the escalation, a reused pid, a missing ps, a French locale and a profile outside ASCII
+tests.test_browser_processes.ShutdownPolicyTests	install-supervision	rust-unit	open	ShutdownPolicy refuses a zero poll interval, and a Duration cannot be negative or infinite
 tests.test_browser_supervision.BackoffTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.FailFastTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.HealthGatedRecoveryTests	install-supervision	broker-boundary	open	
@@ -346,7 +360,9 @@ tests.test_private_browsing.PrivateBrokerTests	broker-core	broker-boundary	open
 tests.test_private_browsing.PrivateBrowsingRouterTests	firefox-adapter	rust-unit	open	
 tests.test_private_browsing.PrivateTabStateTests	firefox-adapter	rust-unit	open	
 tests.test_private_firefox_driver	firefox-adapter	rust-unit	open	
-tests.test_profile_lock	install-supervision	rust-unit	open	
+tests.test_process_survey_vectors	install-supervision	dropped	open	records what betake.browser_processes does in fixtures/profile-guard/processes.json, which crates/betake-profile-guard replays; goes with betake.browser_processes, and the file stays as the record
+tests.test_profile_guard_vectors	install-supervision	dropped	open	records what betake.profile_lock does in fixtures/profile-guard/authority.json, which crates/betake-profile-guard replays; goes with betake.profile_lock, and the file stays as the record
+tests.test_profile_lock	install-supervision	rust-unit	open	landed as crates/betake-profile-guard: its refusals and takeovers are vectors in fixtures/profile-guard/authority.json, the live and killed holder cases run against Python in both directions, and the two races are Rust tests; the module goes with betake.profile_lock
 tests.test_protected_fs	install-supervision	rust-unit	open	
 tests.test_protocol_compatibility.CompatibilityTests.test_deferred_v1_operations_are_unsupported	cli	dropped	open	duplicates the operations/deferred-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
 tests.test_protocol_compatibility.CompatibilityTests.test_operation_available_at_its_introduced_minor	cli	rust-unit	open	

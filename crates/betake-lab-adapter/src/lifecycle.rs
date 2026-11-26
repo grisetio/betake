@@ -14,8 +14,10 @@ use crate::server::Shared;
 use crate::target::TOP_FRAME;
 use crate::values::{REPLACEMENT_POLL, WAIT_POLL};
 
-pub(crate) fn budget(milliseconds: i64) -> Duration {
-    Duration::from_millis(u64::try_from(milliseconds).unwrap_or(0))
+pub(crate) fn deadline_in(milliseconds: i64) -> Option<Instant> {
+    Instant::now().checked_add(Duration::from_millis(
+        u64::try_from(milliseconds).unwrap_or(0),
+    ))
 }
 
 async fn launch<B: Backend>(core: &Shared<B>) -> Result<(), Refusal> {
@@ -261,7 +263,7 @@ async fn held_dialog<B: Backend>(core: &Shared<B>, tab: &TabId) {
 }
 
 async fn quiet<B: Backend>(core: &Shared<B>, call: &ops::Settle) -> Result<(), Refusal> {
-    let deadline = Instant::now() + budget(call.timeout_ms);
+    let deadline = deadline_in(call.timeout_ms);
     let holding = || {
         Ok::<_, Refusal>(
             core.tabs()
@@ -271,7 +273,9 @@ async fn quiet<B: Backend>(core: &Shared<B>, call: &ops::Settle) -> Result<(), R
     };
     let mut replaced = false;
     loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = deadline.map_or(Duration::MAX, |deadline| {
+            deadline.saturating_duration_since(Instant::now())
+        });
         let remaining_ms = i64::try_from(remaining.as_millis()).unwrap_or(i64::MAX);
         if remaining_ms <= 0 {
             return Ok(());

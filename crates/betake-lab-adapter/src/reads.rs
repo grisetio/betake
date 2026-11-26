@@ -13,7 +13,7 @@ use serde_json::{Map, Number, Value, json};
 use tokio::time::{Instant, sleep};
 
 use crate::backend::Backend;
-use crate::lifecycle::budget;
+use crate::lifecycle::deadline_in;
 use crate::page::{Ran, Runner, number, pair};
 use crate::refusal::Refusal;
 use crate::scripts;
@@ -66,12 +66,12 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<bool, Refusal>>,
 {
-    let deadline = Instant::now() + budget(timeout_ms);
+    let deadline = deadline_in(timeout_ms);
     loop {
         if condition().await? {
             return Ok(());
         }
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err(Refusal::WaitTimedOut(description));
         }
         sleep(WAIT_POLL).await;

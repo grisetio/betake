@@ -1613,3 +1613,40 @@ async fn a_closed_input_ends_cleanly_when_the_broker_closes_the_output_with_it()
     assert!(ended.load(Ordering::SeqCst));
     assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_request_without_a_deadline_or_with_the_largest_one_runs_to_its_end() {
+    let mut lab = Lab::started().await;
+
+    let unbounded = lab
+        .session
+        .send(ops::GetUrl { tab_id: tab() }, None)
+        .unwrap();
+    assert_eq!(
+        lab.finish(&unbounded).await,
+        (Vec::new(), Ok("about:blank".to_owned()))
+    );
+    let largest = lab.send(ops::GetUrl { tab_id: tab() }, i64::MAX);
+    assert_eq!(
+        lab.finish(&largest).await,
+        (Vec::new(), Ok("about:blank".to_owned()))
+    );
+    let settled = lab.send(
+        ops::Settle {
+            tab_id: tab(),
+            quiet_ms: 500,
+            timeout_ms: i64::MAX,
+        },
+        i64::MAX,
+    );
+    assert_eq!(lab.finish(&settled).await, (Vec::new(), Ok(())));
+    let waited = lab.send(
+        ops::WaitForUrl {
+            tab_id: tab(),
+            url_glob: "about:blank".to_owned(),
+            timeout_ms: i64::MAX,
+        },
+        i64::MAX,
+    );
+    assert_eq!(lab.finish(&waited).await, (Vec::new(), Ok(())));
+}

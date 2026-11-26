@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::task::Poll;
-use std::time::Duration;
 
 use betake_adapter_protocol::types::{AdapterError, Capabilities, Capability, EngineInfo};
 use betake_adapter_protocol::{
@@ -266,9 +265,9 @@ impl<B: Backend> Server<B> {
         let (cancel, cancelled) = oneshot::channel();
         self.cancels.insert(id, cancel);
         let opens_stream = C::OPERATION == Operation::StreamFramesOpen;
-        let deadline = responder.deadline().map(|deadline| {
-            Instant::now() + Duration::from_millis(u64::try_from(deadline.get()).unwrap_or(0))
-        });
+        let deadline = responder
+            .deadline()
+            .and_then(|deadline| lifecycle::deadline_in(deadline.get()));
         let mirror = Arc::clone(&self.core.mirror);
         let work = work(Arc::clone(&self.core), call);
         self.requests.spawn(async move {

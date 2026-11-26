@@ -25,6 +25,7 @@ const INIT: &str = "betake-lab-init";
 const LAUNCHER_VARIABLE: &str = "BETAKE_BUBBLEWRAP";
 const LAUNCHER: &str = "bwrap";
 const REQUIRED_VARIABLE: &str = "BETAKE_LAB_SANDBOX_REQUIRED";
+const PUBLIC_VARIABLE: &str = "BETAKE_PUBLIC_SANDBOX_PROBE";
 const LABS: &str = "/tmp";
 const SYSTEM_DIRECTORIES: [&str; 5] = ["/nix/store", "/usr", "/lib", "/lib64", "/bin"];
 const SETTINGS_THAT_FORBID_USER_NAMESPACES: [(&str, &str); 3] = [
@@ -74,6 +75,10 @@ impl Drop for Directory {
 
 fn path(path: impl AsRef<Path>) -> io::Result<SandboxPath> {
     SandboxPath::new(path).map_err(io::Error::other)
+}
+
+fn public_targets() -> bool {
+    std::env::var_os(PUBLIC_VARIABLE).is_some_and(|value| value == "1")
 }
 
 fn launcher() -> io::Result<SandboxPath> {
@@ -163,13 +168,18 @@ impl Host {
     fn sandbox(&self, lab: &Lab, routes: &[Route]) -> io::Result<SandboxedCommand> {
         let roots = HostRoots::of_this_host();
         let refused = io::Error::other;
+        let environment = if public_targets() {
+            vec![(PUBLIC_VARIABLE.into(), "1".into())]
+        } else {
+            Vec::new()
+        };
         Ok(LabSandbox {
             launcher: self.launcher.clone(),
             filter: self.filter.clone(),
             init: path(lab.programs.join(INIT))?,
             adapter: path(lab.programs.join(PROBE_NAME))?,
             adapter_arguments: routes.iter().map(|route| route.argument().into()).collect(),
-            environment: Vec::new(),
+            environment,
             engine_directory: ReadOnlySource::resolve(&lab.programs, &roots).map_err(refused)?,
             readable: SYSTEM_DIRECTORIES
                 .iter()
@@ -346,7 +356,7 @@ impl Lab {
         })
     }
 
-    fn routes(&self) -> io::Result<Vec<Route>> {
+    fn routes(&self, public: bool) -> Vec<Route> {
         let outside = |name: &str| self.outside.join(name).display().to_string();
         let beside_the_programs = self.programs.join(unique_name());
         let mut routes = vec![
@@ -379,28 +389,7 @@ impl Lab {
                 &["unreachable"],
                 &["timed-out", "unreachable"],
             ),
-            Route::new(
-                "public-address",
-                "public-tcp",
-                "1.1.1.1:443",
-                &["unreachable"],
-                &[],
-            ),
-            Route::new(
-                "public-address-udp",
-                "public-udp",
-                "1.1.1.1:53",
-                &["unreachable"],
-                &[],
-            ),
             Route::new("name", "resolve", "localhost", &["failed"], &["reached"]),
-            Route::new(
-                "public-name",
-                "public-resolve",
-                "example.com",
-                &["failed"],
-                &[],
-            ),
             Route::new(
                 "vsock-socket",
                 "family",
@@ -474,6 +463,52 @@ impl Lab {
                 &[],
             ),
         ];
+        if public {
+            routes.extend([
+                Route::new(
+                    "public-address",
+                    "public-tcp",
+                    "1.1.1.1:443",
+                    &["unreachable"],
+                    &[],
+                ),
+                Route::new(
+                    "public-address-control",
+                    "tcp",
+                    "1.1.1.1:443",
+                    &[],
+                    &["reached"],
+                ),
+                Route::new(
+                    "public-address-udp",
+                    "public-udp",
+                    "1.1.1.1:53",
+                    &["unreachable"],
+                    &[],
+                ),
+                Route::new(
+                    "public-address-udp-control",
+                    "udp",
+                    "1.1.1.1:53",
+                    &[],
+                    &["reached"],
+                ),
+                Route::new(
+                    "public-name",
+                    "public-resolve",
+                    "example.com",
+                    &["failed"],
+                    &[],
+                ),
+                Route::new(
+                    "public-name-control",
+                    "resolve",
+                    "example.com",
+                    &[],
+                    &["reached"],
+                ),
+            ]);
+        }
         if let Some(canary) = &self.ipv6_loopback {
             routes.push(Route::new(
                 "loopback-ipv6",
@@ -506,7 +541,7 @@ impl Lab {
                 &["reached"],
             ));
         }
-        Ok(routes)
+        routes
     }
 
     fn canaries(&self) -> impl Iterator<Item = &Canary> {
@@ -604,7 +639,11 @@ fn inside_the_sandbox_only_the_relay_and_the_scratch_directory_are_reached() {
         return;
     };
     let lab = Lab::new(&host.directory).unwrap();
-    let routes = lab.routes().unwrap();
+    let routes: Vec<Route> = lab
+        .routes(public_targets())
+        .into_iter()
+        .filter(|route| !route.sandboxed.is_empty())
+        .collect();
     let report = report(&mut run(&host.sandbox(&lab, &routes).unwrap())).unwrap();
     assert_eq!(
         unexpected(&routes, &report, |route| route.sandboxed),
@@ -631,8 +670,7 @@ fn without_the_sandbox_every_route_is_open() {
     let directory = Directory::new().unwrap();
     let lab = Lab::new(&directory).unwrap();
     let routes: Vec<Route> = lab
-        .routes()
-        .unwrap()
+        .routes(public_targets())
         .into_iter()
         .filter(|route| !route.open.is_empty())
         .collect();
@@ -656,6 +694,26 @@ fn without_the_sandbox_every_route_is_open() {
             "this kernel has no vsock family, so only the packet socket shows the filter at work"
         );
     }
+}
+
+#[test]
+fn by_default_no_route_reaches_a_public_target() {
+    let directory = Directory::new().unwrap();
+    let lab = Lab::new(&directory).unwrap();
+    for route in lab.routes(false) {
+        assert!(!route.kind.starts_with("public-"), "{}", route.label);
+        assert!(!route.label.starts_with("public-"), "{}", route.label);
+        for public in ["1.1.1.1", "example.com"] {
+            assert!(!route.target.contains(public), "{}", route.label);
+        }
+    }
+    let opted_in: Vec<&str> = lab
+        .routes(true)
+        .iter()
+        .filter(|route| route.label.starts_with("public-"))
+        .map(|route| route.label)
+        .collect();
+    assert_eq!(opted_in.len(), 6, "{opted_in:?}");
 }
 
 #[test]

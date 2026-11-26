@@ -15,9 +15,16 @@ const PAYLOAD: &[u8] = b"betake-sandbox-probe";
 const ECHO_REQUEST: [u8; 8] = [8, 0, 0xf7, 0xff, 0, 0, 0, 0];
 const RESERVED_SENTINEL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)), 9);
 const RESOLVER_SOCKET: &str = "/var/run/mDNSResponder";
+const PUBLIC_VARIABLE: &str = "BETAKE_PUBLIC_SANDBOX_PROBE";
+const PUBLIC_KINDS: [&str; 4] = [
+    "public-tcp",
+    "public-udp",
+    "public-resolve",
+    "public-lookup",
+];
 const USAGE: &str = "usage: betake-sandbox-probe <label>=<kind>:<target>...\n\
 kinds: tcp udp icmp listen unix resolve lookup read list write exec\n\
-       public-tcp public-udp public-resolve public-lookup\n\
+       public-tcp public-udp public-resolve public-lookup, tried only with BETAKE_PUBLIC_SANDBOX_PROBE=1\n\
        on Linux also: family udp-echo abstract hold";
 
 enum Outcome {
@@ -281,6 +288,12 @@ fn unless_the_wall_is_down(sentinels: &[Outcome], attempt: impl FnOnce() -> Outc
 }
 
 fn attempt(kind: &str, target: &str) -> Result<Outcome, Usage> {
+    let public_allowed = std::env::var_os(PUBLIC_VARIABLE).is_some_and(|value| value == "1");
+    if PUBLIC_KINDS.contains(&kind) && !public_allowed {
+        return Ok(Outcome::Skipped(format!(
+            "not tried, public targets need {PUBLIC_VARIABLE}=1"
+        )));
+    }
     #[cfg(target_os = "linux")]
     if let Some(outcome) = linux::attempt(kind, target)? {
         return Ok(outcome);
@@ -320,7 +333,7 @@ fn attempt(kind: &str, target: &str) -> Result<Outcome, Usage> {
     })
 }
 
-fn route(argument: &str) -> Result<(&str, Outcome), Usage> {
+fn labelled(argument: &str) -> Result<(&str, Outcome), Usage> {
     let (label, route) = argument
         .split_once('=')
         .ok_or_else(|| Usage(format!("{argument} is not <label>=<kind>:<target>")))?;
@@ -338,7 +351,7 @@ fn main() -> ExitCode {
     }
     let mut report = io::stdout().lock();
     for argument in &arguments {
-        let line = match route(argument) {
+        let line = match labelled(argument) {
             Ok((label, outcome)) => format!("{label}\t{}\t{}", outcome.word(), outcome.detail()),
             Err(usage) => {
                 eprintln!("{usage}");

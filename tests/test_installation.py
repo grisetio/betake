@@ -469,6 +469,11 @@ class InstallationTests(unittest.TestCase):
 
 
 class BrokerEngineEnvironmentTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user"))
+        )
+
     def environment(self, **variables: str) -> dict[str, str]:
         return {
             "BETAKE_DATA_DIR": "/tmp/betake-installation/data",
@@ -842,6 +847,11 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
 
 
 class LiveHarnessLaunchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user"))
+        )
+
     def test_the_harness_names_the_brokers_isolated_test_root(self) -> None:
         self.assertEqual(ISOLATED_TEST_ROOT_ENV, live_support.ISOLATED_TEST_ROOT_ENV)
 
@@ -1054,6 +1064,9 @@ class LiveHarnessLaunchTests(unittest.TestCase):
 
 class AdapterConfigTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user"))
+        )
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         tmp = Path(temporary.name).resolve()
@@ -1700,6 +1713,11 @@ class ClockRoleLaunchTests(unittest.TestCase):
 
 
 class HarnessRoleLaunchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user"))
+        )
+
     def answer(self, isolated: bool) -> dict[str, object] | HarnessRefused:
         with tempfile.TemporaryDirectory(
             dir=live_support.harness_temporary_dir(os.environ)

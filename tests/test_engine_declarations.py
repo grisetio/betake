@@ -1466,6 +1466,7 @@ class LaneDeclarationTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(case)
         result = unittest.TestResult()
         with (
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
             mock.patch.object(live_support, "BrokerProcess", serving),
             mock.patch.object(live_engines, "live_engine", return_value=object()),
             mock.patch.object(
@@ -1575,6 +1576,7 @@ class LaneDeclarationTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(TwoBrokerCase)
         result = unittest.TestResult()
         with (
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
             mock.patch.object(
                 in_process_broker, "RunningBroker", TrackingRunningBroker
             ),
@@ -1741,6 +1743,7 @@ class LaneDeclarationTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(FailingSetupCase)
         result = unittest.TestResult()
         with (
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
             mock.patch.object(live_engines, "live_engine", return_value=object()),
             mock.patch.object(live_engines, "assert_no_outside_requests"),
         ):

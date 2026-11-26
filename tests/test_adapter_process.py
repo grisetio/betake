@@ -300,7 +300,8 @@ class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):
         }
         listed: list[subprocess.CompletedProcess[str]] = []
 
-        async def serve(broker: Broker) -> int:
+        async def serve(broker: Broker, *, start_browser: bool) -> int:
+            self.assertFalse(start_browser)
             await broker.start()
             try:
                 listed.append(

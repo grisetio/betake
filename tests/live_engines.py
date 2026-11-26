@@ -46,6 +46,7 @@ LIVE_SUITE_ENV = "BETAKE_LIVE_SUITE"
 ENGINE_ENV = "BETAKE_ENGINE"
 BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
 APP_COPY_HOME_ENV = "BETAKE_TEST_APP_COPY_HOME"
+BROKER_BIN_ENV = "BETAKE_BROKER_BIN"
 
 
 class Engine(StrEnum):
@@ -129,10 +130,17 @@ def loopback_only_prefs() -> dict[str, object]:
     }
 
 
+def launch_prefs(settings: BrowsingSettings) -> dict[str, object]:
+    return {
+        **QUIET_SERVICE_PREFS,
+        **({} if settings.outside_network else loopback_only_prefs()),
+        **settings.firefox_prefs,
+    }
+
+
 def firefox_config(
     build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
 ) -> FirefoxDriverConfig:
-    loopback_only = not settings.outside_network
     app = find_app(browser_dir)
     return FirefoxDriverConfig(
         profile_dir=settings.profile_dir,
@@ -140,12 +148,8 @@ def firefox_config(
         build=build,
         release=read_release(app),
         profile_authority_path=settings.profile_authority_path,
-        extra_prefs={
-            **QUIET_SERVICE_PREFS,
-            **(loopback_only_prefs() if loopback_only else {}),
-            **settings.firefox_prefs,
-        },
-        refuse_nonlocal_connections=loopback_only,
+        extra_prefs=launch_prefs(settings),
+        refuse_nonlocal_connections=not settings.outside_network,
         addon_paths=settings.addon_paths,
         disable_addons=settings.disable_addons,
         phishing_list=settings.phishing_list,
@@ -272,6 +276,12 @@ def app_copy_home_for(
     directory.mkdir(parents=True, exist_ok=True)
     directory.chmod(0o700)
     return directory
+
+
+def shared_app_copy_for(browser_dir: Path) -> Path | None:
+    if app_copy_home_dir() is None:
+        return None
+    return app_copy_home_for(find_app(browser_dir))
 
 
 def live_engine(

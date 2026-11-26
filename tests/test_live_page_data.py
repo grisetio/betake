@@ -130,7 +130,7 @@ class LivePageDataTests(LiveHarness, unittest.TestCase):
 
     @contextmanager
     def browsing(self) -> Iterator[tuple[FixtureServer, str]]:
-        with FixtureServer() as server, self.running_broker():
+        with FixtureServer() as server, self.broker():
             yield server, self.session_name()
 
     def data(self, session: str, *arguments: str) -> str:

@@ -46,6 +46,7 @@ def live_adapter_config(
         "disable_addons": config.disable_addons,
         "phishing_list": _optional_path(config.phishing_list),
         "browser_output": _optional_path(config.browser_output),
+        "app_copy_home": _optional_path(config.app_copy_home),
         "machine_identity": None
         if config.machine_identity is None
         else config.machine_identity.record(),
@@ -77,6 +78,7 @@ def firefox_config_from(fields: Mapping[str, object]) -> FirefoxDriverConfig:
         disable_addons=cast("bool", fields["disable_addons"]),
         phishing_list=_path(fields["phishing_list"]),
         browser_output=_path(fields["browser_output"]),
+        app_copy_home=_path(fields["app_copy_home"]),
         machine_identity=None
         if identity is None
         else MachineIdentity.from_record(cast("Mapping[str, object]", identity)),

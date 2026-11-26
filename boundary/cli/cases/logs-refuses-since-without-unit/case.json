@@ -1,0 +1,8 @@
+{
+  "args": [
+    "logs",
+    "--since",
+    "yesterday"
+  ],
+  "exit": 2
+}

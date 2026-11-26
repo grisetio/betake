@@ -118,7 +118,7 @@ enum Origin {
 struct Pending {
     operation: Operation,
     effect: SessionEffect,
-    deadline: DeadlineMs,
+    deadline: Option<DeadlineMs>,
     origin: Origin,
     cancelled: bool,
 }
@@ -210,7 +210,11 @@ impl BrokerSession {
         self.pending.len()
     }
 
-    pub fn send<C: Call>(&mut self, call: C, deadline: DeadlineMs) -> Result<Ticket<C>, SendError> {
+    pub fn send<C: Call>(
+        &mut self,
+        call: C,
+        deadline: Option<DeadlineMs>,
+    ) -> Result<Ticket<C>, SendError> {
         let capabilities = match &self.state {
             State::Ready { capabilities, .. } => *capabilities,
             State::AwaitingWelcome => return Err(SendError::NotReady),
@@ -230,7 +234,7 @@ impl BrokerSession {
     fn issue<C: Call>(
         &mut self,
         call: C,
-        deadline: DeadlineMs,
+        deadline: Option<DeadlineMs>,
         origin: Origin,
     ) -> Result<RequestId, SendError> {
         let id = match self.last_id {
@@ -425,7 +429,9 @@ impl BrokerSession {
                         .issue(
                             ops::StreamClose { stream },
                             pending.deadline,
-                            Origin::Session(Timer::Queued(pending.deadline)),
+                            Origin::Session(Timer::Queued(
+                                pending.deadline.unwrap_or(DeadlineMs::UNDATED_CLEANUP),
+                            )),
                         )
                         .is_ok()
                     {
@@ -489,8 +495,10 @@ impl BrokerSession {
                 }
             }
             Event::LaunchConfiguration { .. }
+            | Event::MachineReport { .. }
             | Event::PageOpened { .. }
             | Event::TabNavigated { .. }
+            | Event::DocumentChanged { .. }
             | Event::PageClosed { .. }
             | Event::PageLoaded { .. }
             | Event::NetworkRequestStarted { .. }

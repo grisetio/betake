@@ -6,19 +6,21 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 from urllib.parse import urlsplit
 
-from tests.broker_test_support import (
-    RunningBroker,
+from tests.broker_client import (
     error_of,
     open_command_request,
     receive_message,
 )
+from tests.broker_test_support import (
+    RunningBroker,
+)
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral, parallel_live
-from tests.live_support import LiveHarness
 
 
 @parallel_live
 @engine_neutral
-class LiveCraftedAddressTests(LiveHarness, unittest.TestCase):
+class LiveCraftedAddressTests(InProcessLiveHarness, unittest.TestCase):
     journaled = True
     challenge_wait_seconds = 2.0
     request_ids = itertools.count()
@@ -57,7 +59,7 @@ class LiveCraftedAddressTests(LiveHarness, unittest.TestCase):
             f"http://[::1]:{port}/index.html",
             f"http://127.0.0.1:{port}/index.html#again",
         )
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 

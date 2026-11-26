@@ -734,7 +734,7 @@ def prepared(case: Preparation, root: Path) -> dict[str, object]:
     except Exception as error:  # noqa: BLE001
         outcome: dict[str, object] = {"error": failure(error, root)}
     else:
-        app = find_app(paths.browser_dir, platform)
+        app = find_app(config.browser_dir, platform)
         addons = enabled_addons(paths.addon_paths, disabled=paths.disable_addons)
         outcome = {
             "prepared": {

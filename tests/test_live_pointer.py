@@ -396,7 +396,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
 
     def opened(self, name: str, source: str) -> str:
         url = self.fixture_url(name, source)
-        self.start_browser()
+        self.start_broker()
         session = self.session_name()
         self.session_result(session, "tab", "new", url)
         return session
@@ -406,7 +406,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
         return float(str(looked["zoom"]))
 
     def test_a_click_lands_on_the_point_seen_in_the_refs_look(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("canvas.html", CANVAS)
             self.session_result(session, "look")
             scoped = self.session_result(session, "look", "@e1")
@@ -425,7 +425,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_click_in_a_zoomed_region_lands_on_the_page_pixel_it_shows(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("points.html", POINTS)
             page = self.session_result(session, "look")
             assert isinstance(page, dict)
@@ -461,7 +461,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_point_click_says_when_it_drew_something_without_a_new_control(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("marker.html", MARKER)
             self.session_result(session, "look")
 
@@ -475,7 +475,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_click_point_off_screen_on_a_ref_taller_than_the_viewport_is_refused(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("tall-canvas.html", TALL_CANVAS)
             self.session_result(session, "look")
             zoom = self.zoom_of(session, "@e1")
@@ -492,7 +492,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
             self.assertIn("click point is outside the viewport", str(refused["detail"]))
 
     def test_a_drag_onto_another_tile_reorders_the_grid(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("tiles.html", TILES)
             self.session_result(session, "look")
 
@@ -503,7 +503,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_drag_without_a_ref_moves_between_points_of_the_pages_look(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("tiles.html", TILES)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -530,7 +530,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_drags_from_a_zoomed_page_look_move_and_report_image_pixels(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("free.html", FREE)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -574,7 +574,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
                     self.assertAlmostEqual(wanted, got, delta=1)
 
     def test_match_finds_the_dark_twin_of_a_light_shape(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("shapes.html", SHAPES)
             self.session_result(session, "look")
             matched = self.session_result(session, "match", "30,128,80,64")
@@ -591,7 +591,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_loose_match_finds_turned_larger_recoloured_symbols_in_order(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("symbols.html", SYMBOLS)
             self.session_result(session, "look")
             matched = self.session_result(
@@ -618,7 +618,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_orient_ranks_the_turn_that_returns_a_round_part_to_its_picture(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("round.html", ROUND)
             self.session_result(session, "look")
             found = self.session_result(session, "orient", "267,124,178,178")
@@ -632,7 +632,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_held_step_and_two_looks_measure_how_far_a_dial_turned(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("dial.html", DIAL)
             self.session_result(session, "look")
             stepped = self.session_result(
@@ -660,7 +660,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_held_drag_keeps_the_button_down_until_it_is_released(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("held.html", HELD)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -707,7 +707,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_held_step_says_how_to_correct_a_part_out_of_step_with_the_pointer(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("geared.html", GEARED)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -764,7 +764,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
         self.assertEqual([piece["ref"]], unchecked["released_out_of_step"])
 
     def test_small_held_nudges_move_by_the_pixels_asked_and_say_so(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("traced.html", TRACED)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -811,8 +811,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_closing_a_tab_whose_drag_holds_the_button_lets_go_of_it(
         self,
     ) -> None:
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             holding_tab = str(
                 self.session_result(
@@ -847,7 +846,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
         self.assertIs(True, held["holding"])
 
     def test_a_drag_from_an_empty_point_says_it_had_no_effect(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("free.html", FREE)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -871,7 +870,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_drag_from_a_partly_visible_tile_moves_it_or_says_why_not(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("partly.html", PARTLY)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -913,7 +912,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_ref_drag_with_both_ends_in_view_moves_a_partly_visible_tile_in_place(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("centre-in-view.html", CENTRE_IN_VIEW)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -940,7 +939,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_drag_refused_after_scrolling_its_ref_into_view_says_so(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("centre-below-view.html", CENTRE_BELOW_VIEW)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -966,7 +965,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
         self.assertIn("run look again", str(stale_point["detail"]))
 
     def test_a_slider_drag_by_an_offset_sets_its_value(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("slider.html", SLIDER)
             self.session_result(session, "snapshot", "-i")
             zoom = self.zoom_of(session, "@e1")
@@ -986,7 +985,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
             self.assertTrue(40 <= int(str(value["value"])) <= 60, value)
 
     def test_escape_without_a_ref_reaches_the_page(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("modal.html", MODAL)
 
             self.session_result(session, "press", "Escape")
@@ -994,7 +993,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "closed")
 
     def test_a_point_click_presses_whatever_is_on_top_there(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("layered.html", LAYERED)
             self.session_result(session, "look")
             zoom = self.zoom_of(session, "@e1")
@@ -1010,7 +1009,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "tall chosen")
 
     def test_a_drag_holds_long_enough_for_delay_activated_sorting(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("sortable.html", SORTABLE)
             self.session_result(session, "look")
 
@@ -1022,7 +1021,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_a_click_without_a_ref_lands_on_the_point_seen_in_the_pages_look(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("unmarked.html", UNMARKED)
             self.assertEqual(
                 "invalid_target",
@@ -1045,7 +1044,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_reports_name_refs_that_moved_resized_or_scrolled_with_the_page(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("geometry.html", GEOMETRY)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -1109,7 +1108,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
     def test_geometry_behind_a_held_dialog_is_reported_when_it_is_answered(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.opened("geometry.html", GEOMETRY)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
@@ -1157,8 +1156,7 @@ class FirefoxRegionTests(LiveHarness, unittest.TestCase):
             STRIPES, encoding="utf-8"
         )
         url = self.pages.index_url.rsplit("/", 1)[0] + "/stripes.html"
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "look")

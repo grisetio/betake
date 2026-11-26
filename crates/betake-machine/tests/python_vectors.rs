@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use betake_machine::{
     Area, ColourDepth, Graphics, MachineIdentity, MachineSetup, MachineSetupError, MeasuredDisplay,
-    MeasuredMachine, PixelRatio, SetupReport, Size, identity_path, known_time_zone,
-    load_machine_identity, reset_time_zone_path, source_repository,
+    MeasuredMachine, SetupReport, Size, identity_path, known_time_zone, load_machine_identity,
+    reset_time_zone_path, source_repository,
 };
 use serde_json::{Value, json};
 
@@ -133,7 +133,7 @@ fn measured(spec: &Value) -> Checked<MeasuredMachine> {
                     number(available, "width")?,
                     number(available, "height")?,
                 )?,
-                pixel_ratio: PixelRatio::new(number(display, "pixel_ratio")?)?,
+                pixel_ratio: number(display, "pixel_ratio")?,
                 colour_depth: ColourDepth::new(number(display, "colour_depth")?)?,
                 hdr: display["hdr"] == true,
                 refresh_rate: u32::try_from(number(display, "refresh_rate")?)?,
@@ -181,7 +181,7 @@ impl Scenario {
             Some(repository),
             move || {
                 let measured = machine.lock().ok().and_then(|machine| machine.clone());
-                measured.ok_or_else(|| betake_machine::MachineMeasureError("unmeasured".into()))
+                measured.ok_or(betake_machine::MachineMeasureError::NoLanguage)
             },
         ));
     }

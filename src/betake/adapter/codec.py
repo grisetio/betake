@@ -44,7 +44,7 @@ class EncodeError(ValueError):
 @dataclass(frozen=True)
 class Hello:
     minors: tuple[int, ...]
-    major: int = 1
+    major: int
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ class Welcome:
     engine_name: str
     engine_version: str
     capabilities: tuple[str, ...]
-    major: int = 1
+    major: int
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ class Refused:
 class Request:
     request_id: int
     operation: str
-    deadline_ms: int
+    deadline_ms: int | None
     arguments: Mapping[str, object]
 
 
@@ -204,11 +204,10 @@ class AdapterCodec:
         binding = self._bindings.get(name)
         if isinstance(definition, TokenDef):
             if isinstance(binding, TokenBinding):
-                if not isinstance(value, binding.python_type):
-                    raise EncodeError(
-                        f"{where} must be a {binding.python_type.__name__}"
-                    )
-                value = value.token
+                try:
+                    value = binding.to_token(value)
+                except (TypeError, ValueError) as error:
+                    raise EncodeError(f"{where}: {error}") from None
             if not isinstance(value, str) or not value:
                 raise EncodeError(f"{where} must be a non-empty token")
             return value
@@ -329,11 +328,12 @@ class AdapterCodec:
         if isinstance(definition, TokenDef):
             if not isinstance(value, str) or not value:
                 raise _invalid(f"{where} must be a non-empty token")
-            return (
-                binding.python_type(value)
-                if isinstance(binding, TokenBinding)
-                else value
-            )
+            if not isinstance(binding, TokenBinding):
+                return value
+            try:
+                return binding.from_token(value)
+            except (TypeError, ValueError) as error:
+                raise _invalid(f"{where}: {error}") from None
         if isinstance(definition, EnumDef):
             if value not in definition.values:
                 raise _invalid(f"{where} is not a {name}")
@@ -456,7 +456,9 @@ class AdapterCodec:
                             "name": message.engine_name,
                             "version": message.engine_version,
                         },
-                        "capabilities": list(message.capabilities),
+                        "capabilities": list(
+                            self._in_schema_order(message.capabilities)
+                        ),
                     },
                     out,
                     "welcome",
@@ -477,7 +479,8 @@ class AdapterCodec:
             if request is None:
                 raise EncodeError(f"unknown operation {message.operation}")
             _check_id(message.request_id)
-            _check_id(message.deadline_ms)
+            if message.deadline_ms is not None:
+                _check_id(message.deadline_ms)
             body = {
                 "type": "request",
                 "request_id": message.request_id,
@@ -575,7 +578,9 @@ class AdapterCodec:
             return Request(
                 _id(body["request_id"], "request_id"),
                 request.name,
-                _id(body["deadline_ms"], "deadline_ms"),
+                None
+                if body["deadline_ms"] is None
+                else _id(body["deadline_ms"], "deadline_ms"),
                 MappingProxyType(
                     self._decode_fields(
                         request.arguments, body["arguments"], reader, request.name
@@ -653,8 +658,19 @@ class AdapterCodec:
             cast("int", protocol["minor"]),
             engine["name"],
             engine["version"],
-            capabilities,
+            self._in_schema_order(capabilities),
             cast("int", protocol["major"]),
+        )
+
+    def _in_schema_order(self, capabilities: Sequence[str]) -> tuple[str, ...]:
+        known = self.schema.capabilities
+        return (
+            *(capability for capability in known if capability in capabilities),
+            *(
+                capability
+                for capability in dict.fromkeys(capabilities)
+                if capability not in known
+            ),
         )
 
 

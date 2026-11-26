@@ -1,0 +1,8 @@
+{
+  "args": [
+    "wait",
+    "--state",
+    "visible"
+  ],
+  "exit": 2
+}

@@ -1,0 +1,32 @@
+{
+  "args": [
+    "get",
+    "title"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

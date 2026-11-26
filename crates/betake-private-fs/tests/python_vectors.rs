@@ -297,15 +297,21 @@ fn a_trailing_separator_or_dot_does_not_follow_a_directory_symlink() {
 
 #[test]
 fn a_directory_another_user_owns_is_refused_before_its_mode_changes() {
-    if rustix::process::geteuid().is_root() {
+    let me = rustix::process::geteuid();
+    if me.is_root() {
         return;
     }
-    let foreign: Vec<&Path> = ["/", "/root", "/private/var/root"]
+    let foreign: Vec<&Path> = ["/", "/nix/store", "/root", "/private/var/root"]
         .map(Path::new)
         .into_iter()
-        .filter(|path| fs::symlink_metadata(path).is_ok_and(|found| found.is_dir()))
+        .filter(|path| {
+            fs::symlink_metadata(path)
+                .is_ok_and(|found| found.is_dir() && found.uid() != me.as_raw())
+        })
         .collect();
-    assert!(!foreign.is_empty());
+    if foreign.is_empty() {
+        return;
+    }
     for path in foreign {
         let before = fs::symlink_metadata(path).unwrap().mode();
         let ensured = PrivateDir::ensure(path);

@@ -15,7 +15,7 @@ mod live {
     use betake_cdp::protocol::runtime::RemoteObjectType;
     use betake_cdp::protocol::target::{CloseTarget, SetDiscoverTargets};
     use betake_cdp::protocol::{browser, network, page, runtime, target};
-    use betake_cdp::{Browser, Disconnect, EXECUTABLE_VARIABLE, Error, Event, Executable, Page};
+    use betake_cdp::{Browser, DIRECTORY_VARIABLE, Disconnect, Error, Event, Executable, Page};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
 
@@ -150,7 +150,7 @@ mod live {
     #[tokio::test(flavor = "current_thread")]
     async fn a_lab_page_is_read_clicked_typed_into_captured_and_its_requests_listed() {
         let Some(executable) = Executable::from_environment().unwrap() else {
-            eprintln!("skipped: {EXECUTABLE_VARIABLE} names no browser");
+            eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
             return;
         };
         let site = Site::start("127.0.0.1:0").await;

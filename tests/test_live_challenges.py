@@ -7,14 +7,14 @@ from datetime import UTC, datetime
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral, parallel_live
-from tests.live_support import LiveHarness
 
 REOPENS = "2026-03-01T12:10:00Z"
 
 
 @parallel_live
-class ChallengeHarness(LiveHarness):
+class ChallengeHarness(InProcessLiveHarness):
     journaled = True
 
     def setUp(self) -> None:
@@ -52,7 +52,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
     challenge_wait_seconds = 3.0
 
     def test_an_automatic_check_that_clears_returns_the_cleared_page(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -71,7 +71,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
     def test_a_check_that_reloads_its_own_address_is_journaled_as_cleared(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -93,7 +93,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
     def test_an_automatic_check_that_never_clears_needs_a_human(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -112,7 +112,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
     def test_a_checkbox_in_an_iframe_is_clicked_once_and_clears(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -137,7 +137,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
     def test_a_checkbox_that_reappears_is_not_clicked_again(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -159,7 +159,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
     def test_a_blocked_page_fails_the_open_and_the_site_cools_down(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -184,7 +184,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
     def test_a_post_titled_with_block_wording_is_journaled_as_a_suspect(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -206,7 +206,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
     def test_a_puzzle_is_never_attempted_and_goes_to_the_human(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -236,7 +236,7 @@ class LiveTurnstileTests(ChallengeHarness, unittest.TestCase):
     def test_a_turnstile_checkbox_out_of_reach_is_clicked_on_its_widget(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -261,7 +261,7 @@ class LiveTurnstileTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
     def test_a_turnstile_that_never_clears_still_needs_a_human(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 

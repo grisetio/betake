@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Final, cast
 
 from betake.browser_processes import PsProcessTable
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
@@ -76,12 +75,11 @@ class LiveNativeWindowTests(LiveHarness, unittest.TestCase):
     def pickers(self) -> Iterator[tuple[str, str]]:
         pages = self.root / "fixture-pages"
         (pages / "native.html").write_text(NATIVE_PAGE, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             tab = self.open_pickers(session)
             yield session, tab
-            self.stop_browser()
+            self.stop_broker()
 
     def open_pickers(self, session: str) -> str:
         opened = self.session_result(session, "tab", "new", self.native_url)

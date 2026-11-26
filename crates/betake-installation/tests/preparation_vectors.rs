@@ -209,6 +209,16 @@ fn failure(root: &Root, error: &PrepareError) -> Value {
     })
 }
 
+fn measure_error(recorded: &str) -> Checked<MachineMeasureError> {
+    [
+        MachineMeasureError::DidNotAnswer("system_profiler"),
+        MachineMeasureError::NotInstalled("system_profiler"),
+    ]
+    .into_iter()
+    .find(|error| error.to_string() == recorded)
+    .ok_or_else(|| format!("no measure error reads {recorded}").into())
+}
+
 fn prepared_case(root: &Root, case: &Value, machine: &MeasuredMachine) -> Checked<Value> {
     build(&root.path, case["tree"].as_array().ok_or("no tree")?)?;
     let environment = environment(root, &case["environment"])?;
@@ -237,13 +247,15 @@ fn prepared_case(root: &Root, case: &Value, machine: &MeasuredMachine) -> Checke
         case["later"].as_array().ok_or("no later entries")?,
     )?;
     let measured = machine.clone();
-    let measure_error = case["measure_error"].as_str().map(str::to_owned);
+    let measure_error = case["measure_error"]
+        .as_str()
+        .map(measure_error)
+        .transpose()?;
     let repository = root.path.join(text(case, "repository")?).canonicalize()?;
     let mut setup = MachineSetup::new(settings.data_dir.path(), Some(repository), move || {
-        measure_error.clone().map_or_else(
-            || Ok(measured.clone()),
-            |error| Err(MachineMeasureError(error)),
-        )
+        measure_error
+            .clone()
+            .map_or_else(|| Ok(measured.clone()), Err)
     });
     let outcome = match prepare(&settings, &release, platform, &mut setup) {
         Ok(permit) => json!({"prepared": {

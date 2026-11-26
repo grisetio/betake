@@ -1,0 +1,7 @@
+{
+  "args": [
+    "find",
+    "label"
+  ],
+  "exit": 2
+}

@@ -1,0 +1,9 @@
+{
+  "args": [
+    "get",
+    "title",
+    "--timeout",
+    "0.5ms"
+  ],
+  "exit": 2
+}

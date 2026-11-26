@@ -1,12 +1,12 @@
 use crate::error::MachineIdentityError;
-use crate::identity::{Area, ColourDepth, Draft, Graphics, MachineIdentity, PixelRatio, Size};
+use crate::identity::{Area, ColourDepth, Draft, Graphics, MachineIdentity, Size};
 use crate::text::Text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MeasuredDisplay {
     pub screen: Size,
     pub available: Area,
-    pub pixel_ratio: PixelRatio,
+    pub pixel_ratio: u64,
     pub colour_depth: ColourDepth,
     pub hdr: bool,
     pub refresh_rate: u32,
@@ -23,7 +23,7 @@ pub const BUILT_IN_DISPLAY: MeasuredDisplay = MeasuredDisplay {
         width: 1920,
         height: 1080,
     },
-    pixel_ratio: PixelRatio::One,
+    pixel_ratio: 1,
     colour_depth: ColourDepth::Standard,
     hdr: false,
     refresh_rate: 60,
@@ -51,7 +51,7 @@ impl MeasuredMachine {
         MachineIdentity::assemble(Draft {
             screen: display.screen,
             available: display.available,
-            pixel_ratio: display.pixel_ratio.number().into(),
+            pixel_ratio: display.pixel_ratio.into(),
             colour_depth: display.colour_depth.number().into(),
             hdr: display.hdr.into(),
             refresh_rate: display.refresh_rate.into(),

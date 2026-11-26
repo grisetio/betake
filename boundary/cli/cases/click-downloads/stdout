@@ -1,0 +1,5 @@
+downloaded: /data/downloads/0123-statement.csv "statement.csv" text/csv 198 bytes
+download failed: "big.bin" application/octet-stream: larger than 25 MiB; cancelled
+download failed: "a.pdf" application/pdf: the browser could not finish it
+download failed: "b.zip" application/zip: still running when the command ended; cancelled
+download failed: "c.txt" text/plain: download storage is unavailable

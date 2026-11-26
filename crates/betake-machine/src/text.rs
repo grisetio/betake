@@ -78,8 +78,12 @@ impl fmt::Display for Text {
 }
 
 fn reads_as_escape(after_backslash: &[u32]) -> bool {
-    match after_backslash {
-        [next, ..] if *next == u32::from(BACKSLASH) || SURROGATES.contains(next) => true,
+    let run = after_backslash
+        .iter()
+        .take_while(|point| **point == u32::from(BACKSLASH))
+        .count();
+    match &after_backslash[run..] {
+        [next, ..] if SURROGATES.contains(next) => true,
         [next, digits @ ..] if *next == u32::from('u') => digits.get(..4).is_some_and(|digits| {
             digits
                 .iter()
@@ -143,13 +147,20 @@ mod tests {
     use super::Text;
 
     #[test]
-    fn a_backslash_doubles_only_where_it_would_read_as_an_escape() {
+    fn a_backslash_run_doubles_only_before_a_lone_surrogate_or_its_escape() {
         for (marked, rendered) in [
             ("\0d800", "\\ud800"),
             ("\\ud800", "\\\\ud800"),
             ("\\\0d800", "\\\\\\ud800"),
+            ("\\\\\0dfff", "\\\\\\\\\\udfff"),
+            ("a\\\\\0d800b", "a\\\\\\\\\\ud800b"),
             ("\\\\ud800", "\\\\\\\\ud800"),
-            ("\\\\", "\\\\\\"),
+            ("a\\\\\\udc00", "a\\\\\\\\\\\\udc00"),
+            ("\\\\", "\\\\"),
+            ("\\\\foo", "\\\\foo"),
+            ("a\\\\b", "a\\\\b"),
+            ("\\\\\\x", "\\\\\\x"),
+            ("\\\\ue000", "\\\\ue000"),
             ("\\", "\\"),
             ("C:\\Windows", "C:\\Windows"),
             ("\\uD800", "\\uD800"),

@@ -533,6 +533,8 @@ class LiveHandoffTests(HandoffLiveHarness, unittest.TestCase):
     covered_by="tests.test_firefox_handoff.ForwardedInputTests",
 )
 class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
+    in_process_driver = True
+
     def browser_clipboard(self, tab_id: str) -> None:
         driver = cast(
             "FirefoxDriver", cast("PrivateBrowsing", self.running._driver)._main
@@ -770,6 +772,8 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
 @parallel_live
 @engine_neutral
 class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
+    in_process_driver = True
+
     def opened_pointer(self) -> str:
         session, _tab_id = self.opened("pointer.html", POINTER, READY_PREFIX)
         return session

@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +15,7 @@ use ureq::{Agent, Proxy};
 
 use crate::crash::Crash;
 use crate::proxy::{ProxySettings, SystemProxies, environment_proxies};
-use crate::pyhttp::{self, BodyError};
+use crate::pyhttp::{self, BodyError, Framing};
 use crate::pyurl::{
     Endpoint, Port, Redirect, Request, connection_host, has_control_character, redirect_url,
 };
@@ -26,7 +25,7 @@ pub const USER_AGENT: &str = "betake";
 const ACCEPT_ENCODING: &str = "identity";
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RESPONSE_BYTES: usize = 4 << 20;
-pub const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
+const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_REPEATS: u32 = 4;
 const MAX_REDIRECTIONS: usize = 10;
 const HTTPS_PORT: u16 = 443;
@@ -165,7 +164,7 @@ fn bypasses_proxy(host: &str, no_proxy: &str) -> bool {
         })
 }
 
-fn drain_error(error: BodyError) -> FetchError {
+fn body_error(error: BodyError) -> FetchError {
     match error {
         BodyError::IncompleteRead => FetchError::Crash(Crash::IncompleteRead),
         BodyError::LineTooLong => FetchError::Crash(Crash::LineTooLong),
@@ -307,6 +306,13 @@ impl PublicFetch {
         let direct = self.proxies.https().is_none();
         self.agent.as_ref().map(|agent| (agent, direct))
     }
+
+    fn framing(&self) -> Framing {
+        pyhttp::framing(
+            self.wire.header(TRANSFER_ENCODING).as_deref(),
+            self.wire.header(CONTENT_LENGTH).as_deref(),
+        )
+    }
 }
 
 impl Fetch for PublicFetch {
@@ -363,11 +369,8 @@ impl Fetch for PublicFetch {
                 return Err(declined);
             }
             visited.insert(target, repeats + 1);
-            let framing = pyhttp::framing(
-                self.wire.header(TRANSFER_ENCODING).as_deref(),
-                self.wire.header(CONTENT_LENGTH).as_deref(),
-            );
-            pyhttp::drain(response.into_body().into_reader(), framing).map_err(drain_error)?;
+            pyhttp::drain(response.into_body().into_reader(), self.framing())
+                .map_err(body_error)?;
             request = next;
         };
         if !(200..300).contains(&status) {
@@ -375,13 +378,12 @@ impl Fetch for PublicFetch {
                 status: Some(status),
             });
         }
-        let mut payload = Vec::new();
-        response
-            .into_body()
-            .into_reader()
-            .take(u64::try_from(MAX_RESPONSE_BYTES + 1).unwrap_or(u64::MAX))
-            .read_to_end(&mut payload)
-            .map_err(|_| refused)?;
+        let payload = pyhttp::read(
+            response.into_body().into_reader(),
+            self.framing(),
+            u64::try_from(MAX_RESPONSE_BYTES + 1).unwrap_or(u64::MAX),
+        )
+        .map_err(body_error)?;
         if payload.len() > MAX_RESPONSE_BYTES {
             return Err(refused);
         }
@@ -392,8 +394,8 @@ impl Fetch for PublicFetch {
 #[cfg(test)]
 mod tests {
     use super::{
-        Environment, Fetch, FetchError, PublicFetch, bypasses_proxy, hashed_name,
-        illegal_header_value,
+        Environment, Fetch, FetchError, MAX_RESPONSE_BYTES, PublicFetch, bypasses_proxy,
+        hashed_name, illegal_header_value,
     };
     use crate::crash::Crash;
     use crate::proxy::{ProxySettings, SystemProxies};
@@ -677,6 +679,158 @@ mod tests {
         fetched.send(()).unwrap();
         server.join().unwrap();
         result
+    }
+
+    fn fetch_then_drop(response: Vec<u8>) -> Result<Vec<u8>, FetchError> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let mut stream = accept_tls(socket);
+            read_head(&mut stream);
+            stream.write_all(&response).unwrap();
+            stream.flush().unwrap();
+        });
+        let result = direct_fetch().fetch(&format!("https://127.0.0.1:{port}/start"));
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn the_end_of_the_response_ends_its_head_as_http_client_reads_it() {
+        for unended in [
+            &b"HTTP/1.1 103 Early Hints\r\nLink: </x>\r\n"[..],
+            b"HTTP/1.1 103",
+        ] {
+            let (result, paths) = fetch_through(vec![unended.to_vec()]);
+            assert_eq!(
+                Err(FetchError::Refused { status: Some(103) }),
+                result,
+                "{unended:?}"
+            );
+            assert_eq!(vec!["/start"], paths);
+            assert_eq!(
+                Err(FetchError::Refused { status: Some(103) }),
+                fetch_then_drop(unended.to_vec()),
+                "{unended:?}"
+            );
+        }
+        for unended in [
+            &b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"[..],
+            b"HTTP/1.1 200 OK",
+        ] {
+            assert_eq!(
+                Ok(Vec::new()),
+                fetch_through(vec![unended.to_vec()]).0,
+                "{unended:?}"
+            );
+        }
+        let (result, paths) = fetch_through(vec![b"XTTP/1.1 200 OK".to_vec()]);
+        assert_eq!(Err(FetchError::Crash(Crash::BadStatusLine)), result);
+        assert_eq!(vec!["/start"], paths);
+        assert_eq!(
+            Err(FetchError::Refused { status: None }),
+            fetch_through(vec![b"HTTP/1.1 100 Continue\r\n".to_vec()]).0
+        );
+        assert_eq!(
+            Err(FetchError::Refused { status: None }),
+            fetch_through(vec![Vec::new()]).0
+        );
+    }
+
+    #[test]
+    fn a_status_line_http_client_accepts_is_followed_and_read() {
+        for status_line in ["HTTP/1.5 302 Found", "HTTP/1.1 +0302 Found", "HTTP/1.0 302"] {
+            let moved = format!(
+                "{status_line}\r\nLocation: /done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let (result, paths) = fetch_through(vec![moved.into_bytes(), ok()]);
+            assert_eq!(Ok(b"ok".to_vec()), result, "{status_line}");
+            assert_eq!(vec!["/start", "/done"], paths, "{status_line}");
+        }
+        for status_line in ["HTTP/1.5 200 OK", "HTTP/1.1 +0200 OK", "HTTP/0.9 2_00"] {
+            let fine = format!("{status_line}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            let (result, _) = fetch_through(vec![fine.into_bytes()]);
+            assert_eq!(Ok(b"ok".to_vec()), result, "{status_line}");
+        }
+    }
+
+    #[test]
+    fn a_final_head_keeps_the_line_limit_of_http_client() {
+        let fine = |line: &[u8]| {
+            [
+                &b"HTTP/1.1 200 OK\r\n"[..],
+                line,
+                b"Content-Length: 2\r\nConnection: close\r\n\r\nok",
+            ]
+            .concat()
+        };
+        let moved = |line: &[u8]| {
+            [
+                &b"HTTP/1.1 302 Found\r\n"[..],
+                line,
+                b"Location: /done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            ]
+            .concat()
+        };
+        let longest = [field_line(65536), field_line(65536)].concat();
+        assert_eq!(Ok(b"ok".to_vec()), fetch_through(vec![fine(&longest)]).0);
+        let (result, paths) = fetch_through(vec![moved(&longest), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/start", "/done"], paths);
+        let longer = field_line(65537);
+        for response in [fine(&longer), moved(&longer)] {
+            let (result, paths) = fetch_through(vec![response]);
+            assert_eq!(Err(FetchError::Crash(Crash::LineTooLong)), result);
+            assert_eq!(vec!["/start"], paths);
+        }
+    }
+
+    #[test]
+    fn a_body_is_read_as_far_as_http_client_reads_it() {
+        let short = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nab";
+        assert_eq!(Ok(b"ab".to_vec()), fetch_through(vec![short.to_vec()]).0);
+        assert_eq!(Ok(b"ab".to_vec()), fetch_then_drop(short.to_vec()));
+        let sized = |length: usize| {
+            [
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n")
+                    .into_bytes(),
+                vec![b'a'; length],
+            ]
+            .concat()
+        };
+        let until_close = |length: usize| {
+            [
+                b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec(),
+                vec![b'a'; length],
+            ]
+            .concat()
+        };
+        for response in [sized(MAX_RESPONSE_BYTES), until_close(MAX_RESPONSE_BYTES)] {
+            let (result, _) = fetch_through(vec![response]);
+            assert_eq!(Ok(MAX_RESPONSE_BYTES), result.map(|payload| payload.len()));
+        }
+        for response in [
+            sized(MAX_RESPONSE_BYTES + 1),
+            until_close(MAX_RESPONSE_BYTES + 1),
+        ] {
+            let (result, _) = fetch_through(vec![response]);
+            assert_eq!(Err(FetchError::Refused { status: None }), result);
+        }
+        let chunked = |body: &[u8]| {
+            [
+                &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"[..],
+                body,
+            ]
+            .concat()
+        };
+        for (body, read) in [
+            (&b"2\r\nok\r\n0\r\n\r\n"[..], Ok(b"ok".to_vec())),
+            (b"5\r\nab", Err(FetchError::Crash(Crash::IncompleteRead))),
+            (b"-2\r\nab", Err(FetchError::Refused { status: None })),
+        ] {
+            assert_eq!(read, fetch_through(vec![chunked(body)]).0, "{body:?}");
+        }
     }
 
     #[test]

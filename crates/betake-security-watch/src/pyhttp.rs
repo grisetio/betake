@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, BufReader, ErrorKind, Read};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 
 use crate::pynum::{PyInt, parse_int};
 
@@ -59,8 +59,12 @@ impl<R: Read> Read for RaggedEof<R> {
     }
 }
 
-fn skip(body: &mut impl BufRead, length: u64) -> Result<(), BodyError> {
-    let read = io::copy(&mut body.by_ref().take(length), &mut io::sink())?;
+fn read_exact(
+    body: &mut impl BufRead,
+    length: u64,
+    into: &mut impl Write,
+) -> Result<(), BodyError> {
+    let read = io::copy(&mut body.by_ref().take(length), into)?;
     if read < length {
         return Err(BodyError::IncompleteRead);
     }
@@ -112,11 +116,15 @@ fn negative_chunk(body: &mut impl BufRead, magnitude: &PyInt) -> BodyError {
     }
 }
 
-fn drain_chunks(body: &mut impl BufRead) -> Result<(), BodyError> {
+fn read_chunks(
+    body: &mut impl BufRead,
+    mut limit: Option<u64>,
+    into: &mut impl Write,
+) -> Result<(), BodyError> {
     let mut first = true;
     loop {
         if !first {
-            skip(body, CHUNK_END)?;
+            read_exact(body, CHUNK_END, &mut io::sink())?;
         }
         first = false;
         let size = chunk_size(&read_line(body)?).ok_or(BodyError::IncompleteRead)?;
@@ -126,15 +134,21 @@ fn drain_chunks(body: &mut impl BufRead) -> Result<(), BodyError> {
         if size.is_negative() {
             return Err(negative_chunk(body, &size.negated()));
         }
-        skip(body, size.as_u64().unwrap_or(u64::MAX))?;
+        let size = size.as_u64().unwrap_or(u64::MAX);
+        match limit {
+            Some(left) if left <= size => return read_exact(body, left, into),
+            Some(left) => limit = Some(left - size),
+            None => {}
+        }
+        read_exact(body, size, into)?;
     }
 }
 
 pub fn drain(body: impl Read, framing: Framing) -> Result<(), BodyError> {
     let mut body = BufReader::new(RaggedEof(body));
     match framing {
-        Framing::Chunked => drain_chunks(&mut body),
-        Framing::Length(length) => skip(&mut body, length),
+        Framing::Chunked => read_chunks(&mut body, None, &mut io::sink()),
+        Framing::Length(length) => read_exact(&mut body, length, &mut io::sink()),
         Framing::UntilClose => {
             io::copy(&mut body, &mut io::sink())?;
             Ok(())
@@ -142,9 +156,24 @@ pub fn drain(body: impl Read, framing: Framing) -> Result<(), BodyError> {
     }
 }
 
+pub fn read(body: impl Read, framing: Framing, limit: u64) -> Result<Vec<u8>, BodyError> {
+    let mut body = BufReader::new(RaggedEof(body));
+    let mut payload = Vec::new();
+    match framing {
+        Framing::Chunked => read_chunks(&mut body, Some(limit), &mut payload)?,
+        Framing::Length(length) => {
+            io::copy(&mut body.take(length.min(limit)), &mut payload)?;
+        }
+        Framing::UntilClose => {
+            io::copy(&mut body.take(limit), &mut payload)?;
+        }
+    }
+    Ok(payload)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BodyError, Framing, drain, framing};
+    use super::{BodyError, Framing, drain, framing, read};
 
     fn chunked(body: &[u8]) -> Result<(), BodyError> {
         drain(body, Framing::Chunked)
@@ -222,5 +251,65 @@ mod tests {
             Err(BodyError::IncompleteRead)
         ));
         assert!(drain(&b"abc"[..], Framing::UntilClose).is_ok());
+    }
+
+    #[test]
+    fn a_bounded_read_returns_what_http_client_returns() {
+        let read_up_to = |body: &[u8], framing, limit| read(body, framing, limit).ok();
+        assert_eq!(
+            Some(b"ab".to_vec()),
+            read_up_to(b"ab", Framing::Length(10), 5)
+        );
+        assert_eq!(
+            Some(b"abc".to_vec()),
+            read_up_to(b"abcdef", Framing::Length(3), 5)
+        );
+        assert_eq!(
+            Some(b"abcde".to_vec()),
+            read_up_to(b"abcdefg", Framing::Length(9), 5)
+        );
+        assert_eq!(
+            Some(b"abcde".to_vec()),
+            read_up_to(b"abcdefg", Framing::UntilClose, 5)
+        );
+        assert_eq!(
+            Some(b"ab".to_vec()),
+            read_up_to(b"ab", Framing::UntilClose, 5)
+        );
+        let chunks = b"2\r\nab\r\n3\r\ncde\r\n0\r\n\r\n";
+        assert_eq!(
+            Some(b"abcde".to_vec()),
+            read_up_to(chunks, Framing::Chunked, 9)
+        );
+        assert_eq!(
+            Some(b"abcd".to_vec()),
+            read_up_to(chunks, Framing::Chunked, 4)
+        );
+        assert_eq!(
+            Some(b"ab".to_vec()),
+            read_up_to(b"5\r\nabcde", Framing::Chunked, 2)
+        );
+        assert_eq!(
+            Some(b"abc".to_vec()),
+            read_up_to(b"8000000000000000\r\nabc", Framing::Chunked, 3)
+        );
+        for (truncated, limit) in [
+            (&b"5\r\nab"[..], 9),
+            (b"2\r\nab", 9),
+            (b"5\r\nab", 3),
+            (b"-1\r\nabc", 9),
+        ] {
+            assert!(
+                matches!(
+                    read(truncated, Framing::Chunked, limit),
+                    Err(BodyError::IncompleteRead)
+                ),
+                "{truncated:?}"
+            );
+        }
+        assert!(matches!(
+            read(&b"-2\r\nabc"[..], Framing::Chunked, 9),
+            Err(BodyError::NegativeReadLength)
+        ));
     }
 }

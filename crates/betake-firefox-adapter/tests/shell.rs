@@ -301,9 +301,15 @@ fn without_a_browser_the_shell_answers_the_handshake_sync_and_every_operation() 
             tab_id: tab("tab-1"),
             target: None
         }),
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
+    );
+    assert_eq!(
+        adapter.call(ops::WindowRoom {
+            tab_id: tab("tab-1"),
+        }),
         Err(failed(
             ErrorCode::UnsupportedOperation,
-            "this adapter does not support capture"
+            "this adapter does not support window_room"
         ))
     );
     assert!(matches!(

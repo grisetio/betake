@@ -1,14 +1,12 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
-use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Dialog as ProtocolDialog, DialogKind as ProtocolDialogKind, HistoryDirection,
+    Dialog as ProtocolDialog, DialogKind as ProtocolDialogKind, HistoryDirection,
     PageLoad as ProtocolPageLoad, PageOpened, Tab,
 };
 use betake_adapter_protocol::{Event, Operation, TabId, ops};
-use betake_firefox::page::{Host as PageHost, Page, Target as PageTarget};
 use betake_firefox::state::Effect;
 use betake_firefox::state::responses::Redacted;
 use betake_firefox::state::standin::{
@@ -126,7 +124,7 @@ impl Tabs {
             .filter(|closing| Rc::ptr_eq(&closing.channel, channel))
     }
 
-    fn handle(&self, id: &TabId) -> Result<String, Failure> {
+    pub(crate) fn handle(&self, id: &TabId) -> Result<String, Failure> {
         self.handles.get(id).cloned().ok_or(Failure::TabNotFound)
     }
 
@@ -554,66 +552,6 @@ pub async fn close_tab(
     close(&adapter, &request, &call.tab_id).await
 }
 
-struct AdapterPageHost {
-    adapter: Rc<Adapter>,
-    request: Rc<Request>,
-    tab_id: TabId,
-}
-
-impl PageHost for AdapterPageHost {
-    async fn call(&mut self, command: FirefoxCommand) -> Result<WireJson, AdapterError> {
-        self.adapter
-            .call_command(&self.request, &command)
-            .await
-            .map_err(AdapterError::from)
-    }
-
-    async fn reveal(&mut self, _target: &PageTarget) -> Result<(), AdapterError> {
-        Err(AdapterError::from(Failure::Unsupported(Operation::Settle)))
-    }
-
-    async fn pause(&mut self, ms: u64) {
-        tokio::time::sleep(Duration::from_millis(ms)).await;
-    }
-
-    fn now_ms(&self) -> u64 {
-        u64::try_from(self.adapter.now().as_millis()).unwrap_or(u64::MAX)
-    }
-
-    fn engine_timeout_ms(&self) -> u64 {
-        self.request.deadline.remaining_ms()
-    }
-
-    fn requests_holding(&self) -> usize {
-        self.adapter
-            .bookkeeping
-            .borrow()
-            .responses
-            .holding(&state_tab_id(&self.tab_id), self.adapter.now())
-    }
-}
-
-pub async fn settle(
-    adapter: Rc<Adapter>,
-    request: Rc<Request>,
-    call: ops::Settle,
-) -> Result<(), Failure> {
-    let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
-    let mut host = AdapterPageHost {
-        adapter: Rc::clone(&adapter),
-        request: Rc::clone(&request),
-        tab_id: call.tab_id,
-    };
-    adapter
-        .bounded(&request, async {
-            Page::new(&mut host, TabHandle::new(handle))
-                .settle(call.quiet_ms, call.timeout_ms)
-                .await
-                .map_err(Failure::Page)
-        })
-        .await
-}
-
 impl Adapter {
     pub(crate) fn forget_bound_tab(&self, tab_id: &TabId, handle: &str) {
         let forgotten = self.tabs.borrow_mut().forget_bound(tab_id, handle);
@@ -623,6 +561,7 @@ impl Adapter {
     }
 
     fn finish_forgetting_tab(&self, tab_id: &TabId, was_creating: bool) {
+        self.input.forget(tab_id);
         let state_id = state_tab_id(tab_id);
         let ended: Vec<String> = {
             let mut bookkeeping = self.bookkeeping.borrow_mut();
@@ -904,8 +843,9 @@ mod tests {
     use std::io::{self, Write};
     use std::path::PathBuf;
     use std::sync::{Arc, Condvar, Mutex};
+    use std::time::Duration;
 
-    use betake_adapter_protocol::types::{ErrorCode, PlainFailure};
+    use betake_adapter_protocol::types::{AdapterError, ErrorCode, PlainFailure};
     use betake_adapter_protocol::{BrokerSession, DeadlineMs, FromAdapter, MINORS, RequestId};
     use betake_firefox::launch::{PatchGates, Prefs};
     use betake_firefox::wire::ids::DataRequest;
@@ -919,6 +859,7 @@ mod tests {
     use crate::extension_wire::{FrameDecoder, decode_message, encode_message};
     use crate::lifecycle::Browser;
     use crate::outbox::Outbox;
+    use crate::reading::settle;
 
     const POPUP_URL: &str = "http://127.0.0.1/sign-in";
     const SIGNED_IN_URL: &str = "http://127.0.0.1/signed-in";

@@ -31,6 +31,7 @@ use crate::extension_wire::failure;
 use crate::failure::Failure;
 use crate::lifecycle::{Browser, find_app_checked};
 use crate::outbox::Outbox;
+use crate::reading::InputState;
 use crate::request::Request;
 use crate::tabs::Tabs;
 
@@ -52,6 +53,7 @@ pub struct Adapter {
     pub(crate) browser: RefCell<Browser>,
     pub(crate) tabs: RefCell<Tabs>,
     pub(crate) bookkeeping: RefCell<Bookkeeping>,
+    pub(crate) input: InputState,
     pub(crate) responses_changed: Notify,
     clock: Stopwatch,
     last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
@@ -88,6 +90,7 @@ impl Adapter {
             browser: RefCell::new(browser),
             tabs: RefCell::new(Tabs::default()),
             bookkeeping: RefCell::new(Bookkeeping::default()),
+            input: InputState::default(),
             responses_changed: Notify::new(),
             clock: Stopwatch::start(),
             last_configuration: RefCell::new(None),
@@ -364,6 +367,7 @@ impl Adapter {
     pub(crate) fn reset_tabs(&self) {
         self.tabs.borrow_mut().clear();
         self.bookkeeping.borrow_mut().reset();
+        self.input.clear();
         self.responses_changed.notify_waiters();
     }
 

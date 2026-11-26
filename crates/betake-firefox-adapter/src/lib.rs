@@ -13,6 +13,7 @@ pub mod outbox;
 mod plan;
 mod private_files;
 mod pumps;
+mod reading;
 mod request;
 mod tabs;
 

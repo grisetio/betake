@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use betake_machine::{
     COMMAND_LIMIT, Connector, Host, LinkFailure, MachineMeasureError, MeasuredDisplay,
-    MeasuredMachine, Platform, RunFailure, TextEncoding, measure_machine,
+    MeasuredMachine, Platform, RunFailure, TextEncoding, measure_machine, reset_time_zone_path,
 };
 use serde_json::{Value, json};
 
@@ -203,6 +203,9 @@ fn expected(case: &Value) -> Checked<(Value, &[Value])> {
 
 #[test]
 fn recorded_tool_output_gives_the_measurement_python_gives() -> Checked<()> {
+    reset_time_zone_path(Some(vec![
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/machine/zoneinfo"),
+    ]));
     let vectors: Value = serde_json::from_str(&fs::read_to_string(fixtures().join("cases.json"))?)?;
     let cases = vectors["cases"].as_array().ok_or("no cases")?;
     assert_eq!(

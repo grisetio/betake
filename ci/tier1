@@ -131,9 +131,14 @@ for package in json.load(sys.stdin)["packages"]:
   fi
   extra=""
   if [ -d "$skill" ]; then
-    while IFS= read -r entry; do
-      extra+="${extra:+$'\n'}$skill/${entry#./}"
-    done < <(cd -L "$skill" && find . -mindepth 1 ! -path ./SKILL.md | LC_ALL=C sort)
+    if ! listed=$(CDPATH="" cd -L -- "$skill" && find . -mindepth 1 ! -path ./SKILL.md); then
+      echo "package: could not list $skill" >&2
+      status=1
+    elif [ -n "$listed" ]; then
+      while IFS= read -r entry; do
+        extra+="${extra:+$'\n'}$skill/${entry#./}"
+      done < <(LC_ALL=C sort <<<"$listed")
+    fi
   fi
   if [ -n "$extra" ]; then
     printf 'package: the skill output must hold only SKILL.md, and it also holds:\n%s\n' "$extra" >&2

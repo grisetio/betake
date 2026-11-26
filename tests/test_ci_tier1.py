@@ -269,6 +269,37 @@ esac
         problems = [line for line in stderr.splitlines() if line.startswith("package:")]
         self.assertEqual((0, []), (status, problems))
 
+    def test_an_unreadable_skill_directory_fails_the_package_check(self) -> None:
+        out, helper, _ = self.linked_outputs()
+        skill = self.directory / "unreadable-skill"
+        skill.mkdir()
+        (skill / "SKILL.md").write_bytes(SKILL_PATH.read_bytes())
+        skill.chmod(0o111)
+        self.addCleanup(skill.chmod, 0o700)
+        status, stderr = self.run_package(out, helper, skill)
+        self.assertEqual(1, status, stderr)
+        self.assertIn(f"package: could not list {skill}", stderr)
+
+    def test_a_relative_skill_output_ignores_cdpath(self) -> None:
+        out, helper, _ = self.linked_outputs()
+        relative = Path(".work") / f"test-cdpath-skill-{os.getpid()}"
+        decoy_root = self.directory / "decoy"
+        decoy_skill = decoy_root / relative
+        decoy_skill.mkdir(parents=True)
+        (decoy_skill / "SKILL.md").write_bytes(SKILL_PATH.read_bytes())
+        (decoy_skill / "extra.txt").write_bytes(b"")
+        real_skill = REPOSITORY_ROOT / relative
+        real_skill.mkdir(parents=True, exist_ok=True)
+        real_skill_file = real_skill / "SKILL.md"
+        self.addCleanup(real_skill.rmdir)
+        self.addCleanup(real_skill_file.unlink)
+        real_skill_file.write_bytes(SKILL_PATH.read_bytes())
+        status, stderr = self.run_package(
+            out, helper, relative, env={"CDPATH": str(decoy_root)}
+        )
+        problems = [line for line in stderr.splitlines() if line.startswith("package:")]
+        self.assertEqual((0, []), (status, problems), stderr)
+
     def test_a_linked_skill_output_names_each_file_beside_skill_md(self) -> None:
         out = self.output("betake")
         skill = self.directory / "result-skill"

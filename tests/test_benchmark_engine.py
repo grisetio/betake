@@ -38,6 +38,7 @@ from benchmark.engine.__main__ import (
 )
 from benchmark.engine.builds import (
     BENCHMARK_IDENTITY,
+    EXECUTABLE_IN_APP,
     PATCH_MANIFEST_IN_APP,
     BenchmarkError,
     Build,
@@ -960,7 +961,7 @@ class TabLaunchTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         app = Path(directory.name) / "Fake.app"
-        executable = app / "Contents" / "MacOS" / "firefox"
+        executable = app / EXECUTABLE_IN_APP
         executable.parent.mkdir(parents=True)
         printed = Path(directory.name) / "printed"
         executable.write_text(

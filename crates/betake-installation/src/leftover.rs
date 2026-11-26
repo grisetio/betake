@@ -128,11 +128,16 @@ mod tests {
 
     #[test]
     fn a_data_directory_another_user_owns_is_refused_before_anything_in_it_is_removed() {
-        if rustix::process::geteuid().is_root() {
+        use std::os::unix::fs::MetadataExt;
+
+        let me = rustix::process::geteuid().as_raw();
+        let Some(foreign) = ["/", "/etc", "/bin", "/nix"].into_iter().find(|path| {
+            fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && meta.uid() != me)
+        }) else {
             return;
-        }
+        };
         let environment: Environment = [
-            ("BETAKE_DATA_DIR", "/"),
+            ("BETAKE_DATA_DIR", foreign),
             ("BETAKE_RUNTIME_DIR", "/nonexistent/betake/runtime"),
             (
                 "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
@@ -150,7 +155,7 @@ mod tests {
         let settings = FirefoxSettings::from_env(&environment, &sources).unwrap();
 
         assert_eq!(
-            "BETAKE_DATA_DIR must hold a directory the broker can write: /",
+            format!("BETAKE_DATA_DIR must hold a directory the broker can write: {foreign}"),
             remove_leftover_credentials(&settings.data_dir)
                 .unwrap_err()
                 .to_string()

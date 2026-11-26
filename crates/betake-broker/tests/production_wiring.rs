@@ -3,7 +3,7 @@ mod wiring {
     use std::fs::{self, DirBuilder};
     use std::io::{ErrorKind, Read};
     use std::net::Shutdown;
-    use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt, symlink};
+    use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt, symlink};
     use std::os::unix::net::UnixStream;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -303,20 +303,29 @@ mod wiring {
         assert!(!root.path("run/broker.sock").exists());
     }
 
+    fn foreign_owned_directory() -> Option<&'static str> {
+        let me = rustix::process::geteuid().as_raw();
+        ["/", "/etc", "/bin", "/nix"].into_iter().find(|path| {
+            fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && meta.uid() != me)
+        })
+    }
+
     #[test]
     fn a_data_directory_another_user_owns_is_refused_in_one_line() {
-        if rustix::process::geteuid().is_root() {
+        let Some(foreign) = foreign_owned_directory() else {
             return;
-        }
+        };
         let root = Root::new();
         root.place_browser();
         assert_eq!(
             (
                 1,
-                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker can write: /\n"
-                    .to_owned()
+                format!(
+                    "betake-broker: BETAKE_DATA_DIR must hold a directory the broker can write: \
+                     {foreign}\n"
+                )
             ),
-            root.refusal(&[], &[("BETAKE_DATA_DIR", Some("/"))])
+            root.refusal(&[], &[("BETAKE_DATA_DIR", Some(foreign))])
         );
         assert_eq!(vec!["browser"], root.entries());
     }

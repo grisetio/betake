@@ -1,4 +1,4 @@
-use std::fs::{self, DirBuilder, Permissions};
+use std::fs::{self, DirBuilder, Metadata, Permissions};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{SocketAddr, UnixStream as ProbeStream};
@@ -13,6 +13,9 @@ const STAGING_DIRECTORY_BYTES: usize = 9;
 const STAGING_ATTEMPTS: usize = 16;
 const STAGED_NAME: &str = "s";
 const NAME_ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+const SHARED_WRITE_BITS: u32 = 0o022;
+const STICKY_BIT: u32 = 0o1000;
+const ROOT_UID: u32 = 0;
 
 #[derive(Debug, Error)]
 pub enum SocketError {
@@ -104,6 +107,15 @@ fn existing(directory: &Path) -> &Path {
     }
 }
 
+fn shields_entries(metadata: &Metadata) -> bool {
+    let euid = rustix::process::geteuid().as_raw();
+    let mode = metadata.mode();
+    let owned_alone = metadata.uid() == euid && mode & SHARED_WRITE_BITS == 0;
+    let sticky_under_trusted_owner =
+        mode & STICKY_BIT != 0 && (metadata.uid() == euid || metadata.uid() == ROOT_UID);
+    metadata.is_dir() && (owned_alone || sticky_under_trusted_owner)
+}
+
 fn anchors(parent: &Path) -> Vec<PathBuf> {
     parent
         .ancestors()
@@ -138,9 +150,9 @@ impl Staging {
             else {
                 continue;
             };
-            let on_device = fs::metadata(existing(&anchor))
-                .is_ok_and(|metadata| metadata.is_dir() && metadata.dev() == device);
-            if !on_device {
+            let qualifies = fs::symlink_metadata(existing(&anchor))
+                .is_ok_and(|metadata| metadata.dev() == device && shields_entries(&metadata));
+            if !qualifies {
                 continue;
             }
             let bytes = bytes.min(STAGING_DIRECTORY_BYTES);
@@ -151,7 +163,7 @@ impl Staging {
         }
         Err(refused.unwrap_or_else(|| {
             io::Error::other(
-                "no directory on the socket's filesystem can hold a private staging directory",
+                "no directory on the socket's filesystem is closed to other users and can hold a private staging directory",
             )
         }))
     }
@@ -282,6 +294,7 @@ mod tests {
             std::env::temp_dir().join(format!("betake-socket-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).expect("scratch directory");
+        fs::set_permissions(&directory, Permissions::from_mode(0o700)).expect("scratch mode");
         directory
     }
 
@@ -462,10 +475,53 @@ mod tests {
     }
 
     #[test]
+    fn only_a_directory_where_no_other_user_can_move_our_entries_anchors_staging() {
+        let directory = scratch("anchors");
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        let target = directory.join("target");
+        fs::create_dir(&target).expect("target");
+        let linked = directory.join("linked");
+        std::os::unix::fs::symlink(&target, &linked).expect("symlink");
+        for (name, anchor_mode, accepted) in [
+            ("shared", 0o777, false),
+            ("group", 0o770, false),
+            ("others", 0o703, false),
+            ("sticky", 0o1777, true),
+            ("private", 0o700, true),
+            ("readable", 0o755, true),
+        ] {
+            let anchor = directory.join(name);
+            fs::create_dir(&anchor).expect("anchor");
+            fs::set_permissions(&anchor, Permissions::from_mode(anchor_mode)).expect("mode");
+            let path = anchor.join("broker.sock");
+            let staged = runtime
+                .block_on(async { Staging::bind_among(&path, [anchor.clone()], staging_name) });
+            assert_eq!(accepted, staged.is_ok(), "{name}");
+            if let Ok((staging, _listener)) = &staged {
+                assert_eq!(Some(anchor.as_path()), staging.directory.parent());
+            } else {
+                assert!(entries(&anchor).is_empty(), "{name}");
+            }
+            drop(staged);
+            assert!(entries(&anchor).is_empty(), "{name}");
+        }
+        let path = linked.join("broker.sock");
+        let staged =
+            runtime.block_on(async { Staging::bind_among(&path, [linked.clone()], staging_name) });
+        assert!(staged.is_err());
+        assert!(entries(&target).is_empty());
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
     fn a_staging_name_that_matches_the_public_name_is_drawn_again() {
         let directory = scratch("public");
         let parent = directory.join("d".repeat(room(&directory) - 1 - 3));
         fs::create_dir(&parent).expect("parent");
+        fs::set_permissions(&parent, Permissions::from_mode(0o700)).expect("parent mode");
         assert_eq!(3, room(&parent));
         let path = parent.join("s");
         let mut drawn = ["s", "t"].into_iter();

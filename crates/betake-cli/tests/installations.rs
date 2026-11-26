@@ -17,6 +17,10 @@ const CHROME_AND_WEBKIT: &[&str] = &[CHROME_VARIABLE, WEBKIT_VARIABLE];
 const TAKEBACK_SUMMARY: &str = "how its handoff ended.\n";
 const OPTIONS_HEADING: &str = "\nOptions:\n";
 const LAB_OPEN_SUMMARY: &str = "      Open an HTTP or HTTPS URL of the user's own site, such as localhost, in a new current lab tab: a stock browser without the user's accounts that reaches only those sites.\n";
+const TAB_SELECT_SYNTAX: &str = "  betake tab select TAB_ID\n";
+const ONLY_SIGNED_IN: &str = "Only on signed-in tabs (firefox).";
+const OWN_SIGNED_IN: &str = "Uses its own signed-in tabs (firefox).";
+const NOT_ON_WEBKIT: &str = "Not on webkit tabs.";
 const NOT_INSTALLED: &str = "betake: error: lab open needs a lab engine, which this installation does not have; on a signed-in tab, run betake tab new [URL] [--private]\n";
 
 struct Broker {
@@ -146,6 +150,137 @@ fn help_lists_exactly_the_available_commands_and_engines() {
             "{variables:?}"
         );
     }
+    assert!(!broker.was_contacted());
+}
+
+fn recorded_help(case: &str) -> io::Result<String> {
+    std::fs::read_to_string(root().join("boundary/cli/cases").join(case).join("stdout"))
+}
+
+struct HelpCase<'a> {
+    arguments: &'a [&'a str],
+    recorded: &'a str,
+    next_entry: &'a str,
+    chrome_note: Option<&'a str>,
+    both_note: Option<&'a str>,
+}
+
+fn with_note(help: &str, next_entry: &str, note: Option<&str>) -> String {
+    note.map_or_else(
+        || help.to_owned(),
+        |note| help.replacen(next_entry, &format!("      {note}\n{next_entry}"), 1),
+    )
+}
+
+#[test]
+fn command_help_names_the_tabs_a_command_runs_on_only_when_a_lab_engine_is_installed() {
+    let broker = Broker::listen("command-help").unwrap();
+    let tab_new = |engines: &str| {
+        format!(
+            "Opens a signed-in tab (firefox); for a lab tab, run betake lab open URL [--engine {engines}]."
+        )
+    };
+    let chrome_tab_new = tab_new("chrome");
+    let both_tab_new = tab_new("chrome|webkit");
+    let cases = [
+        HelpCase {
+            arguments: &["help", "data"],
+            recorded: "help-data",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: None,
+            both_note: Some(NOT_ON_WEBKIT),
+        },
+        HelpCase {
+            arguments: &["data", "--help"],
+            recorded: "help-data",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: None,
+            both_note: Some(NOT_ON_WEBKIT),
+        },
+        HelpCase {
+            arguments: &["help", "save"],
+            recorded: "help-save",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: None,
+            both_note: Some(NOT_ON_WEBKIT),
+        },
+        HelpCase {
+            arguments: &["help", "handoff"],
+            recorded: "help-handoff",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: Some(ONLY_SIGNED_IN),
+            both_note: Some(ONLY_SIGNED_IN),
+        },
+        HelpCase {
+            arguments: &["help", "takeback"],
+            recorded: "help-takeback",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: Some(ONLY_SIGNED_IN),
+            both_note: Some(ONLY_SIGNED_IN),
+        },
+        HelpCase {
+            arguments: &["help", "search"],
+            recorded: "help-search",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: Some(OWN_SIGNED_IN),
+            both_note: Some(OWN_SIGNED_IN),
+        },
+        HelpCase {
+            arguments: &["help", "fetch"],
+            recorded: "help-fetch",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: Some(OWN_SIGNED_IN),
+            both_note: Some(OWN_SIGNED_IN),
+        },
+        HelpCase {
+            arguments: &["help", "tab", "new"],
+            recorded: "help-tab-new",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: Some(&chrome_tab_new),
+            both_note: Some(&both_tab_new),
+        },
+        HelpCase {
+            arguments: &["help", "tab"],
+            recorded: "help-tab",
+            next_entry: TAB_SELECT_SYNTAX,
+            chrome_note: Some(&chrome_tab_new),
+            both_note: Some(&both_tab_new),
+        },
+        HelpCase {
+            arguments: &["help", "read"],
+            recorded: "help-read",
+            next_entry: OPTIONS_HEADING,
+            chrome_note: None,
+            both_note: None,
+        },
+    ];
+    for case in cases {
+        let recorded = recorded_help(case.recorded).unwrap();
+        let arguments = case.arguments;
+        for (variables, note) in [
+            (NO_LAB_ENGINE, None),
+            (CHROME, case.chrome_note),
+            (CHROME_AND_WEBKIT, case.both_note),
+        ] {
+            let output = betake(arguments, variables, &broker).unwrap();
+            assert_eq!(Some(0), output.status.code(), "{arguments:?} {variables:?}");
+            assert_eq!("", text(&output.stderr), "{arguments:?} {variables:?}");
+            assert_eq!(
+                with_note(&recorded, case.next_entry, note),
+                text(&output.stdout),
+                "{arguments:?} {variables:?}"
+            );
+        }
+    }
+    let output = betake(&["help", "lab", "open"], CHROME_AND_WEBKIT, &broker).unwrap();
+    assert_eq!(Some(0), output.status.code());
+    assert!(
+        text(&output.stdout).contains(&format!(
+            "  betake lab open URL [--engine chrome|webkit]\n{LAB_OPEN_SUMMARY}      Opens a lab tab (chrome, webkit); for a signed-in tab, run betake tab new [URL] [--private].\n\nOptions:\n"
+        )),
+        "{}",
+        text(&output.stdout)
+    );
     assert!(!broker.was_contacted());
 }
 

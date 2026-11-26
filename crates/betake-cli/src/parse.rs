@@ -381,7 +381,7 @@ fn with_defaults(command: &Command, given: &Given) -> Object {
     arguments
 }
 
-fn kinds(kinds: &[TabKind]) -> String {
+pub(crate) fn kinds(kinds: &[TabKind]) -> String {
     kinds
         .iter()
         .map(|kind| kind.name())

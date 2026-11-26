@@ -1,6 +1,8 @@
-use betake_registry::{Command, CommonOption, Installed, Shape, TabKind, commands};
+use betake_registry::{
+    Command, CommonOption, Engine, Installed, Operation, Shape, TabKind, TabUse, commands,
+};
 
-use crate::parse::{UsageError, starts, unavailable};
+use crate::parse::{UsageError, kinds, starts, unavailable};
 
 pub const HELP_COMMAND: &str = "help";
 const HELP_FLAGS: [&str; 2] = ["-h", "--help"];
@@ -183,6 +185,57 @@ fn tab_kind_lines(listed: &[&Command], installed: Installed) -> Vec<String> {
     lines
 }
 
+fn engine_names(engines: impl IntoIterator<Item = Engine>) -> String {
+    engines
+        .into_iter()
+        .map(Engine::name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn lacking_engines(command: &Command, installed: Installed) -> Vec<Engine> {
+    let runs_on = command.runs_on();
+    installed
+        .engines()
+        .filter(|engine| runs_on.tab.kinds().contains(&engine.kind()) && !runs_on.runs_on(*engine))
+        .collect()
+}
+
+fn tab_kind_note(command: &Command, installed: Installed) -> Option<String> {
+    if !installed.has_lab_engine() {
+        return None;
+    }
+    let runs_on = command.runs_on();
+    let mut sentences = Vec::new();
+    if let [kind] = runs_on.tab.kinds() {
+        let engines = engine_names(runs_on.engines(installed));
+        let mut sentence = match runs_on.tab {
+            TabUse::OwnTabs(_) => format!("Uses its own {} tabs ({engines})", kind.name()),
+            TabUse::Opens(_) => format!("Opens a {} tab ({engines})", kind.name()),
+            TabUse::NoTab | TabUse::Existing(_) => {
+                format!("Only on {} tabs ({engines})", kind.name())
+            }
+        };
+        if let Some(other) = runs_on
+            .elsewhere
+            .map(Operation::command)
+            .filter(|other| other.runs_on().available(installed))
+        {
+            sentence.push_str(&format!(
+                "; for a {} tab, run {}",
+                kinds(other.runs_on().tab.kinds()),
+                other.syntax_on(installed)
+            ));
+        }
+        sentences.push(format!("{sentence}."));
+    }
+    let lacking = lacking_engines(command, installed);
+    if !lacking.is_empty() {
+        sentences.push(format!("Not on {} tabs.", engine_names(lacking)));
+    }
+    (!sentences.is_empty()).then(|| sentences.join(" "))
+}
+
 fn render(path: &[String], maintenance: bool, listed: &[&Command], installed: Installed) -> String {
     let usage = if path.is_empty() {
         "  betake COMMAND [ARGS] [OPTIONS]".to_owned()
@@ -213,6 +266,11 @@ fn render(path: &[String], maintenance: bool, listed: &[&Command], installed: In
             && command.path.len() == path.len()
         {
             lines.push(format!("      {details}"));
+        }
+        if !path.is_empty()
+            && let Some(note) = tab_kind_note(command, installed)
+        {
+            lines.push(format!("      {note}"));
         }
     }
     if !maintenance && path.is_empty() {

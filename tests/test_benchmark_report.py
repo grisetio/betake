@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from benchmark import cli
 from benchmark.cli import write_generated_skill
 from benchmark.friction import Friction
 from benchmark.report import friction_table, markdown_table, render_summary
 from benchmark.runner import pi_command, skill_revision
-from betake.skill import render_skill
 
 
 def result(task: str, success: bool, calls: int, seconds: float) -> dict[str, object]:
@@ -137,11 +140,31 @@ class SkillRevisionTests(unittest.TestCase):
 
         self.assertTrue(revision.startswith("generated at betake "))
 
-    def test_the_default_skill_is_the_generated_one(self) -> None:
+    def test_the_default_skill_is_the_one_checked_in_for_every_binary(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            skill_dir = write_generated_skill(Path(directory))
+            generated = Path(directory) / "skill.md"
+            generated.write_text("---\nname: betake\n---\n", encoding="utf-8")
+
+            skill_dir = write_generated_skill(Path(directory), generated)
 
             self.assertEqual("betake", skill_dir.name)
             self.assertEqual(
-                render_skill(), (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+                generated.read_bytes(), (skill_dir / "SKILL.md").read_bytes()
             )
+        self.assertEqual(
+            Path(cli.__file__).resolve().parents[1] / "boundary" / "cli" / "skill.md",
+            cli.GENERATED_SKILL,
+        )
+
+    def test_without_that_skill_one_line_asks_for_a_skill_directory(self) -> None:
+        stderr = io.StringIO()
+        with (
+            mock.patch("benchmark.cli.GENERATED_SKILL", Path("/nowhere/skill.md")),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = cli.main(["run", "--model", "m"])
+
+        self.assertEqual(
+            (2, "no generated skill at /nowhere/skill.md; pass --skill\n"),
+            (code, stderr.getvalue()),
+        )

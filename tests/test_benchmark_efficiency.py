@@ -2,13 +2,24 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 import urllib.request
 from pathlib import Path
 
-from benchmark.efficiency.harness import HarnessError, ref_for
+from benchmark.binaries import binaries
+from benchmark.efficiency.harness import (
+    JSON_FLAG,
+    SESSION_PREFIX,
+    Commands,
+    HarnessError,
+    _measure_commands,
+    ref_for,
+)
 from benchmark.efficiency.metrics import (
+    HarnessSettings,
     nearest_rank,
     summarize,
 )
@@ -25,11 +36,18 @@ from benchmark.efficiency.pages import (
 )
 from benchmark.efficiency.usage import (
     MacUsageReader,
+    ProcessRecord,
     browser_pids,
     cpu_percent,
     parse_process_list,
 )
-from betake.browser_processes import ProcessRecord
+from tests.fake_binaries import (
+    LAUNCH_FILE,
+    RECORD_ENV,
+    issued,
+    span_ms,
+    write_fake_binaries,
+)
 from tests.hang_guard import HANG_GUARD_SECONDS
 
 BROWSER_DIR = Path("/opt/browsers/firefox")
@@ -163,3 +181,119 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual("@e7", ref_for(content, ADD_BUTTON))
         with self.assertRaises(HarnessError):
             ref_for(content, SEARCH_FIELD)
+
+
+OBSERVED = (
+    f"{NAME_FIELD} [@e4 textbox empty]\n{DOCS_LINK} [@e2] {ADD_BUTTON} [@e7]\n"
+    f"{SEARCH_FIELD} [@e9 searchbox]"
+)
+REPLIES = {
+    "read": {"status": "succeeded", "result": {"content": OBSERVED}},
+    "get": {"status": "succeeded", "result": {"value": DOCS_HREF}},
+}
+ROUND = ("open", "read", "click", "fill", "type", "get")
+PARSE_ERROR_EXIT = 2
+
+
+class BoundaryCommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.data_dir = self.root / "data"
+
+    def commands(self, replies: dict[str, dict[str, object]]) -> Commands:
+        chosen = write_fake_binaries(self.root, replies)
+        environment = {
+            RECORD_ENV: str(self.root),
+            "BETAKE_DATA_DIR": str(self.data_dir),
+            "BETAKE_SOCKET_PATH": str(self.root / "broker.sock"),
+        }
+        broker = subprocess.Popen([str(chosen.broker)], env=environment)
+        self.addCleanup(broker.wait)
+        self.addCleanup(broker.terminate)
+        while not (self.root / LAUNCH_FILE).is_file():
+            self.assertIsNone(broker.poll())
+        return Commands(chosen.cli, environment, self.data_dir)
+
+    def test_each_command_is_the_named_cli_timed_by_the_broker_s_journal(
+        self,
+    ) -> None:
+        with LoopbackSite() as site:
+            timings = _measure_commands(
+                self.commands(REPLIES),
+                site,
+                HarnessSettings(command_iterations=2, command_warmup_rounds=1),
+            )
+        sent = issued(self.root)
+
+        self.assertEqual(list(ROUND) * 3, [entry["argv"][0] for entry in sent])
+        self.assertEqual({f"{SESSION_PREFIX}0"}, {entry["session"] for entry in sent})
+        self.assertEqual({JSON_FLAG}, {entry["argv"][-1] for entry in sent})
+        self.assertEqual(["click", "@e7", JSON_FLAG], sent[2]["argv"])
+        self.assertEqual(
+            ["get", "attribute", "@e2", "href", JSON_FLAG], sent[5]["argv"]
+        )
+        self.assertEqual([span_ms(7), span_ms(13)], timings["open"]["samples"])
+        self.assertEqual([span_ms(8), span_ms(14)], timings["observe"]["samples"])
+        self.assertEqual(
+            [span_ms(12), span_ms(18)], timings["get_attribute"]["samples"]
+        )
+
+    def test_the_project_s_cli_accepts_each_command_line_the_harness_issues(
+        self,
+    ) -> None:
+        with LoopbackSite() as site:
+            _measure_commands(
+                self.commands(REPLIES),
+                site,
+                HarnessSettings(command_iterations=1, command_warmup_rounds=0),
+            )
+        environment = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith("BETAKE_")
+        } | {"BETAKE_SOCKET_PATH": str(self.root / "no-broker.sock")}
+        for entry in issued(self.root):
+            with self.subTest(argv=entry["argv"]):
+                parsed = subprocess.run(
+                    [str(binaries().cli), *entry["argv"]],
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+                self.assertNotEqual(0, parsed.returncode)
+                self.assertNotEqual(PARSE_ERROR_EXIT, parsed.returncode, parsed.stderr)
+
+    def test_a_failed_command_stops_the_run_with_its_code(self) -> None:
+        commands = self.commands(
+            {
+                "open": {
+                    "status": "failed",
+                    "error": {"code": "navigation_failed", "detail": "no route"},
+                }
+            }
+        )
+        with self.assertRaisesRegex(
+            HarnessError, "betake open failed: navigation_failed: no route"
+        ):
+            commands.run(0, "open", "http://127.0.0.1:1/")
+
+    def test_a_request_the_command_did_not_make_is_not_timed_as_its_own(self) -> None:
+        commands = self.commands({})
+        commands.run(0, "open", "http://127.0.0.1:1/")
+        write_fake_binaries(self.root, {})
+        subprocess.run(
+            [str(self.root / "betake"), "tab", "list"],
+            env={
+                RECORD_ENV: str(self.root),
+                "BETAKE_DATA_DIR": str(self.data_dir),
+            },
+            check=True,
+            capture_output=True,
+        )
+        with self.assertRaisesRegex(HarnessError, "holds 2 requests for betake read"):
+            commands.run(0, "read")

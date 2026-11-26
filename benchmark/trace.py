@@ -8,8 +8,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
-from betake.diagnostics import DiagnosticStage
-
 JOURNAL_FILE: Final = Path("journal") / "operational-journal.sqlite3"
 MICROSECONDS: Final = 1_000_000
 TOOL_FAULT_CODES: Final = frozenset(
@@ -33,7 +31,7 @@ TOOL_FAULT_CODES: Final = frozenset(
 FAULT_EVENTS: Final = frozenset(
     {"driver.failure", "browser.failed", "browser.recovery_started"}
 )
-REFUSAL_STAGES: Final = frozenset({DiagnosticStage.TARGET_VALIDATION.value})
+REFUSAL_STAGES: Final = frozenset({"target_validation"})
 REFUSAL_EVENT: Final = "driver.refusal"
 
 

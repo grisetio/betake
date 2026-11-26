@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar, cast
 from unittest import mock
 
+from benchmark.binaries import BROKER_ENV, CLI_ENV, Binaries, BinaryMissing, binaries
 from benchmark.broker import MACOS_CHMOD, ROOT_PREFIX, IsolatedBroker
 from benchmark.isolation import (
     BROWSER_DIR_ENV,
@@ -21,6 +23,7 @@ from benchmark.isolation import (
     resolve_pi_executable,
     results_outside_tree,
 )
+from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from betake.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
@@ -29,7 +32,6 @@ from betake.installation import (
     BrokerEngine,
     InstallationPaths,
 )
-from betake.machine_identity import identity_path, load_machine_identity
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 PATH_VARIABLES = (
@@ -205,24 +207,99 @@ class PiExecutableTests(unittest.TestCase):
             resolve_pi_executable("/nonexistent/pi")
 
 
+class BinariesTests(unittest.TestCase):
+    def test_the_environment_names_each_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cli, broker = Path(directory) / "cli", Path(directory) / "broker"
+            cli.touch()
+            broker.touch()
+
+            chosen = binaries({CLI_ENV: str(cli), BROKER_ENV: str(broker)})
+
+        self.assertEqual(Binaries(cli, broker), chosen)
+
+    def test_unset_they_are_the_projects_python_entry_points(self) -> None:
+        chosen = binaries({})
+
+        self.assertEqual(
+            (Path(sys.executable).parent, "betake", "betake-broker"),
+            (chosen.cli.parent, chosen.cli.name, chosen.broker.name),
+        )
+        self.assertEqual(chosen.cli.parent, chosen.broker.parent)
+
+    def test_a_named_binary_that_is_no_file_is_refused(self) -> None:
+        with self.assertRaisesRegex(
+            BinaryMissing, f"^{CLI_ENV} names no file: /nowhere/betake$"
+        ):
+            binaries({CLI_ENV: "/nowhere/betake"})
+
+
 class IsolatedBrokerTests(unittest.TestCase):
-    def build(self, browser_dir: Path) -> IsolatedBroker:
+    def build(self, browser_dir: Path, **settings: object) -> IsolatedBroker:
         return IsolatedBroker(
             browser_dir=browser_dir,
             addon_path=None,
-            executable_dir=Path("/venv/bin"),
-            machine_identity=SYNTHETIC_IDENTITY,
+            binaries=Binaries(Path("/venv/bin/betake"), Path("/venv/bin/broker")),
+            machine_identity=SYNTHETIC_IDENTITY_RECORD,
             inherited={"PATH": "/usr/bin"},
+            **cast("dict[str, Any]", settings),
         )
 
     def test_the_broker_presents_the_given_identity_privately(self) -> None:
         with tempfile.TemporaryDirectory() as browser:
             broker = self.build(Path(browser))
             try:
-                stored = identity_path(Path(broker.variables["BETAKE_DATA_DIR"]))
+                stored = Path(broker.variables["BETAKE_MACHINE_IDENTITY"])
+                paths = InstallationPaths.from_environment(broker.variables)
 
-                self.assertEqual(SYNTHETIC_IDENTITY, load_machine_identity(stored))
+                self.assertEqual(SYNTHETIC_IDENTITY, paths.machine_identity)
                 self.assertEqual(0o600, stored.stat().st_mode & 0o777)
+                self.assertTrue(stored.is_relative_to(broker.root))
+            finally:
+                broker.close()
+
+    def test_addons_prefs_and_outside_connections_are_launch_settings(self) -> None:
+        prefs = {"a.pref": True, "b.pref": 2, "c.pref": "three"}
+        with tempfile.TemporaryDirectory() as browser:
+            plain = self.build(Path(browser))
+            set_up = self.build(
+                Path(browser),
+                disable_addons=True,
+                refuse_nonlocal_connections=True,
+                firefox_prefs=prefs,
+            )
+            try:
+                found = [
+                    InstallationPaths.from_environment(broker.variables)
+                    for broker in (plain, set_up)
+                ]
+            finally:
+                plain.close()
+                set_up.close()
+
+        self.assertEqual(
+            [(False, False, {}), (True, True, prefs)],
+            [
+                (
+                    paths.disable_addons,
+                    paths.refuse_nonlocal_connections,
+                    dict(paths.firefox_prefs),
+                )
+                for paths in found
+            ],
+        )
+
+    def test_the_agent_finds_the_named_cli_first_on_its_path(self) -> None:
+        with tempfile.TemporaryDirectory() as browser:
+            broker = self.build(Path(browser))
+            try:
+                first, rest = broker.agent_environment()["PATH"].split(os.pathsep, 1)
+
+                self.assertEqual(
+                    "/venv/bin/betake", os.readlink(Path(first) / "betake")
+                )
+                self.assertEqual(["betake"], os.listdir(first))
+                self.assertEqual("/usr/bin", rest)
             finally:
                 broker.close()
 

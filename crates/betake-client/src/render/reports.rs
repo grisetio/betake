@@ -105,6 +105,21 @@ pub(super) fn render_log_export(result: &Object, field: &str, streams: &mut Stre
     render_log_continuation(result, streams)
 }
 
+fn named(value: &Value) -> Option<&JsonString> {
+    string(value).filter(|name| !name.is_empty())
+}
+
+fn kind_and_engine(tab: &Object) -> Result<Option<(&JsonString, &JsonString)>, Invalid> {
+    match (tab.get("kind"), tab.get("engine")) {
+        (None, None) => Ok(None),
+        (Some(kind), Some(engine)) => named(kind)
+            .zip(named(engine))
+            .map(Some)
+            .ok_or(Invalid::TabList),
+        (Some(_), None) | (None, Some(_)) => Err(Invalid::TabList),
+    }
+}
+
 pub(super) fn render_tab_list(result: &Object, streams: &mut Streams) -> Rendered {
     let (count, limit) = (get(result, "count"), get(result, "limit"));
     let (Some(tabs), Some(_), Some(_)) = (
@@ -128,7 +143,7 @@ pub(super) fn render_tab_list(result: &Object, streams: &mut Streams) -> Rendere
             return Err(Invalid::TabList);
         };
         let mut line = text!(if current { "* " } else { "  " }, tab_id);
-        if let (Some(kind), Some(engine)) = (string(get(tab, "kind")), string(get(tab, "engine"))) {
+        if let Some((kind, engine)) = kind_and_engine(tab)? {
             line.push(text!("\t", kind, " ", engine));
         }
         line.push(text!("\t", url));
@@ -552,6 +567,57 @@ mod tests {
 
     fn text(value: &str) -> Value {
         Value::String(JsonString::from(value))
+    }
+
+    fn rendered(tabs: Vec<Value>) -> Option<String> {
+        let mut result = Object::new();
+        let count = i64::try_from(tabs.len()).expect("a few tabs");
+        result.insert("tabs", Value::Array(tabs));
+        result.insert("count", Value::Integer(Integer::from(count)));
+        result.insert("limit", Value::Integer(Integer::from(8_i64)));
+        let written = Rc::new(RefCell::new(Vec::new()));
+        let mut streams = Streams::over(
+            Box::new(Captured(Rc::clone(&written))),
+            16,
+            false,
+            Box::new(io::sink()),
+            16,
+        );
+        let valid = render_tab_list(&result, &mut streams).is_ok();
+        assert!(streams.finish());
+        valid.then(|| String::from_utf8(written.borrow().clone()).expect("UTF-8"))
+    }
+
+    fn blank(extra: &[(&str, Value)]) -> Value {
+        let mut fields = vec![
+            ("tab_id", text("tab-1")),
+            ("url", text("about:blank")),
+            ("title", text("")),
+            ("current", Value::Bool(true)),
+        ];
+        fields.extend_from_slice(extra);
+        tab(&fields)
+    }
+
+    #[test]
+    fn a_tab_list_with_part_of_a_kind_and_engine_is_invalid() {
+        for extra in [
+            vec![("kind", text("lab"))],
+            vec![("engine", text("chrome"))],
+            vec![("kind", text("")), ("engine", text("chrome"))],
+            vec![("kind", text("lab")), ("engine", text(""))],
+            vec![("kind", Value::Null), ("engine", text("chrome"))],
+            vec![("kind", text("lab")), ("engine", Value::Bool(true))],
+        ] {
+            assert_eq!(None, rendered(vec![blank(&extra)]), "{extra:?}");
+        }
+        assert_eq!(
+            Some("tabs: 1/8\n* tab-1\tlab chrome\tabout:blank\n".to_owned()),
+            rendered(vec![blank(&[
+                ("kind", text("lab")),
+                ("engine", text("chrome"))
+            ])])
+        );
     }
 
     #[test]

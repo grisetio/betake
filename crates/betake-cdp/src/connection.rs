@@ -280,6 +280,9 @@ impl State {
                 event,
             } => {
                 if !self.sessions.contains_key(&session) {
+                    if let Event::Target(target::Event::DetachedFromTarget(_)) = &event {
+                        self.track_session(&event);
+                    }
                     return Ok(());
                 }
                 self.track_session(&event);
@@ -704,6 +707,22 @@ mod tests {
                 .sessions
                 .contains_key(&child_session)
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_child_detached_after_its_parent_page_was_dropped_frees_its_session() {
+        let mut wired = wire();
+        let mut before = ATTACHED.to_vec();
+        before.extend(CHILD_ATTACHED);
+        answer(&mut wired, 1, &before).await;
+        let page_session = serde_json::from_value(serde_json::json!("S")).unwrap();
+        let child_session = serde_json::from_value(serde_json::json!("C")).unwrap();
+        drop(wired.connection.claim(&page_session).unwrap());
+
+        answer(&mut wired, 2, CHILD_DETACHED).await;
+        let state = lock(&wired.connection.state);
+        assert!(!state.sessions.contains_key(&child_session));
+        assert!(!state.unclaimed.contains_key(&child_session));
     }
 
     #[tokio::test(flavor = "current_thread")]

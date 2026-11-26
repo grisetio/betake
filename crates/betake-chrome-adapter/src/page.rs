@@ -5,6 +5,9 @@ use betake_adapter_protocol::types::{HistoryDirection, NavigationFailureReason};
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType};
 use betake_cdp::protocol::page::{self, FrameId, FrameTree, NavigationType};
 use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId};
+use betake_cdp::protocol::target::{
+    self, AttachedToTarget, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
+};
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_lab_adapter::{
     BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
@@ -12,7 +15,7 @@ use betake_lab_adapter::{
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
 use crate::error::{is_context_gone, map_failure, navigation_reason};
 
@@ -287,6 +290,7 @@ struct Owner {
     page_key: PageKey,
     state: Arc<Mutex<PageState>>,
     events: EventSink,
+    children: Arc<Mutex<JoinSet<()>>>,
 }
 
 pub(crate) struct ChromePage {
@@ -294,6 +298,7 @@ pub(crate) struct ChromePage {
     cdp: Arc<CdpPage>,
     events: EventSink,
     state: Arc<Mutex<PageState>>,
+    children: Arc<Mutex<JoinSet<()>>>,
     navigation: AsyncMutex<()>,
     control: mpsc::UnboundedSender<PageControl>,
     task: Mutex<Option<JoinHandle<()>>>,
@@ -312,10 +317,12 @@ impl ChromePage {
         let cdp = Arc::new(cdp);
         let state = Arc::new(Mutex::new(PageState::new(url, title, ready_to_emit)));
         let (control, controls) = mpsc::unbounded_channel();
+        let children = Arc::new(Mutex::new(JoinSet::new()));
         let owner = Owner {
             page_key,
             state: Arc::clone(&state),
             events: events.clone(),
+            children: Arc::clone(&children),
         };
         let handle = tokio::spawn(page_event_loop(Arc::clone(&cdp), stream, controls, owner));
         Ok(Arc::new(Self {
@@ -323,6 +330,7 @@ impl ChromePage {
             cdp,
             events,
             state,
+            children,
             navigation: AsyncMutex::new(()),
             control,
             task: Mutex::new(Some(handle)),
@@ -340,6 +348,7 @@ impl ChromePage {
                 .call(page::SetLifecycleEventsEnabled { enabled: true }),
             self.cdp.call(network::Enable {}),
             self.cdp.call(runtime::Enable {}),
+            self.cdp.call(attach_to_frames()),
         )
         .map_err(map_failure)?;
         let tree = self
@@ -397,6 +406,7 @@ impl ChromePage {
         if let Some(handle) = lock(&self.task).take() {
             handle.abort();
         }
+        lock(&self.children).abort_all();
     }
 
     pub(crate) async fn sync_events(&self) {
@@ -626,6 +636,85 @@ fn collect_frames(tree: &FrameTree, out: &mut Vec<FrameInfo>) {
     }
 }
 
+fn attach_to_frames() -> SetSessionAutoAttach {
+    SetSessionAutoAttach(SetAutoAttach {
+        auto_attach: true,
+        wait_for_debugger_on_start: true,
+        flatten: true,
+        filter: Some(vec![
+            TargetFilterEntry::include("iframe"),
+            TargetFilterEntry::exclude_all(),
+        ]),
+    })
+}
+
+fn adopt_child(parent: &CdpPage, attached: AttachedToTarget, owner: &Owner) {
+    let Ok(child) = parent.attach_claimed(attached.target_info.target_id, attached.session_id)
+    else {
+        return;
+    };
+    let mut children = lock(&owner.children);
+    while children.try_join_next().is_some() {}
+    children.spawn(child_session_loop(
+        child,
+        attached.waiting_for_debugger,
+        owner.clone(),
+    ));
+}
+
+async fn child_session_loop(mut child: CdpPage, waiting_for_debugger: bool, owner: Owner) {
+    let Some(mut stream) = child.take_events() else {
+        return;
+    };
+    drop(tokio::try_join!(
+        child.call(network::Enable {}),
+        child.call(attach_to_frames()),
+    ));
+    if waiting_for_debugger {
+        drop(child.call(runtime::RunIfWaitingForDebugger {}).await);
+    }
+    let mut requests = HashSet::new();
+    while let Ok(event) = stream.next().await {
+        match event {
+            CdpEvent::Network(network_event) => {
+                match &network_event {
+                    network::Event::RequestWillBeSent(sent) => {
+                        requests.insert(sent.request_id.clone());
+                    }
+                    network::Event::LoadingFinished(finished) => {
+                        requests.remove(&finished.request_id);
+                    }
+                    network::Event::LoadingFailed(failed) => {
+                        requests.remove(&failed.request_id);
+                    }
+                    network::Event::ResponseReceived(_) => {}
+                }
+                handle_network_domain(&owner, network_event);
+            }
+            CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
+                adopt_child(&child, attached, &owner);
+            }
+            CdpEvent::Target(_)
+            | CdpEvent::Page(_)
+            | CdpEvent::Runtime(_)
+            | CdpEvent::Unrecognized(_) => {}
+        }
+    }
+    let ended: Vec<RequestId> = {
+        let mut state = lock(&owner.state);
+        requests
+            .into_iter()
+            .filter(|request| state.in_flight.remove(request))
+            .collect()
+    };
+    for request in ended {
+        owner.events.send(BackendEvent::RequestEnded {
+            page: owner.page_key,
+            request: request.as_str().to_owned(),
+        });
+    }
+}
+
 async fn page_event_loop(
     cdp: Arc<CdpPage>,
     mut stream: EventStream,
@@ -701,6 +790,9 @@ async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
         CdpEvent::Page(page_event) => handle_page_domain(cdp, page_event, owner).await,
         CdpEvent::Network(network_event) => handle_network_domain(owner, network_event),
         CdpEvent::Runtime(runtime_event) => handle_runtime_domain(runtime_event, &owner.state),
+        CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
+            adopt_child(cdp, attached, owner);
+        }
         CdpEvent::Target(_) | CdpEvent::Unrecognized(_) => {}
     }
 }

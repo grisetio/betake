@@ -2,6 +2,7 @@
 
 mod support;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,26 +17,38 @@ use betake_cdp::{DIRECTORY_VARIABLE, Executable};
 use betake_chrome_adapter::{EMPTY_IDENTITY_DIGEST, pinned_version};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::{Notify, Semaphore};
+use tokio::time::Instant;
 
 use crate::support::{AdapterProcess, assert_no_browser_running, running_for_adapter};
 
 struct FixtureServer {
     origin: String,
     reloads: Arc<AtomicUsize>,
+    held_arrived: Arc<Notify>,
+    held_release: Arc<Semaphore>,
 }
 
 impl FixtureServer {
     async fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
+        let cross_site = format!("http://localhost:{}", listener.local_addr().unwrap().port());
         let reloads = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&reloads);
+        let held_arrived = Arc::new(Notify::new());
+        let held_release = Arc::new(Semaphore::new(0));
+        let arrived = Arc::clone(&held_arrived);
+        let release = Arc::clone(&held_release);
         tokio::spawn(async move {
             loop {
                 let Ok((mut stream, _)) = listener.accept().await else {
                     return;
                 };
                 let counter = Arc::clone(&counter);
+                let arrived = Arc::clone(&arrived);
+                let release = Arc::clone(&release);
+                let cross_site = cross_site.clone();
                 tokio::spawn(async move {
                     let mut head = Vec::new();
                     let mut byte = [0u8; 1];
@@ -60,7 +73,7 @@ impl FixtureServer {
                         })
                         .unwrap_or_else(|| "none".to_owned());
 
-                    let (status, extra_header, content_type, body) = match path.as_str() {
+                    let (status, extra_header, content_type, body) = match path.split('?').next().unwrap_or("/") {
                         "/first" => (
                             "200 OK",
                             "",
@@ -128,6 +141,30 @@ impl FixtureServer {
                             "text/html",
                             "<!doctype html><html><head><title>Closing Soon</title></head><body><script>setTimeout(() => window.close(), 100);</script></body></html>".to_owned(),
                         ),
+                        "/cross-site-parent" => (
+                            "200 OK",
+                            "",
+                            "text/html",
+                            format!(
+                                "<!doctype html><html><head><title>Cross Site Parent</title></head><body><iframe src=\"{cross_site}/cross-site-child\"></iframe></body></html>"
+                            ),
+                        ),
+                        "/cross-site-child" => (
+                            "200 OK",
+                            "",
+                            "text/html",
+                            "<!doctype html><html><head><title>Cross Site Child</title></head><body><script>fetch('/held');</script></body></html>".to_owned(),
+                        ),
+                        "/held" => {
+                            arrived.notify_one();
+                            release.acquire().await.unwrap().forget();
+                            (
+                                "200 OK",
+                                "Access-Control-Allow-Origin: *\r\n",
+                                "text/plain",
+                                "released".to_owned(),
+                            )
+                        }
                         _ => (
                             "404 Not Found",
                             "",
@@ -143,7 +180,12 @@ impl FixtureServer {
                 });
             }
         });
-        Self { origin, reloads }
+        Self {
+            origin,
+            reloads,
+            held_arrived,
+            held_release,
+        }
     }
 
     fn url(&self, path: &str) -> String {
@@ -579,5 +621,102 @@ async fn chrome_adapter_drives_two_tabs_navigation_history_reload_settle_popup_a
 
     let status = adapter.wait_exit().await;
     assert!(status.success(), "{status:?}");
+    assert_no_browser_running(adapter_pid).await;
+}
+
+fn unfinished_requests(events: &[Event], tab: &TabId) -> HashSet<String> {
+    let mut open = HashSet::new();
+    for event in events {
+        if let Event::NetworkRequestStarted { tab_id, request } = event
+            && tab_id == tab
+        {
+            open.insert(request.clone());
+        } else if let Event::NetworkRequestEnded { tab_id, request } = event
+            && tab_id == tab
+        {
+            open.remove(request);
+        }
+    }
+    open
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_request_inside_a_cross_site_frame_reaches_network_events_and_holds_settle() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = FixtureServer::start().await;
+    let mut adapter = AdapterProcess::spawn(Some(&chrome_dir));
+    let adapter_pid = adapter.pid;
+    adapter.connect().await;
+    adapter.next().await;
+    assert_eq!(adapter.call(ops::Start {}).await.1, Ok(()));
+    let tab = TabId::new("tab-1");
+    let (mut events, created) = adapter
+        .call(ops::CreateTab {
+            url: Some(site.url("/cross-site-parent")),
+            tab_id: Some(tab.clone()),
+            jar: None,
+        })
+        .await;
+    assert_eq!(created.unwrap().title, "Cross Site Parent");
+    tokio::time::timeout(Duration::from_secs(10), site.held_arrived.notified())
+        .await
+        .expect("the cross-site frame never requested /held");
+
+    let mut held = HashSet::new();
+    for _ in 0..40 {
+        let (more, _) = adapter.call(ops::Sync {}).await;
+        events.extend(more);
+        held = unfinished_requests(&events, &tab);
+        if held.len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(held.len(), 1, "the held request is not open in {events:?}");
+
+    let began = Instant::now();
+    let (more, settled) = adapter
+        .call(ops::Settle {
+            tab_id: tab.clone(),
+            quiet_ms: 50,
+            timeout_ms: 1_000,
+        })
+        .await;
+    events.extend(more);
+    assert_eq!(settled, Ok(()));
+    assert!(
+        began.elapsed() >= Duration::from_millis(900),
+        "settle returned after {:?} while the frame's request was open",
+        began.elapsed()
+    );
+
+    site.held_release.add_permits(1);
+    for _ in 0..40 {
+        if unfinished_requests(&events, &tab).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let (more, _) = adapter.call(ops::Sync {}).await;
+        events.extend(more);
+    }
+    assert!(
+        unfinished_requests(&events, &tab).is_empty(),
+        "the released request never ended in {events:?}"
+    );
+    let began = Instant::now();
+    let (_, settled) = adapter
+        .call(ops::Settle {
+            tab_id: tab,
+            quiet_ms: 50,
+            timeout_ms: 5_000,
+        })
+        .await;
+    assert_eq!(settled, Ok(()));
+    assert!(began.elapsed() < Duration::from_secs(4));
+
+    assert!(adapter.wait_exit().await.success());
     assert_no_browser_running(adapter_pid).await;
 }

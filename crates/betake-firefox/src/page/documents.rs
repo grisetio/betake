@@ -380,6 +380,9 @@ impl<H: Host> Page<'_, H> {
                         url: url.to_owned(),
                     })
                     .await;
+                if fault.is_deadline() {
+                    return Err(unloaded_media());
+                }
                 return Err(self
                     .element_failure(fault, None, "the media could not be loaded")
                     .await
@@ -734,6 +737,24 @@ mod tests {
                 code: ErrorCode::BrowserPage,
                 ..
             })
+        ));
+        assert_eq!(host.methods, ["media_expect", "page_run", "media_unexpect"]);
+
+        let mut host = ScriptedHost::new(vec![
+            Ok(Json::parse("{}").unwrap()),
+            Err(AdapterError::DeadlineExpired),
+            Ok(Json::parse("{}").unwrap()),
+        ]);
+        let timed_out = block_on(
+            Page::new(&mut host, TabHandle::new("1")).request_media("https://a.test/slow.png"),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            timed_out,
+            AdapterError::Failed(PlainFailure {
+                code: ErrorCode::NotFound,
+                detail,
+            }) if detail == "the browser could not load the media"
         ));
         assert_eq!(host.methods, ["media_expect", "page_run", "media_unexpect"]);
     }

@@ -3,12 +3,16 @@ use betake_registry::{Capability, Installed, Operation, TabKind, TabUse};
 use super::admission::{Admitted, Refusal, admit};
 use super::kind::{Aim, AnyTab, EitherKind, Kind, Lab, SignedIn};
 
-pub trait TabCommand {
+mod sealed {
+    pub trait Sealed {}
+}
+
+pub trait TabCommand: sealed::Sealed {
     const OPERATION: Operation;
     type Aim: Aim;
 }
 
-pub trait OpensTab {
+pub trait OpensTab: sealed::Sealed {
     const OPERATION: Operation;
     type Kind: Kind;
 }
@@ -50,16 +54,12 @@ const fn same_capability(left: Capability, right: Capability) -> bool {
     left as u8 == right as u8
 }
 
-pub const fn covers(needs: &[Capability], call: &[Capability]) -> bool {
+pub const fn declares(needs: &[Capability], call: &[Capability]) -> bool {
     let mut index = 0;
     while index < call.len() {
-        let capability = call[index];
-        if same_capability(capability, Capability::Core) {
-            return true;
-        }
         let mut need = 0;
         while need < needs.len() {
-            if same_capability(needs[need], capability) {
+            if same_capability(needs[need], call[index]) {
                 return true;
             }
             need += 1;
@@ -69,6 +69,10 @@ pub const fn covers(needs: &[Capability], call: &[Capability]) -> bool {
     false
 }
 
+pub const fn declares_or_core(needs: &[Capability], call: &[Capability]) -> bool {
+    declares(&[Capability::Core], call) || declares(needs, call)
+}
+
 const fn takes(declared: TabUse, kinds: &[TabKind]) -> bool {
     match declared {
         TabUse::Existing(declared) => same_kinds(declared, kinds),
@@ -76,7 +80,7 @@ const fn takes(declared: TabUse, kinds: &[TabKind]) -> bool {
     }
 }
 
-const fn opens(declared: TabUse, kind: TabKind) -> bool {
+pub const fn opens(declared: TabUse, kind: TabKind) -> bool {
     match declared {
         TabUse::Opens(declared) => same_kind(declared, kind),
         TabUse::NoTab | TabUse::OwnTabs(_) | TabUse::Existing(_) => false,
@@ -100,6 +104,8 @@ macro_rules! served {
             #[derive(Debug)]
             pub enum $command {}
 
+            impl sealed::Sealed for $command {}
+
             impl TabCommand for $command {
                 const OPERATION: Operation = Operation::$command;
                 type Aim = $aim;
@@ -114,6 +120,8 @@ macro_rules! served {
         $(
             #[derive(Debug)]
             pub enum $opener {}
+
+            impl sealed::Sealed for $opener {}
 
             impl OpensTab for $opener {
                 const OPERATION: Operation = Operation::$opener;

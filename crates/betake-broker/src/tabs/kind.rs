@@ -78,6 +78,10 @@ impl<K: Kind> Tab<K> {
             adapter,
         }
     }
+
+    fn belongs_to<O: Kind>(&self, adapter: &Rc<Adapter<O>>) -> bool {
+        std::ptr::addr_eq(Rc::as_ptr(&self.adapter), Rc::as_ptr(adapter))
+    }
 }
 
 pub trait OnEngine: Clone + Linked {
@@ -143,6 +147,15 @@ impl OnEngine for AnyTab {
         match self {
             Self::SignedIn(tab) => tab.engine(),
             Self::Lab(tab) => tab.engine(),
+        }
+    }
+}
+
+impl AnyTab {
+    pub(super) fn belongs_to<K: Kind>(&self, adapter: &Rc<Adapter<K>>) -> bool {
+        match self {
+            Self::SignedIn(tab) => tab.belongs_to(adapter),
+            Self::Lab(tab) => tab.belongs_to(adapter),
         }
     }
 }

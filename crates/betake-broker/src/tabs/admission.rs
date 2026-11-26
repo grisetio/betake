@@ -6,7 +6,7 @@ use betake_core::{Deadline, ErrorCode, TabId};
 use betake_registry::{Capability, Engine, Installed, Operation, RunsOn, TabKind, TabUse};
 use thiserror::Error;
 
-use super::commands::{TabCommand, covers};
+use super::commands::{TabCommand, declares_or_core};
 use super::kind::{Aim, AnyTab, Linked, OnEngine};
 use crate::adapter_client::{EngineError, InFlight};
 
@@ -48,13 +48,18 @@ fn opener(kind: TabKind) -> Option<Operation> {
 
 impl fmt::Display for Misaimed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let wanted: Vec<&str> = self
-            .declared
-            .tab
-            .kinds()
-            .iter()
-            .map(|kind| kind.name())
-            .collect();
+        let kinds = match self.declared.tab {
+            TabUse::Existing(kinds) if !kinds.is_empty() => kinds,
+            TabUse::Existing(_) | TabUse::NoTab | TabUse::OwnTabs(_) | TabUse::Opens(_) => {
+                return write!(
+                    formatter,
+                    "{} takes no tab; run it without {}",
+                    command_words(self.operation),
+                    self.tab,
+                );
+            }
+        };
+        let wanted: Vec<&str> = kinds.iter().map(|kind| kind.name()).collect();
         let wanted = wanted.join(" or ");
         write!(
             formatter,
@@ -63,8 +68,10 @@ impl fmt::Display for Misaimed {
             self.kind.name(),
             command_words(self.operation),
         )?;
-        let other = self.declared.tab.kinds().first().copied();
-        match (self.declared.elsewhere, other.and_then(opener)) {
+        match (
+            self.declared.elsewhere,
+            kinds.first().copied().and_then(opener),
+        ) {
             (Some(elsewhere), _) => {
                 write!(formatter, "run {} instead", command_words(elsewhere))
             }
@@ -101,7 +108,11 @@ impl fmt::Display for Unequipped {
             self.engine.name(),
         )?;
         if self.able.is_empty() {
-            return formatter.write_str("no installed engine has it");
+            return write!(
+                formatter,
+                "no installed {} engine has it",
+                self.engine.kind().name()
+            );
         }
         let able: Vec<&str> = self.able.iter().map(|engine| engine.name()).collect();
         write!(formatter, "give it a {} tab", able.join(" or "))
@@ -164,7 +175,7 @@ impl<C: TabCommand> Admitted<C> {
     pub fn send<A: Call>(&self, call: A, deadline: &Deadline) -> Result<InFlight<A>, EngineError> {
         const {
             assert!(
-                covers(C::OPERATION.runs_on().needs, A::OPERATION.capabilities()),
+                declares_or_core(C::OPERATION.runs_on().needs, A::OPERATION.capabilities()),
                 "an adapter call needs a capability its command does not declare"
             );
         };

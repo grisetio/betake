@@ -6,9 +6,9 @@ use betake_core::{Capability as Declared, CapabilitySet, Deadline};
 use betake_registry::{Engine, TabKind};
 use thiserror::Error;
 
-use super::commands::{OpensTab, covers};
+use super::commands::{OpensTab, declares, opens};
 use super::kind::{Kind, Tab};
-use super::table::Minted;
+use super::table::Reservation;
 use crate::adapter_client::{EngineError, EngineLink};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -26,9 +26,16 @@ pub struct Adapter<K: Kind> {
 }
 
 pub struct Opened<K: Kind> {
-    pub tab: Tab<K>,
-    pub url: String,
-    pub title: String,
+    reservation: Reservation,
+    tab: Tab<K>,
+    url: String,
+    title: String,
+}
+
+impl<K: Kind> Opened<K> {
+    pub(super) fn into_parts(self) -> (Reservation, Tab<K>, String, String) {
+        (self.reservation, self.tab, self.url, self.title)
+    }
 }
 
 fn registered(engine: Engine) -> CapabilitySet {
@@ -37,6 +44,17 @@ fn registered(engine: Engine) -> CapabilitySet {
         .iter()
         .filter_map(|capability| Declared::parse(capability.as_str()))
         .collect()
+}
+
+fn named(capabilities: CapabilitySet) -> String {
+    if capabilities.is_empty() {
+        return "no capabilities".to_owned();
+    }
+    capabilities
+        .iter()
+        .map(Declared::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl<K: Kind> Adapter<K> {
@@ -51,11 +69,7 @@ impl<K: Kind> Adapter<K> {
         if declared != registered(engine) {
             return Err(AttachError::Capabilities {
                 engine,
-                declared: declared
-                    .iter()
-                    .map(Declared::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                declared: named(declared),
             });
         }
         Ok(Rc::new(Self {
@@ -75,13 +89,17 @@ impl<K: Kind> Adapter<K> {
 
     pub async fn open<C: OpensTab<Kind = K>>(
         self: &Rc<Self>,
-        minted: Minted,
+        reservation: Reservation,
         url: Option<String>,
         deadline: &Deadline,
     ) -> Result<Opened<K>, EngineError> {
         const {
             assert!(
-                covers(
+                opens(C::OPERATION.runs_on().tab, K::KIND),
+                "a command opens a tab of another kind than its adapter serves"
+            );
+            assert!(
+                declares(
                     C::OPERATION.runs_on().needs,
                     <ops::CreateTab as Call>::OPERATION.capabilities()
                 ),
@@ -100,9 +118,35 @@ impl<K: Kind> Adapter<K> {
             )?
             .await?;
         Ok(Opened {
-            tab: Tab::new(minted.id(), created.tab_id, Rc::clone(self)),
+            tab: Tab::new(reservation.id(), created.tab_id, Rc::clone(self)),
+            reservation,
             url: created.url,
             title: created.title,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_core::CapabilitySet;
+    use betake_registry::Engine;
+
+    use super::{named, registered};
+
+    #[test]
+    fn every_capability_the_registry_gives_an_engine_is_one_an_adapter_can_declare() {
+        for engine in Engine::ALL {
+            assert_eq!(
+                Ok(engine.capabilities().len()),
+                usize::try_from(registered(*engine).len()),
+                "{}",
+                engine.name()
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_declaration_reads_as_no_capabilities() {
+        assert_eq!("no capabilities", named(CapabilitySet::EMPTY));
     }
 }

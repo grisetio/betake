@@ -8,11 +8,15 @@ use std::time::Duration;
 
 use betake_adapter_protocol::{Event, StreamId};
 use betake_broker::adapter_client::{AdapterCommand, EngineEvents, EngineLink, LinkEnd, connect};
+use betake_broker::tabs::commands::{LabOpen, TabNew};
 use betake_broker::tabs::{
-    Adapter, Aimed, AttachError, Gated, Kind, Lab, LabOpen, OpensTab, Refusal, SignedIn, TabNew,
+    Adapter, Aimed, AttachError, Gated, Kind, Lab, OpensTab, Refusal, ReserveError, SignedIn,
     TabTable, admission, get_title, get_url,
 };
-use betake_core::{Deadline, ErrorCode, Monotonic, MonotonicSource, SessionId, TabError, TabId};
+use betake_core::{
+    Deadline, ErrorCode, Monotonic, MonotonicSource, SessionId, SessionValue, TabError, TabId,
+    TabLimit,
+};
 use betake_protocol::{Object, Value as Wire};
 use betake_registry::{Component, Engine, Installed, Operation, RunsOn, TabKind, TabUse};
 use serde_json::{Value, json};
@@ -150,6 +154,7 @@ fn created(url: &str, title: &str) -> Value {
     json!({
         "operation": "create_tab",
         "result": {"tab_id": "tab-1", "url": url, "title": title},
+        "repeat": true,
     })
 }
 
@@ -169,10 +174,32 @@ fn installed() -> Installed {
 
 const AGENT: SessionId = SessionId::DEFAULT;
 
+async fn open_for<C: OpensTab>(
+    table: &mut TabTable,
+    owner: SessionId,
+    adapter: &Rc<Adapter<C::Kind>>,
+) -> TabId {
+    let reservation = table.reserve(owner).unwrap();
+    let opened = adapter
+        .open::<C>(reservation, None, &deadline())
+        .await
+        .unwrap();
+    table.insert(opened)
+}
+
 async fn open<C: OpensTab>(table: &mut TabTable, adapter: &Rc<Adapter<C::Kind>>) -> TabId {
-    let minted = table.mint(AGENT).unwrap();
-    let opened = adapter.open::<C>(minted, None, &deadline()).await.unwrap();
-    table.insert(AGENT, opened)
+    open_for::<C>(table, AGENT, adapter).await
+}
+
+fn other() -> SessionId {
+    SessionId::for_session(Some(&SessionValue::new("other").unwrap()))
+}
+
+struct World {
+    table: TabTable,
+    signed_in: Rc<Adapter<SignedIn>>,
+    lab: Rc<Adapter<Lab>>,
+    chrome: EngineLink,
 }
 
 struct Engines {
@@ -202,7 +229,7 @@ impl Engines {
 
     async fn scenario<F, Done>(&self, body: F)
     where
-        F: FnOnce(TabTable) -> Done,
+        F: FnOnce(World) -> Done,
         Done: Future<Output = ()>,
     {
         let firefox = Running::start(&self.firefox).await;
@@ -213,7 +240,13 @@ impl Engines {
         let mut table = TabTable::new(installed());
         assert_eq!(tab(1), open::<TabNew>(&mut table, &signed_in).await);
         assert_eq!(tab(2), open::<LabOpen>(&mut table, &lab).await);
-        body(table).await;
+        body(World {
+            table,
+            signed_in,
+            lab,
+            chrome: chrome.link.clone(),
+        })
+        .await;
         Running::stop(&firefox.link, firefox.driver).await;
         Running::stop(&chrome.link, chrome.driver).await;
     }
@@ -231,7 +264,8 @@ fn refusal(gated: Result<Option<Aimed>, Gated>) -> (ErrorCode, String) {
 #[test]
 fn a_signed_in_only_command_on_a_lab_tab_is_refused_before_any_adapter_hears_of_it() {
     let engines = Engines::new("signed-in-only", &[], &[]);
-    run(engines.scenario(|table| async move {
+    run(engines.scenario(|world| async move {
+        let table = world.table;
         let refused = refusal(table.gate(AGENT, Operation::TabHandoff, Some(tab(2))));
         assert_eq!(
             (
@@ -256,7 +290,8 @@ fn a_signed_in_only_command_on_a_lab_tab_is_refused_before_any_adapter_hears_of_
 #[test]
 fn a_lab_only_command_on_a_signed_in_tab_is_refused_before_any_adapter_hears_of_it() {
     let engines = Engines::new("lab-only", &[], &[]);
-    run(engines.scenario(|table| async move {
+    run(engines.scenario(|world| async move {
+        let table = world.table;
         let lab_only = RunsOn {
             tab: TabUse::Existing(&[TabKind::Lab]),
             ..Operation::PageGetUrl.runs_on()
@@ -274,6 +309,16 @@ fn a_lab_only_command_on_a_signed_in_tab_is_refused_before_any_adapter_hears_of_
             elsewhere: Some(Operation::LabOpen),
             ..lab_only
         };
+        let no_tab = RunsOn {
+            tab: TabUse::NoTab,
+            ..lab_only
+        };
+        assert_eq!(
+            "betake get url takes no tab; run it without tab-1",
+            admission(Operation::PageGetUrl, no_tab, signed_in, installed())
+                .expect_err("refused")
+                .to_string()
+        );
         assert_eq!(
             "tab-1 is a signed-in tab, and betake get url runs only on lab tabs; run betake lab \
              open instead",
@@ -303,7 +348,8 @@ fn a_shared_command_reaches_the_adapter_its_tab_belongs_to() {
             json!({"operation": "get_title", "result": "Home"}),
         ],
     );
-    run(engines.scenario(|table| async move {
+    run(engines.scenario(|world| async move {
+        let table = world.table;
         let mut urls = Vec::new();
         for requested in [Some(tab(2)), Some(tab(1))] {
             let Ok(Some(Aimed::PageGetUrl(admitted))) =
@@ -336,7 +382,8 @@ fn a_shared_command_reaches_the_adapter_its_tab_belongs_to() {
 #[test]
 fn tab_list_shows_each_tab_with_its_kind_and_engine() {
     let engines = Engines::new("list", &[], &[]);
-    run(engines.scenario(|table| async move {
+    run(engines.scenario(|world| async move {
+        let table = world.table;
         let listed = betake_protocol::encode_frame(&table.list(AGENT)).unwrap();
         let listed: Value = serde_json::from_slice(listed.get(4..).unwrap()).unwrap();
         assert_eq!(
@@ -370,8 +417,9 @@ fn tab_list_shows_each_tab_with_its_kind_and_engine() {
 #[test]
 fn a_tab_of_another_session_is_not_found() {
     let engines = Engines::new("sessions", &[], &[]);
-    run(engines.scenario(|table| async move {
-        let other = SessionId::for_session(Some(&betake_core::SessionValue::new("other").unwrap()));
+    run(engines.scenario(|world| async move {
+        let table = world.table;
+        let other = other();
         assert!(matches!(
             table.gate(other, Operation::PageGetUrl, Some(tab(1))),
             Err(Gated::Tab(TabError::NotFound))
@@ -444,4 +492,193 @@ fn an_adapter_serves_only_its_engine_kind_with_the_capabilities_the_registry_giv
         Running::stop(&running.link, running.driver).await;
     });
     assert_eq!(Vec::<Value>::new(), chrome.asked());
+}
+
+fn listed(table: &TabTable, owner: SessionId) -> Vec<(String, bool, String)> {
+    let listed = betake_protocol::encode_frame(&table.list(owner)).unwrap();
+    let listed: Value = serde_json::from_slice(listed.get(4..).unwrap()).unwrap();
+    listed["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tab| {
+            (
+                tab["tab_id"].as_str().unwrap().to_owned(),
+                tab["current"].as_bool().unwrap(),
+                tab["engine"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn row(id: &str, current: bool, engine: &str) -> (String, bool, String) {
+    (id.to_owned(), current, engine.to_owned())
+}
+
+#[test]
+fn an_adapter_that_ends_takes_its_tabs_and_their_slots_with_it() {
+    let engines = Engines::new("ended", &[], &[]);
+    run(engines.scenario(|world| async move {
+        let mut table = world.table;
+        assert_eq!(tab(3), open::<LabOpen>(&mut table, &world.lab).await);
+        world.chrome.close();
+        assert!(matches!(
+            table.find(AGENT, Some(tab(2))),
+            Err(TabError::NotFound)
+        ));
+        assert_eq!(vec![row("tab-1", true, "firefox")], listed(&table, AGENT));
+        assert!(matches!(
+            table.gate(AGENT, Operation::PageGetUrl, None),
+            Ok(Some(Aimed::PageGetUrl(_)))
+        ));
+        assert_eq!(vec![tab(2), tab(3)], table.prune_ended());
+        assert_eq!(Vec::<TabId>::new(), table.prune_ended());
+        let fresh = table.reserve(AGENT).unwrap();
+        assert_eq!(tab(4), fresh.id());
+    }));
+}
+
+#[test]
+fn a_dropped_adapter_leaves_the_tabs_of_the_other_engine_current() {
+    let engines = Engines::new("dropped", &[], &[]);
+    run(engines.scenario(|world| async move {
+        let mut table = world.table;
+        table.select(AGENT, tab(1)).unwrap();
+        assert_eq!(vec![tab(1)], table.drop_adapter(&world.signed_in));
+        assert_eq!(vec![row("tab-2", true, "chrome")], listed(&table, AGENT));
+        assert_eq!(
+            tab(3),
+            open::<TabNew>(&mut table, &world.signed_in).await,
+            "a dropped tab's id is never issued again"
+        );
+    }));
+}
+
+#[test]
+fn reservations_count_against_the_tab_limit_until_they_end() {
+    let engines = Engines::new("limit", &[], &[]);
+    run(engines.scenario(|world| async move {
+        let two = TabLimit::new(std::num::NonZeroUsize::new(2).unwrap());
+        let mut table = TabTable::limited(installed(), two);
+        let first = table.reserve(AGENT).unwrap();
+        let second = table.reserve(AGENT).unwrap();
+        let refused = table.reserve(AGENT).unwrap_err();
+        assert_eq!(
+            ReserveError::Tab(TabError::LimitReached { limit: two }),
+            refused
+        );
+        assert_eq!(ErrorCode::TabLimitReached, refused.code());
+        assert_eq!(
+            "session already owns the maximum of 2 tabs",
+            refused.to_string()
+        );
+        assert_eq!(tab(3), table.reserve(other()).unwrap().id());
+        drop(first);
+        let opened = world
+            .signed_in
+            .open::<TabNew>(second, None, &deadline())
+            .await
+            .unwrap();
+        assert_eq!(tab(2), table.insert(opened));
+        let third = table.reserve(AGENT).unwrap();
+        assert_eq!(tab(4), third.id());
+        assert!(table.reserve(AGENT).is_err());
+        drop(third);
+        assert_eq!(tab(5), table.reserve(AGENT).unwrap().id());
+    }));
+}
+
+#[test]
+fn a_failed_open_frees_its_reservation() {
+    let refusing = Fake::new("failed-open", Engine::FirefoxPatched, &json!([]));
+    run(async {
+        let running = Running::start(&refusing).await;
+        let adapter =
+            Adapter::<SignedIn>::attach(Engine::FirefoxPatched, running.link.clone()).unwrap();
+        let one = TabLimit::new(std::num::NonZeroUsize::MIN);
+        let mut table = TabTable::limited(installed(), one);
+        let reservation = table.reserve(AGENT).unwrap();
+        assert!(table.reserve(AGENT).is_err());
+        assert!(
+            adapter
+                .open::<TabNew>(reservation, None, &deadline())
+                .await
+                .is_err()
+        );
+        assert_eq!(tab(2), table.reserve(AGENT).unwrap().id());
+        Running::stop(&running.link, running.driver).await;
+    });
+    assert_eq!(vec![create_tab()], refusing.asked());
+}
+
+#[test]
+fn closing_a_tab_falls_back_to_the_latest_left_and_only_its_owner_closes_or_selects_it() {
+    let engines = Engines::new("close", &[], &[]);
+    run(engines.scenario(|world| async move {
+        let mut table = world.table;
+        assert!(matches!(
+            table.close(other(), tab(2)),
+            Err(TabError::NotFound)
+        ));
+        assert!(matches!(
+            table.select(other(), tab(1)),
+            Err(TabError::NotFound)
+        ));
+        assert!(matches!(
+            table.select(AGENT, tab(9)),
+            Err(TabError::NotFound)
+        ));
+        table.select(AGENT, tab(1)).unwrap();
+        assert_eq!(
+            vec![row("tab-1", true, "firefox"), row("tab-2", false, "chrome")],
+            listed(&table, AGENT)
+        );
+        let closed = table.close(AGENT, tab(1)).unwrap();
+        assert_eq!(
+            Engine::FirefoxPatched,
+            betake_broker::tabs::OnEngine::engine(&closed)
+        );
+        assert_eq!(vec![row("tab-2", true, "chrome")], listed(&table, AGENT));
+        table.shown(
+            tab(2),
+            "http://localhost:8000/next".to_owned(),
+            "Next".to_owned(),
+        );
+        let shown = betake_protocol::encode_frame(&table.list(AGENT)).unwrap();
+        let shown: Value = serde_json::from_slice(shown.get(4..).unwrap()).unwrap();
+        assert_eq!(
+            json!(["http://localhost:8000/next", "Next"]),
+            json!([shown["tabs"][0]["url"], shown["tabs"][0]["title"]])
+        );
+        table.close(AGENT, tab(2)).unwrap();
+        assert!(matches!(
+            table.gate(AGENT, Operation::PageGetUrl, None),
+            Err(Gated::Tab(TabError::NotFound))
+        ));
+    }));
+}
+
+#[test]
+fn a_lab_installation_without_the_capability_says_no_lab_engine_has_it() {
+    let webkit = Fake::new(
+        "webkit-only",
+        Engine::WebKit,
+        &json!([created("http://localhost:8000/", "Home")]),
+    );
+    run(async {
+        let running = Running::start(&webkit).await;
+        let adapter = Adapter::<Lab>::attach(Engine::WebKit, running.link.clone()).unwrap();
+        let mut table = TabTable::new(Installed::SIGNED_IN.with(Component::Engine(Engine::WebKit)));
+        let id = open::<LabOpen>(&mut table, &adapter).await;
+        let Err(Gated::Refused(refused)) = table.gate(AGENT, Operation::PageSave, Some(id)) else {
+            panic!("page.save was not refused on webkit");
+        };
+        assert_eq!(
+            "tab-1 is a webkit tab, and betake save needs page_data, which webkit lacks; no \
+             installed lab engine has it",
+            refused.to_string()
+        );
+        Running::stop(&running.link, running.driver).await;
+    });
+    assert_eq!(vec![create_tab()], webkit.asked());
 }

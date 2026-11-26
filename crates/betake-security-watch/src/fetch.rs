@@ -962,6 +962,25 @@ mod tests {
     }
 
     #[test]
+    fn folded_framing_and_location_headers_are_read_as_http_client_reads_them() {
+        let folded_length =
+            b"HTTP/1.1 200 OK\r\nContent-Length:\r\n 2\r\nConnection: close\r\n\r\nokay";
+        assert_eq!(
+            Ok(b"ok".to_vec()),
+            fetch_through(vec![folded_length.to_vec()]).0
+        );
+        let folded_chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding:\r\n chunked\r\nConnection: close\r\n\r\n2\r\nok\r\n0\r\n\r\n";
+        assert_eq!(
+            Ok(b"ok".to_vec()),
+            fetch_through(vec![folded_chunked.to_vec()]).0
+        );
+        let folded_location = b"HTTP/1.1 302 Found\r\nLocation:\r\n\t/done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (result, paths) = fetch_through(vec![folded_location.to_vec(), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/start", "/done"], paths);
+    }
+
+    #[test]
     fn a_standalone_interim_head_ends_the_fetch_without_waiting_for_another() {
         assert_eq!(
             Err(FetchError::Refused { status: Some(103) }),

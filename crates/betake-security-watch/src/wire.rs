@@ -17,6 +17,11 @@ const HTTP1_VERSION_START: &str = "HTTP/1.";
 const OLD_VERSIONS: [&str; 2] = ["HTTP/1.0", "HTTP/0.9"];
 const HEAD_ENDS: [&[u8]; 2] = [b"\r\n", b"\n"];
 const HOST_FIELD: &[u8] = b"host: ";
+const LINE_ENDS: &[u8] = b"\r\n";
+const FOLD_STARTS: &[u8] = b" \t";
+const VALUE_LEADING: &[u8] = b" \t\r\n";
+const ENVELOPE_START: &[u8] = b"From ";
+const FIELD_NAME_BYTES: [std::ops::RangeInclusive<u8>; 2] = [0x21..=0x39, 0x3b..=0x7e];
 const SPARE_INPUT_BYTES: usize = 10 * 1024;
 const BROKEN_CONNECTIONS: [ErrorKind; 2] =
     [ErrorKind::ConnectionReset, ErrorKind::ConnectionAborted];
@@ -68,7 +73,7 @@ impl Wire {
     }
 
     pub fn header(&self, name: &str) -> Option<Vec<u8>> {
-        raw_header(&self.exchange().head, name).map(<[u8]>::to_vec)
+        raw_header(&self.exchange().head, name)
     }
 
     pub fn stop(&self) -> Option<Stop> {
@@ -228,27 +233,90 @@ fn read_head(input: &[u8], ended: bool) -> Result<Option<(usize, u16)>, Stop> {
     }
 }
 
-fn raw_header<'a>(head: &'a [u8], name: &str) -> Option<&'a [u8]> {
-    head.split(|byte| *byte == b'\n')
-        .skip(1)
-        .take_while(|line| !matches!(line, [] | [b'\r']))
-        .find_map(|line| {
-            let colon = line.iter().position(|byte| *byte == b':')?;
-            let (field, value) = line.split_at(colon);
-            if !field.eq_ignore_ascii_case(name.as_bytes()) {
-                return None;
+fn email_lines(mut text: &[u8]) -> Vec<&[u8]> {
+    let mut lines = Vec::new();
+    while !text.is_empty() {
+        let end = match text.iter().position(|byte| LINE_ENDS.contains(byte)) {
+            Some(at) if text.get(at..at + 2) == Some(b"\r\n") => at + 2,
+            Some(at) => at + 1,
+            None => text.len(),
+        };
+        let (line, rest) = text.split_at(end);
+        lines.push(line);
+        text = rest;
+    }
+    lines
+}
+
+fn continues_a_field(line: &[u8]) -> bool {
+    line.first().is_some_and(|byte| FOLD_STARTS.contains(byte))
+}
+
+fn is_header_line(line: &[u8]) -> bool {
+    line.starts_with(ENVELOPE_START)
+        || continues_a_field(line)
+        || line
+            .iter()
+            .position(|byte| !FIELD_NAME_BYTES.iter().any(|range| range.contains(byte)))
+            .is_some_and(|end| line.get(end) == Some(&b':'))
+}
+
+fn email_fields(head: &[u8]) -> Vec<(&[u8], Vec<u8>)> {
+    let headers = head
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .and_then(|status_end| head.get(status_end + 1..))
+        .unwrap_or_default();
+    let mut fields: Vec<(&[u8], Vec<u8>)> = Vec::new();
+    let mut open = false;
+    for line in email_lines(headers)
+        .into_iter()
+        .take_while(|line| is_header_line(line))
+    {
+        if continues_a_field(line) {
+            if let Some((_, value)) = fields.last_mut().filter(|_| open) {
+                value.extend_from_slice(line);
             }
-            let value = value.get(1..).unwrap_or_default();
-            let start = value
-                .iter()
-                .position(|byte| !matches!(byte, b' ' | b'\t'))
-                .unwrap_or(value.len());
-            let end = value
-                .iter()
-                .rposition(|byte| !matches!(byte, b'\r' | b'\n'))
-                .map_or(0, |last| last + 1);
-            Some(value.get(start..end.max(start)).unwrap_or_default())
-        })
+            continue;
+        }
+        open = false;
+        if line.starts_with(ENVELOPE_START) {
+            continue;
+        }
+        let Some(colon) = line
+            .iter()
+            .position(|byte| *byte == b':')
+            .filter(|at| *at > 0)
+        else {
+            continue;
+        };
+        let (name, value) = line.split_at(colon);
+        fields.push((name, value.get(1..).unwrap_or_default().to_vec()));
+        open = true;
+    }
+    fields
+}
+
+fn compat32_value(value: &[u8]) -> Vec<u8> {
+    let start = value
+        .iter()
+        .position(|byte| !VALUE_LEADING.contains(byte))
+        .unwrap_or(value.len());
+    let end = value
+        .iter()
+        .rposition(|byte| !LINE_ENDS.contains(byte))
+        .map_or(0, |last| last + 1);
+    value
+        .get(start..end.max(start))
+        .unwrap_or_default()
+        .to_vec()
+}
+
+fn raw_header(head: &[u8], name: &str) -> Option<Vec<u8>> {
+    email_fields(head)
+        .into_iter()
+        .find(|(field, _)| field.eq_ignore_ascii_case(name.as_bytes()))
+        .map(|(_, value)| compat32_value(&value))
 }
 
 impl WireTransport {
@@ -442,7 +510,7 @@ mod tests {
         assert!(exchange.head_read);
         assert_eq!(b"HTTP/1.1 200 \r\n\r\n".to_vec(), input);
         assert_eq!(
-            Some(&b"2"[..]),
+            Some(b"2".to_vec()),
             raw_header(&exchange.head, "content-length")
         );
     }
@@ -554,7 +622,7 @@ mod tests {
             false,
         );
         assert!(exchange.head.starts_with(b"HTTP/1.1 302 Found\r\n"));
-        assert_eq!(Some(&b"/x"[..]), raw_header(&exchange.head, "location"));
+        assert_eq!(Some(b"/x".to_vec()), raw_header(&exchange.head, "location"));
         let mut early_hints = Exchange::default();
         early_hints.capture(
             &mut b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 302 Found\r\n\r\n".to_vec(),
@@ -609,11 +677,63 @@ mod tests {
     #[test]
     fn header_values_keep_what_the_email_parser_keeps() {
         let head = b"HTTP/1.1 302 Found\r\nX: 1\r\nlocation: \t/ok \t\r\nLocation: /second\r\n\r\nLocation: /body";
-        assert_eq!(Some(&b"/ok \t"[..]), raw_header(head, "Location"));
+        assert_eq!(Some(b"/ok \t".to_vec()), raw_header(head, "Location"));
         assert_eq!(
-            Some(&b""[..]),
+            Some(Vec::new()),
             raw_header(b"HTTP/1.1 302 Found\r\nURI: \r\n\r\n", "uri")
         );
         assert_eq!(None, raw_header(head, "uri"));
+    }
+
+    #[test]
+    fn folded_and_broken_lines_are_read_as_the_email_parser_reads_them() {
+        for (fields, name, value) in [
+            (
+                &b"Content-Length:\r\n 2\r\n"[..],
+                "content-length",
+                Some(&b"2"[..]),
+            ),
+            (
+                b"Transfer-Encoding:\r\n\tchunked\r\n",
+                "transfer-encoding",
+                Some(b"chunked"),
+            ),
+            (
+                b"Transfer-Encoding: chunked\r\n x\r\n",
+                "transfer-encoding",
+                Some(b"chunked\r\n x"),
+            ),
+            (b"Location: /a\r\n /b\n", "location", Some(b"/a\r\n /b")),
+            (b"Location: /a\r /b\r\n", "location", Some(b"/a\r /b")),
+            (
+                b"Content-Length: 2\rLocation: /x\r\n",
+                "location",
+                Some(b"/x"),
+            ),
+            (b"Content-Length: 2\r\r\nLocation: /x\r\n", "location", None),
+            (b"Bad Field: 1\r\nLocation: /x\r\n", "location", None),
+            (b"\xe9: 1\r\nLocation: /x\r\n", "location", None),
+            (
+                b"From x\r\n /y\r\nLocation: /x\r\n",
+                "location",
+                Some(b"/x"),
+            ),
+            (
+                b"X: 1\r\nFrom x\r\n /y\r\nLocation: /x\r\n",
+                "location",
+                Some(b"/x"),
+            ),
+            (b": 1\r\n /y\r\nLocation: /x\r\n", "location", Some(b"/x")),
+            (b" /y\r\nLocation: /x\r\n", "location", Some(b"/x")),
+            (b"Location:\r\n\r\n", "location", Some(b"")),
+            (b"Location: \t\r\n \r\n", "location", Some(b"")),
+        ] {
+            let head = [&b"HTTP/1.1 200 OK\r\n"[..], fields, b"\r\n"].concat();
+            assert_eq!(
+                value.map(<[u8]>::to_vec),
+                raw_header(&head, name),
+                "{fields:?}"
+            );
+        }
     }
 }

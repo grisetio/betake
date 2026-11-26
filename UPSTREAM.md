@@ -130,9 +130,10 @@ with its license, source repository, pinned version, and local changes.
   `Lib/urllib/request.py`, `urlparse`, `urlunparse`, `urljoin`, `quote`
   and `unquote` in `Lib/urllib/parse.py`, and
   `HTTPConnection._get_hostport`, `_validate_host`, `_validate_path` and
-  `putrequest` in `Lib/http/client.py`; `src/wire.rs` reads a response
-  header as `Compat32.header_source_parse` in `Lib/email/_policybase.py`
-  does, reads each status line and head as `_read_status` and
+  `putrequest` in `Lib/http/client.py`; `src/wire.rs` splits, unfolds
+  and reads response headers as `FeedParser._parsegen` and `_parse_headers`
+  in `Lib/email/feedparser.py` and `Compat32.header_source_parse` in
+  `Lib/email/_policybase.py` do, reads each status line and head as `_read_status` and
   `_read_headers` do within `_MAXLINE` and `_MAXHEADERS`, and skips
   `100 Continue` heads up to `_MAXINTERIMRESPONSES` and returns any other
   interim status as `HTTPResponse.begin` in `Lib/http/client.py` does;

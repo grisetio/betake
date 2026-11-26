@@ -16,10 +16,6 @@ pub enum Unavailable {
     LauncherDidNotRun { reason: String },
     #[error("the lab sandbox cannot start: {LAUNCHER} could not apply a profile: {reason}")]
     ProfileRefused { reason: String },
-    #[error(
-        "the lab sandbox cannot start: Seatbelt cannot deny the proxy port on this Mac's other addresses; use ProxyPortOnOtherAddresses::AcceptedOpen if the user accepts that"
-    )]
-    ProxyPortOpenOnOtherAddresses,
 }
 
 pub fn start_check() -> SandboxedCommand {

@@ -12,8 +12,7 @@ use std::time::Duration;
 
 use betake_sandbox::SandboxedCommand;
 use betake_sandbox::macos::{
-    LabSandbox, LoopbackProxy, ProxyPortOnOtherAddresses, SandboxPath, Unavailable,
-    read_start_check, start_check,
+    LabSandbox, LoopbackProxy, SandboxPath, Unavailable, read_start_check, start_check,
 };
 
 const PROBE: &str = env!("CARGO_BIN_EXE_betake-sandbox-probe");
@@ -157,9 +156,7 @@ impl Lab {
     }
 
     fn sandbox_in(&self, scratch: &Path, routes: &[Route]) -> io::Result<SandboxedCommand> {
-        self.lab_sandbox(scratch, routes)?
-            .command()
-            .map_err(io::Error::other)
+        Ok(self.lab_sandbox(scratch, routes)?.command())
     }
 
     fn lab_sandbox(&self, scratch: &Path, routes: &[Route]) -> io::Result<LabSandbox> {
@@ -177,7 +174,6 @@ impl Lab {
             scratch: path(scratch)?,
             proxy: self.proxy()?,
             services: Vec::new(),
-            proxy_port_on_other_addresses: ProxyPortOnOtherAddresses::AcceptedOpen,
         })
     }
 
@@ -459,21 +455,6 @@ fn without_the_sandbox_every_route_is_open() {
     assert_eq!(&datagram[..length], PAYLOAD);
     assert!(lab.unix.accept().is_ok());
     assert_eq!(std::fs::read(lab.outside.join("written")).unwrap(), PAYLOAD);
-}
-
-#[test]
-fn by_default_the_sandbox_refuses_to_start() {
-    let lab = Lab::new().unwrap();
-    let sandbox = LabSandbox {
-        proxy_port_on_other_addresses: ProxyPortOnOtherAddresses::default(),
-        ..lab
-            .lab_sandbox(&lab.scratch, &lab.routes().unwrap())
-            .unwrap()
-    };
-    assert_eq!(
-        sandbox.command(),
-        Err(Unavailable::ProxyPortOpenOnOtherAddresses)
-    );
 }
 
 #[test]

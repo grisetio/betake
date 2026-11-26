@@ -13,13 +13,6 @@ use crate::SandboxedCommand;
 
 pub const LAUNCHER: &str = "/usr/bin/sandbox-exec";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ProxyPortOnOtherAddresses {
-    #[default]
-    MustBeDenied,
-    AcceptedOpen,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabSandbox {
     pub adapter: SandboxPath,
@@ -29,28 +22,21 @@ pub struct LabSandbox {
     pub scratch: SandboxPath,
     pub proxy: LoopbackProxy,
     pub services: Vec<MachService>,
-    pub proxy_port_on_other_addresses: ProxyPortOnOtherAddresses,
 }
 
 impl LabSandbox {
-    pub fn profile(&self) -> String {
+    fn profile(&self) -> String {
         profile::text(self)
     }
 
-    pub fn command(&self) -> Result<SandboxedCommand, Unavailable> {
-        match self.proxy_port_on_other_addresses {
-            ProxyPortOnOtherAddresses::MustBeDenied => {
-                return Err(Unavailable::ProxyPortOpenOnOtherAddresses);
-            }
-            ProxyPortOnOtherAddresses::AcceptedOpen => {}
-        }
+    pub fn command(&self) -> SandboxedCommand {
         let mut arguments = vec![
             OsString::from("-p"),
             OsString::from(self.profile()),
             OsString::from(self.adapter.as_str()),
         ];
         arguments.extend(self.adapter_arguments.iter().cloned());
-        Ok(SandboxedCommand::new(LAUNCHER, arguments))
+        SandboxedCommand::new(LAUNCHER, arguments)
     }
 }
 
@@ -59,10 +45,7 @@ mod tests {
     use std::ffi::OsString;
     use std::net::{Ipv4Addr, SocketAddrV4};
 
-    use super::{
-        LAUNCHER, LabSandbox, LoopbackProxy, MachService, ProxyPortOnOtherAddresses, SandboxPath,
-        Unavailable,
-    };
+    use super::{LAUNCHER, LabSandbox, LoopbackProxy, MachService, SandboxPath};
 
     fn path(text: &str) -> SandboxPath {
         SandboxPath::unresolved(text).unwrap()
@@ -77,7 +60,6 @@ mod tests {
             scratch: path("/private/var/run/betake/lab/1"),
             proxy: LoopbackProxy::at(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 49152)).unwrap(),
             services: Vec::new(),
-            proxy_port_on_other_addresses: ProxyPortOnOtherAddresses::AcceptedOpen,
         }
     }
 
@@ -127,7 +109,7 @@ mod tests {
 
     #[test]
     fn the_command_runs_the_adapter_under_the_launcher_with_the_profile() {
-        let command = chrome().command().unwrap();
+        let command = chrome().command();
         assert_eq!(command.program().to_str(), Some(LAUNCHER));
         assert_eq!(
             command.arguments(),
@@ -138,21 +120,6 @@ mod tests {
                 OsString::from("--engine"),
                 OsString::from("chrome"),
             ]
-        );
-    }
-
-    #[test]
-    fn by_default_the_sandbox_refuses_to_start_in_one_line() {
-        let sandbox = LabSandbox {
-            proxy_port_on_other_addresses: ProxyPortOnOtherAddresses::default(),
-            ..chrome()
-        };
-        let refused = sandbox.command();
-        assert_eq!(refused, Err(Unavailable::ProxyPortOpenOnOtherAddresses));
-        let line = refused.unwrap_err().to_string();
-        assert_eq!(line.lines().count(), 1);
-        assert!(
-            line.ends_with("use ProxyPortOnOtherAddresses::AcceptedOpen if the user accepts that")
         );
     }
 }

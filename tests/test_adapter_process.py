@@ -43,6 +43,8 @@ from betake.adapter.proxy import AdapterLink, AdapterProxy, AdapterReceiver
 from betake.adapter.schema import load_schema
 from betake.adapter.server import AdapterServer, machine_report_fields
 from betake.broker import Broker
+from betake.controllable_clock import ControllableClock
+from betake.deadlines import run_within
 from betake.driver import (
     UNSET,
     Crop,
@@ -65,6 +67,7 @@ from betake.page_activity import (
 )
 from betake.page_loads import MAX_PENDING_LOADS_PER_TAB
 from betake.protocol import ProtocolError
+from betake.protocol.clock import AdvanceClock, ReadClock
 from betake.protocol.errors import (
     BROWSER_CRASHED,
     BROWSER_UNAVAILABLE,
@@ -80,6 +83,7 @@ from tests.adapter_loopback import (
     LOOPBACK_ENGINE,
     Loopback,
     LoopbackLink,
+    Serve,
     broker_through_loopback,
     loopback_proxy,
     serving,
@@ -181,6 +185,101 @@ class AdapterCrashTests(FakeAdapters, unittest.IsolatedAsyncioTestCase):
             await crashing.create_tab(),
             DriverTab("tab-1", "https://example.test/", "Example"),
         )
+
+
+class _HeldTitleDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title_started = asyncio.Event()
+        self.title_cancelled = False
+
+    async def get_title(self, tab_id: str) -> str:
+        self.title_started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.title_cancelled = True
+            raise
+        return await super().get_title(tab_id)
+
+
+class _GatedRelaunch(Loopback):
+    def __init__(self, serve: Serve) -> None:
+        super().__init__(serve)
+        self.relaunching = asyncio.Event()
+        self.relaunch = asyncio.Event()
+
+    async def __call__(self, receiver: AdapterReceiver) -> AdapterLink:
+        if self.links:
+            self.relaunching.set()
+            await self.relaunch.wait()
+        return await super().__call__(receiver)
+
+
+class _LateDeliveryLink(LoopbackLink):
+    def __init__(self, serve: Serve, receiver: AdapterReceiver) -> None:
+        super().__init__(serve, receiver)
+        self._late: list[bytes] = []
+
+    def write(self, data: bytes) -> None:
+        if not self._late:
+            asyncio.get_running_loop().call_later(0.01, self._deliver)
+        self._late.append(data)
+
+    def _deliver(self) -> None:
+        late, self._late = self._late, []
+        for data in late:
+            super().write(data)
+
+
+class _LateDelivery(Loopback):
+    async def __call__(self, receiver: AdapterReceiver) -> AdapterLink:
+        link = _LateDeliveryLink(self.serve, receiver)
+        self.links.append(link)
+        return link
+
+
+class AdapterClockBarrierTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_clock_read_during_a_relaunch_completes_after_recovery(
+        self,
+    ) -> None:
+        launcher = _GatedRelaunch(serving(FakeDriver()))
+        proxy = AdapterProxy(launcher)
+        self.addAsyncCleanup(proxy.aclose)
+        clock = ControllableClock()
+        clock.watch_adapter(proxy)
+        await proxy.start()
+        await proxy.create_tab("https://example.test/")
+        launcher.links[0].crash()
+
+        recovering = asyncio.create_task(proxy.recover())
+        await asyncio.wait_for(launcher.relaunching.wait(), 1)
+        reading = asyncio.create_task(clock.answer(ReadClock()))
+        await asyncio.wait({reading}, timeout=0.05)
+        launcher.relaunch.set()
+
+        await asyncio.wait_for(recovering, 1)
+        await asyncio.wait({reading}, timeout=1)
+        self.assertTrue(reading.done())
+
+    async def test_an_advance_past_a_deadline_waits_for_the_late_cancellation(
+        self,
+    ) -> None:
+        driver = _HeldTitleDriver()
+        proxy = AdapterProxy(_LateDelivery(serving(driver)))
+        self.addAsyncCleanup(proxy.aclose)
+        clock = ControllableClock()
+        clock.watch_adapter(proxy)
+        await proxy.start()
+        tab = await proxy.create_tab("https://example.test/")
+
+        held = asyncio.create_task(run_within(clock, proxy.get_title(tab.tab_id), 1))
+        await asyncio.wait_for(driver.title_started.wait(), 1)
+        await asyncio.wait_for(clock.answer(AdvanceClock(1_000_000)), 1)
+
+        self.assertTrue(driver.title_cancelled)
+        with self.assertRaises(TimeoutError):
+            await asyncio.wait_for(held, 1)
 
 
 class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):

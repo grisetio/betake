@@ -36,6 +36,7 @@ tests.test_action_changes.ReplacementTests	broker-core	broker-boundary	open
 tests.test_action_changes.ReporterTests	broker-core	broker-boundary	open	
 tests.test_action_report_rendering	cli	cli-boundary	open	
 tests.test_action_reports	broker-core	broker-boundary	open	
+tests.test_adapter_process.AdapterClockBarrierTests	broker-core	rust-unit	open	
 tests.test_adapter_process.AdapterCrashTests	broker-core	broker-boundary	open	needs two scripted fake adapters under one broker
 tests.test_adapter_process.AdapterFailureTests	firefox-adapter	rust-unit	open	
 tests.test_adapter_process.AdapterLaunchSettingTests	broker-core	broker-boundary	open	needs BETAKE_ADAPTER_COMMAND honoured by BETAKE_BROKER_BIN

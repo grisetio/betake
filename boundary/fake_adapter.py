@@ -6,11 +6,12 @@ import struct
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import IO, Any, Final
+from typing import IO, Any, Final, cast
 
 PROTOCOL: Final = "betake-adapter"
 MAJOR: Final = 2
 REQUEST_ID: Final = "$request_id"
+SYNC: Final = "sync"
 LENGTH: Final = struct.Struct(">I")
 
 
@@ -65,6 +66,7 @@ class FakeAdapter:
             dict(reply) for reply in script.get("replies", [])
         ]
         self.pending: set[int] = set()
+        self.held: dict[int, Mapping[str, Any]] = {}
 
     def send(
         self, message: Mapping[str, object], attachments_hex: list[str] | None = None
@@ -139,9 +141,47 @@ class FakeAdapter:
         self.send_events(self.script.get("after_welcome", []), None)
         return True
 
+    def finish(self, request_id: int, reply: Mapping[str, Any]) -> None:
+        if "error" in reply:
+            self.send(
+                {
+                    "type": "result",
+                    "request_id": request_id,
+                    "status": "failed",
+                    "error": substitute(reply["error"], request_id),
+                }
+            )
+        else:
+            self.send(
+                {
+                    "type": "result",
+                    "request_id": request_id,
+                    "status": "succeeded",
+                    "result": substitute(reply.get("result"), request_id),
+                },
+                reply.get("attachments_hex"),
+            )
+
+    def cancel(self, request_id: object) -> None:
+        if request_id in self.pending or request_id in self.held:
+            self.pending.discard(cast("int", request_id))
+            self.held.pop(cast("int", request_id), None)
+            self.send(
+                {
+                    "type": "result",
+                    "request_id": request_id,
+                    "status": "failed",
+                    "error": {"kind": "cancelled"},
+                }
+            )
+
     def answer(self, request: Mapping[str, Any]) -> int | None:
         request_id = request["request_id"]
         operation = request["operation"]
+        if operation == SYNC:
+            held, self.held = self.held, {}
+            for held_id, held_reply in held.items():
+                self.finish(held_id, held_reply)
         reply = next(
             (
                 candidate
@@ -151,8 +191,8 @@ class FakeAdapter:
             ),
             None,
         )
-        if reply is None and operation == "sync":
-            reply = {"operation": "sync", "result": None}
+        if reply is None and operation == SYNC:
+            reply = {"operation": SYNC, "result": None}
         if reply is None:
             self.send(
                 {
@@ -173,25 +213,10 @@ class FakeAdapter:
             return int(reply["exit"])
         if reply.get("await_cancel", False):
             self.pending.add(request_id)
-        elif "error" in reply:
-            self.send(
-                {
-                    "type": "result",
-                    "request_id": request_id,
-                    "status": "failed",
-                    "error": substitute(reply["error"], request_id),
-                }
-            )
+        elif reply.get("await_sync", False):
+            self.held[request_id] = reply
         else:
-            self.send(
-                {
-                    "type": "result",
-                    "request_id": request_id,
-                    "status": "succeeded",
-                    "result": substitute(reply.get("result"), request_id),
-                },
-                reply.get("attachments_hex"),
-            )
+            self.finish(request_id, reply)
         return None
 
     def serve(self, stream: IO[bytes]) -> int:
@@ -208,17 +233,7 @@ class FakeAdapter:
                     if code is not None:
                         return code
                 elif message.get("type") == "cancel":
-                    request_id = message.get("request_id")
-                    if request_id in self.pending:
-                        self.pending.discard(request_id)
-                        self.send(
-                            {
-                                "type": "result",
-                                "request_id": request_id,
-                                "status": "failed",
-                                "error": {"kind": "cancelled"},
-                            }
-                        )
+                    self.cancel(message.get("request_id"))
                 else:
                     self.send(
                         {

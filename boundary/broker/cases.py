@@ -15,7 +15,7 @@ REPOSITORY_ROOT: Final = HERE.parents[1]
 CASES_DIRECTORY: Final = HERE / "cases"
 CASE_FILE: Final = "case.json"
 CASE_KEYS: Final = frozenset({"launch", "place", "steps", "timeout"})
-LAUNCH_KEYS: Final = frozenset({"clock"})
+LAUNCH_KEYS: Final = frozenset({"clock", "adapter"})
 PLACE_KEYS: Final = frozenset({"text", "kind", "mode"})
 PLACE_KINDS: Final = ("file", "directory", "dead-socket", "live-socket")
 PLACES: Final = ("data", "runtime", "run", "home")
@@ -64,6 +64,11 @@ class Files:
 
 
 @dataclass(frozen=True)
+class Adapter:
+    launches: tuple[tuple[Mapping[str, object], ...], ...] | None
+
+
+@dataclass(frozen=True)
 class Signal:
     name: str
 
@@ -73,7 +78,7 @@ class Exit:
     status: int | str | None
 
 
-type Step = Send | Receive | Closed | HangUp | Journal | Files | Signal | Exit
+type Step = Send | Receive | Closed | HangUp | Journal | Files | Adapter | Signal | Exit
 
 STEP_FIELDS: Final[Mapping[str, frozenset[str]]] = {
     "send": frozenset({"frame"}),
@@ -82,6 +87,7 @@ STEP_FIELDS: Final[Mapping[str, frozenset[str]]] = {
     "hang_up": frozenset(),
     "journal": frozenset({"rows"}),
     "files": frozenset(),
+    "adapter": frozenset(),
     "signal": frozenset(),
     "exit": frozenset(),
 }
@@ -99,6 +105,7 @@ class Case:
     name: str
     directory: Path
     clock: bool
+    adapter: tuple[Mapping[str, object], ...]
     place: Mapping[str, Placed]
     steps: tuple[Step, ...]
     timeout: float
@@ -241,6 +248,27 @@ class _Reader:
                     f"{label}.files must map paths to 'kind mode' strings",
                 )
                 return Files(cast("dict[str, str]", tree))
+            case "adapter":
+                if subject is None:
+                    return Adapter(None)
+                self.require(
+                    isinstance(subject, list)
+                    and all(isinstance(launch, list) for launch in subject),
+                    f"{label}.adapter must be null or one list of messages per launch",
+                )
+                return Adapter(
+                    tuple(
+                        tuple(
+                            self.mapping(
+                                message, f"{label}.adapter[{launch}][{number}]"
+                            )
+                            for number, message in enumerate(messages)
+                        )
+                        for launch, messages in enumerate(
+                            cast("list[list[object]]", subject)
+                        )
+                    )
+                )
             case "signal":
                 self.require(
                     isinstance(subject, str) and signal_number(subject) is not None,
@@ -276,6 +304,14 @@ def load(name: str) -> Case:
     reader.known(launch, LAUNCH_KEYS, "launch")
     clock = launch.get("clock", False)
     reader.require(type(clock) is bool, "launch.clock must be true or false")
+    scripts = launch.get("adapter", [])
+    reader.require(
+        isinstance(scripts, list), "launch.adapter must be a list of adapter scripts"
+    )
+    adapter = tuple(
+        reader.mapping(script, f"launch.adapter[{number}]")
+        for number, script in enumerate(cast("list[object]", scripts))
+    )
     place = reader.mapping(fields.get("place", {}), "place")
     steps = fields.get("steps")
     reader.require(
@@ -287,14 +323,26 @@ def load(name: str) -> Case:
         and 0 < cast("float", timeout) <= MAX_TIMEOUT_SECONDS,
         f"timeout must be seconds above 0 and at most {MAX_TIMEOUT_SECONDS:g}",
     )
+    read = tuple(
+        reader.step(step, f"steps[{number}]")
+        for number, step in enumerate(cast("list[object]", steps))
+    )
+    exited = False
+    for number, step in enumerate(read):
+        exited = exited or isinstance(step, Exit)
+        if isinstance(step, Adapter):
+            reader.require(
+                bool(adapter) and exited,
+                f"steps[{number}].adapter needs launch.adapter and an earlier exit "
+                "step, since the adapter has read everything only once the broker "
+                "has stopped",
+            )
     return Case(
         name=name,
         directory=directory,
         clock=cast("bool", clock),
+        adapter=adapter,
         place={path: reader.placed(path, value) for path, value in place.items()},
-        steps=tuple(
-            reader.step(step, f"steps[{number}]")
-            for number, step in enumerate(cast("list[object]", steps))
-        ),
+        steps=read,
         timeout=float(cast("float", timeout)),
     )

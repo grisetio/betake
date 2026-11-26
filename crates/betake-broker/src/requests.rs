@@ -42,7 +42,7 @@ pub type RequestKey = (SessionId, RequestId);
 #[derive(Debug)]
 struct SessionRequests {
     entries: HashMap<RequestId, watch::Receiver<Progress>>,
-    connections: usize,
+    in_flight: usize,
     last: Monotonic,
 }
 
@@ -50,13 +50,13 @@ impl SessionRequests {
     fn new(now: Monotonic) -> Self {
         Self {
             entries: HashMap::new(),
-            connections: 0,
+            in_flight: 0,
             last: now,
         }
     }
 
     fn busy(&self) -> bool {
-        self.connections > 0
+        self.in_flight > 0
             || self
                 .entries
                 .values()
@@ -76,14 +76,21 @@ impl RequestRegistry {
             .sessions
             .entry(session)
             .or_insert_with(|| SessionRequests::new(now));
-        requests.connections += 1;
         requests.last = now;
         !known
     }
 
+    pub fn begin(&mut self, session: SessionId, now: Monotonic) -> bool {
+        let new = self.enter(session, now);
+        if let Some(requests) = self.sessions.get_mut(&session) {
+            requests.in_flight += 1;
+        }
+        new
+    }
+
     pub fn leave(&mut self, session: SessionId, now: Monotonic) {
         if let Some(requests) = self.sessions.get_mut(&session) {
-            requests.connections = requests.connections.saturating_sub(1);
+            requests.in_flight = requests.in_flight.saturating_sub(1);
             requests.last = now;
         }
     }
@@ -168,26 +175,35 @@ mod tests {
     }
 
     #[test]
-    fn a_session_idle_past_the_forget_time_loses_its_requests_while_active_ones_keep_replay() {
+    fn a_session_idle_past_the_forget_time_loses_its_requests_even_with_a_greeting_only_peer() {
         let start = Monotonic::from_micros(0);
         let later = start.saturating_add(SESSION_FORGET);
         let mut registry = RequestRegistry::default();
-        let (idle, connected, running) =
-            (session("idle"), session("connected"), session("running"));
-        for each in [idle, connected, running] {
+        let (idle, greeted, asking, running) = (
+            session("idle"),
+            session("greeted"),
+            session("asking"),
+            session("running"),
+        );
+        for each in [idle, greeted, asking, running] {
             let (progress, _) = registry.open((each, id("r1")), start);
             if each != running {
                 progress.send_replace(finished(&id("r1")));
             }
         }
-        registry.enter(connected, start);
-        let (forgotten, next) = registry.forget_idle(later);
-        assert_eq!(vec![idle], forgotten);
+        registry.enter(greeted, start);
+        registry.begin(asking, start);
+        let (mut forgotten, next) = registry.forget_idle(later);
+        forgotten.sort();
+        let mut expected = vec![idle, greeted];
+        expected.sort();
+        assert_eq!(expected, forgotten);
         assert_eq!(Some(later.saturating_add(SESSION_FORGET)), next);
         assert!(registry.attach(&(idle, id("r1"))).is_none());
+        assert!(registry.attach(&(greeted, id("r1"))).is_none());
         assert_eq!(
             Some(Status::Succeeded),
-            registry.status(&(connected, id("r1")))
+            registry.status(&(asking, id("r1")))
         );
         assert!(registry.attach(&(running, id("r1"))).is_some());
     }

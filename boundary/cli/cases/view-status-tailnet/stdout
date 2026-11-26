@@ -1,0 +1,6 @@
+mode: tailnet
+node: running
+tagged: no
+host: betake.tailnet.ts.net
+key_expiry: 2026-11-30T08:00:00+00:00
+warning: the tailnet node key expires on 2026-11-30, in 9 days; the person should run betake setup again or turn key expiry off for the node in the tailnet's admin console before then

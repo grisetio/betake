@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import io
 import itertools
 import json
 import math
-import sys
+import os
+import socket
+import struct
 import tempfile
+import threading
 import time
 import unittest
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +23,17 @@ from unittest import mock
 
 from PIL import Image
 
+from benchmark.binaries import CLI_ENV
+from benchmark.efficiency.metrics import TIMED_COMMANDS, HarnessSettings
+from benchmark.efficiency.pages import (
+    ADD_BUTTON,
+    DOCS_HREF,
+    DOCS_LINK,
+    NAME_FIELD,
+    SEARCH_FIELD,
+    LoopbackSite,
+)
+from benchmark.efficiency.usage import ProcessRecord, ProcessUsage, TreeUsage
 from benchmark.engine.__main__ import (
     REPOSITORY,
     TrackedOutputError,
@@ -26,6 +42,38 @@ from benchmark.engine.__main__ import (
     parse_arguments,
     refuse_tree_output,
     render,
+)
+from benchmark.engine.builds import (
+    APPLICATION_INI_IN_APP,
+    BENCHMARK_IDENTITY,
+    EXECUTABLE_IN_APP,
+    PATCH_MANIFEST_IN_APP,
+    BenchmarkError,
+    Build,
+    Engine,
+    ReleaseLine,
+    identify,
+    launch_identity,
+)
+from benchmark.engine.device import (
+    ARRIVALS_CHECK,
+    DEVICE_PAGE,
+    DEVICE_REASON,
+    DEVICE_REPORT,
+    DUMP_STEP,
+    FRAMES_CHECKS,
+    IDENTITY_RECORD,
+    IDENTITY_REFRESH_RATE,
+    IDLE_REPORT,
+    MOVE_INTERVAL_MS,
+    MOVED_REPORT,
+    PRESSES_STEP,
+    PRESSING_REPORT,
+    RELEASED_REPORT,
+    DeviceSample,
+    device_page,
+    identity_failures,
+    watched,
 )
 from benchmark.engine.extract import (
     DETECT,
@@ -41,15 +89,18 @@ from benchmark.engine.extract import (
     tells,
     without,
 )
+from benchmark.engine.firefox_launch import (
+    QUIET_SERVICE_PREFS,
+    FixtureServer,
+    loopback_only_prefs,
+)
 from benchmark.engine.live import (
-    BENCHMARK_IDENTITY,
-    BenchmarkError,
-    Build,
-    frame_is_lit,
-    identify,
-    launch_identity,
+    Recorder,
+    Runner,
+    needs_binaries,
     opened_tabs,
 )
+from benchmark.engine.metrics import Metric
 from benchmark.engine.plan import mouse_plan
 from benchmark.engine.scoring import (
     BASELINE,
@@ -73,11 +124,26 @@ from benchmark.engine.scoring import (
     summary,
     verdict,
 )
-from betake.driver import DriverFrame
-from betake.firefox_driver import PATCH_MANIFEST_IN_APP
-from tests.live_engines import Engine
+from benchmark.engine.stream import (
+    STREAM_PAD,
+    STREAM_REASON,
+    FrameReader,
+    frame_is_lit,
+    watch,
+)
+from benchmark.handoff_viewer import FRAME_HEADER, StreamedFrame, http_request
+from benchmark.isolation import RELEASE_LINE_ENV
+from tests.broker_client import run_cli
+from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
+from tests.outside_requests import outside_requests
+from tests.presented_device import MOVE_POINTS, MOVES, PAGE, PRESS_FROM, PRESS_TO
+from tests.test_presented_device import display_intervals
+from tests.test_presented_device import move as presented_move
+from tests.test_presented_device import report as presented
 
 PERIOD_MS = 1000 / 120
+FIRST_FRAME_SECONDS = 0.2
+PAGE_ARRIVAL_SECONDS = 0.2
 SAME_CADENCE = {
     "cadence_idle_raf_p50": [8.34, 8.34, 8.35],
     "cadence_idle_raf_p95": [8.38, 8.4, 8.39],
@@ -482,15 +548,178 @@ class StreamTests(unittest.TestCase):
         self.assertIsNone(page_frame_rate(counts, 2500.0, 2900.0))
 
     def test_a_white_probe_block_reads_as_lit(self) -> None:
-        def frame(colour: int) -> DriverFrame:
-            image = Image.new("L", (800, 450), 255 - colour)
-            image.paste(colour, (0, 0, 80, 80))
-            out = io.BytesIO()
-            image.convert("RGB").save(out, "JPEG", quality=70)
-            return DriverFrame(out.getvalue(), 800, 450)
+        self.assertTrue(frame_is_lit(probe_frame(255), (1600.0, 900.0)))
+        self.assertFalse(frame_is_lit(probe_frame(0), (1600.0, 900.0)))
 
-        self.assertTrue(frame_is_lit(frame(255), (1600.0, 900.0)))
-        self.assertFalse(frame_is_lit(frame(0), (1600.0, 900.0)))
+
+def probe_frame(colour: int) -> StreamedFrame:
+    image = Image.new("L", (800, 450), 255 - colour)
+    image.paste(colour, (0, 0, 80, 80))
+    out = io.BytesIO()
+    image.convert("RGB").save(out, "JPEG", quality=70)
+    return StreamedFrame(800, 450, out.getvalue())
+
+
+def view_frame(opcode: int, payload: bytes) -> bytes:
+    length = len(payload)
+    if length < 126:
+        return struct.pack(">BB", 0x80 | opcode, length) + payload
+    if length < 1 << 16:
+        return struct.pack(">BBH", 0x80 | opcode, 126, length) + payload
+    return struct.pack(">BBQ", 0x80 | opcode, 127, length) + payload
+
+
+def read_exactly(connection: socket.socket, count: int) -> bytes:
+    data = b""
+    while len(data) < count:
+        chunk = connection.recv(count - len(data))
+        if not chunk:
+            raise ConnectionError("viewer went away")
+        data += chunk
+    return data
+
+
+class StreamView:
+    def __init__(
+        self,
+        server: FixtureServer,
+        viewers: int,
+        *,
+        first_frame_seconds: float = 0.0,
+        page: Callable[[dict[str, Any]], None] = lambda _message: None,
+    ) -> None:
+        self._server = server
+        self._viewers = viewers
+        self._first_frame_seconds = first_frame_seconds
+        self._page = page
+        self.framed = threading.Event()
+        self.unframed: list[dict[str, object]] = []
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.link = f"http://127.0.0.1:{self._listener.getsockname()[1]}/h/view/"
+        self.frames = {lit: probe_frame(255 if lit else 0) for lit in (False, True)}
+        self.lit = False
+        self.received: list[list[dict[str, object]]] = []
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        for _ in range(self._viewers):
+            connection, _ = self._listener.accept()
+            with connection:
+                self._watch(connection)
+
+    def _watch(self, connection: socket.socket) -> None:
+        head = b""
+        while b"\r\n\r\n" not in head:
+            head += connection.recv(4096)
+        connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+        connection.sendall(view_frame(0x1, json.dumps({"type": "handoff"}).encode()))
+        messages: list[dict[str, object]] = []
+        self.received.append(messages)
+        watching = threading.Event()
+        watching.set()
+        sender = threading.Thread(target=self._send, args=(connection, watching))
+        sender.start()
+        try:
+            while True:
+                first, second = read_exactly(connection, 2)
+                length = second & 0x7F
+                if length == 126:
+                    (length,) = struct.unpack(">H", read_exactly(connection, 2))
+                mask = read_exactly(connection, 4)
+                payload = bytes(
+                    byte ^ mask[index % 4]
+                    for index, byte in enumerate(read_exactly(connection, length))
+                )
+                if first & 0x0F == 0x8:
+                    return
+                message = json.loads(payload)
+                messages.append(message)
+                if not self.framed.is_set():
+                    self.unframed.append(message)
+                self._page(message)
+                if message["type"] == "down":
+                    with self._server.condition:
+                        self.lit = not self.lit
+                        self._server.reports["down"].append(
+                            [time.time() * 1000, True, self.lit]
+                        )
+        except (ConnectionError, OSError):
+            return
+        finally:
+            watching.clear()
+            sender.join()
+
+    def _send(self, connection: socket.socket, watching: threading.Event) -> None:
+        time.sleep(self._first_frame_seconds)
+        while watching.is_set():
+            self.framed.set()
+            frame = self.frames[self.lit]
+            header = FRAME_HEADER.pack(frame.width, frame.height)
+            try:
+                connection.sendall(view_frame(0x2, header + frame.jpeg))
+            except OSError:
+                return
+            time.sleep(0.01)
+
+    def close(self) -> None:
+        self._listener.close()
+        self._thread.join(5)
+
+
+class StagedFirefox:
+    BROWSER_RATE = 0.35
+    RECEIVER_RATE = 0.4
+    OUTSIDE_RATE = 3.0
+
+    def __init__(self, record_dir: Path, source_app: Path) -> None:
+        self._record_dir = record_dir
+        self._source_app = source_app
+
+    def records(self) -> tuple[ProcessRecord, ...]:
+        data_dir = launched(self._record_dir)["variables"]["BETAKE_DATA_DIR"]
+        home = f"{data_dir}/private/profile-home"
+        firefox = f"{home}/install/Nightly.app/Contents/MacOS/firefox"
+        container = (
+            "Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container"
+        )
+        broker = os.getpid() + 1
+        return (
+            ProcessRecord(broker, os.getpid(), "", "/nix/store/b-betake/bin/broker"),
+            ProcessRecord(broker + 1, broker, "", f"{firefox} -headless -profile p"),
+            ProcessRecord(
+                broker + 2, broker + 1, "", f"{home}/app/Nightly.app/{container} -tab"
+            ),
+            ProcessRecord(
+                broker + 3, broker + 1, "", f"{self._source_app}/{container} -gpu"
+            ),
+            ProcessRecord(
+                broker + 4, 1, "", "/Applications/Firefox.app/Contents/MacOS/firefox"
+            ),
+            ProcessRecord(
+                broker + 5, 1, "", f"{firefox} -headless -profile another-run"
+            ),
+        )
+
+    def rate(self, pid: int) -> float:
+        browser = os.getpid() + 1
+        return {
+            browser: 1.0,
+            browser + 1: 0.2,
+            browser + 2: 0.1,
+            browser + 3: 0.05,
+            browser + 4: self.OUTSIDE_RATE,
+            browser + 5: self.OUTSIDE_RATE,
+        }[pid]
+
+    def read_tree(self, pids: Iterable[int]) -> TreeUsage:
+        now = time.monotonic()
+        return TreeUsage(
+            tuple(ProcessUsage(pid, 0, 0, self.rate(pid) * now) for pid in pids)
+        )
+
+    def receiver(self) -> float:
+        return self.RECEIVER_RATE * time.monotonic()
 
 
 def tells_static(**changes: Any) -> dict[str, Any]:
@@ -717,23 +946,31 @@ class TellsTests(unittest.TestCase):
         self.assertEqual(1, found.count)
 
 
-def fake_app(root: Path, name: str, executable: str, patched: bool) -> Path:
+ESR_TAG = "FIREFOX_140_5_0esr_RELEASE"
+RAPID_TAG = "FIREFOX_159_0_RELEASE"
+
+
+def fake_app(
+    root: Path, name: str, executable: str, patched: bool, tag: str | None = None
+) -> Path:
     app = root / f"{name}.app"
-    (app / "Contents" / "MacOS").mkdir(parents=True)
-    (app / "Contents" / "MacOS" / executable).write_text("")
-    resources = app / "Contents" / "Resources"
-    resources.mkdir()
-    (resources / "application.ini").write_text(
+    (app / EXECUTABLE_IN_APP).parent.mkdir(parents=True)
+    (app / EXECUTABLE_IN_APP).with_name(executable).write_text("")
+    (app / APPLICATION_INI_IN_APP).parent.mkdir(parents=True, exist_ok=True)
+    (app / APPLICATION_INI_IN_APP).write_text(
         "[App]\nVersion=159.0\nBuildID=20261102114232\n"
     )
     if patched:
-        (app / PATCH_MANIFEST_IN_APP).write_text(
-            json.dumps({"format": 1, "patches": [{"name": "0001-Report"}]})
-        )
+        manifest: dict[str, object] = {
+            "format": 1,
+            "patches": [{"name": "0001-Report"}],
+        }
+        if tag is not None:
+            manifest["tag"] = tag
+        (app / PATCH_MANIFEST_IN_APP).write_text(json.dumps(manifest))
     return app
 
 
-@unittest.skipUnless(sys.platform == "darwin", "the fake builds are macOS apps")
 class BuildTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -755,6 +992,18 @@ class BuildTests(unittest.TestCase):
         self.assertIs(Engine.FIREFOX_SIGNED, build.engine)
         self.assertEqual("20261102114232", build.record()["build_id"])
 
+    def test_a_patched_build_declares_its_release_line_by_its_tag(self) -> None:
+        for name, tag, line in (
+            ("esr", ESR_TAG, ReleaseLine.ESR),
+            ("rapid", RAPID_TAG, ReleaseLine.RAPID),
+            ("untagged", None, None),
+        ):
+            with self.subTest(name=name):
+                fake_app(self.root / name, "Nightly", "firefox", True, tag)
+                self.assertIs(line, identify(CANDIDATE, self.root / name).release_line)
+        fake_app(self.root / "signed", "Firefox", "firefox", patched=False)
+        self.assertIsNone(identify(BASELINE, self.root / "signed").release_line)
+
     def test_a_build_role_keeps_its_directory(self) -> None:
         app = fake_app(self.root / "signed", "Firefox", "firefox", patched=False)
         build = Build(BASELINE, (self.root / "signed").resolve(), Engine.FIREFOX_SIGNED)
@@ -766,11 +1015,14 @@ class IdentityTests(unittest.TestCase):
         variables, prefs = launch_identity()
         self.assertEqual("120", variables["MOZ_HEADLESS_REFRESH_RATE"])
         self.assertEqual(
-            str(BENCHMARK_IDENTITY.screen.width * BENCHMARK_IDENTITY.pixel_ratio),
+            str(
+                BENCHMARK_IDENTITY["screen"]["width"]
+                * BENCHMARK_IDENTITY["pixel_ratio"]
+            ),
             variables["MOZ_HEADLESS_WIDTH"],
         )
         self.assertEqual("2.0", prefs["layout.css.devPixelsPerPx"])
-        self.assertEqual(BENCHMARK_IDENTITY.time_zone, variables["TZ"])
+        self.assertEqual(BENCHMARK_IDENTITY["time_zone"], variables["TZ"])
 
     def test_undriven_launches_keep_eme_off_as_the_driver_does(self) -> None:
         _variables, prefs = launch_identity()
@@ -779,6 +1031,575 @@ class IdentityTests(unittest.TestCase):
     def test_undriven_launches_run_the_gpu_process_as_the_driver_does(self) -> None:
         _variables, prefs = launch_identity()
         self.assertIs(True, prefs["layers.gpu-process.allow-headless"])
+
+
+MEASURED = {
+    "at": "2026-11-20T00:00:00+00:00",
+    "load_average": [1.0, 1.0, 1.0],
+    "displays_asleep": True,
+    "waited_seconds": 0.0,
+}
+TELLS_OBSERVED = "Target [@e1] Field [@e2 textbox]"
+
+
+def presented_report(**changes: Any) -> dict[str, Any]:
+    held = {**presented_move(2, phase="presses"), "buttons": 1, "pressure": 0.5}
+    released = {**presented_move(3, phase="presses"), "type": "pointerup"}
+    return presented(
+        **{
+            "frames": list(itertools.accumulate(display_intervals(), initial=0.0)),
+            "events": [
+                presented_move(1, MOVES),
+                {**held, "type": "pointerdown"},
+                held,
+                released,
+            ],
+            **changes,
+        }
+    )
+
+
+def presented_sample(asleep: bool | None, **changes: Any) -> DeviceSample:
+    report = presented_report(**changes)
+    return DeviceSample(report, (report["frames"] or [0.0])[-1], asleep)
+
+
+class DeviceTests(unittest.TestCase):
+    def test_a_device_that_presents_the_identity_has_no_failures(self) -> None:
+        for asleep in (True, False):
+            with self.subTest(asleep=asleep):
+                self.assertEqual(
+                    [],
+                    identity_failures(presented_sample(asleep), IDENTITY_REFRESH_RATE),
+                )
+
+    def test_frames_are_judged_whenever_the_display_holds_its_state(
+        self,
+    ) -> None:
+        for asleep, expected in (
+            (True, [f"{FRAMES_CHECKS[True]}: 0 idle rAF intervals"]),
+            (False, [f"{FRAMES_CHECKS[False]}: 0 idle rAF intervals"]),
+            (None, []),
+        ):
+            with self.subTest(asleep=asleep):
+                self.assertEqual(
+                    expected,
+                    identity_failures(
+                        presented_sample(asleep, frames=[]), IDENTITY_REFRESH_RATE
+                    ),
+                )
+
+    def test_a_failing_check_names_itself_and_its_problems(self) -> None:
+        self.assertEqual(
+            [
+                (
+                    "presses report the buttons and pressure of a mouse:"
+                    " no press reached the page"
+                ),
+                "the time zone and languages match the capture: time zone UTC",
+            ],
+            identity_failures(
+                presented_sample(
+                    False, events=[presented_move(1, MOVES)], timeZone="UTC"
+                ),
+                IDENTITY_REFRESH_RATE,
+            ),
+        )
+
+    def test_the_device_page_is_the_identity_case_s_page_reporting_itself(
+        self,
+    ) -> None:
+        with FixtureServer(pages={DEVICE_PAGE: device_page()}) as server:
+            served = http_request(f"{server.base_url}/{DEVICE_PAGE}")
+        self.assertEqual(200, served.status)
+        self.assertEqual(device_page(), served.body.decode())
+        self.assertTrue(device_page().startswith(PAGE.removesuffix("</body>")))
+
+
+class DrivenTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.build = Build(CANDIDATE, self.root / "build", Engine.FIREFOX_PATCHED)
+        self.build.browser_dir.mkdir()
+        self.recorder = Recorder(self.root / "out.json", {"records": []})
+        for patch in (
+            mock.patch.dict("os.environ", {RECORD_ENV: str(self.root)}),
+            mock.patch.object(Runner, "conditions", return_value=MEASURED),
+            mock.patch(
+                "benchmark.engine.live.COMMAND_SETTINGS",
+                HarnessSettings(command_iterations=1, command_warmup_rounds=0),
+            ),
+            mock.patch("benchmark.engine.live.TELLS_SETTLE_SECONDS", 0.0),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def runner(self, replies: dict[str, dict[str, object]]) -> Runner:
+        return Runner(
+            {CANDIDATE: self.build},
+            self.recorder,
+            rounds=1,
+            tell_runs=1,
+            metrics=[Metric.COMMANDS, Metric.TELLS],
+            quiet_limit=0.0,
+            log=lambda _message: None,
+            binaries=write_fake_binaries(self.root, replies),
+        )
+
+    def test_commands_are_timed_on_the_named_binaries_as_the_benchmark_launches(
+        self,
+    ) -> None:
+        observed = (
+            f"{NAME_FIELD} [@e4]\n{DOCS_LINK} [@e2] {ADD_BUTTON} [@e7]\n"
+            f"{SEARCH_FIELD} [@e9]"
+        )
+        runner = self.runner(
+            {
+                "read": {"status": "succeeded", "result": {"content": observed}},
+                "get": {"status": "succeeded", "result": {"value": DOCS_HREF}},
+            }
+        )
+        with LoopbackSite() as site:
+            runner.commands(self.build, 0, site)
+
+        launch = launched(self.root)
+        variables = launch["variables"]
+        self.assertEqual(
+            str(self.build.browser_dir),
+            variables["BETAKE_FIREFOX_PATCHED_BROWSER_DIR"],
+        )
+        self.assertEqual("1", variables["BETAKE_DISABLE_ADDONS"])
+        self.assertEqual("1", variables["BETAKE_REFUSE_NONLOCAL_CONNECTIONS"])
+        self.assertEqual(BENCHMARK_IDENTITY, launch["files"]["BETAKE_MACHINE_IDENTITY"])
+        self.assertEqual(
+            json.loads(
+                json.dumps(
+                    {
+                        **QUIET_SERVICE_PREFS,
+                        **loopback_only_prefs(outside_requests().port),
+                    }
+                )
+            ),
+            launch["files"]["BETAKE_FIREFOX_PREFS"],
+        )
+        self.assertEqual(
+            ["tab", "open", "read", "click", "fill", "type", "get"],
+            [entry["argv"][0] for entry in issued(self.root)],
+        )
+        self.assertEqual(
+            {
+                f"command_{name}_{statistic}"
+                for name in TIMED_COMMANDS
+                for statistic in ("median", "p95")
+            },
+            {entry["metric"] for entry in self.recorder.results["records"]},
+        )
+        self.assertFalse(Path(str(variables["BETAKE_DATA_DIR"])).exists())
+
+    def test_each_build_s_broker_checks_it_against_its_own_release_line(
+        self,
+    ) -> None:
+        runner = self.runner({})
+        for line, tag in ((ReleaseLine.ESR, ESR_TAG), (ReleaseLine.RAPID, RAPID_TAG)):
+            with self.subTest(line=line):
+                fake_app(self.root / line, "Nightly", "firefox", True, tag)
+                with runner.driven_broker(identify(CANDIDATE, self.root / line)):
+                    pass
+                self.assertEqual(
+                    line.value,
+                    launched(self.root)["variables"]["BETAKE_FIREFOX_RELEASE_LINE"],
+                )
+
+    def test_the_stream_is_watched_and_clicked_through_the_handoff_view(
+        self,
+    ) -> None:
+        build = identify(
+            CANDIDATE, fake_app(self.root / "source", "Nightly", "firefox", True).parent
+        )
+        staged = StagedFirefox(self.root, build.app)
+        with FixtureServer() as server:
+            view = StreamView(server, viewers=2)
+            self.addCleanup(view.close)
+            runner = self.runner(
+                {"handoff": {"status": "succeeded", "result": {"link": view.link}}}
+            )
+            server.reports["ready"].append([1600, 900])
+            with (
+                mock.patch.multiple(
+                    "benchmark.engine.stream",
+                    STREAM_SETTLE_SECONDS=0.0,
+                    STREAM_IDLE_SECONDS=0.3,
+                    STREAM_WARM_SECONDS=0.05,
+                    STREAM_SECONDS=0.3,
+                    STREAM_CLICKS=3,
+                    STREAM_CLICK_GAP_SECONDS=(0.1, 0.1),
+                    STREAM_TAIL_SECONDS=0.5,
+                ),
+                mock.patch(
+                    "benchmark.engine.live.FixtureServer",
+                    return_value=contextlib.nullcontext(server),
+                ),
+                mock.patch("benchmark.engine.live.process_records", staged.records),
+                mock.patch("benchmark.engine.live.MacUsageReader", return_value=staged),
+                mock.patch(
+                    "benchmark.engine.live.receiver_seconds",
+                    return_value=staged.receiver,
+                ),
+            ):
+                runner.stream(build, 0)
+            page = f"{server.base_url}/stream.html"
+
+        self.assertEqual(
+            [
+                ["tab", "list"],
+                ["open", page, "--json"],
+                ["handoff", STREAM_REASON, "--json"],
+            ],
+            [entry["argv"] for entry in issued(self.root)],
+        )
+        click = [
+            {"type": "move", **STREAM_PAD},
+            {"type": "down", **STREAM_PAD, "button": "left"},
+            {"type": "up", **STREAM_PAD, "button": "left"},
+        ]
+        self.assertEqual([click, click * 3], view.received)
+        found = {
+            entry["metric"]: entry["value"]
+            for entry in self.recorder.results["records"]
+        }
+        self.assertEqual(0.0, found["stream_unseen_clicks"])
+        self.assertGreater(found["stream_fps"], 0.0)
+        self.assertEqual(len(view.frames[True].jpeg) / 1000, found["stream_frame_kb"])
+        self.assertLessEqual(0.0, found["stream_down_to_frame_p50"])
+        for metric in ("stream_cpu_idle", "stream_cpu_streaming"):
+            self.assertAlmostEqual(
+                100 * StagedFirefox.BROWSER_RATE, found[metric], delta=5.0
+            )
+        self.assertAlmostEqual(0.0, found["stream_cost"], delta=5.0)
+        self.assertAlmostEqual(
+            100 * StagedFirefox.RECEIVER_RATE, found["stream_receiver_cpu"], delta=5.0
+        )
+
+    def test_the_stream_runs_on_the_named_binaries(self) -> None:
+        self.assertTrue(needs_binaries({CANDIDATE: self.build}, [Metric.STREAM]))
+
+    def drive_device(
+        self, arrivals: dict[tuple[str, tuple[int, int]], tuple[str, str]]
+    ) -> tuple[list[str], StreamView, str, list[list[Any]], list[bool]]:
+        report = presented_report()
+        released_early: list[bool] = []
+
+        def shown(message: dict[str, Any]) -> None:
+            last = message.get("points", [message])[-1]
+            arrival = arrivals.get((message["type"], (last["x"], last["y"])))
+            if arrival is None:
+                return
+            arrived, step = arrival
+            time.sleep(PAGE_ARRIVAL_SECONDS)
+            with server.condition:
+                released_early.append(bool(server.reports[step]))
+                server.reports[arrived].append({})
+                server.condition.notify_all()
+
+        with FixtureServer() as server:
+            view = StreamView(
+                server,
+                viewers=1,
+                first_frame_seconds=FIRST_FRAME_SECONDS,
+                page=shown,
+            )
+            self.addCleanup(view.close)
+            runner = self.runner(
+                {"handoff": {"status": "succeeded", "result": {"link": view.link}}}
+            )
+            server.reports[IDLE_REPORT].append({"now": report["frames"][-1]})
+            server.reports[PRESSING_REPORT].append({})
+            server.reports[DEVICE_REPORT].append(report)
+            with (
+                mock.patch(
+                    "benchmark.engine.live.FixtureServer",
+                    return_value=contextlib.nullcontext(server),
+                ),
+                mock.patch(
+                    "benchmark.engine.device.read_displays_asleep", return_value=True
+                ),
+                mock.patch("benchmark.engine.device.SETTLE_SECONDS", 0.0),
+                mock.patch(
+                    "benchmark.engine.device.ARRIVAL_SECONDS", 4 * PAGE_ARRIVAL_SECONDS
+                ),
+            ):
+                failures = runner.consistency(self.build)
+            page = f"{server.base_url}/{DEVICE_PAGE}"
+            steps = [server.reports[step] for step in (PRESSES_STEP, DUMP_STEP)]
+        return failures, view, page, steps, released_early
+
+    def test_the_identity_checks_drive_the_device_page_through_the_named_binaries(
+        self,
+    ) -> None:
+        failures, view, page, steps, released_early = self.drive_device(
+            {
+                ("moves", MOVE_POINTS[-1]): (MOVED_REPORT, PRESSES_STEP),
+                ("up", PRESS_TO): (RELEASED_REPORT, DUMP_STEP),
+            }
+        )
+
+        self.assertEqual([], failures)
+        self.assertEqual(
+            [
+                ["tab", "list"],
+                ["open", page, "--json"],
+                ["handoff", DEVICE_REASON, "--json"],
+            ],
+            [entry["argv"] for entry in issued(self.root)],
+        )
+        self.assertEqual(
+            [
+                [
+                    *(
+                        {
+                            "type": "moves",
+                            "points": [{"x": x, "y": y, "t": index * MOVE_INTERVAL_MS}],
+                        }
+                        for index, (x, y) in enumerate(MOVE_POINTS)
+                    ),
+                    {"type": "move", "x": PRESS_FROM[0], "y": PRESS_FROM[1]},
+                    {
+                        "type": "down",
+                        "x": PRESS_FROM[0],
+                        "y": PRESS_FROM[1],
+                        "button": "left",
+                    },
+                    {"type": "move", "x": PRESS_TO[0], "y": PRESS_TO[1]},
+                    {
+                        "type": "up",
+                        "x": PRESS_TO[0],
+                        "y": PRESS_TO[1],
+                        "button": "left",
+                    },
+                ]
+            ],
+            view.received,
+        )
+        self.assertEqual([[{}], [{}]], steps)
+        self.assertEqual([], view.unframed)
+        self.assertEqual([False, False], released_early)
+        self.assertEqual(
+            IDENTITY_RECORD, launched(self.root)["files"]["BETAKE_MACHINE_IDENTITY"]
+        )
+
+    def test_a_last_move_the_page_never_sees_is_a_consistency_failure(
+        self,
+    ) -> None:
+        failures, _view, _page, steps, released_early = self.drive_device(
+            {("up", PRESS_TO): (RELEASED_REPORT, DUMP_STEP)}
+        )
+
+        self.assertEqual(1, len(failures))
+        self.assertTrue(failures[0].startswith(f"{ARRIVALS_CHECK}: "))
+        self.assertIn(MOVED_REPORT, failures[0])
+        self.assertEqual([[{}], [{}]], steps)
+        self.assertEqual([False], released_early)
+
+    def test_driven_tells_reach_the_page_through_the_named_cli(self) -> None:
+        runner = self.runner(
+            {"read": {"status": "succeeded", "result": {"content": TELLS_OBSERVED}}}
+        )
+        runs = TellRuns()
+        with mock.patch.object(
+            FixtureServer, "wait_for", return_value={"page": "ORIGIN"}
+        ):
+            runner.driven_tells(self.build, runs)
+
+        sent = [entry["argv"] for entry in issued(self.root)][1:]
+        self.assertEqual(
+            ["open", "read", "click", "type", "scroll", "open"],
+            [argv[0] for argv in sent],
+        )
+        self.assertEqual(["click", "@e1", "--json"], sent[2])
+        self.assertEqual(["type", "@e2", "tells", "--json"], sent[3])
+        self.assertEqual(["scroll", "down", "600", "--json"], sent[4])
+        self.assertEqual([{"page": "ORIGIN"}], runs.static)
+        self.assertEqual([{"page": "ORIGIN"}], runs.detect)
+        self.assertEqual(
+            [CANDIDATE],
+            [entry["role"] for entry in self.recorder.results["tells_conditions"]],
+        )
+
+
+class StalledPeer:
+    def __init__(self) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.link = f"http://127.0.0.1:{self._listener.getsockname()[1]}/h/view/"
+        self.closes = 0
+        self.hung_up = threading.Event()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        connection, _ = self._listener.accept()
+        with connection:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+            try:
+                while True:
+                    first, second = read_exactly(connection, 2)
+                    read_exactly(connection, 4 + (second & 0x7F))
+                    if first & 0x0F == 0x8:
+                        self.closes += 1
+            except (ConnectionError, OSError):
+                self.hung_up.set()
+
+    def close(self) -> None:
+        self._listener.close()
+        self._thread.join(5)
+
+
+class UnframedPeer:
+    def __init__(self) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.link = f"http://127.0.0.1:{self._listener.getsockname()[1]}/h/view/"
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        connection, _ = self._listener.accept()
+        with connection:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+
+    def close(self) -> None:
+        self._listener.close()
+        self._thread.join(5)
+
+
+class FrameReaderTests(unittest.TestCase):
+    def test_a_peer_that_ignores_the_close_frame_cannot_keep_the_reader_running(
+        self,
+    ) -> None:
+        peer = StalledPeer()
+        self.addCleanup(peer.close)
+        reader = FrameReader(watch(peer.link), (1600.0, 900.0))
+        with mock.patch("benchmark.engine.stream.STREAM_READER_STOP_SECONDS", 0.2):
+            started = time.monotonic()
+            reader.stop()
+            stopped = time.monotonic() - started
+
+        self.assertLess(stopped, 2.0)
+        self.assertTrue(peer.hung_up.wait(5))
+        self.assertEqual(1, peer.closes)
+        self.assertEqual([], reader.taken())
+
+    def test_a_viewer_that_closes_before_its_first_frame_fails_at_once(
+        self,
+    ) -> None:
+        peer = UnframedPeer()
+        self.addCleanup(peer.close)
+        started = time.monotonic()
+        with (
+            mock.patch("benchmark.engine.device.LAUNCH_TIMEOUT_SECONDS", 5.0),
+            self.assertRaisesRegex(BenchmarkError, "no frame reached"),
+            watched(peer.link),
+        ):
+            pass
+
+        self.assertLess(time.monotonic() - started, 5.0)
+
+
+class GateTests(unittest.TestCase):
+    def test_the_gate_runs_the_cli_betake_bin_names(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        ran = root / "ran"
+        cli = root / "named-betake"
+        cli.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{ran}'\n")
+        cli.chmod(0o755)
+        build = Build(CANDIDATE, root / "build", Engine.FIREFOX_PATCHED)
+        recorder = Recorder(root / "out.json", {"records": []})
+        runner = Runner(
+            {CANDIDATE: build},
+            recorder,
+            rounds=1,
+            tell_runs=1,
+            metrics=[],
+            quiet_limit=0.0,
+            log=lambda _message: None,
+        )
+
+        def live_suite(
+            _engine: str, _pattern: str, environ: dict[str, str]
+        ) -> SimpleNamespace:
+            with mock.patch.dict(os.environ, environ, clear=True):
+                completed = run_cli(root, ["tab", "list"])
+            return SimpleNamespace(
+                passed_gate=completed.returncode == 0,
+                summary=lambda: "",
+                problems=[],
+            )
+
+        with (
+            mock.patch.dict(os.environ, {CLI_ENV: str(cli)}),
+            mock.patch("benchmark.engine.live.gate_engine", live_suite),
+        ):
+            runner.gate()
+
+        self.assertEqual("tab\nlist\n", ran.read_text())
+        self.assertIs(True, recorder.results["gate"]["passed"])
+
+    def test_an_esr_build_s_gate_and_identity_checks_name_its_release_line(
+        self,
+    ) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        build = identify(
+            CANDIDATE,
+            fake_app(root / "esr", "Nightly", "firefox", True, ESR_TAG).parent,
+        )
+        runner = Runner(
+            {CANDIDATE: build},
+            Recorder(root / "out.json", {"records": []}),
+            rounds=1,
+            tell_runs=1,
+            metrics=[],
+            quiet_limit=0.0,
+            log=lambda _message: None,
+            binaries=write_fake_binaries(root, {}),
+        )
+        lines: list[str | None] = []
+
+        def live_suite(
+            _engine: str, _pattern: str, environ: dict[str, str]
+        ) -> SimpleNamespace:
+            lines.append(environ.get(RELEASE_LINE_ENV))
+            return SimpleNamespace(
+                passed_gate=True,
+                summary=lambda: "",
+                problems=[],
+            )
+
+        with (
+            mock.patch.dict(
+                os.environ,
+                {RELEASE_LINE_ENV: ReleaseLine.RAPID.value, RECORD_ENV: str(root)},
+            ),
+            mock.patch("benchmark.engine.live.gate_engine", live_suite),
+            mock.patch(
+                "benchmark.engine.live.device_sample",
+                return_value=presented_sample(True),
+            ),
+        ):
+            runner.gate()
+            self.assertEqual([], runner.consistency(build))
+        lines.append(str(launched(root)["variables"][RELEASE_LINE_ENV]))
+
+        self.assertEqual([ReleaseLine.ESR.value, ReleaseLine.ESR.value], lines)
 
 
 class CommandTests(unittest.TestCase):
@@ -836,7 +1657,7 @@ class TabLaunchTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         app = Path(directory.name) / "Fake.app"
-        executable = app / "Contents" / "MacOS" / "firefox"
+        executable = app / EXECUTABLE_IN_APP
         executable.parent.mkdir(parents=True)
         printed = Path(directory.name) / "printed"
         executable.write_text(

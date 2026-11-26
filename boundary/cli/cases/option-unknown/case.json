@@ -1,0 +1,8 @@
+{
+  "args": [
+    "get",
+    "title",
+    "--bogus"
+  ],
+  "exit": 2
+}

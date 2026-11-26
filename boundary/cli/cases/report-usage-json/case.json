@@ -1,0 +1,81 @@
+{
+  "args": [
+    "report",
+    "usage",
+    "--json",
+    "--timeout",
+    "5s"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "usage.report",
+          "arguments": {
+            "since_ms": 604800000,
+            "timeout_ms": 5000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "days": 7,
+              "sections": [
+                {
+                  "name": "gaps",
+                  "rows": [
+                    {
+                      "gap": "1-5s",
+                      "stderr_discarded": "no",
+                      "count": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

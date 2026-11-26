@@ -1,0 +1,9 @@
+{
+  "args": [
+    "setup"
+  ],
+  "env": {
+    "BETAKE_SESSION": "agent-7"
+  },
+  "exit": 2
+}

@@ -1,0 +1,12 @@
+{
+  "args": [
+    "find",
+    "text",
+    "match",
+    "--limit",
+    "2",
+    "--full"
+  ],
+  "exit": 2,
+  "issue": 726
+}

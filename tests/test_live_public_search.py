@@ -3,11 +3,9 @@ from __future__ import annotations
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import replace
 from typing import cast
 
 from betake.registry import SEARCH_ENGINES, SearchEngine
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import parallel_live, public_target
 from tests.live_support import LiveHarness
 
@@ -21,9 +19,10 @@ PUBLIC_CHECK_TIMEOUT = "90s"
 class PublicSearchEngineTests(LiveHarness, unittest.TestCase):
     @contextmanager
     def only(self, engine: SearchEngine) -> Iterator[str]:
-        self.search_engines = (replace(engine),)
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        self.search_engines = {
+            engine.name: {"host": engine.host, "url_template": engine.url_template}
+        }
+        with self.broker():
             yield self.session_name()
 
     def check(self, name: str) -> None:

@@ -130,10 +130,15 @@ def command(case: Case, executable: Path, places: Places) -> list[str]:
         if sibling.is_file():
             program = str(sibling)
         else:
-            named = places.root / "bin" / case.program
-            named.parent.mkdir(exist_ok=True)
-            named.symlink_to(executable.resolve())
-            program = str(named)
+            resolved = executable.resolve()
+            resolved_sibling = resolved.parent / case.program
+            if resolved_sibling.is_file():
+                program = str(resolved_sibling)
+            else:
+                named = places.root / "bin" / case.program
+                named.parent.mkdir(exist_ok=True)
+                named.symlink_to(resolved)
+                program = str(named)
     arguments = [program, *(places.substituted(arg) for arg in case.args)]
     closed = [
         REDIRECTIONS[stream] for stream in STREAMS if case.streams[stream] == "closed"
@@ -382,4 +387,5 @@ def failure(case: Case, outcome: Outcome, executable: Path) -> str | None:
     found = differences(case, outcome)
     if not found:
         return None
-    return "\n".join([f"case {case.name} fails on {executable}:", *found])
+    pins = "" if case.issue is None else f" (it pins the Python bug in #{case.issue})"
+    return "\n".join([f"case {case.name}{pins} fails on {executable}:", *found])

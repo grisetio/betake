@@ -1,0 +1,98 @@
+{
+  "args": [
+    "look"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.look",
+          "arguments": {
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "path": "/data/looks/0001.png",
+              "width": 1280,
+              "height": 800,
+              "zoom": 1.0,
+              "refs": [
+                {
+                  "ref": "@e9",
+                  "role": "button",
+                  "name": "Close",
+                  "box": [
+                    900,
+                    100,
+                    20,
+                    20
+                  ]
+                }
+              ],
+              "modal_dismissed": [
+                {
+                  "role": "dialog",
+                  "name": "Cookies",
+                  "consent": "refused"
+                }
+              ],
+              "modal": {
+                "role": "dialog",
+                "name": "Join our community",
+                "inert": 7,
+                "close": "@e9"
+              },
+              "dialogs_dismissed": [
+                {
+                  "kind": "alert",
+                  "message": "Hi"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

@@ -4,7 +4,8 @@ use std::pin::pin;
 use std::rc::Rc;
 
 use betake_core::{
-    AdmissionError, Command, Deadline, SessionError as SessionRule, SessionId, SessionValue, wire,
+    AdmissionError, Command, Deadline, SessionError as SessionRule, SessionId, SessionValue,
+    served_operation, wire,
 };
 use betake_journal::SkillHash;
 use betake_protocol::{
@@ -12,12 +13,12 @@ use betake_protocol::{
     ProtocolRange, Refusal, Request, RequestError, SessionError, Welcome, admit, encode_frame,
     ensure_operation_available, negotiate,
 };
-use betake_registry::{ArgumentName, CommonOption, Operation};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use betake_registry::{ArgumentName, CommonOption};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 
-use crate::broker::{Admitted, Broker};
+use crate::broker::{Admitted, Broker, Submitted};
 use crate::failure::wire_code;
 use crate::race::{First, first};
 use crate::requests::Recorded;
@@ -37,14 +38,14 @@ impl<Error: Into<Refusal>> From<Error> for Stop {
     }
 }
 
-struct Peer {
-    stream: UnixStream,
+struct Peer<Stream> {
+    stream: Stream,
     decoder: FrameDecoder,
     pending: VecDeque<Object>,
     closing: watch::Receiver<bool>,
 }
 
-impl Peer {
+impl<Stream: AsyncRead + AsyncWrite + Unpin> Peer<Stream> {
     async fn receive(&mut self) -> Result<Object, Stop> {
         let mut buffer = vec![0; READ_BYTES];
         loop {
@@ -94,7 +95,7 @@ fn admitted(broker: &Broker, request: &Request, minor: &Minor) -> Result<Admitte
         .operation
         .text()
         .to_utf8()
-        .and_then(|name| Operation::named(&name));
+        .and_then(|name| served_operation(&name));
     let Some(operation) = operation else {
         if request.debug {
             return Err(RequestError::DebugUnavailable.into());
@@ -139,18 +140,18 @@ fn terminal_frame(recorded: &Recorded, debug: bool) -> Vec<u8> {
     with_trace.unwrap_or_else(|| recorded.frame.clone())
 }
 
-async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
-    let credentials = peer
-        .stream
-        .peer_cred()
-        .map_err(|_| Refusal::PeerNotAccepted)?;
-    if credentials.uid() != broker.effective_uid {
+async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
+    broker: &Rc<Broker>,
+    peer: &mut Peer<Stream>,
+    trusted: bool,
+) -> Result<(), Stop> {
+    if !trusted {
         return Err(Refusal::PeerNotAccepted.into());
     }
     let hello = Hello::parse(&peer.receive().await?)?;
     admit(hello.role, false)?;
     let session = session_of(&hello)?;
-    let _presence = broker.enter(session);
+    broker.enter(session);
     let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
     let minor = version.minor.clone();
     let name = |words: String| NonEmptyText::new(words).ok_or(Stop::PeerGone);
@@ -163,6 +164,7 @@ async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
     peer.send(&welcome).await?;
 
     let request = Request::parse(&peer.receive().await?)?;
+    let _presence = broker.begin(session);
     let admitted = admitted(broker, &request, &minor)?;
     let client = ClientUsage {
         skill_hash: hello
@@ -173,8 +175,14 @@ async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
     };
     let key = (session, request.request_id.clone());
     let attached = broker.requests.borrow().attach(&key);
-    let mut progress = match attached {
-        Some(progress) => progress,
+    let Submitted {
+        mut progress,
+        written,
+    } = match attached {
+        Some(progress) => Submitted {
+            progress,
+            written: None,
+        },
         None => {
             let closing = peer.closing.wait_for(|closing| *closing);
             let slot = match first(broker.request_slot(), closing).await {
@@ -192,6 +200,9 @@ async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
         .map_err(|_| Stop::PeerGone)?;
     peer.send(&Accepted::new(request.request_id.clone()))
         .await?;
+    if let Some(written) = written {
+        written.confirm();
+    }
     let recorded = progress
         .wait_for(|progress| progress.terminal().is_some())
         .await
@@ -209,13 +220,24 @@ fn failure_reply(failure: &AdmissionError) -> Option<ErrorReply> {
 }
 
 pub async fn serve(broker: Rc<Broker>, stream: UnixStream) {
+    let trusted = stream
+        .peer_cred()
+        .is_ok_and(|credentials| credentials.uid() == broker.effective_uid);
+    answer(broker, stream, trusted).await;
+}
+
+async fn answer<Stream: AsyncRead + AsyncWrite + Unpin>(
+    broker: Rc<Broker>,
+    stream: Stream,
+    trusted: bool,
+) {
     let mut peer = Peer {
         stream,
         decoder: FrameDecoder::default(),
         pending: VecDeque::new(),
         closing: broker.closing.subscribe(),
     };
-    let reply = match converse(&broker, &mut peer).await {
+    let reply = match converse(&broker, &mut peer, trusted).await {
         Ok(()) | Err(Stop::PeerGone) => None,
         Err(Stop::Refused(refusal)) => Some(refusal.to_reply()),
         Err(Stop::Failed(failure)) => failure_reply(&failure),
@@ -251,16 +273,17 @@ pub async fn accept(broker: &Rc<Broker>, listener: &UnixListener, stopped: impl 
 mod tests {
     use std::rc::Rc;
 
-    use betake_core::{SessionId, Span};
-    use betake_protocol::{Object, Outcome, TerminalResult};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use betake_core::{Command, Deadline, SessionId, Span};
+    use betake_protocol::{Object, Outcome, Status, TerminalResult};
+    use betake_registry::Operation;
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, duplex};
     use tokio::net::{UnixListener, UnixStream};
 
-    use super::{accept, serve};
-    use crate::broker::MAX_CONNECTIONS;
-    use crate::broker::tests::{on_broker, request_id};
+    use super::{accept, answer, serve};
+    use crate::broker::tests::{on_broker, request_id, terminal};
+    use crate::broker::{Admitted, MAX_CONNECTIONS};
     use crate::race::{First, first};
-    use crate::requests::{Progress, Recorded};
+    use crate::requests::{Progress, Recorded, SESSION_FORGET};
 
     fn frame(json: &str) -> Vec<u8> {
         let mut frame = u32::try_from(json.len())
@@ -279,7 +302,7 @@ mod tests {
         client
     }
 
-    async fn read_frame(client: &mut UnixStream) -> Vec<u8> {
+    async fn read_frame(client: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {
         let mut prefix = [0; 4];
         client.read_exact(&mut prefix).await.expect("prefix");
         let mut payload = vec![0; usize::try_from(u32::from_be_bytes(prefix)).expect("length")];
@@ -350,6 +373,116 @@ mod tests {
             let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));
             let stopped = first(broker.stop(), broker.clock.sleep_until(patience)).await;
             assert_eq!(First::Left(()), stopped);
+            drop(client);
+        });
+    }
+
+    #[test]
+    fn a_peer_that_only_greets_does_not_keep_old_requests_past_the_forget_time() {
+        on_broker("greeting-only", |broker, _| async move {
+            let session = SessionId::for_session(None);
+            let id = request_id("old");
+            let (progress, _attached) = broker
+                .requests
+                .borrow_mut()
+                .open((session, id.clone()), broker.clock.monotonic());
+            progress.send_replace(Progress::Terminal(Rc::new(Recorded {
+                terminal: TerminalResult::new(id.clone(), Outcome::Succeeded(Object::new())),
+                frame: Vec::new(),
+                debug: None,
+            })));
+            let (mut client, server) = UnixStream::pair().expect("pair");
+            broker.connections.spawn(serve(Rc::clone(&broker), server));
+            client.write_all(&frame(HELLO)).await.expect("hello");
+            read_frame(&mut client).await;
+            let expired = broker.clock.monotonic().saturating_add(SESSION_FORGET);
+            let (forgotten, _) = broker.requests.borrow_mut().forget_idle(expired);
+            assert_eq!(vec![session], forgotten);
+            assert!(broker.requests.borrow().attach(&(session, id)).is_none());
+            drop(client);
+        });
+    }
+
+    #[test]
+    fn a_request_executes_only_after_its_accepted_frame_is_written() {
+        on_broker("accepted-written", |broker, _| async move {
+            let (mut client, server) = duplex(16);
+            broker
+                .connections
+                .spawn(answer(Rc::clone(&broker), server, true));
+            client.write_all(&frame(HELLO)).await.expect("hello");
+            read_frame(&mut client).await;
+            client
+                .write_all(&frame(
+                    r#"{"type":"request","request_id":"written","operation":"view.status","arguments":{}}"#,
+                ))
+                .await
+                .expect("request");
+            let key = (SessionId::for_session(None), request_id("written"));
+            let soon = broker
+                .clock
+                .monotonic()
+                .saturating_add(Span::from_millis(200));
+            broker.clock.sleep_until(soon).await;
+            let progress = broker.requests.borrow().attach(&key).expect("submitted");
+            assert!(!progress.borrow().is_queued());
+            assert_eq!(None, broker.requests.borrow().status(&key));
+            let accepted = read_frame(&mut client).await;
+            assert!(String::from_utf8_lossy(&accepted).contains("accepted"));
+            read_frame(&mut client).await;
+            assert_eq!(
+                Some(Status::Succeeded),
+                broker.requests.borrow().status(&key)
+            );
+        });
+    }
+
+    #[test]
+    fn a_peer_that_stops_reading_accepted_frees_its_turn_at_the_queue_deadline() {
+        on_broker("stalled-accepted", |broker, _| async move {
+            let (mut client, server) = duplex(16);
+            broker
+                .connections
+                .spawn(answer(Rc::clone(&broker), server, true));
+            client.write_all(&frame(HELLO)).await.expect("hello");
+            read_frame(&mut client).await;
+            client
+                .write_all(&frame(
+                    r#"{"type":"request","request_id":"stalled","operation":"view.status","arguments":{"queue_timeout_ms":500}}"#,
+                ))
+                .await
+                .expect("request");
+            let stalled = (SessionId::DEFAULT, request_id("stalled"));
+            let mut progress = loop {
+                if let Some(progress) = broker.requests.borrow().attach(&stalled) {
+                    break progress;
+                }
+                tokio::task::yield_now().await;
+            };
+            progress
+                .wait_for(|progress| !progress.is_queued())
+                .await
+                .expect("holding its turn");
+            let next = request_id("next");
+            let next = terminal(
+                &broker,
+                &next,
+                Admitted::Ready {
+                    operation: Operation::ViewStatus,
+                    command: Command::ViewStatus,
+                    queue_deadline: Deadline::new(broker.clock.monotonic(), 60_000),
+                },
+            );
+            let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));
+            let First::Left(recorded) = first(next, broker.clock.sleep_until(patience)).await
+            else {
+                panic!("the next request in the session ran");
+            };
+            assert_eq!(Status::Succeeded, recorded.terminal.outcome.status());
+            assert_eq!(
+                Some(Status::Failed),
+                broker.requests.borrow().status(&stalled)
+            );
             drop(client);
         });
     }

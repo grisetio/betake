@@ -1,5 +1,5 @@
 use betake_protocol::{Integer, JsonString};
-use betake_registry::{ArgumentName, Operation};
+use betake_registry::{ArgumentName, Installed, Operation};
 use thiserror::Error;
 
 use crate::error_code::ErrorCode;
@@ -65,6 +65,10 @@ pub enum Command {
     },
     ViewStatus,
     CaptureStatus,
+}
+
+pub fn served_operation(name: &str) -> Option<Operation> {
+    Operation::named(name).filter(|operation| operation.runs_on().available(Installed::SIGNED_IN))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -146,7 +150,8 @@ impl Command {
             | Operation::SecurityStatus
             | Operation::DiagnosticsCaptureStart
             | Operation::DiagnosticsCaptureStop
-            | Operation::DiagnosticsCapturePurge => Err(NotBuilt(operation)),
+            | Operation::DiagnosticsCapturePurge
+            | Operation::LabOpen => Err(NotBuilt(operation)),
         }
     }
 }
@@ -156,7 +161,7 @@ mod tests {
     use betake_protocol::{Integer, JsonString, Object, Value};
     use betake_registry::Operation;
 
-    use super::{Command, NotBuilt};
+    use super::{Command, NotBuilt, served_operation};
     use crate::wire::{WireError, check};
 
     fn parsed(operation: Operation, arguments: &[(&str, Value)]) -> Result<Command, NotBuilt> {
@@ -199,6 +204,41 @@ mod tests {
     }
 
     #[test]
+    fn the_broker_serves_only_the_operations_of_the_signed_in_installation() {
+        assert_eq!(Some(Operation::TabNew), served_operation("tab.new"));
+        assert_eq!(None, served_operation("lab.open"));
+        assert_eq!(None, served_operation("page.teleport"));
+    }
+
+    #[test]
+    fn lab_open_is_refused_by_name() {
+        let refusal = parsed(
+            Operation::LabOpen,
+            &[
+                ("url", Value::String(JsonString::from("http://localhost/"))),
+                ("engine", Value::String(JsonString::from("chrome"))),
+            ],
+        )
+        .expect_err("lab.open has no handler");
+        assert_eq!("operation 'lab.open' is unavailable", refusal.to_string());
+    }
+
+    #[test]
+    fn an_engine_argument_names_a_lab_engine() {
+        let engine = |name: &str| {
+            let mut object = Object::new();
+            object.insert("url", Value::String(JsonString::from("http://localhost/")));
+            object.insert("engine", Value::String(JsonString::from(name)));
+            check(Operation::LabOpen.command(), &object).map_err(|refusal| refusal.to_string())
+        };
+        assert!(engine("chrome").is_ok());
+        assert!(engine("webkit").is_ok());
+        let invalid = Err("engine has an invalid engine value".to_owned());
+        assert_eq!(invalid, engine("firefox"));
+        assert_eq!(invalid, engine("Chrome"));
+    }
+
+    #[test]
     fn wire_arguments_are_refused_in_the_words_of_the_python_registry() {
         let refused = |operation: Operation, arguments: &[(&str, Value)]| {
             let mut object = Object::new();
@@ -209,7 +249,7 @@ mod tests {
                 .expect_err("refused")
                 .to_string()
         };
-        let zero = Value::Integer(Integer::from(0));
+        let zero = Value::Integer(Integer::from(0_i64));
         assert_eq!(
             "before_sequence has an invalid positive_integer value",
             refused(Operation::LogsList, &[("before_sequence", zero.clone())])
@@ -245,7 +285,7 @@ mod tests {
             names.as_slice()
         );
         assert_eq!(
-            Some(&Value::Integer(Integer::from(120_000))),
+            Some(&Value::Integer(Integer::from(120_000_i64))),
             checked.object().get("queue_timeout_ms")
         );
     }

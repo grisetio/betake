@@ -8,8 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+from benchmark.engine.report_paths import KeyPath, stable_differences, value_at
 from benchmark.engine.scoring import REFERENCE, percentile
-from tests.firefox_lines import KeyPath, stable_differences, value_at
 
 NEAR_FRAME_MS: Final = 1.0
 BURST_GAP_MS: Final = 150.0

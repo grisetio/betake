@@ -1,8 +1,8 @@
 use betake_protocol::{Integer, JsonString, Object, Value};
 use betake_registry::python_text::code_points;
 use betake_registry::{
-    Argument, ArgumentName, Command, DataPathSyntax, Need, POINTER_COORDINATE_LIMIT, Refusal,
-    Shape, ValueType, is_ref,
+    Argument, ArgumentName, Command, DataPathSyntax, Engine, Need, POINTER_COORDINATE_LIMIT,
+    Refusal, Shape, TabKind, ValueType, is_ref,
 };
 use betake_values::{CanonicalUrl, DataPath, UrlRefusal, WireUpload};
 use thiserror::Error;
@@ -150,6 +150,12 @@ fn is_identifier(text: &JsonString) -> bool {
         })
 }
 
+fn is_lab_engine(text: &JsonString) -> bool {
+    text.to_utf8()
+        .and_then(|name| Engine::named(&name))
+        .is_some_and(|engine| engine.kind() == TabKind::Lab)
+}
+
 fn whole(value: &Value) -> Option<i64> {
     match value {
         Value::Integer(integer) => Some(integer.as_i64().unwrap_or(i64::MAX)),
@@ -211,6 +217,7 @@ fn item_is_valid(argument: &Argument, kind: ValueType, value: &Value) -> Result<
         ValueType::Text => text(&|_| true),
         ValueType::Ref => text(&is_ref),
         ValueType::Identifier => text(&is_identifier),
+        ValueType::Engine => text(&is_lab_engine),
         ValueType::Choice { choices, .. } => text(&|chosen| {
             choices
                 .iter()
@@ -336,7 +343,8 @@ fn default_of(argument: &Argument) -> Option<Value> {
             | ValueType::Point
             | ValueType::Offset
             | ValueType::Box
-            | ValueType::File,
+            | ValueType::File
+            | ValueType::Engine,
         ) => None,
     }
 }

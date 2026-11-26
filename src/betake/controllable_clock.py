@@ -28,6 +28,13 @@ class _ReadyCallbacks(Protocol):
     _ready: deque[object]
 
 
+class SyncedAdapter(Protocol):
+    @property
+    def synced(self) -> bool: ...
+
+    async def sync(self) -> None: ...
+
+
 @dataclass(order=True)
 class _Wait:
     deadline_us: int
@@ -93,6 +100,7 @@ class ControllableClock:
         self._waits_changed = asyncio.Event()
         self._serving = asyncio.Lock()
         self._executor = _TrackedExecutor()
+        self._adapters: list[SyncedAdapter] = []
 
     def time(self) -> float:
         return max(self._monotonic_us / 1_000_000, self._reached)
@@ -113,6 +121,9 @@ class ControllableClock:
         )
         self._waits_changed.set()
         await waiter
+
+    def watch_adapter(self, adapter: SyncedAdapter) -> None:
+        self._adapters.append(adapter)
 
     def attach(self) -> None:
         asyncio.get_running_loop().set_default_executor(self._executor)
@@ -172,4 +183,12 @@ class ControllableClock:
         calm = 0
         while calm < _CALM_PASSES:
             await asyncio.sleep(0)
-            calm = 0 if ready or self._executor.busy else calm + 1
+            if ready or self._executor.busy:
+                calm = 0
+                continue
+            unsynced = [adapter for adapter in self._adapters if not adapter.synced]
+            if unsynced:
+                await asyncio.gather(*(adapter.sync() for adapter in unsynced))
+                calm = 0
+                continue
+            calm += 1

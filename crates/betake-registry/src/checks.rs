@@ -142,6 +142,7 @@ impl Operation {
             | Self::TabSelect
             | Self::TabClose
             | Self::TabTakeBack
+            | Self::LabOpen
             | Self::LogsList
             | Self::LogsExport
             | Self::RequestStatus

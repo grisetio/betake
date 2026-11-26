@@ -9,6 +9,7 @@ from typing import cast
 
 from .cases import (
     CASE_FILE,
+    Adapter,
     Case,
     CaseError,
     Closed,
@@ -80,6 +81,15 @@ def _expectation(
             if a != b:
                 raise CaseError(f"{where} saw {a} once and {b} once")
             return {"files": a}
+        case Adapter():
+            for observed in seen:
+                if not isinstance(observed, list):
+                    raise CaseError(f"{where}: {observed}")
+            return {
+                "adapter": template.value(
+                    recorded(a, first.root), recorded(b, second.root), "adapter", where
+                )
+            }
         case Exit():
             if a != b:
                 raise CaseError(f"{where} saw {a} once and {b} once")

@@ -4,9 +4,11 @@ import time
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, parallel_live
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
 
 PAGES = {
     "home.html": (
@@ -53,8 +55,7 @@ class LiveTabListTests(LiveHarness, unittest.TestCase):
     ) -> None:
         for name, source in PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             opener = self.session_result(
                 session, "tab", "new", self.fixture_url("home.html")
@@ -110,7 +111,7 @@ class LiveTabListTests(LiveHarness, unittest.TestCase):
                 self.fixture_url("landing.html"),
                 self.session_result(session, "get", "url")["url"],
             )
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

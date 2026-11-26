@@ -1,0 +1,73 @@
+{
+  "type": "Capability",
+  "cases": [
+    {
+      "value": "core",
+      "attachments_hex": []
+    },
+    {
+      "value": "observe",
+      "attachments_hex": []
+    },
+    {
+      "value": "page_script",
+      "attachments_hex": []
+    },
+    {
+      "value": "page_data",
+      "attachments_hex": []
+    },
+    {
+      "value": "page_signals",
+      "attachments_hex": []
+    },
+    {
+      "value": "page_activity",
+      "attachments_hex": []
+    },
+    {
+      "value": "view",
+      "attachments_hex": []
+    },
+    {
+      "value": "input",
+      "attachments_hex": []
+    },
+    {
+      "value": "uploads",
+      "attachments_hex": []
+    },
+    {
+      "value": "dialogs",
+      "attachments_hex": []
+    },
+    {
+      "value": "downloads",
+      "attachments_hex": []
+    },
+    {
+      "value": "frame_stream",
+      "attachments_hex": []
+    },
+    {
+      "value": "encoded_stream",
+      "attachments_hex": []
+    },
+    {
+      "value": "handoff_input",
+      "attachments_hex": []
+    },
+    {
+      "value": "window",
+      "attachments_hex": []
+    },
+    {
+      "value": "private_jars",
+      "attachments_hex": []
+    },
+    {
+      "value": "serial_input",
+      "attachments_hex": []
+    }
+  ]
+}

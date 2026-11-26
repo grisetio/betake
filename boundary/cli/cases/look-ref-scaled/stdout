@@ -1,0 +1,4 @@
+/data/looks/0001.png
+image 640x300: plain look of @e3 at 2x the page's size; points and offsets for @e3 and look @e3 --region use this image's pixels
+@e3 group at 0,0 size 640x300
+@e4 button "Zoom \"in\"" at 600,10 size 30x30

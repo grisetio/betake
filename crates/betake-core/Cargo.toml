@@ -6,6 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+betake-classifier = { path = "../betake-classifier" }
+betake-observation = { path = "../betake-observation" }
 betake-protocol = { path = "../betake-protocol" }
 betake-registry = { path = "../betake-registry" }
 betake-values = { path = "../betake-values" }

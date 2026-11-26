@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -8,7 +9,7 @@ import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final, cast
+from typing import IO, Final, cast
 
 from .firefox_releases import (
     PRODUCT_DETAILS_URL,
@@ -56,12 +57,29 @@ class FetchError(Exception):
         self.status = status
 
 
+class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and redirected.type != "https":
+            raise urllib.error.HTTPError(newurl, code, msg, headers, fp)
+        return redirected
+
+
 def fetch_public(url: str) -> bytes:
     if not url.startswith("https://"):
         raise FetchError(url)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    opener = urllib.request.build_opener(_HttpsRedirects)
     try:
-        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:
+        with opener.open(request, timeout=FETCH_TIMEOUT_SECONDS) as response:
             payload = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
         raise FetchError(url, error.code) from error

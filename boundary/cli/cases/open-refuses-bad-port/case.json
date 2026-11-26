@@ -1,0 +1,7 @@
+{
+  "args": [
+    "open",
+    "https://example.com:not-a-port"
+  ],
+  "exit": 2
+}

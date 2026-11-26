@@ -55,8 +55,57 @@ pub enum MachineIdentityError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct MachineMeasureError(pub String);
+pub enum MachineMeasureError {
+    #[error(
+        "{0} is not installed, so betake cannot measure this machine; install it, then run {command}",
+        command = MACHINE_IDENTITY_COMMAND
+    )]
+    NotInstalled(&'static str),
+    #[error(
+        "{0} did not answer, so betake cannot measure this machine; run {command} again",
+        command = MACHINE_IDENTITY_COMMAND
+    )]
+    DidNotAnswer(&'static str),
+    #[error(
+        "macOS did not describe the main display; run {} again",
+        MACHINE_IDENTITY_COMMAND
+    )]
+    MainDisplayUndescribed,
+    #[error(
+        "the main display's refresh rate or usable area is unknown; wake the display, then run {}",
+        MACHINE_IDENTITY_COMMAND
+    )]
+    MainDisplayIncomplete,
+    #[error("macOS did not list its fonts; run {} again", MACHINE_IDENTITY_COMMAND)]
+    FontsUnlisted,
+    #[error(
+        "the X display reports no refresh rate; run {} again",
+        MACHINE_IDENTITY_COMMAND
+    )]
+    NoRefreshRate,
+    #[error(
+        "this machine has a display betake can only measure through an X display; start betake where DISPLAY reaches it, then run {}",
+        MACHINE_IDENTITY_COMMAND
+    )]
+    DisplayNeedsX,
+    #[error(
+        "the system names no language; set LANG to a locale such as en_US.UTF-8, then run {}",
+        MACHINE_IDENTITY_COMMAND
+    )]
+    NoLanguage,
+    #[error(
+        "the system time zone at /etc/localtime cannot be read; fix it, then run {}",
+        MACHINE_IDENTITY_COMMAND
+    )]
+    TimeZoneUnreadable,
+    #[error(
+        "/etc/localtime names no time zone; set the system time zone, then run {}",
+        MACHINE_IDENTITY_COMMAND
+    )]
+    NoTimeZone,
+    #[error(transparent)]
+    Identity(#[from] MachineIdentityError),
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum MachineSetupError {

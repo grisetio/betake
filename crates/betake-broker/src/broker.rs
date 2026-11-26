@@ -8,7 +8,7 @@ use betake_protocol::{
     EncodeError, Object, OperationError, Outcome, RequestId, TerminalResult, Value, encode_frame,
 };
 use betake_registry::Operation;
-use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use crate::clock::Clock;
 use crate::failure::RequestFailure;
@@ -68,6 +68,21 @@ pub struct Broker {
     pub requests: RefCell<RequestRegistry>,
     turns: RefCell<SessionTurns>,
     breakers: Vec<SiteBreaker>,
+}
+
+#[derive(Debug)]
+pub struct AcceptedWritten(oneshot::Sender<()>);
+
+impl AcceptedWritten {
+    pub fn confirm(self) {
+        let _ = self.0.send(());
+    }
+}
+
+#[derive(Debug)]
+pub struct Submitted {
+    pub progress: watch::Receiver<Progress>,
+    pub written: Option<AcceptedWritten>,
 }
 
 pub struct Presence<'broker> {
@@ -161,11 +176,21 @@ impl Broker {
         Arc::clone(&self.request_slots).acquire_owned().await.ok()
     }
 
-    pub fn enter(&self, session: SessionId) -> Presence<'_> {
+    pub fn enter(&self, session: SessionId) {
         let new = self
             .requests
             .borrow_mut()
             .enter(session, self.clock.monotonic());
+        if new {
+            self.session_wake.notify_one();
+        }
+    }
+
+    pub fn begin(&self, session: SessionId) -> Presence<'_> {
+        let new = self
+            .requests
+            .borrow_mut()
+            .begin(session, self.clock.monotonic());
         if new {
             self.session_wake.notify_one();
         }
@@ -213,10 +238,13 @@ impl Broker {
         admitted: Admitted,
         client: ClientUsage,
         slot: OwnedSemaphorePermit,
-    ) -> Result<watch::Receiver<Progress>, AdmissionError> {
+    ) -> Result<Submitted, AdmissionError> {
         let key = (session, request_id.clone());
         if let Some(progress) = self.requests.borrow().attach(&key) {
-            return Ok(progress);
+            return Ok(Submitted {
+                progress,
+                written: None,
+            });
         }
         let trace = Trace::begin(
             &mut self.recorder.borrow_mut(),
@@ -227,11 +255,12 @@ impl Broker {
             self.clock.read(),
         )?;
         let (sender, receiver) = self.requests.borrow_mut().open(key, self.clock.monotonic());
+        let (written, accepted) = oneshot::channel();
         let broker = Rc::clone(self);
         let request_id = request_id.clone();
         self.requests_running.spawn(async move {
             broker
-                .complete(session, &request_id, admitted, trace, &sender)
+                .complete(session, &request_id, admitted, trace, &sender, accepted)
                 .await;
             broker
                 .requests
@@ -239,11 +268,14 @@ impl Broker {
                 .touch(session, broker.clock.monotonic());
             drop(slot);
         });
-        Ok(receiver)
+        Ok(Submitted {
+            progress: receiver,
+            written: Some(AcceptedWritten(written)),
+        })
     }
 
     pub async fn stop(&self) {
-        let _ = self.closing.send(true);
+        self.closing.send_replace(true);
         self.connections.drain().await;
         self.requests_running.drain().await;
         self.housekeeping.drain().await;
@@ -257,6 +289,7 @@ impl Broker {
         admitted: Admitted,
         trace: Trace<Queued>,
         progress: &watch::Sender<Progress>,
+        accepted: oneshot::Receiver<()>,
     ) {
         let mut turn = None;
         let recorded = match admitted {
@@ -275,9 +308,12 @@ impl Broker {
                     None => First::Left(turns.acquire_owned().await),
                 };
                 progress.send_replace(Progress::Running);
-                tokio::task::yield_now().await;
-                match granted {
-                    First::Left(Ok(permit)) => {
+                let written = match queue_deadline.wake_at() {
+                    Some(wake_at) => first(accepted, self.clock.sleep_until(wake_at)).await,
+                    None => First::Left(accepted.await),
+                };
+                match (granted, written) {
+                    (First::Left(Ok(permit)), First::Left(_)) => {
                         turn = Some(permit);
                         self.run(
                             session,
@@ -288,7 +324,7 @@ impl Broker {
                             trace,
                         )
                     }
-                    First::Left(Err(_)) | First::Right(()) => {
+                    (First::Left(Err(_)) | First::Right(()), _) | (_, First::Right(())) => {
                         self.reject(request_id, trace, AdmissionError::QueueTimeout.into())
                     }
                 }
@@ -439,7 +475,7 @@ pub mod tests {
 
     use betake_core::Span;
 
-    use super::{Admitted, Broker, MAX_REQUESTS_IN_FLIGHT};
+    use super::{Admitted, Broker, MAX_REQUESTS_IN_FLIGHT, Submitted};
     use crate::clock::Clock;
     use crate::failure::wire_code;
     use crate::identity::random_uuid;
@@ -483,7 +519,7 @@ pub mod tests {
 
     pub async fn terminal(broker: &Rc<Broker>, id: &RequestId, admitted: Admitted) -> Rc<Recorded> {
         let slot = broker.request_slot().await.expect("slot");
-        let mut progress = broker
+        let Submitted { mut progress, .. } = broker
             .submit(
                 SessionId::DEFAULT,
                 id,
@@ -525,7 +561,8 @@ pub mod tests {
                             ClientUsage::default(),
                             slot,
                         )
-                        .expect("submitted"),
+                        .expect("submitted")
+                        .progress,
                 );
             }
             let soon = broker
@@ -542,11 +579,14 @@ pub mod tests {
     }
 
     #[test]
-    fn a_waiting_connection_sees_the_request_running_before_it_executes() {
+    fn a_request_holding_its_turn_executes_only_once_accepted_is_written() {
         on_broker("accepted-first", |broker, _| async move {
             let admitted = view_status(&broker);
             let slot = broker.request_slot().await.expect("slot");
-            let mut progress = broker
+            let Submitted {
+                mut progress,
+                written,
+            } = broker
                 .submit(
                     SessionId::DEFAULT,
                     &request_id("accepted-first"),
@@ -555,12 +595,36 @@ pub mod tests {
                     slot,
                 )
                 .expect("submitted");
-            let started = progress
+            progress
                 .wait_for(|progress| !progress.is_queued())
                 .await
-                .expect("started")
-                .clone();
-            assert!(started.terminal().is_none());
+                .expect("started");
+            let soon = broker
+                .clock
+                .monotonic()
+                .saturating_add(Span::from_millis(200));
+            assert!(matches!(
+                first(
+                    progress.wait_for(|progress| progress.terminal().is_some()),
+                    broker.clock.sleep_until(soon)
+                )
+                .await,
+                First::Right(())
+            ));
+            written.expect("the submitter writes accepted").confirm();
+            progress
+                .wait_for(|progress| progress.terminal().is_some())
+                .await
+                .expect("a terminal result");
+        });
+    }
+
+    #[test]
+    fn a_stop_before_housekeeping_first_runs_still_ends_it() {
+        on_broker("immediate-stop", |broker, _| async move {
+            let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));
+            let stopped = first(broker.stop(), broker.clock.sleep_until(patience)).await;
+            assert_eq!(First::Left(()), stopped);
         });
     }
 

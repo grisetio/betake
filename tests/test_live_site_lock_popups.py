@@ -5,12 +5,15 @@ import unittest
 from contextlib import ExitStack
 from typing import Final
 
-from benchmark.broker_main import committed_loads, watch_loads
 from betake.page_classifier import LOOPBACK_SITE
 from betake.protocol.errors import SITE_BLOCKED
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral, serial_live
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    snapshot_ref,
+)
+from tests.site_lock import committed_loads, watch_loads
 
 POLL_SECONDS: Final = 0.05
 LOAD_TIMEOUT_SECONDS: Final = 10.0
@@ -36,7 +39,9 @@ PAGES: Final = {
 
 @serial_live(reason="opens a windowed pop-up under a 10 s load timeout")
 @engine_neutral
-class PopUpSiteLockTests(LiveHarness, unittest.TestCase):
+class PopUpSiteLockTests(InProcessLiveHarness, unittest.TestCase):
+    in_process_driver = True
+
     def fixture_url(self, name: str) -> str:
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
@@ -48,7 +53,7 @@ class PopUpSiteLockTests(LiveHarness, unittest.TestCase):
                 load_file = self.root / f"loads-{index}.jsonl"
                 lock = watch_loads(stack, frozenset({LOOPBACK_SITE}), load_file)
                 assert lock is not None
-                with RunningBroker(self.broker(), start_browser=False):
+                with RunningBroker(self.in_process_broker(), start_browser=False):
                     self.start_browser()
                     session = self.session_name()
                     opener = str(

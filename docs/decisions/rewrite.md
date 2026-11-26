@@ -33,6 +33,14 @@ Rejected:
 - A process group, which would let one call signal everything. A group id is the id of its first process and can be reused once every member is gone, so signalling a remembered group needs the same proof anyway. And on macOS launchd kills what is left of a job's process group when the job ends, which is the backstop when the broker dies without closing the browser. A browser in its own group would lose it.
 - A process descriptor (pidfd) on Linux, which would close the short window between the survey and the signal. macOS has none, and one rule on both platforms is worth more than a stronger rule on one.
 
+## The profile guard runs ps from a fixed path, not from PATH (2026-11-25, orchestrator under #704)
+
+Python runs the first ps on the broker's PATH. The Rust guard runs only the ps that its build names in `BETAKE_PS_BIN`, or else one in the system's own directories. A ps placed first on a caller's PATH that lists nothing would let a close report a live browser gone and release its profile.
+
+A build where neither exists, such as a NixOS build sandbox that runs the crate's tests, has to set `BETAKE_PS_BIN`. Without it the guard sees no process table: every close is stuck and no profile is released.
+
+Rejected: checking the owner and mode of the ps it finds, because a single-user Nix store belongs to the user.
+
 ## Behaviour is ported, Python's shapes are not (2026-11-20, orchestrator under #552)
 
 A port keeps what an agent, a reader of the journal or a file on disk can observe: every detail text, the order of keys in a result, the order of journal rows, and how long a request stays known. Where Python's arithmetic shows, Rust repeats it: journal durations pass through a float where Python's do, because a boundary runner that rounded the difference away would hide real drift.
@@ -41,7 +49,7 @@ A port does not copy shapes that exist only because of Python: locks and bookkee
 
 ## The Rust binaries carry no hooks for tests (2026-11-20, orchestrator under #552)
 
-Python's constructors take hooks that let a test reach inside, and such tests cannot follow a rewrite. In Rust the only seams are the fake adapter, the [clock role](testing.md) and the files on disk.
+Python's constructors take hooks that let a test reach inside, and such tests cannot follow a rewrite. In Rust the only seams are the fake adapter, the [clock role](testing.md), the [harness role](testing.md) of a broker in an isolated test root, and the files on disk.
 
 A journal failure is therefore provoked from outside, by making the journal's directory unwritable or filling a small filesystem. Rejected: a fault flag in either binary. If the outside method proves unreliable on one platform, the fallback is a launch flag beside the clock's, which the installation refuses in the same test.
 

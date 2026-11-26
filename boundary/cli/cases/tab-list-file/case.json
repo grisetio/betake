@@ -1,0 +1,97 @@
+{
+  "args": [
+    "tab",
+    "list"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "tab.list",
+          "arguments": {
+            "full": false,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "tabs": [
+                {
+                  "tab_id": "tab-1",
+                  "url": "https://a.test/survey.pdf",
+                  "title": "survey.pdf",
+                  "current": true,
+                  "file": {
+                    "name": "survey.pdf",
+                    "type": "application/pdf",
+                    "size": 2215244
+                  }
+                },
+                {
+                  "tab_id": "tab-2",
+                  "url": "https://a.test/notes.txt",
+                  "title": "",
+                  "current": false,
+                  "private": true,
+                  "file": {
+                    "name": "notes \"draft\".txt",
+                    "type": "text/plain"
+                  }
+                },
+                {
+                  "tab_id": "tab-3",
+                  "url": "https://b.test/",
+                  "title": "B",
+                  "current": false,
+                  "loaded": false
+                }
+              ],
+              "count": 3,
+              "limit": 8
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

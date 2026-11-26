@@ -1,3 +1,4 @@
+pub mod adapter_client;
 mod broker;
 mod clock;
 mod connection;
@@ -21,7 +22,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use betake_artifacts::{ArtifactStore, Captures, Downloads, Looks, Wall as StoreWall};
-use betake_installation::DataDir;
+use betake_installation::{DataDir, LeftoverError, remove_leftover_credentials};
 use betake_journal::JournalError;
 use betake_private_fs::{PrivateDir, PrivateFsError};
 use thiserror::Error;
@@ -40,12 +41,8 @@ use crate::socket::{Listening, SocketError};
 pub enum ServeError {
     #[error(transparent)]
     Socket(#[from] SocketError),
-    #[error("BETAKE_DATA_DIR must hold a directory the broker can write: {}", .path.display())]
-    LeftoverCredentials {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error(transparent)]
+    LeftoverCredentials(#[from] LeftoverError),
     #[error("BETAKE_DATA_DIR must hold a directory the broker can write: {}", .path.display())]
     DataDirectory {
         path: PathBuf,
@@ -70,13 +67,7 @@ fn open_artifact_stores(data_dir: &DataDir, clock: &Clock) {
 async fn serve(settings: &Settings) -> Result<(), ServeError> {
     let clock = Clock::system();
     let data_dir = settings.data_dir.path();
-    settings
-        .data_dir
-        .remove_leftover_credentials()
-        .map_err(|source| ServeError::LeftoverCredentials {
-            path: data_dir.to_owned(),
-            source,
-        })?;
+    remove_leftover_credentials(&settings.data_dir)?;
     socket::claim(&settings.socket_path)?;
     PrivateDir::ensure(data_dir).map_err(|source| ServeError::DataDirectory {
         path: data_dir.to_owned(),

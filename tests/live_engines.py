@@ -1,17 +1,14 @@
 from __future__ import annotations
 
-import contextlib
 import fnmatch
 import hashlib
 import importlib
-import itertools
+import json
 import os
-import signal
-import subprocess
 import sys
 import time
 import unittest
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -19,6 +16,17 @@ from pathlib import Path, PurePath
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
+from benchmark.engine.firefox_launch import (
+    PROXY_PORT_PREFS,
+    QUIET_SERVICE_PREFS,
+    kill_launched_under,
+    release_tree_acls,
+)
+from benchmark.engine.firefox_launch import (
+    loopback_only_prefs as loopback_only_prefs_through,
+)
+from betake.adapter.process import ProcessLauncher
+from betake.adapter.proxy import AdapterProxy
 from betake.browser_processes import ProcessRecord, PsProcessTable
 from betake.firefox_driver import (
     EXECUTABLE_IN_APP,
@@ -29,12 +37,14 @@ from betake.firefox_driver import (
 )
 from betake.firefox_install import LAUNCH_INSTALL_DIRECTORY
 from betake.private_browsing import firefox_browsing
-from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
+from tests.live_firefox_adapter import live_adapter_command, live_adapter_config
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.outside_requests import outside_requests
 
 if TYPE_CHECKING:
     from betake.driver import SemanticDriver
+
+__all__ = ["PROXY_PORT_PREFS", "QUIET_SERVICE_PREFS", "release_tree_acls"]
 
 TESTS_DIR = Path(__file__).resolve().parent
 LIVE_PATTERN = "test_live_*.py"
@@ -42,6 +52,7 @@ LIVE_SUITE_ENV = "BETAKE_LIVE_SUITE"
 ENGINE_ENV = "BETAKE_ENGINE"
 BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
 APP_COPY_HOME_ENV = "BETAKE_TEST_APP_COPY_HOME"
+BROKER_BIN_ENV = "BETAKE_BROKER_BIN"
 
 
 class Engine(StrEnum):
@@ -74,57 +85,30 @@ class BrowsingSettings:
     phishing_list: Path | None = None
 
 
+type Browsing = Callable[[Path, BrowsingSettings], SemanticDriver]
+
+
 @dataclass(frozen=True)
 class EngineDriver:
-    browsing: Callable[[Path, BrowsingSettings], SemanticDriver]
-
-
-UNRESOLVABLE_DOMAIN = ".invalid"
-QUIET_SERVICE_PREFS: Mapping[str, object] = {
-    **{
-        name: value
-        for name, value in LOOPBACK_ONLY_PREFS.items()
-        if not name.startswith("network.proxy.")
-    },
-    "network.http.speculative-parallel-limit": 0,
-    "browser.urlbar.speculativeConnect.enabled": False,
-    "browser.newtabpage.activity-stream.feeds.section.topstories": False,
-    "browser.newtabpage.activity-stream.feeds.topsites": False,
-    "browser.newtabpage.activity-stream.feeds.weatherfeed": False,
-    "browser.newtabpage.activity-stream.newtabWallpapers.enabled": False,
-    "browser.newtabpage.activity-stream.showSponsoredTopSites": False,
-    "browser.topsites.contile.enabled": False,
-    "browser.safebrowsing.provider.mozilla.updateURL": "",
-    "browser.safebrowsing.provider.google4.updateURL": "",
-    "browser.safebrowsing.provider.google5.updateURL": "",
-    "browser.search.update": False,
-    "security.OCSP.enabled": 0,
-    "security.remote_settings.crlite_filters.enabled": False,
-    "security.remote_settings.intermediates.enabled": False,
-    "privacy.trackingprotection.enabled": False,
-}
-
-
-PROXY_PORT_PREFS = (
-    "network.proxy.http_port",
-    "network.proxy.ssl_port",
-    "network.proxy.socks_port",
-)
+    browsing: Browsing
+    in_process: Browsing | None = None
 
 
 def loopback_only_prefs() -> dict[str, object]:
-    port = outside_requests().port
+    return loopback_only_prefs_through(outside_requests().port)
+
+
+def launch_prefs(settings: BrowsingSettings) -> dict[str, object]:
     return {
-        **LOOPBACK_ONLY_PREFS,
-        **dict.fromkeys(PROXY_PORT_PREFS, port),
-        "network.proxy.no_proxies_on": UNRESOLVABLE_DOMAIN,
+        **QUIET_SERVICE_PREFS,
+        **({} if settings.outside_network else loopback_only_prefs()),
+        **settings.firefox_prefs,
     }
 
 
 def firefox_config(
     build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
 ) -> FirefoxDriverConfig:
-    loopback_only = not settings.outside_network
     app = find_app(browser_dir)
     return FirefoxDriverConfig(
         profile_dir=settings.profile_dir,
@@ -132,12 +116,8 @@ def firefox_config(
         build=build,
         release=read_release(app),
         profile_authority_path=settings.profile_authority_path,
-        extra_prefs={
-            **QUIET_SERVICE_PREFS,
-            **(loopback_only_prefs() if loopback_only else {}),
-            **settings.firefox_prefs,
-        },
-        refuse_nonlocal_connections=loopback_only,
+        extra_prefs=launch_prefs(settings),
+        refuse_nonlocal_connections=not settings.outside_network,
         addon_paths=settings.addon_paths,
         disable_addons=settings.disable_addons,
         phishing_list=settings.phishing_list,
@@ -165,8 +145,33 @@ def _firefox_driver(engine: Engine) -> EngineDriver:
     return EngineDriver(browsing)
 
 
+def adapter_config_path(settings: BrowsingSettings) -> Path:
+    profile = settings.profile_dir
+    return profile.with_name(f"{profile.name}-adapter.json")
+
+
+def _firefox_adapter_driver(engine: Engine) -> EngineDriver:
+    def browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
+        config = firefox_config(FIREFOX_BUILDS[engine], browser_dir, settings)
+        fields = live_adapter_config(config, settings.idle_stop_seconds)
+        path = adapter_config_path(settings)
+
+        def write_config() -> Path:
+            path.write_text(json.dumps(fields), encoding="utf-8")
+            return path
+
+        return AdapterProxy(ProcessLauncher(live_adapter_command(), write_config))
+
+    return EngineDriver(browsing, _firefox_driver(engine).browsing)
+
+
+async def release_driver(driver: SemanticDriver) -> None:
+    if isinstance(driver, AdapterProxy):
+        await driver.aclose()
+
+
 ENGINE_DRIVERS: Mapping[Engine, EngineDriver] = {
-    Engine.FIREFOX_PATCHED: _firefox_driver(Engine.FIREFOX_PATCHED),
+    Engine.FIREFOX_PATCHED: _firefox_adapter_driver(Engine.FIREFOX_PATCHED),
     Engine.FIREFOX_SIGNED: _firefox_driver(Engine.FIREFOX_SIGNED),
 }
 
@@ -182,8 +187,13 @@ class LiveEngine:
         installed = (LAUNCH_INSTALL_DIRECTORY, *EXECUTABLE_IN_APP.parts)
         return program[-len(installed) :] == installed
 
-    def browsing(self, settings: BrowsingSettings) -> SemanticDriver:
-        return self.driver.browsing(self.browser_dir, settings)
+    def browsing(
+        self, settings: BrowsingSettings, *, in_process: bool = False
+    ) -> SemanticDriver:
+        browsing = self.driver.browsing
+        if in_process and self.driver.in_process is not None:
+            browsing = self.driver.in_process
+        return browsing(self.browser_dir, settings)
 
 
 def live_suite_enabled(environ: Mapping[str, str]) -> bool:
@@ -234,6 +244,12 @@ def app_copy_home_for(
     directory.mkdir(parents=True, exist_ok=True)
     directory.chmod(0o700)
     return directory
+
+
+def shared_app_copy_for(browser_dir: Path) -> Path | None:
+    if app_copy_home_dir() is None:
+        return None
+    return app_copy_home_for(find_app(browser_dir))
 
 
 def live_engine(
@@ -304,37 +320,8 @@ class CaseOrMethodDecorator(Protocol):
     def __call__[Item: type | Callable[..., object]](self, item: Item, /) -> Item: ...
 
 
-def release_tree_acls(root: Path) -> None:
-    if sys.platform == "darwin":
-        subprocess.run(
-            ["/bin/chmod", "-RN", str(root)], check=False, capture_output=True
-        )
-
-
 def kill_browsers_launched_under(root: Path) -> tuple[ProcessRecord, ...]:
-    prefixes = tuple({f"{root}/", f"{os.path.realpath(root)}/"})
-    records = [record for record in PsProcessTable().snapshot() if not record.defunct]
-    children: dict[int, list[ProcessRecord]] = defaultdict(list)
-    for record in records:
-        children[record.parent_pid].append(record)
-    pending = [
-        record
-        for record in records
-        if any(
-            token == "-profile" and following.startswith(prefixes)
-            for token, following in itertools.pairwise(record.command.split())
-        )
-    ]
-    found: dict[int, ProcessRecord] = {}
-    while pending:
-        record = pending.pop()
-        if record.pid not in found:
-            found[record.pid] = record
-            pending.extend(children[record.pid])
-    for record in found.values():
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(record.pid, signal.SIGKILL)
-    return tuple(found.values())
+    return kill_launched_under(root, PsProcessTable().snapshot())
 
 
 def live_modules(pattern: str = LIVE_PATTERN) -> Iterator[ModuleType]:

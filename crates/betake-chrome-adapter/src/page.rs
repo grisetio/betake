@@ -828,11 +828,11 @@ async fn child_session_loop(
     let Some(mut stream) = child.take_events() else {
         return;
     };
-    drop(tokio::try_join!(
+    let enabled = tokio::try_join!(
         child.call(network::Enable {}),
         child.call(attach_to_frames()),
-    ));
-    if waiting_for_debugger {
+    );
+    if waiting_for_debugger && enabled.is_ok() {
         drop(child.call(runtime::RunIfWaitingForDebugger {}).await);
     }
     let mut requests = HashSet::new();
@@ -843,8 +843,16 @@ async fn child_session_loop(
                 let Some(PageControl::Barrier(done)) = control else {
                     break;
                 };
-                while let Ok(Some(event)) = stream.try_next() {
-                    handle_child_event(&child, event, &owner, &mut requests);
+                loop {
+                    match stream.try_next() {
+                        Ok(Some(event)) => handle_child_event(&child, event, &owner, &mut requests),
+                        Ok(None) => break,
+                        Err(_) => {
+                            end_child_requests(&owner, requests);
+                            done.send(()).ok();
+                            return;
+                        }
+                    }
                 }
                 done.send(()).ok();
             }
@@ -856,6 +864,10 @@ async fn child_session_loop(
             }
         }
     }
+    end_child_requests(&owner, requests);
+}
+
+fn end_child_requests(owner: &Owner, requests: HashSet<RequestId>) {
     let ended: Vec<RequestId> = {
         let mut state = lock(&owner.state);
         requests

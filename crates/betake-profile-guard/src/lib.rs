@@ -9,6 +9,8 @@ mod processes;
 mod proof;
 mod python;
 mod record;
+#[cfg(feature = "recorded")]
+mod recorded;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -22,6 +24,8 @@ pub use processes::{
     PollIntervalNotPositive, ShutdownPolicy,
 };
 pub use proof::{ExitProof, LeftoversCleared};
+#[cfg(feature = "recorded")]
+pub use recorded::RecordedTable;
 pub use table::{
     PROCESS_COLUMNS, ProcessKey, ProcessRecord, ProcessTable, ProcessTableError, PsProcessTable,
     STATE_COLUMNS, Signal, parse_process_states, parse_process_table,

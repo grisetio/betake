@@ -10,5 +10,8 @@ rustix = { workspace = true, features = ["fs", "process", "std", "system"] }
 serde_json.workspace = true
 thiserror.workspace = true
 
+[features]
+recorded = []
+
 [lints]
 workspace = true

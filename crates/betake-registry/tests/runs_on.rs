@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 
 use betake_registry::{
-    Capability, Component, Engine, Installed, Operation, TabKind, TabUse, commands,
+    Capability, Component, Engine, Installed, Missing, Operation, TabKind, TabUse, commands, dump,
 };
 
 const CHROME_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
@@ -60,7 +60,7 @@ const DECLARATIONS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("page.get_value", SHARED, &["observe"], None),
     ("page.get_attribute", SHARED, &["observe"], None),
     ("tab.list", "no tab", &[], None),
-    ("tab.new", "opens signed-in", &["core"], None),
+    ("tab.new", "opens signed-in", &["core"], Some("lab.open")),
     ("tab.select", SHARED, &[], None),
     ("tab.close", SHARED, &["core"], None),
     (
@@ -70,6 +70,7 @@ const DECLARATIONS: &[(&str, &str, &[&str], Option<&str>)] = &[
         None,
     ),
     ("tab.take_back", "existing signed-in", &[], None),
+    ("lab.open", "opens lab", &["core"], Some("tab.new")),
     ("logs.list", "no tab", &[], None),
     ("logs.export", "no tab", &[], None),
     ("request.status", "no tab", &[], None),
@@ -268,6 +269,49 @@ fn components_are_read_from_their_variables_and_the_signed_in_engine_is_always_i
 }
 
 #[test]
+fn only_lab_open_depends_on_the_installation() {
+    for (installation, installed) in installations() {
+        let available: Vec<&str> = commands()
+            .filter(|command| command.runs_on().available(installed))
+            .map(|command| command.operation.name())
+            .collect();
+        let mut expected: Vec<&str> = Operation::ALL
+            .iter()
+            .map(|operation| operation.name())
+            .collect();
+        if !installed.has_lab_engine() {
+            expected.retain(|operation| *operation != "lab.open");
+        }
+        assert_eq!(expected, available, "{installation}");
+    }
+}
+
+#[test]
+fn lab_open_offers_the_installed_lab_engines() {
+    let offered = |installed: Installed| -> Vec<&str> {
+        Operation::LabOpen
+            .command()
+            .offered_engines(installed)
+            .map(Engine::name)
+            .collect()
+    };
+    let [none, chrome, both] = installations().map(|(_, installed)| offered(installed));
+    assert_eq!(Vec::<&str>::new(), none);
+    assert_eq!(vec!["chrome"], chrome);
+    assert_eq!(vec!["chrome", "webkit"], both);
+    assert_eq!(
+        Some(Missing::Engine(&[TabKind::Lab])),
+        Operation::LabOpen.runs_on().missing(Installed::SIGNED_IN)
+    );
+    assert_eq!(
+        None,
+        Operation::LabOpen
+            .runs_on()
+            .missing(environment(&[WEBKIT_VARIABLE]))
+    );
+}
+
+#[test]
 fn a_shared_command_runs_on_each_engine_that_has_what_it_needs() {
     let engines = |operation: Operation| -> Vec<&str> {
         operation
@@ -287,14 +331,25 @@ fn a_shared_command_runs_on_each_engine_that_has_what_it_needs() {
 }
 
 #[test]
-fn every_existing_command_is_available_in_each_installation() {
-    for (installation, installed) in installations() {
-        for command in commands() {
-            assert!(
-                command.runs_on().available(installed),
-                "{installation}: {:?}",
-                command.operation
+fn the_syntax_names_the_offered_engines() {
+    let command = Operation::LabOpen.command();
+    assert_eq!("betake lab open URL [--engine ENGINE]", command.syntax());
+    let [none, chrome, both] = installations().map(|(_, installed)| command.syntax_on(installed));
+    assert_eq!("betake lab open URL [--engine ENGINE]", none);
+    assert_eq!("betake lab open URL [--engine chrome]", chrome);
+    assert_eq!("betake lab open URL [--engine chrome|webkit]", both);
+    for command in commands().filter(|command| command.operation != Operation::LabOpen) {
+        for (installation, installed) in installations() {
+            assert_eq!(
+                command.syntax(),
+                command.syntax_on(installed),
+                "{installation}"
             );
         }
     }
+}
+
+#[test]
+fn the_dump_leaves_out_commands_python_does_not_have() {
+    assert!(!dump().contains("lab.open"));
 }

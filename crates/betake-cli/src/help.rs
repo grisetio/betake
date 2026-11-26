@@ -1,6 +1,6 @@
-use betake_registry::{Command, CommonOption, Shape, commands};
+use betake_registry::{Command, CommonOption, Installed, Shape, TabKind, commands};
 
-use crate::parse::{UsageError, starts};
+use crate::parse::{UsageError, starts, unavailable};
 
 pub const HELP_COMMAND: &str = "help";
 const HELP_FLAGS: [&str; 2] = ["-h", "--help"];
@@ -51,8 +51,12 @@ fn is_shared(option: CommonOption) -> bool {
     option.summary().is_some()
 }
 
-fn syntax_with(command: &Command, shown: impl Fn(CommonOption) -> bool) -> String {
-    std::iter::once(command.syntax())
+fn syntax_with(
+    command: &Command,
+    installed: Installed,
+    shown: impl Fn(CommonOption) -> bool,
+) -> String {
+    std::iter::once(command.syntax_on(installed))
         .chain(
             command
                 .accepted_common_options()
@@ -63,12 +67,12 @@ fn syntax_with(command: &Command, shown: impl Fn(CommonOption) -> bool) -> Strin
         .join(" ")
 }
 
-fn accepted_syntax(command: &Command) -> String {
-    syntax_with(command, |_| true)
+fn accepted_syntax(command: &Command, installed: Installed) -> String {
+    syntax_with(command, installed, |_| true)
 }
 
-fn listed_syntax(command: &Command) -> String {
-    syntax_with(command, |option| !is_shared(option))
+fn listed_syntax(command: &Command, installed: Installed) -> String {
+    syntax_with(command, installed, |option| !is_shared(option))
 }
 
 fn distinct(items: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -114,21 +118,72 @@ fn is_maintenance_root(root: &str) -> bool {
     commands().any(|command| is_maintenance(command) && command.path.first() == Some(&root))
 }
 
-fn listed(path: &[String], maintenance: bool) -> Vec<&'static Command> {
-    commands()
-        .filter(|command| {
-            is_maintenance(command) == maintenance
-                && command.path.len() >= path.len()
-                && command
-                    .path
-                    .iter()
-                    .zip(path)
-                    .all(|(word, token)| word == token)
-        })
+fn under(path: &[String], maintenance: bool) -> impl Iterator<Item = &'static Command> {
+    commands().filter(move |command| {
+        is_maintenance(command) == maintenance
+            && command.path.len() >= path.len()
+            && command
+                .path
+                .iter()
+                .zip(path)
+                .all(|(word, token)| word == token)
+    })
+}
+
+fn listed(path: &[String], maintenance: bool, installed: Installed) -> Vec<&'static Command> {
+    under(path, maintenance)
+        .filter(|command| command.runs_on().available(installed))
         .collect()
 }
 
-fn render(path: &[String], maintenance: bool, listed: &[&Command]) -> String {
+fn paths<'a>(commands: impl IntoIterator<Item = &'a &'a Command>) -> String {
+    distinct(commands.into_iter().map(|command| command.path.join(" "))).join(", ")
+}
+
+fn tab_kind_lines(listed: &[&Command], installed: Installed) -> Vec<String> {
+    if !installed.has_lab_engine() {
+        return Vec::new();
+    }
+    let mut lines = vec![String::new(), "Tab kinds:".to_owned()];
+    for kind in TabKind::ALL {
+        let only: Vec<&&Command> = listed
+            .iter()
+            .filter(|command| command.runs_on().tab.kinds() == [*kind])
+            .collect();
+        if only.is_empty() {
+            continue;
+        }
+        let engines: Vec<&str> = installed
+            .engines()
+            .filter(|engine| engine.kind() == *kind)
+            .map(|engine| engine.name())
+            .collect();
+        lines.push(format!(
+            "  {} ({}) only: {}",
+            kind.name(),
+            engines.join(", "),
+            paths(only)
+        ));
+    }
+    for engine in installed.engines() {
+        let lacking: Vec<&&Command> = listed
+            .iter()
+            .filter(|command| {
+                let runs_on = command.runs_on();
+                runs_on.tab.kinds().len() > 1
+                    && runs_on.tab.kinds().contains(&engine.kind())
+                    && !runs_on.runs_on(engine)
+            })
+            .collect();
+        if !lacking.is_empty() {
+            lines.push(format!("  not on {}: {}", engine.name(), paths(lacking)));
+        }
+    }
+    lines.push("  Every other command works on both kinds.".to_owned());
+    lines
+}
+
+fn render(path: &[String], maintenance: bool, listed: &[&Command], installed: Installed) -> String {
     let usage = if path.is_empty() {
         "  betake COMMAND [ARGS] [OPTIONS]".to_owned()
     } else {
@@ -148,9 +203,9 @@ fn render(path: &[String], maintenance: bool, listed: &[&Command]) -> String {
     ];
     for command in listed {
         let syntax = if maintenance {
-            accepted_syntax(command)
+            accepted_syntax(command, installed)
         } else {
-            listed_syntax(command)
+            listed_syntax(command, installed)
         };
         lines.push(format!("  {syntax}"));
         lines.push(format!("      {}", command.summary));
@@ -159,6 +214,9 @@ fn render(path: &[String], maintenance: bool, listed: &[&Command]) -> String {
         {
             lines.push(format!("      {details}"));
         }
+    }
+    if !maintenance && path.is_empty() {
+        lines.extend(tab_kind_lines(listed, installed));
     }
     if !maintenance {
         lines.push(String::new());
@@ -170,15 +228,17 @@ fn render(path: &[String], maintenance: bool, listed: &[&Command]) -> String {
     lines.join("\n") + "\n"
 }
 
-pub fn render_help(path: &[String]) -> Result<String, UsageError> {
+pub fn render_help(path: &[String], installed: Installed) -> Result<String, UsageError> {
     let maintenance = path.first().is_some_and(|root| is_maintenance_root(root));
-    let listed = listed(path, maintenance);
+    let listed = listed(path, maintenance, installed);
     if listed.is_empty() {
-        return Err(UsageError::UnknownHelpTopic(path.join(" ")));
+        return Err(under(path, maintenance)
+            .find_map(|command| unavailable(command, installed))
+            .unwrap_or_else(|| UsageError::UnknownHelpTopic(path.join(" "))));
     }
-    Ok(render(path, maintenance, &listed))
+    Ok(render(path, maintenance, &listed, installed))
 }
 
-pub fn render_overview() -> String {
-    render(&[], false, &listed(&[], false))
+pub fn render_overview(installed: Installed) -> String {
+    render(&[], false, &listed(&[], false, installed), installed)
 }

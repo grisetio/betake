@@ -49,6 +49,7 @@ named! {
         TabClose = "tab.close",
         TabHandoff = "tab.handoff",
         TabTakeBack = "tab.take_back",
+        LabOpen = "lab.open",
         LogsList = "logs.list",
         LogsExport = "logs.export",
         RequestStatus = "request.status",

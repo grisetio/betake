@@ -153,12 +153,21 @@ impl Operation {
             Self::DialogAccept | Self::DialogDismiss => shared(&[Capability::Dialogs]),
             Self::PageWaitDownload => shared(&[Capability::Downloads]),
             Self::TabSelect => shared(&[]),
-            Self::TabNew => signed_in(TabUse::Opens(TabKind::SignedIn), CORE),
+            Self::TabNew => RunsOn {
+                elsewhere: Some(Self::LabOpen),
+                ..signed_in(TabUse::Opens(TabKind::SignedIn), CORE)
+            },
             Self::TabHandoff => signed_in(
                 TabUse::Existing(SIGNED_IN),
                 &[Capability::EncodedStream, Capability::HandoffInput],
             ),
             Self::TabTakeBack => signed_in(TabUse::Existing(SIGNED_IN), &[]),
+            Self::LabOpen => RunsOn {
+                tab: TabUse::Opens(TabKind::Lab),
+                needs: CORE,
+                requires: &[],
+                elsewhere: Some(Self::TabNew),
+            },
             Self::TabList
             | Self::LogsList
             | Self::LogsExport

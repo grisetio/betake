@@ -1,3 +1,5 @@
+use betake_registry::Installed;
+
 use crate::help::render_overview;
 
 pub const SKILL_NAME: &str = "betake";
@@ -46,8 +48,8 @@ pub const GUIDANCE: &str = "betake is a real browser in the background, signed i
     browser pop-ups. Put its link in your reply and end your turn; run takeback only \
     after they reply.";
 
-pub fn render_skill() -> String {
-    let help = render_overview();
+pub fn render_skill(installed: Installed) -> String {
+    let help = render_overview(installed);
     format!(
         "---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n\n# Betake\n\n{GUIDANCE}\n\n```text\n{help}```\n"
     )

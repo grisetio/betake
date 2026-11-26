@@ -2,8 +2,8 @@ use std::path::Path;
 
 use betake_protocol::{Integer, JsonString, Object, Value};
 use betake_registry::{
-    Argument, ArgumentName, Command, CommonOption, DataPathSyntax, Need, Refusal, Shape, ValueType,
-    commands, python_text,
+    Argument, ArgumentName, Command, CommonOption, Component, DataPathSyntax, Engine, Installed,
+    Missing, Need, Operation, Refusal, Shape, TabKind, ValueType, commands, python_text,
 };
 use betake_values::{DataPath, Upload, UploadError};
 
@@ -45,6 +45,17 @@ pub enum UsageError {
     UndecodableValue(ArgumentName),
     #[error(transparent)]
     Refused(#[from] Refusal),
+    #[error("{path} needs {needs}, which this installation does not have{instead}")]
+    NotInstalled {
+        path: String,
+        needs: String,
+        instead: String,
+    },
+    #[error("{label} must be one of: {offered}")]
+    EngineNotOffered {
+        label: &'static str,
+        offered: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -231,8 +242,9 @@ fn positional_values(
     command: &Command,
     positionals: &[&'static Argument],
     raw: &[&str],
+    installed: Installed,
 ) -> Result<Given, UsageError> {
-    let no_form = || UsageError::NoForm(command.syntax());
+    let no_form = || UsageError::NoForm(command.syntax_on(installed));
     if let Some((variadic, max_items)) = repeated(positionals) {
         if !u64::try_from(raw.len()).is_ok_and(|count| (1..=max_items).contains(&count)) {
             return Err(no_form());
@@ -306,7 +318,8 @@ fn default_of(argument: &Argument) -> Option<Value> {
             | ValueType::Point
             | ValueType::Offset
             | ValueType::Box
-            | ValueType::File => None,
+            | ValueType::File
+            | ValueType::Engine => None,
         },
     }
 }
@@ -368,7 +381,75 @@ fn with_defaults(command: &Command, given: &Given) -> Object {
     arguments
 }
 
-fn parse_form(command: &'static Command, tokens: &[String]) -> Result<ParsedCommand, UsageError> {
+fn kinds(kinds: &[TabKind]) -> String {
+    kinds
+        .iter()
+        .map(|kind| kind.name())
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+pub(crate) fn unavailable(command: &Command, installed: Installed) -> Option<UsageError> {
+    let runs_on = command.runs_on();
+    let needs = match runs_on.missing(installed)? {
+        Missing::Component(Component::Engine(engine)) => format!("the {} engine", engine.name()),
+        Missing::Component(Component::Lighthouse) => "Lighthouse".to_owned(),
+        Missing::Engine(needed) => format!("a {} engine", kinds(needed)),
+    };
+    let instead = runs_on
+        .elsewhere
+        .map(Operation::command)
+        .filter(|other| other.runs_on().available(installed))
+        .map_or_else(String::new, |other| {
+            format!(
+                "; on a {} tab, run {}",
+                kinds(other.runs_on().tab.kinds()),
+                other.syntax_on(installed)
+            )
+        });
+    Some(UsageError::NotInstalled {
+        path: command.path.join(" "),
+        needs,
+        instead,
+    })
+}
+
+fn choose_engines(
+    command: &Command,
+    installed: Installed,
+    given: &mut Given,
+) -> Result<(), UsageError> {
+    let offered: Vec<&'static str> = command
+        .offered_engines(installed)
+        .map(Engine::name)
+        .collect();
+    for argument in command.arguments {
+        let Some((label, ValueType::Engine)) = values::value_type(argument) else {
+            continue;
+        };
+        match given.get(argument.name) {
+            Some(Value::String(chosen)) if offered.contains(&chosen.to_string().as_str()) => {}
+            Some(_) => {
+                return Err(UsageError::EngineNotOffered {
+                    label,
+                    offered: offered.join(", "),
+                });
+            }
+            None => {
+                if let Some(first) = offered.first() {
+                    given.set(argument.name, text(first));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn parse_form(
+    command: &'static Command,
+    tokens: &[String],
+    installed: Installed,
+) -> Result<ParsedCommand, UsageError> {
     let (options, positionals): (Vec<&'static Argument>, Vec<&'static Argument>) = command
         .arguments
         .iter()
@@ -382,7 +463,7 @@ fn parse_form(command: &'static Command, tokens: &[String]) -> Result<ParsedComm
         )
         .collect();
     let scanned = scan(&options, tokens)?;
-    let mut given = positional_values(command, &positionals, &scanned.positionals)?;
+    let mut given = positional_values(command, &positionals, &scanned.positionals, installed)?;
     for option in &options {
         match scanned
             .options
@@ -400,6 +481,7 @@ fn parse_form(command: &'static Command, tokens: &[String]) -> Result<ParsedComm
     }
     let json = given.remove(ArgumentName::Json) == Some(Value::Bool(true));
     let debug = given.remove(ArgumentName::Debug) == Some(Value::Bool(true));
+    choose_engines(command, installed, &mut given)?;
     read_files(&positionals, &mut given)?;
     command.check(&given.object(), &PathSyntax)?;
     Ok(ParsedCommand {
@@ -414,7 +496,7 @@ pub(crate) fn starts(tokens: &[String], path: &[&str]) -> bool {
     tokens.len() >= path.len() && path.iter().zip(tokens).all(|(word, token)| word == token)
 }
 
-pub fn parse_command(tokens: &[String]) -> Result<ParsedCommand, UsageError> {
+pub fn parse_command(tokens: &[String], installed: Installed) -> Result<ParsedCommand, UsageError> {
     if tokens.is_empty() {
         return Err(UsageError::NoCommand);
     }
@@ -423,14 +505,26 @@ pub fn parse_command(tokens: &[String]) -> Result<ParsedCommand, UsageError> {
         .map(|command| command.path.len())
         .max()
         .ok_or_else(|| UsageError::UnknownCommand(tokens.join(" ")))?;
-    let forms: Vec<&'static Command> = named()
+    let named_forms: Vec<&'static Command> = named()
         .filter(|command| command.path.len() == longest)
         .collect();
+    let forms: Vec<&'static Command> = named_forms
+        .iter()
+        .copied()
+        .filter(|command| command.runs_on().available(installed))
+        .collect();
+    if forms.is_empty()
+        && let Some(error) = named_forms
+            .first()
+            .and_then(|command| unavailable(command, installed))
+    {
+        return Err(error);
+    }
     let rest = tokens.get(longest..).unwrap_or_default();
     let mut successes = Vec::new();
     let mut failures = Vec::new();
     for command in &forms {
-        match parse_form(command, rest) {
+        match parse_form(command, rest, installed) {
             Ok(parsed) => successes.push(parsed),
             Err(error) => failures.push(error),
         }
@@ -442,7 +536,7 @@ pub fn parse_command(tokens: &[String]) -> Result<ParsedCommand, UsageError> {
         (None, Some(_) | None) => Err(UsageError::NoForm(
             forms
                 .iter()
-                .map(|command| command.syntax())
+                .map(|command| command.syntax_on(installed))
                 .collect::<Vec<_>>()
                 .join(" or "),
         )),

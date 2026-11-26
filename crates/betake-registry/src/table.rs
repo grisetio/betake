@@ -1014,6 +1014,28 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::LabOpen,
+        path: &["lab", "open"],
+        summary: "Open an HTTP or HTTPS URL of the user's own site, such as localhost, \
+            in a new current lab tab: a stock browser without the user's accounts \
+            that reaches only those sites.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(observing(AfterHandoff::NoTab)),
+        arguments: &[
+            positional(ArgumentName::Url, "URL", ValueType::Url),
+            option(
+                ArgumentName::Engine,
+                "--engine",
+                "ENGINE",
+                ValueType::Engine,
+            ),
+        ],
+        common_options: NO_TAB_OPTIONS,
+        plain_result: PlainResult::Navigation,
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
+    },
+    Command {
         operation: Operation::LogsList,
         path: &["logs"],
         summary: "List sanitized operational records newest first.",

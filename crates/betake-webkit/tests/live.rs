@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod live {
+    use std::path::{Path, PathBuf};
     use std::time::Duration;
 
     use base64::Engine as _;
@@ -25,9 +26,20 @@ mod live {
     }
 
     impl Site {
-        async fn start(html: &'static str) -> Self {
+        async fn start(host: &str, html: &'static str) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let origin = format!("http://{}", listener.local_addr().unwrap());
+            let port = listener.local_addr().unwrap().port();
+            let origin = format!("http://{host}:{port}");
+            Self::serve(listener, html);
+            if host == "localhost"
+                && let Ok(v6) = TcpListener::bind(("::1", port)).await
+            {
+                Self::serve(v6, html);
+            }
+            Self { origin }
+        }
+
+        fn serve(listener: TcpListener, html: &'static str) {
             tokio::spawn(async move {
                 loop {
                     let (mut stream, _) = listener.accept().await.unwrap();
@@ -47,7 +59,6 @@ mod live {
                     });
                 }
             });
-            Self { origin }
         }
     }
 
@@ -57,14 +68,18 @@ mod live {
         (word(16), word(20))
     }
 
-    async fn navigate_and_wait_load(browser: &Browser, page: &mut Page, url: &str) {
+    async fn navigate_and_wait_load(browser: &Browser, page: &mut Page, url: &str) -> bool {
         browser.navigate(page, url).await.unwrap();
         tokio::time::timeout(WAIT, async {
+            let mut saw_provisional = false;
+            let mut committed = false;
+            let mut loaded = false;
             loop {
                 match page.next_event().await.unwrap() {
                     PageEvent::Proxy(Event::Target(target::Event::TargetCreated(created)))
                         if created.target_info.is_provisional == Some(true) =>
                     {
+                        saw_provisional = true;
                         let provisional = TargetId::new(created.target_info.target_id.clone());
                         page.call_on_target(&provisional, page::Enable {})
                             .await
@@ -80,16 +95,26 @@ mod live {
                             .unwrap();
                         }
                     }
+                    PageEvent::Proxy(Event::Target(target::Event::DidCommitProvisionalTarget(
+                        _,
+                    ))) => {
+                        committed = true;
+                    }
                     PageEvent::Target {
                         event: Event::Page(page::Event::LoadEventFired(_)),
                         ..
-                    } => return,
+                    } => {
+                        loaded = true;
+                    }
                     PageEvent::Proxy(_) | PageEvent::Target { .. } => {}
+                }
+                if loaded && (!saw_provisional || committed) {
+                    return saw_provisional;
                 }
             }
         })
         .await
-        .unwrap();
+        .unwrap()
     }
 
     async fn eval_string(page: &Page, expression: &str) -> String {
@@ -112,9 +137,15 @@ mod live {
             eprintln!("skipped: {DIRECTORY_VARIABLE} names no WebKit");
             return;
         };
-        let first_site = Site::start(LAB_PAGE).await;
-        let second_site =
-            Site::start("<!doctype html><title>Second origin</title><p>Swapped</p>").await;
+        let webkit_dir = std::env::var_os(DIRECTORY_VARIABLE)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
+        let first_site = Site::start("127.0.0.1", LAB_PAGE).await;
+        let second_site = Site::start(
+            "localhost",
+            "<!doctype html><title>Second origin</title><p>Swapped</p>",
+        )
+        .await;
 
         let browser = tokio::time::timeout(WAIT, Browser::launch(&executable))
             .await
@@ -142,6 +173,7 @@ mod live {
             "WebKit lab fixture",
             eval_string(&page, "document.title").await
         );
+        let first_target = page.target_id().unwrap();
 
         let center = eval_string(
             &page,
@@ -180,12 +212,20 @@ mod live {
             .unwrap();
         assert_eq!((800, 600), png_size(&png));
 
-        navigate_and_wait_load(&browser, &mut page, &format!("{}/", second_site.origin)).await;
+        let swapped =
+            navigate_and_wait_load(&browser, &mut page, &format!("{}/", second_site.origin)).await;
+        assert!(swapped);
+        let second_target = page.target_id().unwrap();
+        assert_ne!(first_target, second_target);
         assert_eq!("Second origin", eval_string(&page, "document.title").await);
 
-        drop(page);
+        tokio::time::timeout(WAIT, page.close())
+            .await
+            .unwrap()
+            .unwrap();
         tokio::time::timeout(WAIT, browser.close()).await.unwrap();
         assert!(reaped(group).await.unwrap());
-        wait_until_gone(group, &profile, &[]).await.unwrap();
+        let extra: Vec<&Path> = webkit_dir.iter().map(PathBuf::as_path).collect();
+        wait_until_gone(group, &profile, &extra).await.unwrap();
     }
 }

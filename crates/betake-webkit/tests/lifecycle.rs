@@ -11,21 +11,9 @@ mod lifecycle {
 
     const WAIT: Duration = Duration::from_secs(60);
     const PROMPT: Duration = Duration::from_secs(5);
-    const HANDSHAKE: &str = r#"read_frame() {
-  python3 -c '
-import os, sys
-buf = bytearray()
-while True:
-    b = os.read(3, 1)
-    if not b: sys.exit(1)
-    if b == b"\0": break
-    buf.extend(b)
-sys.stdout.write(buf.decode())
-'
-}
-read_frame >/dev/null
+    const HANDSHAKE: &str = r#"dd bs=4096 count=1 <&3 >/dev/null 2>&1
 printf '%s\000' '{"id":1,"result":{}}' >&4
-read_frame >/dev/null
+dd bs=4096 count=1 <&3 >/dev/null 2>&1
 printf '%s\000' '{"id":2,"result":{"os":"Linux"}}' >&4
 "#;
 
@@ -169,59 +157,80 @@ exec sleep 1000
     async fn fake_inspector_pipe_handles_open_page_wrapped_target_and_cross_process_swap() {
         let fake = Fake::new(
             "swap",
-            r#"exec python3 -u -c '
-import json, os, sys
-
-def read_msg():
-    buf = bytearray()
-    while True:
-        chunk = os.read(3, 1)
-        if not chunk:
-            return None
-        if chunk == b"\0":
-            return json.loads(buf.decode())
-        buf.extend(chunk)
-
-def send_msg(obj):
-    os.write(4, json.dumps(obj).encode() + b"\0")
-
-assert "--inspector-pipe" in sys.argv
-while True:
-    msg = read_msg()
-    if msg is None:
-        break
-    method = msg["method"]
-    cid = msg["id"]
-    if method == "Playwright.enable":
-        send_msg({"id": cid, "result": {}})
-    elif method == "Playwright.getInfo":
-        send_msg({"id": cid, "result": {"os": "Linux"}})
-    elif method == "Playwright.createContext":
-        send_msg({"id": cid, "result": {"browserContextId": "ctx-1"}})
-    elif method == "Playwright.createPage":
-        send_msg({"method": "Playwright.pageProxyCreated", "params": {"browserContextId": "ctx-1", "pageProxyId": "proxy-1"}})
-        send_msg({"method": "Target.targetCreated", "pageProxyId": "proxy-1", "params": {"targetInfo": {"targetId": "t-1", "type": "page", "isProvisional": False, "isPaused": True}}})
-        send_msg({"id": cid, "result": {"pageProxyId": "proxy-1"}})
-    elif method == "Target.resume":
-        send_msg({"id": cid, "pageProxyId": msg["pageProxyId"], "result": {}})
-        if msg["params"]["targetId"] == "t-2":
-            send_msg({"method": "Target.didCommitProvisionalTarget", "pageProxyId": "proxy-1", "params": {"oldTargetId": "t-1", "newTargetId": "t-2"}})
-            send_msg({"method": "Target.targetDestroyed", "pageProxyId": "proxy-1", "params": {"targetId": "t-1", "crashed": False}})
-            send_msg({"method": "Target.dispatchMessageFromTarget", "pageProxyId": "proxy-1", "params": {"targetId": "t-2", "message": json.dumps({"method": "Page.loadEventFired", "params": {"timestamp": 1.5, "frameId": "f2"}})}})
-    elif method == "Playwright.navigate":
-        send_msg({"method": "Target.targetCreated", "pageProxyId": "proxy-1", "params": {"targetInfo": {"targetId": "t-2", "type": "page", "isProvisional": True, "isPaused": True}}})
-        send_msg({"id": cid, "result": {"loaderId": "loader-2"}})
-    elif method == "Target.sendMessageToTarget":
-        proxy = msg["pageProxyId"]
-        tid = msg["params"]["targetId"]
-        inner = json.loads(msg["params"]["message"])
-        send_msg({"id": cid, "pageProxyId": proxy, "result": {}})
-        if inner["method"] == "Runtime.evaluate":
-            title = "Origin One" if tid == "t-1" else "Origin Two"
-            send_msg({"method": "Target.dispatchMessageFromTarget", "pageProxyId": proxy, "params": {"targetId": tid, "message": json.dumps({"id": inner["id"], "result": {"result": {"type": "string", "value": title}}})}})
-        else:
-            send_msg({"method": "Target.dispatchMessageFromTarget", "pageProxyId": proxy, "params": {"targetId": tid, "message": json.dumps({"id": inner["id"], "result": {}})}})
-' "$@"
+            r#"has_pipe=0
+for arg in "$@"; do
+  if [ "$arg" = "--inspector-pipe" ]; then
+    has_pipe=1
+  fi
+done
+[ "$has_pipe" -eq 1 ] || exit 2
+id_key='"id":'
+tid_key='"targetId":"'
+inner_id_key='\"id\":'
+while :; do
+  msg=$(dd bs=4096 count=1 <&3 2>/dev/null | tr -d '\000')
+  [ -n "$msg" ] || break
+  rest=${msg#*"$id_key"}
+  cid=${rest%%[,\}]*}
+  case "$msg" in
+    *'"method":"Playwright.enable"'*)
+      printf '{"id":%s,"result":{}}\000' "$cid" >&4
+      ;;
+    *'"method":"Playwright.getInfo"'*)
+      printf '{"id":%s,"result":{"os":"Linux"}}\000' "$cid" >&4
+      ;;
+    *'"method":"Playwright.createContext"'*)
+      printf '{"id":%s,"result":{"browserContextId":"ctx-1"}}\000' "$cid" >&4
+      ;;
+    *'"method":"Playwright.createPage"'*)
+      printf '%s\000' '{"method":"Playwright.pageProxyCreated","params":{"browserContextId":"ctx-1","pageProxyId":"proxy-1"}}' >&4
+      printf '%s\000' '{"method":"Target.targetCreated","pageProxyId":"proxy-1","params":{"targetInfo":{"targetId":"t-1","type":"page","isProvisional":false,"isPaused":true}}}' >&4
+      printf '{"id":%s,"result":{"pageProxyId":"proxy-1"}}\000' "$cid" >&4
+      ;;
+    *'"method":"Playwright.closePage"'*)
+      printf '%s\000' '{"method":"Playwright.pageProxyDestroyed","params":{"pageProxyId":"proxy-1"}}' >&4
+      printf '{"id":%s,"result":{}}\000' "$cid" >&4
+      ;;
+    *'"method":"Playwright.deleteContext"'*)
+      printf '%s\n' "ctx-1" > "$FAKE/deleted-context"
+      printf '{"id":%s,"result":{}}\000' "$cid" >&4
+      ;;
+    *'"method":"Target.resume"'*)
+      printf '{"id":%s,"pageProxyId":"proxy-1","result":{}}\000' "$cid" >&4
+      case "$msg" in
+        *'"targetId":"t-2"'*)
+          printf '%s\000' '{"method":"Target.didCommitProvisionalTarget","pageProxyId":"proxy-1","params":{"oldTargetId":"t-1","newTargetId":"t-2"}}' >&4
+          printf '%s\000' '{"method":"Target.targetDestroyed","pageProxyId":"proxy-1","params":{"targetId":"t-1","crashed":false}}' >&4
+          printf '%s\000' '{"method":"Target.dispatchMessageFromTarget","pageProxyId":"proxy-1","params":{"targetId":"t-2","message":"{\"method\":\"Page.loadEventFired\",\"params\":{\"timestamp\":1.5,\"frameId\":\"f2\"}}"}}' >&4
+          ;;
+      esac
+      ;;
+    *'"method":"Playwright.navigate"'*)
+      printf '%s\000' '{"method":"Target.targetCreated","pageProxyId":"proxy-1","params":{"targetInfo":{"targetId":"t-2","type":"page","isProvisional":true,"isPaused":true}}}' >&4
+      printf '{"id":%s,"result":{"loaderId":"loader-2"}}\000' "$cid" >&4
+      ;;
+    *'"method":"Target.sendMessageToTarget"'*)
+      tid_rest=${msg#*"$tid_key"}
+      tid=${tid_rest%%\"*}
+      inner_rest=${msg#*"$inner_id_key"}
+      inner_id=${inner_rest%%,*}
+      printf '{"id":%s,"pageProxyId":"proxy-1","result":{}}\000' "$cid" >&4
+      case "$msg" in
+        *'Runtime.evaluate'*)
+          if [ "$tid" = "t-1" ]; then
+            title="Origin One"
+          else
+            title="Origin Two"
+          fi
+          printf '{"method":"Target.dispatchMessageFromTarget","pageProxyId":"proxy-1","params":{"targetId":"%s","message":"{\\"id\\":%s,\\"result\\":{\\"result\\":{\\"type\\":\\"string\\",\\"value\\":\\"%s\\"}}}"}}\000' "$tid" "$inner_id" "$title" >&4
+          ;;
+        *)
+          printf '{"method":"Target.dispatchMessageFromTarget","pageProxyId":"proxy-1","params":{"targetId":"%s","message":"{\\"id\\":%s,\\"result\\":{}}"}}\000' "$tid" "$inner_id" >&4
+          ;;
+      esac
+      ;;
+  esac
+done
 "#,
         );
 
@@ -287,7 +296,14 @@ while True:
             second_title.result.value
         );
 
-        drop(page);
+        tokio::time::timeout(PROMPT, page.close())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            "ctx-1\n",
+            std::fs::read_to_string(fake.dir.join("deleted-context")).unwrap()
+        );
         tokio::time::timeout(PROMPT, browser.close()).await.unwrap();
         wait_until_gone(group, &profile, &[]).await.unwrap();
     }

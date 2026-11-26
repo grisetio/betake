@@ -35,3 +35,16 @@ fn a_public_target_is_not_tried_without_the_opt_in() {
         );
     }
 }
+
+#[test]
+fn a_route_is_reached_when_the_host_picks_a_source_address() {
+    assert_eq!(
+        lines(
+            Command::new(PROBE)
+                .arg("route=route:127.0.0.1:9")
+                .env_clear()
+        )
+        .unwrap(),
+        ["route\treached\trouted from 127.0.0.1"]
+    );
+}

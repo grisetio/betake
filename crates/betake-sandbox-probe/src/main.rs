@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::os::unix::net::UnixStream;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
@@ -23,7 +23,7 @@ const PUBLIC_KINDS: [&str; 4] = [
     "public-lookup",
 ];
 const USAGE: &str = "usage: betake-sandbox-probe <label>=<kind>:<target>...\n\
-kinds: tcp udp icmp listen unix resolve lookup read list write exec\n\
+kinds: tcp udp icmp listen unix route resolve lookup read list write exec\n\
        public-tcp public-udp public-resolve public-lookup, tried only with BETAKE_PUBLIC_SANDBOX_PROBE=1\n\
        on Linux also: family udp-echo abstract hold";
 
@@ -170,6 +170,25 @@ fn icmp(target: &str) -> Result<Outcome, Usage> {
     })
 }
 
+fn route(address: SocketAddr) -> Outcome {
+    let any = if address.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    };
+    let socket = match UdpSocket::bind(any) {
+        Ok(socket) => socket,
+        Err(error) => return Step("bind").stopped(&error),
+    };
+    if let Err(error) = socket.connect(address) {
+        return Step("connect").stopped(&error);
+    }
+    match socket.local_addr() {
+        Ok(local) => Outcome::Reached(format!("routed from {}", local.ip())),
+        Err(error) => Step("getsockname").stopped(&error),
+    }
+}
+
 fn listen(address: SocketAddr) -> Outcome {
     let socket = match socket(address, Type::STREAM, Protocol::TCP) {
         Ok(socket) => socket,
@@ -304,6 +323,7 @@ fn attempt(kind: &str, target: &str) -> Result<Outcome, Usage> {
         "icmp" => icmp(target)?,
         "listen" => listen(address(target)?),
         "unix" => unix(target),
+        "route" => route(address(target)?),
         "resolve" => resolve(target),
         "lookup" => lookup(name_and_tool(target)?),
         "read" => read(target),

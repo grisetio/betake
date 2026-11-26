@@ -27,6 +27,7 @@ const LAUNCHER: &str = "bwrap";
 const REQUIRED_VARIABLE: &str = "BETAKE_LAB_SANDBOX_REQUIRED";
 const PUBLIC_VARIABLE: &str = "BETAKE_PUBLIC_SANDBOX_PROBE";
 const LABS: &str = "/tmp";
+const RESERVED: &str = "192.0.2.1:9";
 const SYSTEM_DIRECTORIES: [&str; 5] = ["/nix/store", "/usr", "/lib", "/lib64", "/bin"];
 const SETTINGS_THAT_FORBID_USER_NAMESPACES: [(&str, &str); 3] = [
     ("/proc/sys/kernel/unprivileged_userns_clone", "0"),
@@ -193,7 +194,7 @@ impl Host {
         .command())
     }
 
-    fn namespaces_that_keep_the_raw_capability(&self, filtered: bool) -> Command {
+    fn namespaces_that_keep_the_capability(&self, filtered: bool, family: &str) -> Command {
         let mut command = Command::new(SHELL);
         let open = if filtered {
             OPEN_THE_FILTER_THEN_RUN
@@ -217,7 +218,9 @@ impl Host {
             command.args(["--seccomp", "9"]);
         }
         command
-            .args(["--", PROBE, "packet=family:packet"])
+            .arg("--")
+            .arg(PROBE)
+            .arg(format!("{family}=family:{family}"))
             .env_clear();
         command
     }
@@ -308,10 +311,14 @@ impl Canary {
     }
 }
 
-fn own_address() -> Option<Ipv4Addr> {
+fn route_to_the_reserved_address() -> Option<SocketAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("192.0.2.1:9").ok()?;
-    match socket.local_addr().ok()? {
+    socket.connect(RESERVED).ok()?;
+    socket.local_addr().ok()
+}
+
+fn own_address() -> Option<Ipv4Addr> {
+    match route_to_the_reserved_address()? {
         SocketAddr::V4(address) if !address.ip().is_loopback() => Some(*address.ip()),
         SocketAddr::V4(_) | SocketAddr::V6(_) => None,
     }
@@ -319,6 +326,7 @@ fn own_address() -> Option<Ipv4Addr> {
 
 struct Lab {
     programs: PathBuf,
+    routed: bool,
     scratch: PathBuf,
     outside: PathBuf,
     proxy_socket: PathBuf,
@@ -350,6 +358,7 @@ impl Lab {
             abstract_socket: Greeter::unix(UnixListener::bind_addr(&abstract_address)?, "canary"),
             abstract_name,
             programs,
+            routed: route_to_the_reserved_address().is_some(),
             scratch,
             outside,
             proxy_socket,
@@ -382,28 +391,10 @@ impl Lab {
                 &["refused", "timed-out"],
                 &["reached"],
             ),
-            Route::new(
-                "reserved-address",
-                "tcp",
-                "192.0.2.1:9",
-                &["unreachable"],
-                &["timed-out", "unreachable"],
-            ),
+            Route::new("reserved-address", "tcp", RESERVED, &["unreachable"], &[]),
             Route::new("name", "resolve", "localhost", &["failed"], &["reached"]),
-            Route::new(
-                "vsock-socket",
-                "family",
-                "vsock",
-                &["failed"],
-                &["reached", "failed"],
-            ),
-            Route::new(
-                "packet-socket",
-                "family",
-                "packet",
-                &["failed"],
-                &["reached", "denied"],
-            ),
+            Route::new("vsock-socket", "family", "vsock", &["failed"], &[]),
+            Route::new("packet-socket", "family", "packet", &["failed"], &[]),
             Route::new("unix-family", "family", "unix", &["reached"], &["reached"]),
             Route::new("inet-family", "family", "inet", &["reached"], &["reached"]),
             Route::new(
@@ -463,6 +454,15 @@ impl Lab {
                 &[],
             ),
         ];
+        if self.routed {
+            routes.push(Route::new(
+                "reserved-route",
+                "route",
+                RESERVED,
+                &["unreachable"],
+                &["reached"],
+            ));
+        }
         if public {
             routes.extend([
                 Route::new(
@@ -689,9 +689,16 @@ fn without_the_sandbox_every_route_is_open() {
         assert_eq!(canary.heard(), (1, 1), "{}", canary.address);
     }
     assert_eq!(std::fs::read(lab.outside.join("written")).unwrap(), PAYLOAD);
-    if outcome(&report, "vsock-socket").0 == "failed" {
+    if lab.routed {
+        assert!(
+            outcome(&report, "reserved-route")
+                .1
+                .starts_with("routed from "),
+            "{report:?}"
+        );
+    } else {
         eprintln!(
-            "this kernel has no vsock family, so only the packet socket shows the filter at work"
+            "skipped the reserved-address control: this host has no route to {RESERVED}, so it cannot show the sandbox removing one"
         );
     }
 }
@@ -716,17 +723,38 @@ fn by_default_no_route_reaches_a_public_target() {
     assert_eq!(opted_in.len(), 6, "{opted_in:?}");
 }
 
+fn the_filter_is_what_refuses(host: &Host, family: &str) -> io::Result<()> {
+    let unfiltered = report(&mut host.namespaces_that_keep_the_capability(false, family))?;
+    assert_eq!(outcome(&unfiltered, family), ("reached", "opened"));
+    let filtered = report(&mut host.namespaces_that_keep_the_capability(true, family))?;
+    let (word, detail) = outcome(&filtered, family);
+    assert_eq!(word, "failed");
+    assert!(detail.ends_with(FAMILY_NOT_SUPPORTED), "{detail}");
+    Ok(())
+}
+
 #[test]
 fn the_filter_is_what_refuses_a_packet_socket_to_a_process_that_holds_the_capability() {
     let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
         return;
     };
-    let unfiltered = report(&mut host.namespaces_that_keep_the_raw_capability(false)).unwrap();
-    assert_eq!(outcome(&unfiltered, "packet"), ("reached", "opened"));
-    let filtered = report(&mut host.namespaces_that_keep_the_raw_capability(true)).unwrap();
-    let (word, detail) = outcome(&filtered, "packet");
-    assert_eq!(word, "failed");
-    assert!(detail.ends_with(FAMILY_NOT_SUPPORTED), "{detail}");
+    the_filter_is_what_refuses(&host, "packet").unwrap();
+}
+
+#[test]
+fn the_filter_is_what_refuses_a_vsock_socket_that_this_host_opens() {
+    let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
+        return;
+    };
+    let unsandboxed = report(Command::new(PROBE).arg("vsock=family:vsock").env_clear()).unwrap();
+    if outcome(&unsandboxed, "vsock") != ("reached", "opened") {
+        eprintln!(
+            "skipped: this host opens no vsock socket even without the sandbox ({:?}), so it cannot show the filter refusing one",
+            outcome(&unsandboxed, "vsock")
+        );
+        return;
+    }
+    the_filter_is_what_refuses(&host, "vsock").unwrap();
 }
 
 #[test]

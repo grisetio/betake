@@ -1,10 +1,12 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use betake_classifier::{
-    AbckState, ChallengeOutcome, Classification, PageClass, PageSignals, Site,
+    AbckState, CONTENT_RULES, ChallengeOutcome, Classification, MAX_SITE_LENGTH, PageClass,
+    PageSignals, RuleName, Site,
 };
 
 use crate::ids::TabId;
+use crate::python_text::is_space;
 use crate::site_pacing::{Challenge, SiteBreaker};
 use crate::time::Monotonic;
 
@@ -97,6 +99,33 @@ const fn opens_breaker(page_class: PageClass, outcome: Option<ChallengeOutcome>)
     }
 }
 
+fn is_flag(rule: RuleName) -> bool {
+    CONTENT_RULES
+        .iter()
+        .any(|content| content.name == rule && content.is_flag())
+}
+
+fn journal_accepts(row: &PageLoadRow) -> bool {
+    let site_bounded = !row.site.is_empty()
+        && row.site.chars().count() <= MAX_SITE_LENGTH
+        && !row.site.chars().any(is_space);
+    let scored = match row.page_class {
+        PageClass::Ok | PageClass::Unclassified => row.vendor.is_none() && row.rule.is_none(),
+        PageClass::Challenge
+        | PageClass::Blocked
+        | PageClass::Consent
+        | PageClass::Verification
+        | PageClass::Error => row.vendor.is_some() && row.rule.is_some(),
+    };
+    let status_valid = row
+        .http_status
+        .is_none_or(|status| (100..=599).contains(&status));
+    let flags_declared = row.flags.iter().collect::<BTreeSet<_>>().len() == row.flags.len()
+        && row.flags.iter().all(|flag| is_flag(*flag));
+    let outcome_fits = row.challenge_outcome.is_none() || row.page_class == PageClass::Challenge;
+    site_bounded && scored && status_valid && flags_declared && outcome_fits
+}
+
 fn status_only_signals(load: &PageLoad) -> PageSignals {
     PageSignals {
         url: load.url.clone(),
@@ -115,25 +144,30 @@ fn status_only_signals(load: &PageLoad) -> PageSignals {
 
 impl Pass<'_, '_> {
     fn append(&mut self, line: Line<'_>) {
-        let site = line.site.as_str();
-        if opens_breaker(line.classification.page_class, line.outcome)
-            && let Challenge::Opened(breaker) =
-                self.world.pacer.challenged(site, self.now.pacer_wall())
-        {
-            self.effects.push(RecordingEffect::SaveBreaker {
-                site: site.to_owned(),
-                breaker,
-            });
-        }
-        self.effects.push(RecordingEffect::Append(PageLoadRow {
-            site: site.to_owned(),
+        let row = PageLoadRow {
+            site: line.site.as_str().to_owned(),
             page_class: line.classification.page_class,
             vendor: line.classification.vendor,
             rule: line.classification.rule,
             http_status: line.status,
             flags: line.classification.flags,
             challenge_outcome: line.outcome,
-        }));
+        };
+        if !journal_accepts(&row) {
+            return;
+        }
+        if opens_breaker(row.page_class, row.challenge_outcome)
+            && let Challenge::Opened(breaker) = self
+                .world
+                .pacer
+                .challenged(&row.site, self.now.pacer_wall())
+        {
+            self.effects.push(RecordingEffect::SaveBreaker {
+                site: row.site.clone(),
+                breaker,
+            });
+        }
+        self.effects.push(RecordingEffect::Append(row));
     }
 }
 
@@ -301,5 +335,85 @@ impl Recording {
             progress,
             effects: pass.effects,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::num::NonZeroU64;
+
+    use betake_classifier::{
+        CONTENT_RULES, ChallengeOutcome, Classification, PageClass, PageClassifier,
+    };
+
+    use super::{Recording, RecordingEffect};
+    use crate::ids::TabId;
+    use crate::navigation::{ChallengeResolution, Moment, PageLoad, PageLoadLog, World};
+    use crate::site_pacing::SitePacer;
+    use crate::time::{Monotonic, Wall};
+
+    const URL: &str = "https://shop.example.com/";
+
+    fn tab() -> TabId {
+        TabId::numbered(NonZeroU64::MIN)
+    }
+
+    fn unresolved_challenge() -> ChallengeResolution {
+        let rule = CONTENT_RULES
+            .iter()
+            .find(|rule| rule.page_class == Some(PageClass::Challenge))
+            .unwrap();
+        let mut classification = Classification::unclassified();
+        classification.page_class = PageClass::Challenge;
+        classification.vendor = Some(rule.vendor);
+        classification.rule = Some(rule.name);
+        ChallengeResolution {
+            url: URL.to_owned(),
+            classification,
+            outcome: ChallengeOutcome::Unresolved,
+        }
+    }
+
+    fn recorded(status: u16) -> Vec<RecordingEffect> {
+        let classifier = PageClassifier::load().unwrap();
+        let mut pacer = SitePacer::new(Vec::<String>::new());
+        let mut loads = PageLoadLog::new();
+        loads.arrived(
+            tab(),
+            PageLoad {
+                url: URL.to_owned(),
+                status: Some(status),
+            },
+        );
+        loads.landed(tab());
+        loads.resolved(tab(), unresolved_challenge());
+        let mut world = World {
+            pacer: &mut pacer,
+            loads: &mut loads,
+            classifier: &classifier,
+        };
+        let now = Moment {
+            monotonic: Monotonic::from_micros(0),
+            wall: Wall::from_micros(1_772_366_400_000_000),
+        };
+        Recording::begin(BTreeSet::from([tab()]), now, &mut world).effects
+    }
+
+    #[test]
+    fn a_journaled_challenge_opens_the_breaker() {
+        let effects = recorded(403);
+        assert!(matches!(
+            effects.as_slice(),
+            [
+                RecordingEffect::SaveBreaker { .. },
+                RecordingEffect::Append(_)
+            ]
+        ));
+    }
+
+    #[test]
+    fn a_row_the_journal_rejects_leaves_the_breaker_shut() {
+        assert!(recorded(0).is_empty());
     }
 }

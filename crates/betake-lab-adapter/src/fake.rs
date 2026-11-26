@@ -51,6 +51,7 @@ struct State {
     calls: Vec<String>,
     gates: HashMap<&'static str, watch::Receiver<bool>>,
     hogs: HashMap<&'static str, Duration>,
+    failing: HashSet<&'static str>,
 }
 
 #[derive(Debug)]
@@ -85,6 +86,9 @@ impl FakeBackend {
         let (events, hog) = {
             let mut state = self.state();
             state.calls.push(call.to_owned());
+            if state.failing.contains(call) {
+                return Err(Failure::Engine(format!("{call} failed")));
+            }
             (state.events.clone(), state.hogs.get(call).copied())
         };
         if let Some(hog) = hog {
@@ -115,6 +119,10 @@ impl FakeBackend {
             call,
             open,
         }
+    }
+
+    pub fn fail(&self, call: &'static str) {
+        self.state().failing.insert(call);
     }
 
     pub fn hog(&self, call: &'static str, duration: Duration) {

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use betake_adapter_protocol::{
     Received, RequestId, StreamId, TabId, Violation, ops,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::runtime::Handle;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -66,6 +67,7 @@ pub(crate) struct Shared<B> {
     pub(crate) backend: B,
     pub(crate) mirror: Arc<Mirror>,
     pub(crate) streaming: Mutex<()>,
+    cleanups: std::sync::Mutex<JoinSet<()>>,
 }
 
 impl<B: Backend> Shared<B> {
@@ -79,6 +81,19 @@ impl<B: Backend> Shared<B> {
 
     pub(crate) fn sink(&self) -> EventSink {
         EventSink::new(Arc::clone(&self.mirror))
+    }
+
+    pub(crate) fn clean_up(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let Ok(runtime) = Handle::try_current() else {
+            return;
+        };
+        let mut cleanups = self.cleanups.lock().unwrap_or_else(PoisonError::into_inner);
+        while cleanups.try_join_next().is_some() {}
+        cleanups.spawn_on(work, &runtime);
+    }
+
+    fn take_cleanups(&self) -> JoinSet<()> {
+        std::mem::take(&mut *self.cleanups.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     pub(crate) async fn release(&self, stream: StreamId) {
@@ -650,6 +665,7 @@ pub async fn serve<B: Backend>(
         backend,
         mirror: Arc::new(Mirror::new(timeline)),
         streaming: Mutex::new(()),
+        cleanups: std::sync::Mutex::new(JoinSet::new()),
     });
     let mut server = Server {
         core: Arc::clone(&core),
@@ -672,6 +688,8 @@ pub async fn serve<B: Backend>(
     } else {
         Ok(Flushed::Written)
     };
+    server.requests.shutdown().await;
+    core.take_cleanups().shutdown().await;
     drop(server);
     core.backend.stop().await;
     served.and(flushed.map(drop))

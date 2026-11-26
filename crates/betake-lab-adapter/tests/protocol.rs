@@ -949,6 +949,93 @@ async fn a_close_cancelled_after_it_paused_a_stream_resumes_its_frames() {
     assert_eq!(frames, ["start_frames", "stop_frames", "start_frames"]);
 }
 
+fn frame_calls(lab: &Lab) -> Vec<String> {
+    lab.backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.ends_with("_frames"))
+        .collect()
+}
+
+async fn streaming(lab: &mut Lab) -> StreamId {
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.finish(&open).await.1.unwrap();
+    lab.next().await;
+    StreamId::from(open.id())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_whose_frames_cannot_resume_after_a_cancelled_close_ends_as_failed() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.fail("start_frames");
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (
+            vec![Event::StreamEnded {
+                stream,
+                reason: StreamEndReason::Failed,
+            }],
+            Ok(())
+        )
+    );
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "stop_frames", "start_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_close_the_engine_fails_resumes_its_paused_frames_before_its_result() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    lab.backend.fail("close_page");
+
+    let (events, closed) = lab.call(ops::CloseTab { tab_id: tab() }).await;
+
+    assert!(closed.is_err(), "{closed:?}");
+    assert!(
+        matches!(events.as_slice(), [Event::StreamFrame { stream: of, .. }] if *of == stream),
+        "{events:?}"
+    );
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "stop_frames", "start_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_opened_as_a_cancelled_close_ends_starts_its_frames_once() {
+    let mut lab = Lab::started().await;
+    streaming(&mut lab).await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&close).unwrap());
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    assert_eq!(lab.finish(&close).await.1, Err(AdapterError::Cancelled));
+    lab.finish(&open).await.1.unwrap();
+    lab.call(ops::Sync {}).await.1.unwrap();
+
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "stop_frames", "start_frames"]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
     let mut lab = Lab::started().await;

@@ -4,7 +4,6 @@ use std::time::Duration;
 use betake_adapter_protocol::types::{DialogKind, LoadState, StreamEndReason, Tab, WindowRoom};
 use betake_adapter_protocol::{Event, StreamId, TabId, ops};
 use serde_json::json;
-use tokio::runtime::Handle;
 use tokio::time::{Instant, sleep};
 
 use crate::backend::{Backend, PageKey};
@@ -73,10 +72,9 @@ impl<B: Backend> Drop for Abandoned<B> {
             return;
         };
         self.core.tabs().close(&tab);
-        if let Ok(runtime) = Handle::try_current() {
-            let core = Arc::clone(&self.core);
-            runtime.spawn(async move { drop(core.backend.close_page(page).await) });
-        }
+        let core = Arc::clone(&self.core);
+        self.core
+            .clean_up(async move { drop(core.backend.close_page(page).await) });
     }
 }
 
@@ -160,9 +158,8 @@ impl<B: Backend> Drop for Closing<B> {
     fn drop(&mut self) {
         if let Some(page) = self.page.take()
             && close_ended(&self.core, page)
-            && let Ok(runtime) = Handle::try_current()
         {
-            runtime.spawn(resume(Arc::clone(&self.core), page));
+            self.core.clean_up(resume(Arc::clone(&self.core), page));
         }
     }
 }
@@ -223,8 +220,14 @@ pub(crate) async fn close_tab<B: Backend>(
         }
         drop(core.backend.stop_frames(page).await);
     }
-    core.backend.close_page(page).await?;
+    let closed = core.backend.close_page(page).await;
     closing.page = None;
+    if let Err(failure) = closed {
+        if close_ended(&core, page) {
+            resume(Arc::clone(&core), page).await;
+        }
+        return Err(failure.into());
+    }
     let mut tabs = core.tabs();
     tabs.forget_withheld_close(page);
     if let Some((_, state)) = tabs.close_page(page) {
@@ -350,9 +353,10 @@ struct Unopened<B: Backend> {
 
 impl<B: Backend> Drop for Unopened<B> {
     fn drop(&mut self) {
-        if let (Some(stream), Ok(runtime)) = (self.stream.take(), Handle::try_current()) {
+        if let Some(stream) = self.stream.take() {
             let core = Arc::clone(&self.core);
-            runtime.spawn(async move { core.release(stream).await });
+            self.core
+                .clean_up(async move { core.release(stream).await });
         }
     }
 }
@@ -378,6 +382,9 @@ pub(crate) async fn stream_frames_open<B: Backend>(
     };
     core.backend.start_frames(page).await?;
     unopened.stream = None;
+    if let Some((_, state)) = core.tabs().on_page(page) {
+        state.paused = false;
+    }
     drop(serial);
     Ok(())
 }

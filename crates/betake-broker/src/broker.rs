@@ -243,7 +243,7 @@ impl Broker {
     }
 
     pub async fn stop(&self) {
-        let _ = self.closing.send(true);
+        self.closing.send_replace(true);
         self.connections.drain().await;
         self.requests_running.drain().await;
         self.housekeeping.drain().await;
@@ -561,6 +561,15 @@ pub mod tests {
                 .expect("started")
                 .clone();
             assert!(started.terminal().is_none());
+        });
+    }
+
+    #[test]
+    fn a_stop_before_housekeeping_first_runs_still_ends_it() {
+        on_broker("immediate-stop", |broker, _| async move {
+            let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));
+            let stopped = first(broker.stop(), broker.clock.sleep_until(patience)).await;
+            assert_eq!(First::Left(()), stopped);
         });
     }
 

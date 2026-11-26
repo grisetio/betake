@@ -35,6 +35,7 @@ const INPUT_WHILE_WRITING: usize = 16 * READ_BYTES;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flushed {
     Written,
+    WrittenAfterReading,
     InputClosed,
 }
 
@@ -454,6 +455,7 @@ impl<B: Backend> Server<B> {
             output.flush().await
         };
         tokio::pin!(written);
+        let mut flushed = Flushed::Written;
         loop {
             let buffer = self.session.buffer_mut();
             let room = buffer.len() < INPUT_WHILE_WRITING;
@@ -462,12 +464,13 @@ impl<B: Backend> Server<B> {
                 biased;
                 done = &mut written => {
                     done?;
-                    return Ok(Flushed::Written);
+                    return Ok(flushed);
                 }
                 read = input.read_buf(buffer), if room => {
                     if read? == 0 {
                         return Ok(Flushed::InputClosed);
                     }
+                    flushed = Flushed::WrittenAfterReading;
                 }
             }
         }
@@ -490,8 +493,10 @@ impl<B: Backend> Server<B> {
                     }
                 }
             }
-            if self.flush(input, output).await? == Flushed::InputClosed {
-                return Ok(());
+            match self.flush(input, output).await? {
+                Flushed::InputClosed => return Ok(()),
+                Flushed::WrittenAfterReading => continue,
+                Flushed::Written => {}
             }
             self.session.buffer_mut().reserve(READ_BYTES);
             tokio::select! {

@@ -97,7 +97,10 @@ impl Adapter {
         else {
             return Ok(());
         };
-        self.awaited(request, &mut pending).await.map(drop)
+        match self.awaited(request, &mut pending).await {
+            Ok(_) | Err(Failure::DeadlineExpired) => Ok(()),
+            Err(failure) => Err(failure),
+        }
     }
 
     fn abandon_downloads(&self, taken: impl IntoIterator<Item = Pending>) {
@@ -121,10 +124,8 @@ impl Adapter {
         let read = match outcome {
             Outcome::Failed(failure) => Err(failure),
             Outcome::Stored { path } => {
-                self.bounded(request, async {
-                    Ok(read_reported(self.download_folder(), path).await)
-                })
-                .await?
+                self.cancellable(request, read_reported(self.download_folder(), path))
+                    .await?
             }
         };
         let (content, failure) = match read {
@@ -302,5 +303,22 @@ mod tests {
         assert!(
             read_download(&root.folder(), &root.folder().join("hop").join("b.txt"), 64).is_err()
         );
+    }
+
+    #[test]
+    fn a_missing_download_or_a_fifo_is_refused_without_waiting() {
+        let root = Folder::new("special");
+        let missing = read_download(&root.folder(), &root.folder().join("gone.txt"), 64);
+        assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
+        let fifo = root.folder().join("pipe");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let read = read_download(&root.folder(), &fifo, 64);
+        assert_eq!(read.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     }
 }

@@ -321,6 +321,19 @@ impl Adapter {
         }
     }
 
+    pub(crate) async fn cancellable<T>(
+        &self,
+        request: &Request,
+        work: impl Future<Output = T>,
+    ) -> Result<T, Failure> {
+        tokio::select! {
+            biased;
+            done = work => Ok(done),
+            () = request.cancel.observed() => Err(Failure::Cancelled),
+            () = self.closed() => Err(Failure::Cancelled),
+        }
+    }
+
     pub(crate) fn channel(&self) -> Result<Rc<ExtensionChannel>, Failure> {
         self.browser
             .borrow()

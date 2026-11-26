@@ -1,7 +1,10 @@
 #[cfg(test)]
 mod wiring {
     use std::fs::{self, DirBuilder};
-    use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+    use std::io::Read;
+    use std::net::Shutdown;
+    use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt, symlink};
+    use std::os::unix::net::UnixStream;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, ExitStatus, Output, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -132,19 +135,34 @@ mod wiring {
         fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_socket())
     }
 
-    fn wait_for_socket(child: &mut Child, socket: &Path) {
+    fn closes_an_ended_connection(socket: &Path) -> bool {
+        let Ok(mut connection) = UnixStream::connect(socket) else {
+            return false;
+        };
+        if connection.shutdown(Shutdown::Write).is_err()
+            || connection.set_read_timeout(Some(POLL)).is_err()
+        {
+            return false;
+        }
+        let mut received = Vec::new();
+        connection
+            .read_to_end(&mut received)
+            .is_ok_and(|_| received.is_empty())
+    }
+
+    fn wait_until_ready(child: &mut Child, socket: &Path) {
         for _ in 0..ATTEMPTS {
             assert!(
                 child.try_wait().unwrap().is_none(),
-                "the broker exited before its socket appeared"
+                "the broker exited before it was ready"
             );
-            if is_socket(socket) {
+            if closes_an_ended_connection(socket) {
                 return;
             }
             pause();
         }
         let _ = child.kill();
-        panic!("the broker never made its socket");
+        panic!("the broker never closed a connection that sent no hello");
     }
 
     fn wait_for_exit(child: &mut Child) -> ExitStatus {
@@ -272,6 +290,34 @@ mod wiring {
     }
 
     #[test]
+    fn a_linked_data_directory_is_refused_before_its_target_is_touched() {
+        let root = Root::new();
+        root.place_browser();
+        let target = root.path("elsewhere");
+        DirBuilder::new().mode(0o700).create(&target).unwrap();
+        for name in LEFTOVERS {
+            fs::write(target.join(name), "leftover\n").unwrap();
+        }
+        symlink(&target, root.path("data")).unwrap();
+        assert_eq!(
+            (
+                1,
+                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker can write: \
+                 <root>/data\n"
+                    .to_owned()
+            ),
+            root.refusal(&[], &[])
+        );
+        let mut kept: Vec<String> = fs::read_dir(&target)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        kept.sort();
+        assert_eq!(LEFTOVERS.to_vec(), kept);
+        assert_eq!(vec!["browser", "data", "elsewhere"], root.entries());
+    }
+
+    #[test]
     fn a_started_broker_makes_private_directories_drops_leftover_credentials_and_stops_on_sigterm()
     {
         let root = Root::new();
@@ -289,7 +335,7 @@ mod wiring {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        wait_for_socket(&mut child, &socket);
+        wait_until_ready(&mut child, &socket);
 
         let modes: Vec<(&str, String)> = [
             "data",

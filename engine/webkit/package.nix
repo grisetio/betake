@@ -46,6 +46,7 @@
   libxkbcommon,
   libxml2_13,
   libxslt,
+  mesa,
   sqlite,
   systemdLibs,
   wayland,
@@ -182,6 +183,9 @@ stdenv.mkDerivation {
     rm -rf "$out/minibrowser-wpe/sys"
     wrapProgram "$out/minibrowser-wpe/bin/MiniBrowser" \
       --set FONTCONFIG_FILE "${fonts}/fonts.conf" \
+      --set __EGL_VENDOR_LIBRARY_FILENAMES "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json" \
+      --set GBM_BACKENDS_PATH "${mesa}/lib/gbm" \
+      --set LIBGL_DRIVERS_PATH "${mesa}/lib/dri" \
       --set WEBKIT_EXEC_PATH "$out/minibrowser-wpe/bin" \
       --set WEBKIT_INJECTED_BUNDLE_PATH "$out/minibrowser-wpe/lib" \
       --set WEBKIT_INSPECTOR_RESOURCES_PATH "$out/minibrowser-wpe/share" \

@@ -1,11 +1,14 @@
 use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::ffi::OsString;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use betake_classifier::PageClassifier;
 use betake_core::inputs::SEARCH_ENGINES;
 use betake_firefox::app_files::find_app;
 use betake_firefox::launch::{Platform, read_release};
+use betake_firefox::python_json::{Json, loads};
 use betake_installation::{
     DataDir, Environment, SearchEnginePlace, Settings as Installation,
     SettingsError as InstallationError, Sources, Variable,
@@ -14,6 +17,7 @@ use betake_machine::{MachineIdentity, load_machine_identity};
 use thiserror::Error;
 
 const CONTROLLABLE_CLOCK_FLAG: &str = "--controllable-clock";
+const ADAPTER_COMMAND: &str = "BETAKE_ADAPTER_COMMAND";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SettingsError {
@@ -23,6 +27,8 @@ pub enum SettingsError {
     Argument,
     #[error(transparent)]
     Installation(#[from] InstallationError),
+    #[error("{ADAPTER_COMMAND} must be a JSON array of strings")]
+    AdapterCommand,
     #[error("{variable} must hold a patched Firefox build: {detail}")]
     FirefoxBuild { variable: Variable, detail: String },
     #[error(
@@ -40,7 +46,7 @@ pub struct Settings {
 impl Settings {
     pub fn read(
         arguments: impl IntoIterator<Item = OsString>,
-        environment: &Environment,
+        variables: impl IntoIterator<Item = (OsString, OsString)>,
     ) -> Result<Self, SettingsError> {
         let arguments: Vec<OsString> = arguments.into_iter().collect();
         if arguments
@@ -49,6 +55,19 @@ impl Settings {
         {
             return Err(SettingsError::Argument);
         }
+        let variables: HashMap<OsString, OsString> = variables.into_iter().collect();
+        let filled = |name: &str| {
+            variables
+                .get(&OsString::from(name))
+                .filter(|value| !value.is_empty())
+        };
+        if filled(Variable::SocketPath.name()).is_none() {
+            return Err(InstallationError::SocketNotConfigured.into());
+        }
+        if let Some(command) = filled(ADAPTER_COMMAND) {
+            check_adapter_command(command.as_bytes())?;
+        }
+        let environment: Environment = variables.into_iter().collect();
         let classifier = OnceCell::new();
         let registrable_site = |url: &str| {
             let classifier = classifier.get_or_init(|| PageClassifier::load().ok());
@@ -71,7 +90,7 @@ impl Settings {
             load_identity: &load_identity,
             search_engines: &search_engines,
         };
-        let (broker, _) = Installation::broker_views_from_env(environment, &sources)?;
+        let (broker, _) = Installation::broker_views_from_env(&environment, &sources)?;
         let platform = Platform::current();
         find_app(&broker.browser_dir, platform)
             .and_then(|app| read_release(&app, platform))
@@ -89,17 +108,72 @@ impl Settings {
     }
 }
 
+fn check_adapter_command(command: &[u8]) -> Result<(), SettingsError> {
+    match loads(command) {
+        Some(Json::Array(parts))
+            if !parts.is_empty()
+                && parts
+                    .iter()
+                    .all(|part| matches!(part, Json::Text(text) if !text.units().is_empty())) =>
+        {
+            Ok(())
+        }
+        _ => Err(SettingsError::AdapterCommand),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
 
-    use betake_installation::Environment;
-
     use super::{Settings, SettingsError};
 
     fn read(variables: &[(&str, &str)], arguments: &[&str]) -> Result<Settings, SettingsError> {
-        let environment: Environment = variables.iter().copied().collect();
-        Settings::read(arguments.iter().map(OsString::from), &environment)
+        Settings::read(
+            arguments.iter().map(OsString::from),
+            variables
+                .iter()
+                .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+        )
+    }
+
+    #[test]
+    fn an_adapter_command_is_read_after_the_socket_path_and_before_the_installation_paths() {
+        let socket = ("BETAKE_SOCKET_PATH", "/run/s");
+        for command in [
+            "notjson",
+            "[]",
+            "[\"\"]",
+            "\"betake\"",
+            "[\"betake\", 1]",
+            "{}",
+        ] {
+            assert_eq!(
+                Err(SettingsError::AdapterCommand),
+                read(&[socket, ("BETAKE_ADAPTER_COMMAND", command)], &[]),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            "BETAKE_ADAPTER_COMMAND must be a JSON array of strings",
+            SettingsError::AdapterCommand.to_string()
+        );
+        assert_eq!(
+            "BETAKE_SOCKET_PATH is not configured",
+            read(&[("BETAKE_ADAPTER_COMMAND", "notjson")], &[])
+                .expect_err("no socket")
+                .to_string()
+        );
+        for command in ["", " [\"betake\", \"--serve\"] "] {
+            assert_eq!(
+                "installation paths are not configured: BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR, \
+                 BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+                read(&[socket, ("BETAKE_ADAPTER_COMMAND", command)], &[])
+                    .expect_err("no installation paths")
+                    .to_string(),
+                "{command:?}"
+            );
+        }
     }
 
     #[test]

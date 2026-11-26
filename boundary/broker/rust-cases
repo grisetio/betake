@@ -3,6 +3,7 @@ dead-socket-replaced
 handshake-refusals
 leftover-credentials-removed
 live-socket-kept
+malformed-adapter-command-refused
 missing-socket-path-refused
 request-status
 socket-and-directory-modes

@@ -113,9 +113,9 @@ with its license, source repository, pinned version, and local changes.
 - License: public domain, as each file's source declares.
 - Pinned version: 2026c.
 - Copied: under `fixtures/machine/zoneinfo/`, the TZif files of the zones
-  `fixtures/machine/identity.json` and `fixtures/machine/setup.json` record
-  as known, and the first four lines of `zone.tab` and `tzdata.zi`, test data
-  only.
+  `fixtures/machine/identity.json`, `fixtures/machine/setup.json` and
+  `fixtures/machine-measure/cases.json` record as known, and the first four lines
+  of `zone.tab` and `tzdata.zi`, test data only.
 - Local changes: linked zones are copied as regular files; `zone.tab` and
   `tzdata.zi` keep only their first four lines.
 

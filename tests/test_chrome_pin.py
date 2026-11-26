@@ -108,6 +108,14 @@ class ChromePinTests(unittest.TestCase):
         for digest in digests.values():
             self.assertRegex(digest, r"\A[0-9a-f]{64}\Z")
 
+    def test_the_chrome_adapter_pin_matches_engine_chrome_pin(self) -> None:
+        self.assertEqual(
+            (REPOSITORY / "crates" / "betake-chrome-adapter" / "pin.json").read_text(
+                encoding="utf-8"
+            ),
+            (CHROME_ENGINE / "pin.json").read_text(encoding="utf-8"),
+        )
+
     def test_stable_names_the_chrome_archive_of_each_pinned_platform(self) -> None:
         release = update.stable_release(
             listing("158.0.8127.88", ("linux64", "linux-arm64", "mac-arm64", "mac-x64"))

@@ -47,7 +47,6 @@ rustPlatform.buildRustPackage {
       ../Cargo.toml
       ../Cargo.lock
       ../crates
-      ../engine/chrome/pin.json
       ../fixtures/firefox/scripts
       ../fixtures/lab-adapter/scripts
       (lib.fileset.difference ../src/betake/firefox_experiment ../src/betake/firefox_experiment/AGENTS.md)

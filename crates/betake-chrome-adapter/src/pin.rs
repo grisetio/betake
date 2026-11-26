@@ -4,7 +4,7 @@ use betake_adapter_protocol::types::{LaunchFailed, LaunchFailureCause};
 use betake_cdp::protocol::browser::Version;
 use serde::Deserialize;
 
-const PIN_JSON: &str = include_str!("../../../engine/chrome/pin.json");
+const PIN_JSON: &str = include_str!("../pin.json");
 
 pub const EMPTY_IDENTITY_DIGEST: &str = "e3b0c44298fc1c14";
 

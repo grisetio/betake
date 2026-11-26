@@ -136,6 +136,7 @@ struct PageState {
     waiter: Option<NavigationWaiter>,
     next_waiter: u64,
     ready_to_emit: bool,
+    unsettled: bool,
     closed: bool,
 }
 
@@ -159,6 +160,7 @@ impl PageState {
             waiter: None,
             next_waiter: 0,
             ready_to_emit,
+            unsettled: false,
             closed: false,
         }
     }
@@ -311,6 +313,19 @@ struct Armed<'a> {
 impl Drop for Armed<'_> {
     fn drop(&mut self) {
         lock(self.state).disarm(self.id);
+    }
+}
+
+struct Issued<'a> {
+    state: &'a Mutex<PageState>,
+    settled: bool,
+}
+
+impl Drop for Issued<'_> {
+    fn drop(&mut self) {
+        if !self.settled {
+            lock(self.state).unsettled = true;
+        }
     }
 }
 
@@ -471,19 +486,47 @@ impl ChromePage {
         Ok(())
     }
 
-    pub(crate) async fn navigate(&self, url: &str) -> Result<(), NavigateFailure> {
-        let _serial = self.navigation.lock().await;
-        let navigated = self
-            .cdp
-            .call(page::Navigate {
-                url: url.to_owned(),
-            })
+    async fn issue(
+        &self,
+        navigation: impl Future<Output = Result<(), NavigateFailure>>,
+    ) -> Result<(), NavigateFailure> {
+        let mut issued = Issued {
+            state: &self.state,
+            settled: false,
+        };
+        let result = navigation.await;
+        issued.settled = true;
+        result
+    }
+
+    async fn stop_unsettled_navigation(&self) -> Result<(), NavigateFailure> {
+        if !lock(&self.state).unsettled {
+            return Ok(());
+        }
+        self.cdp
+            .call(page::StopLoading {})
             .await
             .map_err(map_failure)?;
-        if let Some(error_text) = navigated.error_text {
-            return Err(NavigateFailure::Refused(navigation_reason(&error_text)));
-        }
-        if let Some(loader_id) = navigated.loader_id {
+        lock(&self.state).unsettled = false;
+        Ok(())
+    }
+
+    pub(crate) async fn navigate(&self, url: &str) -> Result<(), NavigateFailure> {
+        let _serial = self.navigation.lock().await;
+        self.issue(async {
+            let navigated = self
+                .cdp
+                .call(page::Navigate {
+                    url: url.to_owned(),
+                })
+                .await
+                .map_err(map_failure)?;
+            if let Some(error_text) = navigated.error_text {
+                return Err(NavigateFailure::Refused(navigation_reason(&error_text)));
+            }
+            let Some(loader_id) = navigated.loader_id else {
+                return Ok(());
+            };
             let armed = {
                 let mut state = lock(&self.state);
                 if state.closed {
@@ -502,24 +545,39 @@ impl ChromePage {
                 };
                 rx.await.map_err(|_| Failure::Gone)??;
             }
-        }
+            Ok(())
+        })
+        .await?;
+        self.finish_navigation().await
+    }
+
+    async fn load_next(
+        &self,
+        issue: impl Future<Output = Result<(), CdpError>>,
+    ) -> Result<(), NavigateFailure> {
+        self.sync_events().await;
+        self.issue(async {
+            let (id, rx) = lock(&self.state).arm_next_load()?;
+            let _armed = Armed {
+                state: &self.state,
+                id,
+            };
+            issue.await.map_err(map_failure)?;
+            rx.await.map_err(|_| Failure::Gone)??;
+            Ok(())
+        })
+        .await?;
         self.finish_navigation().await
     }
 
     pub(crate) async fn reload(&self) -> Result<(), NavigateFailure> {
         let _serial = self.navigation.lock().await;
-        self.sync_events().await;
-        let (id, rx) = lock(&self.state).arm_next_load()?;
-        let _armed = Armed {
-            state: &self.state,
-            id,
-        };
-        self.cdp
-            .call(page::Reload::default())
-            .await
-            .map_err(map_failure)?;
-        rx.await.map_err(|_| Failure::Gone)??;
-        self.finish_navigation().await
+        self.stop_unsettled_navigation().await?;
+        self.load_next(async {
+            self.cdp.call(page::Reload::default()).await?;
+            Ok(())
+        })
+        .await
     }
 
     pub(crate) async fn traverse_history(
@@ -527,6 +585,7 @@ impl ChromePage {
         direction: HistoryDirection,
     ) -> Result<(), NavigateFailure> {
         let _serial = self.navigation.lock().await;
+        self.stop_unsettled_navigation().await?;
         let history = self
             .cdp
             .call(page::GetNavigationHistory {})
@@ -543,18 +602,13 @@ impl ChromePage {
             return Ok(());
         };
         let entry_id = entry.id;
-        self.sync_events().await;
-        let (id, rx) = lock(&self.state).arm_next_load()?;
-        let _armed = Armed {
-            state: &self.state,
-            id,
-        };
-        self.cdp
-            .call(page::NavigateToHistoryEntry { entry_id })
-            .await
-            .map_err(map_failure)?;
-        rx.await.map_err(|_| Failure::Gone)??;
-        self.finish_navigation().await
+        self.load_next(async {
+            self.cdp
+                .call(page::NavigateToHistoryEntry { entry_id })
+                .await?;
+            Ok(())
+        })
+        .await
     }
 
     async fn finish_navigation(&self) -> Result<(), NavigateFailure> {

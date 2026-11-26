@@ -386,6 +386,32 @@ async fn sync_reports_a_request_queued_on_a_frame_session_that_is_still_starting
     assert!(adapter.wait_exit().await.success());
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn a_reload_retried_after_its_deadline_completes_on_its_own_document() {
+    let scripted = Scripted::new("late-stale-reload");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "tab-1").await;
+
+    let stalled = adapter.send(
+        ops::Reload {
+            tab_id: tab.clone(),
+            wait_until: LoadState::Domcontentloaded,
+        },
+        300,
+    );
+    let (_, expired) = adapter.finish(&stalled).await;
+    assert!(expired.is_err(), "{expired:?}");
+
+    let (_, retried) = adapter
+        .call(ops::Reload {
+            tab_id: tab,
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await;
+    assert_eq!(retried.unwrap().title, "Reload 2");
+    assert!(adapter.wait_exit().await.success());
+}
+
 async fn overlapping_reloads(scenario: &str) -> (Outcome<Tab>, Outcome<Tab>) {
     let scripted = Scripted::new(scenario);
     let mut adapter = scripted.started().await;

@@ -229,6 +229,8 @@ class ViewerReader:
     def __init__(self, viewer: ScriptedViewer) -> None:
         self.viewer = viewer
         self.frames: list[float] = []
+        self._changed = threading.Condition()
+        self._stopped = False
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
 
@@ -239,14 +241,17 @@ class ViewerReader:
                 if received is None:
                     return
                 if isinstance(received, StreamedFrame):
-                    self.frames.append(time.monotonic())
+                    with self._changed:
+                        self.frames.append(time.monotonic())
+                        self._changed.notify_all()
         except (ConnectionError, OSError):
             return
+        finally:
+            with self._changed:
+                self._stopped = True
+                self._changed.notify_all()
 
     def wait_frame(self, timeout: float) -> float | None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if self.frames:
-                return self.frames[0]
-            time.sleep(0.01)
-        return None
+        with self._changed:
+            self._changed.wait_for(lambda: self.frames or self._stopped, timeout)
+            return self.frames[0] if self.frames else None

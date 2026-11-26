@@ -72,6 +72,7 @@ from benchmark.engine.device import (
     DeviceSample,
     device_page,
     identity_failures,
+    watched,
 )
 from benchmark.engine.extract import (
     DETECT,
@@ -1433,6 +1434,26 @@ class StalledPeer:
         self._thread.join(5)
 
 
+class UnframedPeer:
+    def __init__(self) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.link = f"http://127.0.0.1:{self._listener.getsockname()[1]}/h/view/"
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        connection, _ = self._listener.accept()
+        with connection:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+
+    def close(self) -> None:
+        self._listener.close()
+        self._thread.join(5)
+
+
 class FrameReaderTests(unittest.TestCase):
     def test_a_peer_that_ignores_the_close_frame_cannot_keep_the_reader_running(
         self,
@@ -1449,6 +1470,20 @@ class FrameReaderTests(unittest.TestCase):
         self.assertTrue(peer.hung_up.wait(5))
         self.assertEqual(1, peer.closes)
         self.assertEqual([], reader.taken())
+
+    def test_a_viewer_that_closes_before_its_first_frame_fails_at_once(
+        self,
+    ) -> None:
+        peer = UnframedPeer()
+        self.addCleanup(peer.close)
+        started = time.monotonic()
+        with (
+            self.assertRaisesRegex(BenchmarkError, "no frame reached"),
+            watched(peer.link),
+        ):
+            pass
+
+        self.assertLess(time.monotonic() - started, 5.0)
 
 
 class GateTests(unittest.TestCase):

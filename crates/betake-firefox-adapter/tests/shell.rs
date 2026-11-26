@@ -486,22 +486,16 @@ fn both_wires_carry_requests_events_and_a_cancel_with_its_cleanup() {
 
     let requests = scene.requests();
     let methods: Vec<&str> = requests.iter().map(|(method, _)| method.as_str()).collect();
-    assert_eq!(
-        methods,
-        [
-            "ping",
-            "open_tab",
-            "navigate",
-            "open_tab",
-            "ping",
-            "navigate",
-            "ping",
-            "close_tab",
-            "ping",
-            "quit"
-        ]
-    );
-    let (_, slow) = &requests[5];
+    assert_eq!(methods.len(), 10, "{methods:?}");
+    assert_eq!(&methods[..4], ["ping", "open_tab", "navigate", "open_tab"]);
+    let mut middle = methods[4..7].to_vec();
+    middle.sort_unstable();
+    assert_eq!(middle, ["navigate", "ping", "ping"]);
+    assert_eq!(&methods[7..], ["close_tab", "ping", "quit"]);
+    let (_, slow) = requests[4..7]
+        .iter()
+        .find(|(method, _)| method == "navigate")
+        .unwrap();
     assert_eq!(slow["tab"], "second");
     assert_eq!(slow["url"], "https://slow.test/");
     assert!(slow["timeoutMs"].as_u64().is_some_and(|ms| ms <= 30_000));

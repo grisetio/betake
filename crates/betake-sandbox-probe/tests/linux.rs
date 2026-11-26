@@ -759,6 +759,16 @@ fn without_the_sandbox_every_route_is_open() {
         unexpected(&routes, &report, |route| route.open),
         Vec::<String>::new()
     );
+    for (label, greeting) in [
+        ("proxy-socket", "stub-proxy"),
+        ("unix-socket", "canary"),
+        ("abstract-socket", "canary"),
+    ] {
+        assert_eq!(
+            outcome(&report, label).1,
+            format!("connected, read {greeting:?}")
+        );
+    }
     assert_eq!(lab.sockets_reached(), [1, 1, 1]);
     for canary in lab.canaries() {
         assert_eq!(canary.heard(), (1, 1), "{}", canary.address);

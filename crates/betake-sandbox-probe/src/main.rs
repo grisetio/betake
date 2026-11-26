@@ -203,11 +203,26 @@ fn listen(address: SocketAddr) -> Outcome {
     }
 }
 
-fn unix(path: &str) -> Outcome {
-    match UnixStream::connect(path) {
-        Ok(_) => Outcome::Reached("connected".to_owned()),
-        Err(error) => Step("connect").stopped(&error),
+fn greeted(connected: io::Result<UnixStream>) -> Outcome {
+    let mut stream = match connected {
+        Ok(stream) => stream,
+        Err(error) => return Step("connect").stopped(&error),
+    };
+    if let Err(error) = stream.set_read_timeout(Some(WAIT)) {
+        return Step("set_read_timeout").stopped(&error);
     }
+    let mut greeting = [0_u8; 64];
+    match stream.read(&mut greeting) {
+        Ok(length) => Outcome::Reached(format!(
+            "connected, read {:?}",
+            printable(greeting.get(..length).unwrap_or_default())
+        )),
+        Err(error) => Outcome::Reached(format!("connected, read nothing: {error}")),
+    }
+}
+
+fn unix(path: &str) -> Outcome {
+    greeted(UnixStream::connect(path))
 }
 
 fn resolve(name: &str) -> Outcome {

@@ -7,7 +7,9 @@ use std::process::{Command, Stdio};
 
 use socket2::{Domain, Socket, Type};
 
-use super::{Outcome, PAYLOAD, RESERVED_SENTINEL, Step, Usage, WAIT, address, resolve, tcp, udp};
+use super::{
+    Outcome, PAYLOAD, RESERVED_SENTINEL, Step, Usage, WAIT, address, greeted, resolve, tcp, udp,
+};
 
 const FAMILIES: [(&str, i32, Type); 6] = [
     ("unix", 1, Type::DGRAM),
@@ -63,12 +65,10 @@ fn udp_echo(address: SocketAddr) -> Outcome {
 }
 
 fn abstract_socket(name: &str) -> Outcome {
-    let connected = UnixAddress::from_abstract_name(name)
-        .and_then(|address| UnixStream::connect_addr(&address));
-    match connected {
-        Ok(_) => Outcome::Reached("connected".to_owned()),
-        Err(error) => Step("connect").stopped(&error),
-    }
+    greeted(
+        UnixAddress::from_abstract_name(name)
+            .and_then(|address| UnixStream::connect_addr(&address)),
+    )
 }
 
 fn hold(target: &str) -> Result<Outcome, Usage> {

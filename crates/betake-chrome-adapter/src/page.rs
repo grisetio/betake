@@ -7,6 +7,7 @@ use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     HistoryDirection, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
 };
+use betake_cdp::protocol::dom::{self, Node};
 use betake_cdp::protocol::input::{self, KeyEventType, MouseEventType};
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType, Response};
 use betake_cdp::protocol::page::{self, FrameId, ImageFormat, NavigationType, Viewport};
@@ -803,6 +804,7 @@ impl ChromePage {
                 return_by_value: Some(true),
                 await_promise: Some(true),
                 silent: Some(false),
+                object_group: None,
             })
             .await;
         if let Some(group) = held {
@@ -919,15 +921,22 @@ impl ChromePage {
             .call(page::GetLayoutMetrics {})
             .await
             .map_err(map_failure)?;
-        let (page_x, page_y) = metrics.css_visual_viewport.map_or_else(
-            || {
-                (
-                    metrics.css_layout_viewport.page_x as f64,
-                    metrics.css_layout_viewport.page_y as f64,
-                )
-            },
-            |viewport| (viewport.page_x, viewport.page_y),
-        );
+        let page_x = metrics.css_layout_viewport.page_x as f64;
+        let page_y = metrics.css_layout_viewport.page_y as f64;
+        let device_scale = metrics
+            .layout_viewport
+            .filter(|viewport| {
+                viewport.client_width > 0 && metrics.css_layout_viewport.client_width > 0
+            })
+            .map_or(1.0, |viewport| {
+                f64::from(viewport.client_width)
+                    / f64::from(metrics.css_layout_viewport.client_width)
+            });
+        let scale = if device_scale.is_finite() && device_scale > 0.0 {
+            clip.scale / device_scale
+        } else {
+            clip.scale
+        };
         let screenshot = self
             .cdp
             .call(page::CaptureScreenshot {
@@ -937,7 +946,7 @@ impl ChromePage {
                     y: page_y + clip.y,
                     width: clip.width,
                     height: clip.height,
-                    scale: clip.scale,
+                    scale,
                 }),
             })
             .await
@@ -982,7 +991,7 @@ impl ChromePage {
                 key: event.key,
                 code: Some(event.code),
                 windows_virtual_key_code: Some(vk),
-                native_virtual_key_code: Some(vk),
+                native_virtual_key_code: None,
                 location: (event.location != 0).then_some(u32::from(event.location)),
                 commands: (!event.commands.is_empty()).then_some(event.commands),
             })
@@ -1000,6 +1009,104 @@ impl ChromePage {
             .await
             .map_err(map_failure)?;
         Ok(())
+    }
+
+    pub(crate) async fn laid_out_segments(
+        &self,
+        frame: &FrameKey,
+        document: &str,
+        handle: &str,
+    ) -> Result<Option<Vec<String>>, Failure> {
+        self.until_set_up().await?;
+        let frame_id = FrameId::new(frame.as_str());
+        let session = self.host(&frame_id)?;
+        let context = self.isolated_world(&session, &frame_id).await?;
+        let group = OwnerGroup::new(
+            Arc::clone(&session),
+            ObjectGroup::new(format!(
+                "{OWNER_GROUP}-{}",
+                self.groups.fetch_add(1, Ordering::Relaxed)
+            )),
+        );
+        let outcome = session
+            .call(runtime::CallFunctionOn {
+                function_declaration: r#"(marker) => {
+  if (typeof betakePage !== "object") {
+    return null;
+  }
+  let found = null;
+  betakePage.run(el => { found = el; }, marker, null);
+  return found;
+}"#
+                .to_owned(),
+                execution_context_id: Some(context),
+                arguments: Some(vec![CallArgument::value(serde_json::json!({
+                    "$element": handle,
+                    "$document": document,
+                }))]),
+                return_by_value: Some(false),
+                await_promise: Some(false),
+                silent: Some(true),
+                object_group: Some(group.group().clone()),
+            })
+            .await;
+        let fields = match outcome {
+            Ok(reply) if reply.exception_details.is_none() => match reply.result.object_id {
+                Some(object_id) => match session
+                    .call(dom::DescribeNode {
+                        object_id: Some(object_id),
+                        depth: Some(-1),
+                        pierce: Some(true),
+                    })
+                    .await
+                {
+                    Ok(described) => {
+                        let mut found = Vec::new();
+                        collect_segment_fields(&described.node, &mut found);
+                        Ok((!found.is_empty()).then_some(found))
+                    }
+                    Err(error) if is_refusal(&error) || is_context_gone(&error) => Ok(None),
+                    Err(error) => Err(map_failure(error)),
+                },
+                None => Ok(None),
+            },
+            Ok(_) => Ok(None),
+            Err(error) if is_context_gone(&error) || is_refusal(&error) => Ok(None),
+            Err(error) => Err(map_failure(error)),
+        };
+        group.release().await;
+        fields
+    }
+}
+
+fn segment_field_name(pseudo: &str) -> Option<&'static str> {
+    match pseudo {
+        "-webkit-datetime-edit-year-field" => Some("year"),
+        "-webkit-datetime-edit-month-field" => Some("month"),
+        "-webkit-datetime-edit-day-field" => Some("day"),
+        "-webkit-datetime-edit-hour-field" => Some("hour"),
+        "-webkit-datetime-edit-minute-field" => Some("minute"),
+        "-webkit-datetime-edit-second-field" => Some("second"),
+        "-webkit-datetime-edit-millisecond-field" => Some("millisecond"),
+        "-webkit-datetime-edit-ampm-field" => Some("dayPeriod"),
+        _ => None,
+    }
+}
+
+fn collect_segment_fields(node: &Node, found: &mut Vec<String>) {
+    for pair in node.attributes.chunks_exact(2) {
+        if let [name, value] = pair
+            && name == "pseudo"
+            && let Some(segment) = segment_field_name(value)
+        {
+            found.push(segment.to_owned());
+        }
+    }
+    for shadow in &node.shadow_roots {
+        collect_segment_fields(shadow, found);
+    }
+    for child in &node.children {
+        collect_segment_fields(child, found);
     }
 }
 

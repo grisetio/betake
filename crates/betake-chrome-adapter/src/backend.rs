@@ -776,4 +776,18 @@ impl Backend for ChromeBackend {
         let running = self.current()?;
         running.page(page_key)?.insert_text(text).await
     }
+
+    async fn laid_out_segments(
+        &self,
+        page_key: PageKey,
+        frame: &FrameKey,
+        document: &str,
+        handle: &str,
+    ) -> Result<Option<Vec<String>>, Failure> {
+        let running = self.current()?;
+        running
+            .page(page_key)?
+            .laid_out_segments(frame, document, handle)
+            .await
+    }
 }

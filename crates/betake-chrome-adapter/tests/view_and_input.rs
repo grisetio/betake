@@ -190,6 +190,46 @@ async fn scripted_capture_view_and_pixels_offset_clip_by_visual_viewport_and_zoo
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn scripted_capture_view_divides_clip_scale_by_layout_device_scale_and_uses_layout_offsets() {
+    let scripted = Scripted::new("view-scale-2");
+    let (mut adapter, tab) = scripted.started().await;
+
+    let (_, view) = adapter
+        .call(ops::CaptureView {
+            tab_id: tab.clone(),
+            target: None,
+            marks: Vec::new(),
+            media: Vec::new(),
+            region: None,
+        })
+        .await;
+    assert!(view.is_ok());
+
+    let (_, zoomed) = adapter
+        .call(ops::CaptureView {
+            tab_id: tab,
+            target: None,
+            marks: Vec::new(),
+            media: Vec::new(),
+            region: Some(rect(20.0, 30.0, 100.0, 80.0)),
+        })
+        .await;
+    assert!(zoomed.is_ok());
+
+    let shots = scripted.sent("Page.captureScreenshot");
+    assert_eq!(shots.len(), 2, "{shots:?}");
+    assert_eq!(
+        shots[0]["clip"],
+        serde_json::json!({"x": 12.0, "y": 340.0, "width": 1280.0, "height": 800.0, "scale": 1.0})
+    );
+    assert_eq!(
+        shots[1]["clip"],
+        serde_json::json!({"x": 32.0, "y": 370.0, "width": 100.0, "height": 80.0, "scale": 2.0})
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn scripted_input_actions_emit_input_visible_before_result_and_send_expected_cdp_events() {
     let scripted = Scripted::new("view-and-input");
     let (mut adapter, tab) = scripted.started().await;
@@ -514,6 +554,81 @@ const PICTURES_HTML: &str = r#"<!doctype html>
 </body>
 </html>"#;
 
+const DATES_HTML: &str = r#"<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Date and Time Fixture</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; }
+  label, input { display: block; margin: 10px 0; }
+</style>
+</head>
+<body>
+  <label for="day">Day</label>
+  <input id="day" type="date">
+  <label for="clock">Clock</label>
+  <input id="clock" type="time">
+</body>
+</html>"#;
+
+const GUARDS_HTML: &str = r#"<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Guards Fixture</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; }
+  #hover-wrap { position: relative; width: 160px; height: 44px; margin-bottom: 24px; }
+  #trapped { width: 160px; height: 44px; }
+  #cover {
+    display: none; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.6);
+    color: white; align-items: center; justify-content: center;
+  }
+  #clip-frame { display: block; width: 200px; height: 100px; border: 0; margin-bottom: 16px; }
+  #below-frame { display: block; width: 200px; height: 80px; }
+</style>
+</head>
+<body>
+  <div id="hover-wrap">
+    <button id="trapped" type="button">Trapped</button>
+    <div id="cover">Overlay</div>
+  </div>
+  <iframe id="clip-frame" src="/clip-child"></iframe>
+  <button id="below-frame" type="button">Below Frame</button>
+  <script>
+    const trapped = document.getElementById('trapped');
+    const cover = document.getElementById('cover');
+    const below = document.getElementById('below-frame');
+    trapped.dataset.clicks = '0';
+    below.dataset.clicks = '0';
+    trapped.addEventListener('mouseenter', () => {
+      cover.style.display = 'flex';
+    });
+    trapped.addEventListener('click', () => {
+      trapped.dataset.clicks = String(Number(trapped.dataset.clicks) + 1);
+    });
+    below.addEventListener('click', () => {
+      below.dataset.clicks = String(Number(below.dataset.clicks) + 1);
+    });
+  </script>
+</body>
+</html>"#;
+
+const CLIP_CHILD_HTML: &str = r#"<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; }
+  #tall { width: 180px; height: 260px; display: block; }
+</style>
+</head>
+<body>
+  <button id="tall" type="button">Tall Button</button>
+</body>
+</html>"#;
+
 struct LiveSite {
     origin: String,
 }
@@ -543,6 +658,9 @@ impl LiveSite {
                         "/form" => ("200 OK", FORM_HTML),
                         "/drag" => ("200 OK", DRAG_HTML),
                         "/pictures" => ("200 OK", PICTURES_HTML),
+                        "/dates" => ("200 OK", DATES_HTML),
+                        "/guards" => ("200 OK", GUARDS_HTML),
+                        "/clip-child" => ("200 OK", CLIP_CHILD_HTML),
                         _ => ("404 Not Found", "not found"),
                     };
                     let response = format!(
@@ -1155,6 +1273,301 @@ async fn live_pictures_capture_viewport_region_scroll_marks_and_clickables() {
     let (tw, th) = png_dimensions(target_view.png.as_ref());
     assert_eq!(tw, (160.0 * dpr).round() as u32);
     assert_eq!(th, (48.0 * dpr).round() as u32);
+
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_date_and_time_inputs_fill_and_clear() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/dates")).await;
+    let pid = adapter.pid;
+
+    let day = find_label(&mut adapter, &tab, "Day").await;
+    let clock = find_label(&mut adapter, &tab, "Clock").await;
+
+    assert_eq!(
+        adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                text: "2026-11-02".to_owned(),
+                target: day.clone(),
+            })
+            .await
+            .1,
+        Ok(None)
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => document.getElementById('day').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String("2026-11-02".to_owned()))
+    );
+
+    assert_eq!(
+        adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                text: String::new(),
+                target: day.clone(),
+            })
+            .await
+            .1,
+        Ok(None)
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => document.getElementById('day').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String(String::new()))
+    );
+    assert_eq!(
+        adapter
+            .call(ops::Press {
+                tab_id: tab.clone(),
+                key: "0".to_owned(),
+                target: None,
+            })
+            .await
+            .1,
+        Ok(())
+    );
+    assert_eq!(
+        adapter
+            .call(ops::Press {
+                tab_id: tab.clone(),
+                key: "5".to_owned(),
+                target: None,
+            })
+            .await
+            .1,
+        Ok(())
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => document.getElementById('day').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String(String::new()))
+    );
+    assert_eq!(
+        adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                text: "2025-04-19".to_owned(),
+                target: day,
+            })
+            .await
+            .1,
+        Ok(None)
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => document.getElementById('day').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String("2025-04-19".to_owned()))
+    );
+
+    assert_eq!(
+        adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                text: "14:30".to_owned(),
+                target: clock.clone(),
+            })
+            .await
+            .1,
+        Ok(None)
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => document.getElementById('clock').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String("14:30".to_owned()))
+    );
+
+    assert_eq!(
+        adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                text: String::new(),
+                target: clock.clone(),
+            })
+            .await
+            .1,
+        Ok(None)
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => document.getElementById('clock').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String(String::new()))
+    );
+    assert_eq!(
+        adapter
+            .call(ops::Press {
+                tab_id: tab.clone(),
+                key: "0".to_owned(),
+                target: None,
+            })
+            .await
+            .1,
+        Ok(())
+    );
+    assert_eq!(
+        adapter
+            .call(ops::Press {
+                tab_id: tab.clone(),
+                key: "9".to_owned(),
+                target: None,
+            })
+            .await
+            .1,
+        Ok(())
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => document.getElementById('clock').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String(String::new()))
+    );
+    assert_eq!(
+        adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                text: "08:45".to_owned(),
+                target: clock,
+            })
+            .await
+            .1,
+        Ok(None)
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab,
+                script: "() => document.getElementById('clock').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String("08:45".to_owned()))
+    );
+
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_hover_overlay_blocks_click_and_iframe_clip_blocks_outside_point() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/guards")).await;
+    let pid = adapter.pid;
+
+    let trapped = find_role(&mut adapter, &tab, "button", "Trapped").await;
+    let (_, covered) = adapter
+        .call(ops::Click {
+            tab_id: tab.clone(),
+            target: trapped,
+            point: None,
+        })
+        .await;
+    assert!(
+        matches!(
+            &covered,
+            Err(AdapterError::Failed(PlainFailure {
+                code: ErrorCode::InvalidTarget,
+                detail,
+            })) if detail.contains("the ref is covered by another element")
+        ),
+        "expected covered refusal, got {covered:?}"
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => Number(document.getElementById('trapped').dataset.clicks)"
+                    .to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::Int(0))
+    );
+
+    let tall = find_role(&mut adapter, &tab, "button", "Tall Button").await;
+    let (_, outside) = adapter
+        .call(ops::Click {
+            tab_id: tab.clone(),
+            target: tall,
+            point: Some(pt(50.0, 180.0)),
+        })
+        .await;
+    assert!(
+        matches!(
+            &outside,
+            Err(AdapterError::Failed(PlainFailure {
+                code: ErrorCode::InvalidTarget,
+                detail,
+            })) if detail.contains("outside the viewport")
+        ),
+        "expected outside-viewport refusal for iframe-clipped point, got {outside:?}"
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab,
+                script: "() => Number(document.getElementById('below-frame').dataset.clicks)"
+                    .to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::Int(0))
+    );
 
     assert!(adapter.wait_exit().await.success());
     assert_no_browser_running(pid).await;

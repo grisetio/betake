@@ -29,6 +29,7 @@ enum Scenario {
     Frames,
     FramesStall,
     ViewAndInput,
+    ViewScale2,
 }
 
 impl Scenario {
@@ -46,6 +47,7 @@ impl Scenario {
             "frames" => Self::Frames,
             "frames-stall" => Self::FramesStall,
             "view-and-input" => Self::ViewAndInput,
+            "view-scale-2" => Self::ViewScale2,
             _ => return None,
         })
     }
@@ -54,8 +56,12 @@ impl Scenario {
         matches!(self, Self::Frames | Self::FramesStall)
     }
 
+    fn view_and_input(self) -> bool {
+        matches!(self, Self::ViewAndInput | Self::ViewScale2)
+    }
+
     fn scripted_world(self) -> bool {
-        self.framed() || self == Self::ViewAndInput
+        self.framed() || self.view_and_input()
     }
 }
 
@@ -541,8 +547,8 @@ impl Chrome {
                 json!({"value": Self::observed(&world.frame, &document, &argument["frames"], owners)})
             } else if function.contains("element.isConnected") {
                 json!({"value": true})
-            } else if self.scenario == Scenario::ViewAndInput {
-                Self::view_and_input_call(function, &document, &argument)
+            } else if self.scenario.view_and_input() {
+                Self::view_and_input_call(self.scenario, function, &document, &argument)
             } else {
                 json!({"value": null})
             }
@@ -553,13 +559,22 @@ impl Chrome {
         );
     }
 
-    fn view_and_input_call(function: &str, document: &str, argument: &Value) -> Value {
+    fn view_and_input_call(
+        scenario: Scenario,
+        function: &str,
+        document: &str,
+        argument: &Value,
+    ) -> Value {
         let value = if function.contains("window.innerWidth, window.innerHeight") {
             json!([1280, 800])
         } else if function.contains("window.scrollX, window.scrollY") {
             json!([12, 340])
         } else if function.contains("window.devicePixelRatio") {
-            json!(1.0)
+            json!(if scenario == Scenario::ViewScale2 {
+                2.0
+            } else {
+                1.0
+            })
         } else if function.contains("getBoundingClientRect") && function.contains("box.x") {
             json!([10.0, 20.0, 120.0, 40.0])
         } else if function.contains("elementFromPoint") && function.contains("contains(hit)") {
@@ -730,10 +745,37 @@ impl Chrome {
                 let session = session.to_owned();
                 self.call_function(message, &session);
             }
-            "Page.getLayoutMetrics" if self.scenario == Scenario::ViewAndInput => {
-                self.answer(
-                    message,
+            "Page.getLayoutMetrics" if self.scenario.view_and_input() => {
+                let metrics = if self.scenario == Scenario::ViewScale2 {
                     json!({
+                        "layoutViewport": {
+                            "pageX": 24,
+                            "pageY": 680,
+                            "clientWidth": 2560,
+                            "clientHeight": 1600,
+                        },
+                        "cssLayoutViewport": {
+                            "pageX": 12,
+                            "pageY": 340,
+                            "clientWidth": 1280,
+                            "clientHeight": 800,
+                        },
+                        "cssVisualViewport": {
+                            "pageX": 20.0,
+                            "pageY": 400.0,
+                            "clientWidth": 640.0,
+                            "clientHeight": 400.0,
+                            "scale": 2.0,
+                        }
+                    })
+                } else {
+                    json!({
+                        "layoutViewport": {
+                            "pageX": 12,
+                            "pageY": 340,
+                            "clientWidth": 1280,
+                            "clientHeight": 800,
+                        },
                         "cssLayoutViewport": {
                             "pageX": 12,
                             "pageY": 340,
@@ -747,10 +789,11 @@ impl Chrome {
                             "clientHeight": 800.0,
                             "scale": 1.0,
                         }
-                    }),
-                );
+                    })
+                };
+                self.answer(message, metrics);
             }
-            "Page.captureScreenshot" if self.scenario == Scenario::ViewAndInput => {
+            "Page.captureScreenshot" if self.scenario.view_and_input() => {
                 self.answer(message, json!({"data": TINY_PNG_BASE64}));
             }
             "Page.getNavigationHistory" => {

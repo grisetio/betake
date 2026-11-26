@@ -414,16 +414,13 @@ impl<H: Host> Page<'_, H> {
         let mut observed: Vec<Option<Step<FrameSnapshot>>> = Vec::with_capacity(frames.len());
         observed.resize_with(frames.len(), || None);
         let mut retrying = false;
+        let mut final_round = false;
         loop {
-            let round_start = self.host.now_ms();
             for (slot, frame) in observed.iter_mut().zip(frames) {
                 if slot.is_some() {
                     continue;
                 }
-                if retrying
-                    && (self.host.now_ms() > deadline
-                        || (self.host.now_ms() == deadline && round_start < deadline))
-                {
+                if retrying && !final_round && self.host.now_ms() >= deadline {
                     break;
                 }
                 match self.observe_once(tree, *frame, lookup).await {
@@ -433,14 +430,16 @@ impl<H: Host> Page<'_, H> {
                     Err(other) => return Err(other),
                 }
             }
-            if observed.iter().all(Option::is_some) {
+            if observed.iter().all(Option::is_some) || final_round {
                 break;
             }
             let left_ms = deadline.saturating_sub(self.host.now_ms());
             if left_ms == 0 {
                 break;
             }
-            self.host.pause(POLL_MS.min(left_ms)).await;
+            let pause_ms = POLL_MS.min(left_ms);
+            self.host.pause(pause_ms).await;
+            final_round = pause_ms == left_ms || self.host.now_ms() >= deadline;
             retrying = true;
         }
         Ok(observed

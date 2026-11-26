@@ -74,6 +74,7 @@ pub struct Replay {
     respond: Option<Respond>,
     took: Option<Took>,
     now_ms: u64,
+    pause_overshoot_ms: u64,
     holding_until_ms: u64,
     pub asked: Vec<Value>,
 }
@@ -95,6 +96,7 @@ impl Replay {
             respond: None,
             took: None,
             now_ms: 0,
+            pause_overshoot_ms: 0,
             holding_until_ms: 0,
             asked: Vec::new(),
         }
@@ -109,6 +111,11 @@ impl Replay {
 
     pub fn calls_taking(mut self, took: impl FnMut(&Value, u64) -> u64 + 'static) -> Self {
         self.took = Some(Box::new(took));
+        self
+    }
+
+    pub fn pauses_overshooting(mut self, ms: u64) -> Self {
+        self.pause_overshoot_ms = ms;
         self
     }
 
@@ -150,7 +157,7 @@ impl Host for Replay {
     }
 
     fn pause(&mut self, ms: u64) -> impl Future<Output = ()> {
-        self.now_ms += ms;
+        self.now_ms += ms.saturating_add(self.pause_overshoot_ms);
         ready(())
     }
 

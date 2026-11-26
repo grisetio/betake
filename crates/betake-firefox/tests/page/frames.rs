@@ -341,20 +341,20 @@ fn the_last_pause_for_sibling_frames_ends_at_the_shared_deadline() {
         Some(0) | None => 0,
         Some(_) => CALL_MS,
     });
-    assert!(
-        reads.iter().all(|(_, read_ms)| *read_ms <= FRAME_READY_MS),
-        "{reads:?}"
-    );
     assert_eq!(
-        vec![(reads[0].0, FRAME_READY_MS)],
+        vec![
+            (reads[0].0, FRAME_READY_MS),
+            (reads[1].0, FRAME_READY_MS + CALL_MS),
+            (reads[2].0, FRAME_READY_MS + 2 * CALL_MS),
+        ],
         reads
             .iter()
             .copied()
-            .filter(|(_, read_ms)| *read_ms == FRAME_READY_MS)
+            .filter(|(_, read_ms)| *read_ms >= FRAME_READY_MS)
             .collect::<Vec<_>>(),
         "{reads:?}"
     );
-    assert_eq!(FRAME_READY_MS + CALL_MS, host.now_ms());
+    assert_eq!(FRAME_READY_MS + 3 * CALL_MS, host.now_ms());
 }
 
 #[test]
@@ -374,4 +374,29 @@ fn a_frame_ready_in_the_final_poll_window_is_observed_at_the_deadline() {
         loaded_frames(&mut host)
     );
     assert_eq!(FRAME_READY_MS, host.now_ms());
+}
+
+#[test]
+fn a_frame_ready_in_the_final_poll_window_is_observed_when_the_final_pause_overshoots() {
+    const SIBLINGS: i64 = 3;
+    const CALL_MS: u64 = 5;
+    const READY_AT_MS: u64 = FRAME_READY_MS - WAIT_POLL_MS / 2;
+    let mut host = Replay::answering(move |key, now_ms| match key["method"].as_str().unwrap() {
+        "describe_tab" => json!({"url": URL, "title": "siblings"}),
+        _ => match frame_of(key) {
+            0 => holding(&(1..=SIBLINGS).collect::<Vec<_>>()),
+            _ if now_ms < READY_AT_MS => json!({"value": {"ready": false}}),
+            _ => holding(&[]),
+        },
+    })
+    .calls_taking(|key, _| match run_in(key) {
+        Some(0) | None => 0,
+        Some(_) => CALL_MS,
+    })
+    .pauses_overshooting(1);
+    assert_eq!(
+        (usize::try_from(SIBLINGS).unwrap(), 0),
+        loaded_frames(&mut host)
+    );
+    assert!(host.now_ms() > FRAME_READY_MS, "{}", host.now_ms());
 }

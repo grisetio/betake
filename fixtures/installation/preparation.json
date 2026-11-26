@@ -10375,6 +10375,473 @@
    "after": []
   },
   {
+   "name": "addons-manifest-with-an-unrelated-nan",
+   "platform": "linux",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/odd"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"browser_specific_settings\": {\"gecko\": {\"id\": \"odd@a.invalid\"}}, \"version\": NaN}",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "prepared": {
+     "app": "{root}/firefox-patched",
+     "addons": [
+      [
+       "odd@a.invalid",
+       "{root}/odd"
+      ]
+     ],
+     "reports": 1
+    }
+   },
+   "after": [
+    {
+     "path": "data",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/firefox-profile",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/profile",
+     "kind": "directory",
+     "mode": "0700"
+    },
+    {
+     "path": "data/profile/machine-identity.json",
+     "kind": "file",
+     "mode": "0600",
+     "content": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n"
+    },
+    {
+     "path": "runtime",
+     "kind": "directory",
+     "mode": "0700"
+    }
+   ]
+  },
+  {
+   "name": "addons-manifest-with-nan-settings-before-applications",
+   "platform": "linux",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/odd"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"browser_specific_settings\": NaN, \"applications\": {\"gecko\": {\"id\": \"odd@a.invalid\"}}}",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "error": {
+     "code": "browser_crashed",
+     "cause": "unclassified",
+     "text": "the add-on at {root}/odd names no Gecko ID"
+    }
+   },
+   "after": []
+  },
+  {
+   "name": "addons-manifest-is-a-list",
+   "platform": "linux",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/odd"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[]",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "error": {
+     "code": null,
+     "cause": "unclassified",
+     "text": "'list' object has no attribute 'get'"
+    }
+   },
+   "after": []
+  },
+  {
+   "name": "addons-manifest-is-null",
+   "platform": "linux",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/odd"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "null",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "error": {
+     "code": null,
+     "cause": "unclassified",
+     "text": "'NoneType' object has no attribute 'get'"
+    }
+   },
+   "after": []
+  },
+  {
+   "name": "addons-manifest-is-nan",
+   "platform": "linux",
+   "environment": {
+    "BETAKE_DATA_DIR": "{root}/data",
+    "BETAKE_RUNTIME_DIR": "{root}/runtime",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "{root}/firefox-patched",
+    "BETAKE_ADDON_PATHS": "{root}/odd"
+   },
+   "repository": "repository",
+   "measure_error": null,
+   "tree": [
+    {
+     "path": "firefox-patched",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "firefox-patched/firefox",
+     "kind": "file",
+     "mode": "0755",
+     "content": [
+      [
+       "",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/application.ini",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "[App]\nVersion=159.0\nBuildID=20261101031749\n",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "firefox-patched/betake-patches.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "{\"format\": 1, \"tag\": \"FIREFOX_159_0_RELEASE\", \"patches\": []}",
+       1
+      ]
+     ]
+    },
+    {
+     "path": "repository",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd",
+     "kind": "directory",
+     "mode": "0755"
+    },
+    {
+     "path": "odd/manifest.json",
+     "kind": "file",
+     "mode": "0644",
+     "content": [
+      [
+       "NaN",
+       1
+      ]
+     ]
+    }
+   ],
+   "removed": [],
+   "later": [],
+   "release": {
+    "version": "159.0",
+    "build_id": "20261101031749"
+   },
+   "outcome": {
+    "error": {
+     "code": null,
+     "cause": "unclassified",
+     "text": "'float' object has no attribute 'get'"
+    }
+   },
+   "after": []
+  },
+  {
    "name": "addons-sharing-a-gecko-id",
    "platform": "linux",
    "environment": {

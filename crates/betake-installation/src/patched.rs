@@ -100,7 +100,8 @@ pub fn check_patched_build(
         LaunchError::Check { .. }
         | LaunchError::Refused { .. }
         | LaunchError::TimedOut
-        | LaunchError::Failed { .. } => PatchedBuildError::Missing {
+        | LaunchError::Failed { .. }
+        | LaunchError::MissingAttribute { .. } => PatchedBuildError::Missing {
             browser_dir: browser_dir.to_path_buf(),
             source: error,
         },

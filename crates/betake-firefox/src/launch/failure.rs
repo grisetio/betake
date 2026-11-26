@@ -83,6 +83,11 @@ pub enum LaunchError {
         #[source]
         source: Option<Box<LaunchError>>,
     },
+    #[error("'{python_type}' object has no attribute '{attribute}'")]
+    MissingAttribute {
+        python_type: &'static str,
+        attribute: &'static str,
+    },
 }
 
 impl LaunchError {
@@ -140,6 +145,7 @@ pub fn classify_launch_failure(error: &LaunchError) -> LaunchFailureCause {
             Some(Link::Launch(LaunchError::Failed { source, .. })) => {
                 source.as_deref().map(Link::Launch)
             }
+            Some(Link::Launch(LaunchError::MissingAttribute { .. })) => None,
             Some(Link::Launch(LaunchError::Os(os)) | Link::Os(os)) => {
                 if let Some(cause) = os_cause(os) {
                     return cause;

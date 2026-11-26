@@ -6,15 +6,51 @@ use betake_protocol::JsonString;
 const MAX_NESTING: usize = 1000;
 const INTEGER_DIGIT_LIMIT: usize = 4300;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Json {
     Null,
     Bool(bool),
     Integer(String),
-    Float,
+    Float(f64),
     Text(JsonString),
-    Array,
+    Array(Vec<Json>),
     Object(Vec<(JsonString, Json)>),
+}
+
+impl Json {
+    pub const fn python_type(&self) -> &'static str {
+        match self {
+            Self::Null => "NoneType",
+            Self::Bool(_) => "bool",
+            Self::Integer(_) => "int",
+            Self::Float(_) => "float",
+            Self::Text(_) => "str",
+            Self::Array(_) => "list",
+            Self::Object(_) => "dict",
+        }
+    }
+
+    pub fn is_truthy(&self) -> bool {
+        match self {
+            Self::Null => false,
+            Self::Bool(held) => *held,
+            Self::Integer(digits) => digits != "0",
+            Self::Float(number) => *number != 0.0,
+            Self::Text(text) => !text.units().is_empty(),
+            Self::Array(items) => !items.is_empty(),
+            Self::Object(members) => !members.is_empty(),
+        }
+    }
+
+    pub fn member(&self, name: &str) -> Option<&Self> {
+        let Self::Object(members) = self else {
+            return None;
+        };
+        let name = JsonString::from(name);
+        members
+            .iter()
+            .find_map(|(known, value)| (*known == name).then_some(value))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,15 +181,18 @@ impl Reader<'_> {
             b'n' => self.literal("null", Json::Null),
             b't' => self.literal("true", Json::Bool(true)),
             b'f' => self.literal("false", Json::Bool(false)),
-            b'N' => self.literal("NaN", Json::Float),
-            b'I' => self.literal("Infinity", Json::Float),
-            b'-' if self.rest().starts_with(b"-Infinity") => self.literal("-Infinity", Json::Float),
+            b'N' => self.literal("NaN", Json::Float(f64::NAN)),
+            b'I' => self.literal("Infinity", Json::Float(f64::INFINITY)),
+            b'-' if self.rest().starts_with(b"-Infinity") => {
+                self.literal("-Infinity", Json::Float(f64::NEG_INFINITY))
+            }
             b'-' | b'0'..=b'9' => self.number(),
             _ => None,
         }
     }
 
     fn number(&mut self) -> Option<Json> {
+        let begin = self.position;
         let negative = self.take(b'-').is_some();
         let start = self.position;
         let whole = if self.take(b'0').is_some() {
@@ -183,7 +222,8 @@ impl Reader<'_> {
             is_float = true;
         }
         if is_float {
-            return Some(Json::Float);
+            let written = std::str::from_utf8(self.bytes.get(begin..self.position)?).ok()?;
+            return written.parse().ok().map(Json::Float);
         }
         if whole > INTEGER_DIGIT_LIMIT {
             return None;
@@ -239,29 +279,13 @@ impl Reader<'_> {
     }
 
     fn scalar(&mut self) -> Result<Member, Unloadable> {
-        let start = self.position;
-        let value = self.value(0).ok_or(Unloadable::Malformed)?;
-        Ok(match value {
+        Ok(match self.value(0).ok_or(Unloadable::Malformed)? {
             Json::Null => Member::Null,
             Json::Bool(held) => Member::Bool(held),
             Json::Integer(digits) => Member::Integer(digits),
+            Json::Float(number) => Member::Float(number),
             Json::Text(text) => Member::Text(text),
-            Json::Float => Member::Float(self.float_since(start)?),
-            Json::Array | Json::Object(_) => return Err(Unloadable::Malformed),
-        })
-    }
-
-    fn float_since(&self, start: usize) -> Result<f64, Unloadable> {
-        let written = self
-            .bytes
-            .get(start..self.position)
-            .and_then(|bytes| std::str::from_utf8(bytes).ok())
-            .ok_or(Unloadable::Malformed)?;
-        Ok(match written {
-            "NaN" => f64::NAN,
-            "Infinity" => f64::INFINITY,
-            "-Infinity" => f64::NEG_INFINITY,
-            number => number.parse().map_err(|_| Unloadable::Malformed)?,
+            Json::Array(_) | Json::Object(_) => return Err(Unloadable::Malformed),
         })
     }
 
@@ -376,14 +400,15 @@ impl Reader<'_> {
         }
         self.take(b'[')?;
         self.skip_whitespace();
+        let mut items = Vec::new();
         if self.take(b']').is_some() {
-            return Some(Json::Array);
+            return Some(Json::Array(items));
         }
         loop {
-            self.value(depth + 1)?;
+            items.push(self.value(depth + 1)?);
             self.skip_whitespace();
             if self.take(b']').is_some() {
-                return Some(Json::Array);
+                return Some(Json::Array(items));
             }
             self.take(b',')?;
             self.skip_whitespace();

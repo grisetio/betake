@@ -36,7 +36,9 @@ pub enum PrepareError {
 impl PrepareError {
     pub fn code(&self) -> Option<ErrorCode> {
         match self {
-            Self::AddonMissing { .. } | Self::Addons(_) => Some(ErrorCode::BrowserCrashed),
+            Self::AddonMissing { .. } => Some(ErrorCode::BrowserCrashed),
+            Self::Addons(error) => (!matches!(error, LaunchError::MissingAttribute { .. }))
+                .then_some(ErrorCode::BrowserCrashed),
             Self::AddonUnreadable { .. } => None,
             Self::Installation(_) => Some(ErrorCode::IdentityIncompatible),
             Self::PatchedBuild(error) => error.code(),

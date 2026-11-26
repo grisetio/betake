@@ -133,6 +133,10 @@ def addon(name: str, gecko_id: str | None) -> tuple[Entry, ...]:
     return (directory(name), file(f"{name}/manifest.json", content))
 
 
+def written_addon(name: str, content: bytes) -> tuple[Entry, ...]:
+    return (directory(name), file(f"{name}/manifest.json", content))
+
+
 UBLOCK: Final = addon("ublock", "uBlock0@raymondhill.net")
 CONSENT: Final = addon("consent", "gdpr@cavi.au.dk")
 
@@ -468,6 +472,27 @@ PREPARATIONS: Final[tuple[Preparation, ...]] = (
         ("broken",),
         (directory("broken"), file("broken/manifest.json", b"{")),
     ),
+    addon_case(
+        "manifest-with-an-unrelated-nan",
+        ("odd",),
+        written_addon(
+            "odd",
+            b'{"browser_specific_settings": {"gecko": {"id": "odd@a.invalid"}},'
+            b' "version": NaN}',
+        ),
+    ),
+    addon_case(
+        "manifest-with-nan-settings-before-applications",
+        ("odd",),
+        written_addon(
+            "odd",
+            b'{"browser_specific_settings": NaN,'
+            b' "applications": {"gecko": {"id": "odd@a.invalid"}}}',
+        ),
+    ),
+    addon_case("manifest-is-a-list", ("odd",), written_addon("odd", b"[]")),
+    addon_case("manifest-is-null", ("odd",), written_addon("odd", b"null")),
+    addon_case("manifest-is-nan", ("odd",), written_addon("odd", b"NaN")),
     addon_case(
         "sharing-a-gecko-id",
         ("ublock", "copy"),

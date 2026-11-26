@@ -558,7 +558,7 @@ fn prefs(
                 Json::Bool(held) => Pref::Bool(held),
                 Json::Integer(digits) => Pref::Integer(PrefInteger(digits)),
                 Json::Text(text) => Pref::Text(text.to_utf8().ok_or(SettingsError::NotPrefs)?),
-                Json::Null | Json::Float | Json::Array | Json::Object(_) => {
+                Json::Null | Json::Float(_) | Json::Array(_) | Json::Object(_) => {
                     return Err(SettingsError::NotPrefs);
                 }
             };

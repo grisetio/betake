@@ -1,15 +1,16 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use betake_protocol::{JsonString, Value};
+use betake_protocol::JsonString;
 
 use super::failure::LaunchError;
-use super::json::{ReadError, loaded_object, object, python_truthy, string};
 use super::policies::PolicyArgument;
 use super::ublock::{UBLOCK_ID, shipped_filter_lists};
+use crate::python_json::{self, Json};
 
 const MANIFEST: &str = "manifest.json";
 const SETTINGS_KEYS: [&str; 2] = ["browser_specific_settings", "applications"];
+const MANIFEST_LOOKUP: &str = "get";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Addons {
@@ -55,21 +56,30 @@ pub fn addon_manifest(addon_path: &Path) -> PathBuf {
 
 pub fn addon_id(addon_path: &Path, manifest: io::Result<Vec<u8>>) -> Result<String, LaunchError> {
     let nameless = || format!("the add-on at {} names no Gecko ID", addon_path.display());
-    let manifest = loaded_object(manifest).map_err(|error| match error {
-        ReadError::Io(error) => LaunchError::failed_by(nameless(), error),
-        ReadError::NotAnObject(_) | ReadError::Malformed(_) => LaunchError::failed(nameless()),
-    })?;
-    let [first, second] = SETTINGS_KEYS.map(|key| manifest.get(key));
+    let manifest = manifest.map_err(|error| LaunchError::failed_by(nameless(), error))?;
+    let manifest = match python_json::loads(&manifest) {
+        Some(manifest @ Json::Object(_)) => manifest,
+        Some(other) => {
+            return Err(LaunchError::MissingAttribute {
+                python_type: other.python_type(),
+                attribute: MANIFEST_LOOKUP,
+            });
+        }
+        None => return Err(LaunchError::failed(nameless())),
+    };
+    let [first, second] = SETTINGS_KEYS.map(|key| manifest.member(key));
     first
-        .filter(|settings| python_truthy(settings))
+        .filter(|settings| settings.is_truthy())
         .or(second)
         .and_then(gecko_id)
         .ok_or_else(|| LaunchError::failed(nameless()))
 }
 
-fn gecko_id(settings: &Value) -> Option<String> {
-    let id = object(object(settings)?.get("gecko")?)?.get("id")?;
-    string(id)?.to_utf8().filter(|id| !id.is_empty())
+fn gecko_id(settings: &Json) -> Option<String> {
+    let Json::Text(id) = settings.member("gecko")?.member("id")? else {
+        return None;
+    };
+    id.to_utf8().filter(|id| !id.is_empty())
 }
 
 pub fn enabled_addons(

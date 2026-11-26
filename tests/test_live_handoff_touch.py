@@ -306,6 +306,8 @@ class HandoffTouchTests(TouchHarness, unittest.TestCase):
 @parallel_live
 @engine_neutral
 class HandoffNativePanTests(TouchHarness, unittest.TestCase):
+    in_process = True
+
     def test_a_drag_runs_as_a_native_touchpad_pan_and_a_tap_glides_then_clicks(
         self,
     ) -> None:

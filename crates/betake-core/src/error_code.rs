@@ -113,6 +113,10 @@ impl ErrorCode {
     }
 }
 
+pub trait Coded {
+    fn code(&self) -> ErrorCode;
+}
+
 impl fmt::Display for ErrorCode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())

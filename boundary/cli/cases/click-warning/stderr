@@ -1,0 +1,4 @@
+tabs_reclaimed: idle tabs were reclaimed: tab-2 and tab-3
+Try:
+  betake get url
+  betake snapshot

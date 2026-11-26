@@ -1,0 +1,83 @@
+{
+  "type": "AdapterError",
+  "cases": [
+    {
+      "value": {
+        "kind": "failed",
+        "code": "browser_crashed",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "driver_failure",
+        "stage": "snapshot_capture",
+        "cause": "invalid_line_shape",
+        "code": "browser_crashed",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "navigation_failed",
+        "reason": "name_not_resolved"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "launch_failed",
+        "cause": "read_only_filesystem",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "machine_setup_failed",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "observation_failed",
+        "failure": "transport"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "unsupported_codec"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "viewer_shown"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "deadline_expired"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "cancelled"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "unexpected",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

@@ -80,8 +80,10 @@ macro_rules! events {
 
 events! {
     LaunchConfiguration = "launch_configuration" [Core] { configuration: Option<types::LaunchConfiguration> };
+    MachineReport = "machine_report" [Core] { report: types::MachineReport };
     PageOpened = "page_opened" [Core] { opened: types::PageOpened };
     TabNavigated = "tab_navigated" [Core] { tab_id: TabId, url: String };
+    DocumentChanged = "document_changed" [Core] { tab_id: TabId };
     PageClosed = "page_closed" [Core] { tab_id: TabId };
     PageLoaded = "page_loaded" [Core] { tab_id: TabId, load: types::PageLoad };
     NetworkRequestStarted = "network_request_started" [Core] { tab_id: TabId, request: String };

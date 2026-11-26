@@ -1,0 +1,8 @@
+{
+  "args": [
+    "click",
+    "--bogus",
+    "--help"
+  ],
+  "exit": 0
+}

@@ -1,0 +1,4 @@
+browser_unavailable: the browser is restarting; retry in about 5 seconds
+Try:
+  betake get url
+  betake snapshot

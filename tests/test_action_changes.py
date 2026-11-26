@@ -299,6 +299,23 @@ class DiffTests(unittest.TestCase):
         self.assertTrue(regained.appeared[0].restored)
         self.assertEqual((), regained.disappeared)
 
+    def test_identical_elements_are_told_apart_by_position(self) -> None:
+        kept = replace(described("button", "Edit"), target=None)
+        after = [replace(kept), replace(kept)]
+
+        diff = diff_elements([kept], after, {0: 0})
+
+        self.assertEqual(after[0], after[1])
+        self.assertEqual(1, len(diff.appeared))
+        self.assertIs(after[1], diff.appeared[0].element)
+
+    def test_a_pair_outside_either_list_is_an_error(self) -> None:
+        elements = [described("button", "Save")]
+
+        for same in ({1: 0}, {0: 1}):
+            with self.subTest(same=same), self.assertRaises(IndexError):
+                diff_elements(elements, elements, same)
+
     def test_unreportable_elements_never_appear_in_a_diff(self) -> None:
         quiet = replace(described("heading", "Title"), reportable=False)
 

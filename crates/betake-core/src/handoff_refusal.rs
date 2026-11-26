@@ -5,7 +5,19 @@ use thiserror::Error;
 use crate::error_code::ErrorCode;
 use crate::ids::TabId;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RequestedTab {
+    Tab(TabId),
+    Unparsed(String),
+}
+
+impl RequestedTab {
+    pub fn parse(text: &str) -> Self {
+        TabId::parse(text).map_or_else(|| Self::Unparsed(text.to_owned()), Self::Tab)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum HandoffError {
     #[error(
         "the person is still using tab {tab}: they sent input to it in the last \
@@ -20,9 +32,9 @@ pub enum HandoffError {
     HandedBack,
     #[error(
         "tab {} is not handed over and no handoff of it is left to take back",
-        TabOrCurrent(*.tab)
+        TabOrCurrent(.tab.as_ref())
     )]
-    NothingToTakeBack { tab: Option<TabId> },
+    NothingToTakeBack { tab: Option<RequestedTab> },
 }
 
 impl HandoffError {
@@ -35,13 +47,14 @@ impl HandoffError {
     }
 }
 
-struct TabOrCurrent(Option<TabId>);
+struct TabOrCurrent<'a>(Option<&'a RequestedTab>);
 
-impl fmt::Display for TabOrCurrent {
+impl fmt::Display for TabOrCurrent<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0 {
-            Some(tab) => write!(formatter, "{tab}"),
-            None => formatter.write_str("current"),
+            Some(RequestedTab::Tab(tab)) => write!(formatter, "{tab}"),
+            Some(RequestedTab::Unparsed(text)) if !text.is_empty() => formatter.write_str(text),
+            Some(RequestedTab::Unparsed(_)) | None => formatter.write_str("current"),
         }
     }
 }

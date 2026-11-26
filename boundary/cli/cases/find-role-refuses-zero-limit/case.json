@@ -1,0 +1,10 @@
+{
+  "args": [
+    "find",
+    "role",
+    "link",
+    "--limit",
+    "0"
+  ],
+  "exit": 2
+}

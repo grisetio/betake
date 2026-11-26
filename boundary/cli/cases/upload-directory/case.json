@@ -1,0 +1,13 @@
+{
+  "args": [
+    "upload",
+    "@e2",
+    "photos"
+  ],
+  "files": {
+    "photos": {
+      "kind": "directory"
+    }
+  },
+  "exit": 2
+}

@@ -123,6 +123,16 @@ mod sequences {
         }
     }
 
+    fn abandon<F: Future>(future: F) {
+        let mut future = pin!(future);
+        assert!(
+            future
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+    }
+
     #[derive(Default)]
     struct ManualClock {
         now: Mutex<Duration>,
@@ -255,6 +265,10 @@ mod sequences {
         closes: Cell<Option<Closes>>,
         exit_delay_snapshots: Cell<u64>,
         launch_failure: Cell<bool>,
+        launch_hangs: Cell<bool>,
+        blocking_calls: Cell<usize>,
+        stalled_call: Cell<Option<usize>>,
+        waits_stall: Cell<bool>,
         wait_fails: Cell<bool>,
         launches: RefCell<Vec<Rc<Browser>>>,
         channels: RefCell<Vec<Rc<Cell<bool>>>>,
@@ -280,7 +294,16 @@ mod sequences {
             T: Send + 'static,
             W: FnOnce() -> T + Send + 'static,
         {
-            std::future::ready(work())
+            let call = self.script.blocking_calls.get();
+            self.script.blocking_calls.set(call + 1);
+            let stalls = self.script.stalled_call.get() == Some(call);
+            let output = work();
+            async move {
+                if stalls {
+                    std::future::pending::<()>().await;
+                }
+                output
+            }
         }
 
         fn within<F: Future>(
@@ -289,12 +312,16 @@ mod sequences {
             work: F,
         ) -> impl Future<Output = Option<F::Output>> {
             let clock = Arc::clone(&self.clock);
+            let stalls = self.script.waits_stall.get();
             async move {
                 let mut work = pin!(work);
                 match std::future::poll_fn(|context| Poll::Ready(work.as_mut().poll(context))).await
                 {
                     Poll::Ready(output) => Some(output),
                     Poll::Pending => {
+                        if stalls {
+                            std::future::pending::<()>().await;
+                        }
                         clock.advance(limit);
                         None
                     }
@@ -320,6 +347,9 @@ mod sequences {
             });
             script.launches.borrow_mut().push(Rc::clone(&browser));
             let child = FakeChild(Rc::clone(&browser));
+            if script.launch_hangs.get() {
+                std::future::pending::<()>().await;
+            }
             if script.launch_failure.get() {
                 return Err(Unlaunched {
                     error: LaunchError::Failed {
@@ -418,6 +448,11 @@ mod sequences {
 
         fn sent(&self) -> BTreeSet<(i64, Signal)> {
             self.table.sent().into_iter().collect()
+        }
+
+        fn stall_blocking_call(&self, call: usize) {
+            let calls = self.script.blocking_calls.get();
+            self.script.stalled_call.set(Some(calls + call));
         }
 
         fn launches(&self) -> usize {
@@ -744,5 +779,125 @@ mod sequences {
         );
         let alive = fixture.table.pids();
         assert!([500, 501, 502].iter().all(|pid| alive.contains(pid)));
+    }
+
+    #[test]
+    fn a_start_dropped_while_claiming_leaves_the_claim_for_stop_to_release() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        fixture.stall_blocking_call(0);
+
+        abandon(driver.start());
+
+        assert!(fixture.claimed());
+        assert_eq!(0, fixture.launches());
+        assert_eq!(Phase::Stuck, driver.phase());
+        finish(driver.stop()).unwrap();
+        assert!(!fixture.claimed());
+        assert_eq!(Phase::Stopped, driver.phase());
+    }
+
+    #[test]
+    fn a_start_dropped_while_claiming_is_retried_by_the_next_start() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        fixture.stall_blocking_call(0);
+        abandon(driver.start());
+
+        finish(driver.start()).unwrap();
+
+        assert!(fixture.claimed());
+        assert_eq!(1, fixture.launches());
+        assert_eq!(Phase::Running, driver.phase());
+    }
+
+    #[test]
+    fn a_start_dropped_while_launching_leaves_the_browser_for_stop_to_close() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        fixture.script.launch_hangs.set(true);
+
+        abandon(driver.start());
+
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Stuck, driver.phase());
+        finish(driver.stop()).unwrap();
+        assert_eq!(BTreeSet::new(), fixture.survivors(1));
+        assert!(!fixture.claimed());
+        assert_eq!(Phase::Stopped, driver.phase());
+    }
+
+    #[test]
+    fn a_start_dropped_while_adopting_is_closed_and_relaunched_by_the_next_start() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        fixture.stall_blocking_call(1);
+
+        abandon(driver.start());
+
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Stuck, driver.phase());
+        finish(driver.start()).unwrap();
+        assert_eq!(BTreeSet::new(), fixture.survivors(1));
+        assert_eq!(2, fixture.launches());
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Running, driver.phase());
+    }
+
+    #[test]
+    fn a_stop_dropped_while_opening_the_close_keeps_the_profile_for_the_next_stop() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        finish(driver.start()).unwrap();
+        fixture.stall_blocking_call(0);
+
+        abandon(driver.stop());
+
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Stuck, driver.phase());
+        finish(driver.stop()).unwrap();
+        assert_eq!(BTreeSet::new(), fixture.survivors(1));
+        assert!(fixture.script.channels.borrow()[0].get());
+        assert!(!fixture.claimed());
+        assert_eq!(Phase::Stopped, driver.phase());
+    }
+
+    #[test]
+    fn a_stop_dropped_while_confirming_the_exit_is_finished_by_the_next_start() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        finish(driver.start()).unwrap();
+        fixture.stall_blocking_call(1);
+
+        abandon(driver.stop());
+
+        assert_eq!(BTreeSet::new(), fixture.survivors(1));
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Stuck, driver.phase());
+        finish(driver.start()).unwrap();
+        assert_eq!(2, fixture.launches());
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Running, driver.phase());
+    }
+
+    #[test]
+    fn a_stop_dropped_while_a_hung_browser_quits_terminates_it_on_the_next_stop() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        fixture.closes(Closes::Hang);
+        finish(driver.start()).unwrap();
+        fixture.script.waits_stall.set(true);
+
+        abandon(driver.stop());
+
+        assert_eq!(BTreeSet::from(browser_pids(300)), fixture.survivors(1));
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Stuck, driver.phase());
+        fixture.script.waits_stall.set(false);
+        finish(driver.stop()).unwrap();
+        assert!(fixture.sent().contains(&(300, Signal::Terminate)));
+        assert_eq!(BTreeSet::new(), fixture.survivors(1));
+        assert!(!fixture.claimed());
+        assert_eq!(Phase::Stopped, driver.phase());
     }
 }

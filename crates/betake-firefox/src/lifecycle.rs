@@ -6,7 +6,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use betake_profile_guard::{CloseOutcome, ProfileLease, Unreleased};
+use betake_profile_guard::CloseOutcome;
 
 pub use error::LifecycleError;
 pub use guard::BrowserProfile;
@@ -25,22 +25,12 @@ pub enum Phase {
     Stuck,
 }
 
-enum State<C, E> {
-    Stopped,
-    Running {
-        lease: ProfileLease,
-        child: C,
-        extension: E,
-    },
-    Stuck {
-        lease: ProfileLease,
-    },
-}
-
 pub struct Lifecycle<S: Shell> {
     shell: S,
     guard: Guard<S::Table, S::Probe, S::Clock>,
-    state: State<S::Child, S::Extension>,
+    child: Option<S::Child>,
+    extension: Option<S::Extension>,
+    running: bool,
 }
 
 impl<S: Shell> Lifecycle<S> {
@@ -54,46 +44,49 @@ impl<S: Shell> Lifecycle<S> {
         Self {
             shell,
             guard: Guard::new(profile, table, probe, clock),
-            state: State::Stopped,
+            child: None,
+            extension: None,
+            running: false,
         }
     }
 
-    pub const fn phase(&self) -> Phase {
-        match self.state {
-            State::Stopped => Phase::Stopped,
-            State::Running { .. } => Phase::Running,
-            State::Stuck { .. } => Phase::Stuck,
+    pub fn phase(&self) -> Phase {
+        if self.running {
+            Phase::Running
+        } else if self.guard.holds_lease() {
+            Phase::Stuck
+        } else {
+            Phase::Stopped
         }
     }
 
     pub async fn start(&mut self) -> Result<(), LifecycleError> {
-        match self.state {
-            State::Running { .. } => return Err(LifecycleError::AlreadyRunning),
-            State::Stuck { .. } => {
-                self.teardown().await?;
-            }
-            State::Stopped => {}
+        if self.running {
+            return Err(LifecycleError::AlreadyRunning);
         }
-        let lease = self.guarded(Guard::claim).await?;
+        self.teardown().await?;
+        self.guarded(Guard::claim).await?;
         match self.shell.launch().await {
             Ok(Launched { child, extension }) => {
+                self.child = Some(child);
+                self.extension = Some(extension);
                 self.guarded(Guard::adopt).await;
-                self.state = State::Running {
-                    lease,
-                    child,
-                    extension,
-                };
+                self.running = true;
                 Ok(())
             }
             Err(Unlaunched {
                 error,
                 child,
                 extension,
-            }) => match self.close(lease, child, extension).await {
-                Ok(_) => Err(LifecycleError::Launch(error)),
-                Err(LifecycleError::NotExited) => Err(LifecycleError::LaunchNotExited(error)),
-                Err(other) => Err(other),
-            },
+            }) => {
+                self.child = child;
+                self.extension = extension;
+                match self.teardown().await {
+                    Ok(_) => Err(LifecycleError::Launch(error)),
+                    Err(LifecycleError::NotExited) => Err(LifecycleError::LaunchNotExited(error)),
+                    Err(other) => Err(other),
+                }
+            }
         }
     }
 
@@ -110,66 +103,54 @@ impl<S: Shell> Lifecycle<S> {
     }
 
     async fn teardown(&mut self) -> Result<Option<io::Error>, LifecycleError> {
-        match std::mem::replace(&mut self.state, State::Stopped) {
-            State::Stopped => Ok(None),
-            State::Running {
-                lease,
-                child,
-                extension,
-            } => self.close(lease, Some(child), Some(extension)).await,
-            State::Stuck { lease } => self.close(lease, None, None).await,
+        self.running = false;
+        if !self.guard.holds_lease() {
+            self.forget_browser();
+            return Ok(None);
         }
-    }
-
-    async fn close(
-        &mut self,
-        lease: ProfileLease,
-        child: Option<S::Child>,
-        mut extension: Option<S::Extension>,
-    ) -> Result<Option<io::Error>, LifecycleError> {
-        let (lease, outcome, graceful, child) = match child {
-            Some(mut child) => {
-                let (lease, window) = self.guarded(move |guard| guard.begin_close(lease)).await;
-                let (outcome, graceful) = match window {
-                    Ok(window) => {
-                        let graceful = self.graceful(&mut child, extension.as_mut()).await;
-                        let outcome = self.guarded(move |guard| guard.finish_close(window)).await;
-                        (outcome, graceful)
-                    }
-                    Err(refused) => (Err(refused), None),
-                };
-                (lease, outcome, graceful, Some(child))
+        let closed = if self.child.is_some() {
+            match self.guarded(Guard::begin_close).await {
+                Some(Ok(window)) => {
+                    let graceful = self.graceful().await;
+                    let outcome = self.guarded(move |guard| guard.finish_close(window)).await;
+                    Some((outcome, graceful))
+                }
+                Some(Err(refused)) => Some((Err(refused), None)),
+                None => None,
             }
-            None => {
-                let (lease, outcome) = self.guarded(move |guard| guard.close(lease)).await;
-                (lease, outcome, None, None)
-            }
+        } else {
+            self.guarded(Guard::close)
+                .await
+                .map(|outcome| (outcome, None))
         };
-        if let Some(extension) = extension.as_mut() {
+        let Some((outcome, graceful)) = closed else {
+            self.forget_browser();
+            return Ok(None);
+        };
+        if let Some(extension) = self.extension.as_mut() {
             extension.close().await;
         }
         let Ok(CloseOutcome::Exited { proof, .. }) = outcome else {
-            self.state = State::Stuck { lease };
+            self.forget_browser();
             return Err(LifecycleError::NotExited);
         };
-        if let Some(mut child) = child {
+        if let Some(child) = self.child.as_mut() {
             let _ = self.shell.within(EXIT_REAP_LIMIT, child.wait()).await;
         }
-        match lease.release(proof) {
-            Ok(()) => Ok(graceful),
-            Err(unreleased) => {
-                let Unreleased { lease, error, .. } = *unreleased;
-                self.state = State::Stuck { lease };
-                Err(LifecycleError::Release(error))
-            }
-        }
+        self.forget_browser();
+        self.guard.release(proof).map_err(LifecycleError::Release)?;
+        Ok(graceful)
     }
 
-    async fn graceful(
-        &self,
-        child: &mut S::Child,
-        extension: Option<&mut S::Extension>,
-    ) -> Option<io::Error> {
+    fn forget_browser(&mut self) {
+        self.child = None;
+        self.extension = None;
+    }
+
+    async fn graceful(&mut self) -> Option<io::Error> {
+        let limit = self.guard.profile().policy.graceful_timeout();
+        let child = self.child.as_mut()?;
+        let extension = self.extension.as_mut();
         let step = async {
             match extension {
                 None => child.terminate(),
@@ -180,7 +161,6 @@ impl<S: Shell> Lifecycle<S> {
             }
             child.wait().await
         };
-        let limit = self.guard.profile().policy.graceful_timeout();
         self.shell.within(limit, step).await?.err()
     }
 

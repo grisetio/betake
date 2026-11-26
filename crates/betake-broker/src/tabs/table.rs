@@ -152,8 +152,11 @@ impl TabTable {
         })
     }
 
-    pub fn insert<K: Kind>(&mut self, opened: Opened<K>) -> TabId {
+    pub fn insert<K: Kind>(&mut self, opened: Opened<K>) -> Result<TabId, TabError> {
         let (reservation, tab, url, title) = opened.into_parts();
+        if !Rc::ptr_eq(&reservation.pending, &self.pending) {
+            return Err(TabError::ContextChanged);
+        }
         let owner = reservation.owner();
         let id = tab.id();
         self.entries.push(Entry {
@@ -164,7 +167,7 @@ impl TabTable {
         });
         self.current.insert(owner, id);
         drop(reservation);
-        id
+        Ok(id)
     }
 
     pub fn find(&self, owner: SessionId, requested: Option<TabId>) -> Result<&AnyTab, TabError> {
@@ -209,7 +212,7 @@ impl TabTable {
         let index = self
             .entries
             .iter()
-            .position(|entry| entry.owner == owner && entry.tab.id() == id)
+            .position(|entry| entry.live() && entry.owner == owner && entry.tab.id() == id)
             .ok_or(TabError::NotFound)?;
         let entry = self.entries.remove(index);
         self.settle_current(owner);

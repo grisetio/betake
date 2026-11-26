@@ -184,7 +184,7 @@ async fn open_for<C: OpensTab>(
         .open::<C>(reservation, None, &deadline())
         .await
         .unwrap();
-    table.insert(opened)
+    table.insert(opened).unwrap()
 }
 
 async fn open<C: OpensTab>(table: &mut TabTable, adapter: &Rc<Adapter<C::Kind>>) -> TabId {
@@ -579,7 +579,7 @@ fn reservations_count_against_the_tab_limit_until_they_end() {
             .open::<TabNew>(second, None, &deadline())
             .await
             .unwrap();
-        assert_eq!(tab(2), table.insert(opened));
+        assert_eq!(tab(2), table.insert(opened).unwrap());
         let third = table.reserve(AGENT).unwrap();
         assert_eq!(tab(4), third.id());
         assert!(table.reserve(AGENT).is_err());
@@ -681,4 +681,37 @@ fn a_lab_installation_without_the_capability_says_no_lab_engine_has_it() {
         Running::stop(&running.link, running.driver).await;
     });
     assert_eq!(vec![create_tab()], webkit.asked());
+}
+
+#[test]
+fn a_reservation_from_another_table_is_refused_by_insert() {
+    let firefox = Fake::new(
+        "cross-table",
+        Engine::FirefoxPatched,
+        &json!([
+            created("http://localhost:8000/one", "One"),
+            created("http://localhost:8000/two", "Two"),
+        ]),
+    );
+    run(async {
+        let running = Running::start(&firefox).await;
+        let adapter =
+            Adapter::<SignedIn>::attach(Engine::FirefoxPatched, running.link.clone()).unwrap();
+        let one = TabLimit::new(std::num::NonZeroUsize::new(1).unwrap());
+        let mut table_a = TabTable::limited(installed(), one);
+        let mut table_b = TabTable::limited(installed(), one);
+        let existing = open::<TabNew>(&mut table_b, &adapter).await;
+        assert_eq!(tab(1), existing);
+
+        let reservation = table_a.reserve(AGENT).unwrap();
+        let opened = adapter
+            .open::<TabNew>(reservation, None, &deadline())
+            .await
+            .unwrap();
+        assert_eq!(Err(TabError::ContextChanged), table_b.insert(opened));
+        assert_eq!(vec![row("tab-1", true, "firefox")], listed(&table_b, AGENT));
+        assert!(table_a.reserve(AGENT).is_ok());
+
+        Running::stop(&running.link, running.driver).await;
+    });
 }

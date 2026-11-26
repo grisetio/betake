@@ -12,16 +12,20 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
+from betake.adapter.firefox import firefox_adapter
+from betake.adapter.process import ADAPTER_COMMAND_ENV, ProcessLauncher
+from betake.adapter.proxy import AdapterProxy
 from betake.broker import Broker
 from betake.firefox_driver import (
     APPLICATION_INI_IN_APP,
     EXECUTABLE_IN_APP,
     PATCH_MANIFEST_IN_APP,
     FirefoxBuild,
-    FirefoxDriver,
     FirefoxDriverConfig,
+    FirefoxRelease,
 )
 from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
 from betake.handoff import HandoffServer
@@ -36,15 +40,17 @@ from betake.installation import (
     BrokerEngine,
     InstallationPaths,
     _serve_broker,
+    adapter_config,
     create_production_broker,
     firefox_driver_config,
+    paths_from_adapter_config,
+    pin_release,
     serve_installation_from_environment,
     setup_firefox_installation,
 )
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from betake.machine_identity import IdentityField, load_machine_identity
 from betake.machine_setup import MachineSetup
-from betake.private_browsing import PrivateBrowsing
 from betake.protocol import ProtocolError
 from betake.protocol.clock import (
     CLOCK_ROLE_REFUSED_DETAIL,
@@ -62,6 +68,7 @@ from betake.tailnet_node import (
 )
 from betake.tailnet_view import TailnetNotSetUp, TailnetView
 from tests import live_engines
+from tests.adapter_loopback import Loopback
 from tests.broker_test_support import (
     ClockRefused,
     FakeDriver,
@@ -77,7 +84,10 @@ PATCHED_BUILD_ID = "20261101031749"
 
 
 def make_patched_build(
-    root: Path, version: str = PATCHED_VERSION, tag: str = PATCHED_TAG
+    root: Path,
+    version: str = PATCHED_VERSION,
+    tag: str = PATCHED_TAG,
+    build_id: str = PATCHED_BUILD_ID,
 ) -> Path:
     browser_dir = root / "firefox-patched"
     app = browser_dir / "Nightly.app"
@@ -85,7 +95,7 @@ def make_patched_build(
         (app / relative).parent.mkdir(parents=True, exist_ok=True)
     (app / EXECUTABLE_IN_APP).write_bytes(b"")
     (app / APPLICATION_INI_IN_APP).write_text(
-        f"[App]\nVersion={version}\nBuildID={PATCHED_BUILD_ID}\n", encoding="utf-8"
+        f"[App]\nVersion={version}\nBuildID={build_id}\n", encoding="utf-8"
     )
     write_patch_manifest(browser_dir, {"format": 1, "tag": tag, "patches": []})
     return browser_dir
@@ -415,6 +425,33 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         ):
             InstallationPaths.from_environment(environment)
 
+    def test_an_adapter_override_needs_no_browser_directory(self) -> None:
+        environment = self.environment(
+            **{ADAPTER_COMMAND_ENV: json.dumps(["betake-other-adapter"])}
+        )
+
+        paths = InstallationPaths.from_environment(environment)
+
+        self.assertIsNone(paths.browser_dir)
+        self.assertIsNone(
+            paths_from_adapter_config(adapter_config(paths).decode()).browser_dir
+        )
+
+    def test_an_adapter_override_pins_its_browser_directory_when_given(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            browser_dir = make_patched_build(Path(directory))
+            environment = self.environment(
+                BETAKE_FIREFOX_PATCHED_BROWSER_DIR=str(browser_dir),
+                **{ADAPTER_COMMAND_ENV: json.dumps(["betake-other-adapter"])},
+            )
+            paths = InstallationPaths.from_environment(environment)
+
+            pinned = pin_release(paths, ("betake-other-adapter",))
+
+            self.assertEqual(
+                firefox_driver_config(paths).release, pinned.expected_release
+            )
+
     def test_no_build_but_the_patched_one_can_be_selected(self) -> None:
         for value in ("camoufox", "firefox-signed", "firefox", "chromium"):
             with self.subTest(value=value):
@@ -471,10 +508,11 @@ class FirefoxInstallationTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        self.browser_dir = make_patched_build(self.root)
         self.paths = InstallationPaths(
             data_dir=self.root / "data",
             runtime_dir=self.root / "runtime",
-            browser_dir=make_patched_build(self.root),
+            browser_dir=self.browser_dir,
             addon_paths=(make_addon(self.root, "ubo", "ubo@example.invalid"),),
             phishing_list=self.root / "phishing-filter.txt",
         )
@@ -506,11 +544,13 @@ class FirefoxInstallationTests(unittest.TestCase):
         self,
     ) -> None:
         broker = self.broker()
+        adapter = firefox_adapter(
+            paths_from_adapter_config(adapter_config(self.paths).decode()),
+            self.machine,
+        )
 
-        driving = broker._driver
-        assert isinstance(driving, PrivateBrowsing)
-        main = driving._main
-        assert isinstance(main, FirefoxDriver)
+        self.assertIsInstance(broker._driver, AdapterProxy)
+        main = adapter.main
         config: FirefoxDriverConfig = main._config
         self.assertIs(FirefoxBuild.PATCHED, config.build)
         self.assertEqual(PATCHED_VERSION, config.release.version)
@@ -523,6 +563,60 @@ class FirefoxInstallationTests(unittest.TestCase):
         assert hold is not None
         self.assertEqual(watch_state_path(self.paths.data_dir), hold.state_path)
         self.assertIs(ReleaseLine.RAPID, hold.line)
+
+    def test_the_adapter_refuses_a_build_other_than_the_one_the_broker_started_with(
+        self,
+    ) -> None:
+        broker = self.broker()
+        launcher = cast("AdapterProxy", broker._driver)._launcher
+        make_patched_build(self.root, "160.0", "FIREFOX_160_0_RELEASE")
+
+        written = cast("ProcessLauncher", launcher)._write_config()
+        started = paths_from_adapter_config(written.read_text(encoding="utf-8"))
+
+        self.assertEqual(
+            FirefoxRelease(PATCHED_VERSION, PATCHED_BUILD_ID), started.expected_release
+        )
+        self.assert_refused(LaunchFailureCause.BROWSER_VERSION_MISMATCH, started)
+        self.assertFalse(self.paths.machine_identity_path.exists())
+
+    def test_a_new_adapter_refuses_a_rebuild_of_the_same_version(self) -> None:
+        broker = self.broker()
+        launcher = cast("AdapterProxy", broker._driver)._launcher
+        make_patched_build(self.root, build_id="20261201000000")
+
+        written = cast("ProcessLauncher", launcher)._write_config()
+        started = paths_from_adapter_config(written.read_text(encoding="utf-8"))
+
+        self.assert_refused(LaunchFailureCause.BROWSER_VERSION_MISMATCH, started)
+        self.assertFalse(self.paths.machine_identity_path.exists())
+
+    def test_a_running_adapter_reads_the_build_again_before_each_launch(
+        self,
+    ) -> None:
+        broker = self.broker()
+        launcher = cast("AdapterProxy", broker._driver)._launcher
+        written = cast("ProcessLauncher", launcher)._write_config()
+        adapter = firefox_adapter(
+            paths_from_adapter_config(written.read_text(encoding="utf-8")),
+            self.machine,
+        )
+        launch = adapter.launch
+        assert launch is not None
+
+        for version, build_id in (
+            ("160.0", PATCHED_BUILD_ID),
+            (PATCHED_VERSION, "20261201000000"),
+        ):
+            with self.subTest(version=version, build_id=build_id):
+                make_patched_build(self.root, version, build_id=build_id)
+                with self.assertRaises(LaunchCheckError) as refused:
+                    launch.prepare()
+                self.assertIs(
+                    LaunchFailureCause.BROWSER_VERSION_MISMATCH,
+                    refused.exception.cause,
+                )
+                self.assertFalse(self.paths.machine_identity_path.exists())
 
     def test_the_broker_starts_before_any_identity_exists(self) -> None:
         self.broker()
@@ -595,7 +689,7 @@ class FirefoxInstallationTests(unittest.TestCase):
         self,
     ) -> None:
         config = firefox_driver_config(self.paths)
-        (self.paths.browser_dir / "Nightly.app" / EXECUTABLE_IN_APP).unlink()
+        (self.browser_dir / "Nightly.app" / EXECUTABLE_IN_APP).unlink()
 
         with self.assertRaises(LaunchCheckError) as refused:
             setup_firefox_installation(self.paths, config, self.machine)
@@ -607,7 +701,7 @@ class FirefoxInstallationTests(unittest.TestCase):
     def test_setup_refuses_a_patch_manifest_that_is_missing_or_another_builds(
         self,
     ) -> None:
-        manifest_path = self.paths.browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP
+        manifest_path = self.browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP
         cases: tuple[tuple[str, object], ...] = (
             ("another format", {"format": 2, "tag": PATCHED_TAG, "patches": []}),
             ("no patch list", {"format": 1, "tag": PATCHED_TAG}),
@@ -624,7 +718,7 @@ class FirefoxInstallationTests(unittest.TestCase):
         )
         for name, manifest in cases:
             with self.subTest(name):
-                write_patch_manifest(self.paths.browser_dir, manifest)
+                write_patch_manifest(self.browser_dir, manifest)
                 self.assert_refused(
                     LaunchFailureCause.PATCH_MANIFEST_MISMATCH, self.paths
                 )
@@ -703,8 +797,16 @@ class FirefoxInstallationTests(unittest.TestCase):
         self.assertIn("betake machine identity", str(refused.exception))
 
     def test_a_launch_on_an_incomplete_build_fails_before_spawning(self) -> None:
-        broker = self.broker()
-        (self.paths.browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).unlink()
+        adapter = firefox_adapter(self.paths, self.machine)
+        broker = create_production_broker(
+            self.root / "broker.sock",
+            self.paths,
+            machine_setup=self.machine,
+            driver=AdapterProxy(
+                Loopback(adapter.serve), on_machine_report=self.machine.adopt
+            ),
+        )
+        (self.browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).unlink()
 
         with (
             mock.patch(

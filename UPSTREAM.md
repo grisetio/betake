@@ -105,6 +105,20 @@ with its license, source repository, pinned version, and local changes.
   link, the empty advert comments and the inline image data are dropped; the
   remaining markup and text are unchanged.
 
+## IANA tz database compiled zone files
+
+- Source: https://www.iana.org/time-zones, as compiled by the nixpkgs
+  `tzdata` package the dev shell pins, which is also the tzdata Python's
+  zoneinfo reads there.
+- License: public domain, as each file's source declares.
+- Pinned version: 2026c.
+- Copied: under `fixtures/machine/zoneinfo/`, the TZif files of the zones
+  `fixtures/machine/identity.json`, `fixtures/machine/setup.json` and
+  `fixtures/machine-measure/cases.json` record as known, and the first four lines
+  of `zone.tab` and `tzdata.zi`, test data only.
+- Local changes: linked zones are copied as regular files; `zone.tab` and
+  `tzdata.zi` keep only their first four lines.
+
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability
@@ -264,6 +278,33 @@ with its license, source repository, pinned version, and local changes.
   - Drops the WebSocket DERP handler, the listener address parameter and the
     debug logging; the relay always listens on 127.0.0.1 and discards its
     logs.
+
+## python/cpython float summation
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, upstream `LICENSE` copied at
+  `licenses/cpython-PSF-2.0.txt`. It is not included in the wheel, because
+  the ported code is Rust that the wheel does not ship.
+- Pinned version: 3.12.14, tag `v3.12.14`, commit
+  `2abcf904b8dac8c999d2b3aac76681abb333798a`, the interpreter the Python
+  broker runs on
+- Ported into `crates/betake-core/src/handoff/python_float.rs`, so the Rust
+  handoff merges wheel and pan deltas and spaces pointer paths to the same
+  bits as Python:
+  - `fsum` from `math_fsum` in `Modules/mathmodule.c`: the partials loop,
+    then the exact sum from the top with the half-even fix-up across
+    partials.
+  - `sum` from the float path of `builtin_sum_impl` in
+    `Python/bltinmodule.c`: Neumaier compensation, added at the end only
+    when it is nonzero and finite, starting from the integer 0 that `sum`
+    adds the first float to.
+- Local changes:
+  - `fsum` keeps its partials in a growable vector instead of a fixed array
+    that reallocates, and drops the infinity, NaN and intermediate-overflow
+    branches, because its callers pass deltas the viewer message already
+    bounds to finite values.
+  - `sum` takes only floats and drops the integer fast path and the fallback
+    to generic addition for other objects.
 
 ## Howard Hinnant's `civil_from_days` date algorithm
 
@@ -478,3 +519,21 @@ with its license, source repository, pinned version, and local changes.
   nameprep mapping, prohibited and bidirectional tables, Python's decimal,
   word and space classes, and the case variants `re.IGNORECASE` gives each
   ASCII letter.
+
+## NixOS/nixpkgs Playwright Chromium packaging
+
+- Source repository: https://github.com/NixOS/nixpkgs
+- License: MIT, copied at `licenses/nixpkgs-MIT.txt`. It is not included in
+  the wheel, because the adapted code builds the dev shell's browser.
+- Pinned version: c8f90650c15282fa8656a041bfbbd2403997a9a7, the nixpkgs that
+  `devenv.lock`'s devenv-nixpkgs imports
+  (`pkgs/development/web/playwright/chromium.nix`, `chromium-linux`)
+- Adapted into `engine/chrome/package.nix` for Linux:
+  - Fetches the archive `engine/chrome/pin.json` pins by its SHA-256 instead
+    of Playwright's build.
+  - Sets `FONTCONFIG_FILE` instead of defaulting it, to the file
+    `engine/chrome/fontconfig.nix` writes instead of `makeFontsConf`'s. It
+    names only fonts from the store and fontconfig's own rules without the
+    ones that include user or local files, and its build fails when a font
+    planted in the home directory or a user rule is listed.
+  - Drops `SSL_CERT_FILE`, `gobject-introspection` and `patchelf`.

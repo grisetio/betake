@@ -23,6 +23,7 @@ from tests.live_engines import (
     DEFAULT_ENGINE,
     ENGINE_DRIVERS,
     ENGINE_ENV,
+    FIREFOX_BUILDS,
     LIVE_ALTERNATIVES,
     LIVE_DISPLAY_AWAKE,
     LIVE_LANES,
@@ -31,6 +32,7 @@ from tests.live_engines import (
     LIVE_QUARANTINES,
     LIVE_SUITE_ENV,
     TESTS_DIR,
+    BrowsingSettings,
     Engine,
     EngineNeutral,
     EngineSpecific,
@@ -47,6 +49,7 @@ from tests.live_engines import (
     browser_output_dir,
     declaration_of,
     display_awake_only,
+    firefox_config,
     lane_of,
     live_engine,
     live_modules,
@@ -58,6 +61,7 @@ from tests.live_engines import (
     serial_live,
     skip_reason,
 )
+from tests.live_firefox_adapter import firefox_config_from, live_adapter_config
 from tests.live_gate import (
     EngineResult,
     GateOutcome,
@@ -78,6 +82,7 @@ from tests.live_gate import (
     verdict,
     write_json_report,
 )
+from tests.test_installation import make_patched_build
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 LIVE_ENVIRONMENT = (
@@ -221,6 +226,35 @@ class EngineSelectionTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(LiveEngineSetupError, "no firefox-signed driver"):
             live_engine(environ, drivers)
+
+
+class LiveAdapterConfigTests(unittest.TestCase):
+    def test_the_adapter_process_runs_the_firefox_the_suite_configured(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = BrowsingSettings(
+                profile_dir=root / "profile",
+                profile_authority_path=root / "profile-authority.json",
+                ignore_https_errors=False,
+                disable_addons=True,
+                idle_stop_seconds=7.5,
+                firefox_prefs={"example.count": 3, "example.name": "live"},
+                outside_network=True,
+                browser_output=root / "browser-output.log",
+                addon_paths=(root / "addon",),
+                phishing_list=root / "phishing.txt",
+            )
+            config = firefox_config(
+                FIREFOX_BUILDS[Engine.FIREFOX_PATCHED],
+                make_patched_build(root),
+                settings,
+            )
+            fields = json.loads(json.dumps(live_adapter_config(config, 7.5)))
+
+            self.assertEqual(firefox_config_from(fields), config)
+            self.assertEqual(fields["idle_stop_seconds"], 7.5)
 
 
 class BrowserOutputTests(unittest.TestCase):
@@ -1767,7 +1801,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
         import time
 
-        delayed_sweeps: list[float] = []
+        delayed_sweeps: list[bool] = []
+        finally_completed = False
 
         class DelayCancelDriver:
             def __init__(self, config: object) -> None:
@@ -1784,10 +1819,12 @@ class LaneDeclarationTests(unittest.TestCase):
                 raise RuntimeError("wedged")
 
             async def stop(self) -> None:
+                nonlocal finally_completed
                 try:
                     await asyncio.Event().wait()
                 finally:
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(5.0)
+                    finally_completed = True
 
         class DelayCancelCase(firefox_live_support.FirefoxCase):
             shared_driver = True
@@ -1805,7 +1842,7 @@ class LaneDeclarationTests(unittest.TestCase):
         started_at = time.monotonic()
 
         def record_timed_sweep(root: Path) -> list[object]:
-            delayed_sweeps.append(time.monotonic() - started_at)
+            delayed_sweeps.append(finally_completed)
             return []
 
         delay_suite = unittest.TestLoader().loadTestsFromTestCase(DelayCancelCase)
@@ -1833,8 +1870,9 @@ class LaneDeclarationTests(unittest.TestCase):
             delay_result.wasSuccessful(), (delay_result.errors, delay_result.failures)
         )
         self.assertTrue(delayed_sweeps)
-        self.assertLess(delayed_sweeps[0], 0.15)
-        self.assertLess(elapsed, 0.2)
+        self.assertFalse(delayed_sweeps[0])
+        self.assertFalse(finally_completed)
+        self.assertLess(elapsed, 4.0)
 
         failing_roots: list[Path] = []
         failing_cleanups: list[str] = []

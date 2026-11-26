@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import Final, cast
 
 from ..frames import FrameError, FrameReader, encode
+from .adapter import ASKED, ENDED, SCRIPT
 from .cases import (
     PLACES,
+    Adapter,
     Case,
     Closed,
     Exit,
@@ -35,6 +37,10 @@ from .journal import JournalUnreadable, full_row, read_rows
 from .placeholders import Bindings, match, shown_diff
 
 BINARY_VARIABLE: Final = "BETAKE_BROKER_BIN"
+ADAPTER_VARIABLE: Final = "BETAKE_ADAPTER_COMMAND"
+ADAPTER_LAUNCHER: Final = Path(__file__).resolve().parent / "adapter.py"
+SYNC: Final = "sync"
+TIMES: Final = "times"
 CLOCK_FLAG: Final = "--controllable-clock"
 SEARCH_PATH: Final = "/usr/bin:/bin"
 UMASK: Final = 0o022
@@ -94,6 +100,10 @@ class Places:
         return self.root / "browser"
 
     @property
+    def adapter(self) -> Path:
+        return self.root / "adapter"
+
+    @property
     def log(self) -> Path:
         return self.root / "broker.log"
 
@@ -102,8 +112,8 @@ class Places:
         return self.root / "placed"
 
 
-def environment(places: Places) -> dict[str, str]:
-    return {
+def environment(places: Places, *, adapter: bool = False) -> dict[str, str]:
+    built = {
         "PATH": SEARCH_PATH,
         "HOME": str(places.home),
         "BETAKE_DATA_DIR": str(places.data),
@@ -111,6 +121,75 @@ def environment(places: Places) -> dict[str, str]:
         "BETAKE_SOCKET_PATH": str(places.socket),
         "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(places.browser),
     }
+    if adapter:
+        built[ADAPTER_VARIABLE] = json.dumps(
+            [sys.executable, str(ADAPTER_LAUNCHER), str(places.adapter)]
+        )
+    return built
+
+
+def write_adapter_scripts(case: Case, places: Places) -> None:
+    places.adapter.mkdir(mode=0o700)
+    for number, script in enumerate(case.adapter, start=1):
+        (places.adapter / SCRIPT.format(number)).write_text(
+            json.dumps(substituted(script, places.root)), encoding="utf-8"
+        )
+
+
+def _launch_number(path: Path) -> int:
+    return int(path.stem.rpartition("-")[2])
+
+
+def running_launches(directory: Path) -> list[int]:
+    return sorted(
+        number
+        for number in map(_launch_number, directory.glob(ASKED.format("*")))
+        if not (directory / ENDED.format(number)).exists()
+    )
+
+
+def asked(directory: Path) -> list[list[dict[str, object]]]:
+    launches: list[list[dict[str, object]]] = []
+    for path in sorted(directory.glob(ASKED.format("*")), key=_launch_number):
+        messages: list[dict[str, object]] = []
+        numbers: dict[object, int] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            entry = cast("dict[str, object]", json.loads(line))
+            message = cast("dict[str, object]", entry["received"])
+            if message.get("type") == "request":
+                if message.get("operation") == SYNC:
+                    continue
+                number = len(numbers) + 1
+                numbers[message.get("request_id")] = number
+                message["request_id"] = number
+            elif message.get("type") == "cancel":
+                message["request_id"] = numbers.get(message.get("request_id"), 0)
+            if entry["attachments_hex"]:
+                message["attachments_hex"] = entry["attachments_hex"]
+            messages.append(message)
+        launches.append(_runs(messages))
+    return launches
+
+
+def _unnumbered(message: Mapping[str, object]) -> dict[str, object]:
+    return {
+        key: value for key, value in message.items() if key not in ("request_id", TIMES)
+    }
+
+
+def _runs(messages: list[dict[str, object]]) -> list[dict[str, object]]:
+    runs: list[dict[str, object]] = []
+    for message in messages:
+        last = runs[-1] if runs else None
+        if (
+            last is not None
+            and message.get("type") == "request"
+            and _unnumbered(last) == _unnumbered(message)
+        ):
+            last[TIMES] = cast("int", last.get(TIMES, 1)) + 1
+        else:
+            runs.append(message)
+    return runs
 
 
 def arguments(case: Case, executable: Path) -> list[str]:
@@ -320,6 +399,13 @@ class _Conversation:
                     return str(error)
             case Files():
                 return tree(self._places.root, self._placed)
+            case Adapter():
+                deadline = time.monotonic() + self._case.timeout
+                while running := running_launches(self._places.adapter):
+                    if time.monotonic() > deadline:
+                        return f"adapter launches {running} outlived the broker"
+                    time.sleep(POLL_SECONDS)
+                return asked(self._places.adapter)
             case Signal(name=name):
                 if self._process.poll() is not None:
                     return "the broker had already exited"
@@ -423,6 +509,8 @@ def run(case: Case, executable: Path) -> Outcome:
     try:
         places.home.mkdir(mode=0o700)
         make_stub_browser(places.browser)
+        if case.adapter:
+            write_adapter_scripts(case, places)
         for number, (path, entry) in enumerate(case.place.items()):
             listener = place(root, path, entry)
             if listener is not None:
@@ -431,7 +519,7 @@ def run(case: Case, executable: Path) -> Outcome:
         with places.log.open("wb") as log:
             process = subprocess.Popen(
                 arguments(case, executable),
-                env=environment(places),
+                env=environment(places, adapter=bool(case.adapter)),
                 cwd=root,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
@@ -517,6 +605,23 @@ def _rows_problems(
     return problems
 
 
+def _asked_problems(
+    where: str,
+    launches: tuple[tuple[Mapping[str, object], ...], ...],
+    seen: object,
+    root: Path,
+    bindings: Bindings,
+) -> list[str]:
+    if not isinstance(seen, list):
+        return [f"{where}: {seen}"]
+    expected = substituted([list(launch) for launch in launches], root)
+    wanted = frame_text(cast("dict[str, object]", expected))
+    found = match(wanted, frame_text(cast("dict[str, object]", seen)), bindings)
+    if found == ["differs"]:
+        return [shown_diff(where, recorded(expected, root), recorded(seen, root))]
+    return [f"{where}: {problem}" for problem in found]
+
+
 def differences(case: Case, outcome: Outcome) -> list[str]:
     if outcome.problem is not None:
         return [outcome.problem]
@@ -565,6 +670,12 @@ def differences(case: Case, outcome: Outcome) -> list[str]:
             case Files(tree=expected):
                 if expected != seen:
                     found.append(shown_diff(where, expected, seen))
+            case Adapter(launches=None):
+                found.append(f"{where} is not recorded yet")
+            case Adapter(launches=launches):
+                found.extend(
+                    _asked_problems(where, launches or (), seen, outcome.root, bindings)
+                )
             case Signal():
                 if seen is not None:
                     found.append(f"{where}: {seen}")

@@ -62,6 +62,7 @@ from betake.installation import (
     serve_installation_from_environment,
     setup_firefox_installation,
 )
+from betake.journal import JournalError
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from betake.machine_identity import (
     IdentityField,
@@ -1890,6 +1891,35 @@ class LeftoverCredentialTests(unittest.TestCase):
                 sorted(LEFTOVER_CREDENTIAL_FILES),
                 sorted(path.name for path in target.iterdir()),
             )
+
+
+class JournalStartupTests(unittest.TestCase):
+    def test_a_journal_that_cannot_open_escapes_startup_as_a_traceback_835(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir(mode=0o700)
+            (data_dir / "journal").write_text("", encoding="utf-8")
+            environment = {
+                "BETAKE_DATA_DIR": str(data_dir),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            }
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaisesRegex(
+                    JournalError,
+                    "^journal directory has unsafe type, ownership, or permissions$",
+                ),
+            ):
+                serve_installation_from_environment(())
+
+            self.assertEqual("", stderr.getvalue())
 
 
 class ClockRoleLaunchTests(unittest.TestCase):

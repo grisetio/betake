@@ -43,10 +43,13 @@ class PackageStepTests(unittest.TestCase):
         write_program(self.programs, "cargo", f"printf '%s\\n' '{METADATA}'\n")
 
     def run_package(
-        self, *arguments: str | Path, env: Mapping[str, str] | None = None
+        self,
+        *arguments: str | Path,
+        env: Mapping[str, str] | None = None,
+        tier1: Path = TIER1,
     ) -> tuple[int, str]:
         completed = subprocess.run(
-            ["bash", str(TIER1), "package", *map(str, arguments)],
+            ["bash", str(tier1), "package", *map(str, arguments)],
             cwd=REPOSITORY_ROOT,
             env={
                 **os.environ,
@@ -240,6 +243,16 @@ esac
         status, stderr = self.run_package(*self.linked_outputs())
         problems = [line for line in stderr.splitlines() if line.startswith("package:")]
         self.assertEqual((0, []), (status, problems))
+
+    def test_the_boundary_step_runs_where_the_shebang_interpreter_is_missing(
+        self,
+    ) -> None:
+        tier1 = self.directory / "tier1"
+        _, script = TIER1.read_text().split("\n", 1)
+        tier1.write_text(f"#!{self.directory / 'missing' / 'env'} bash\n{script}")
+        tier1.chmod(0o755)
+        status, stderr = self.run_package(*self.linked_outputs(), tier1=tier1)
+        self.assertEqual(0, status, stderr)
 
     def test_a_linked_skill_output_names_each_file_beside_skill_md(self) -> None:
         out = self.output("betake")

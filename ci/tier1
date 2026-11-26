@@ -147,7 +147,7 @@ for package in json.load(sys.stdin)["packages"]:
     fi
   fi
   if [ -x "$out/bin/betake" ]; then
-    BETAKE_BIN="$out/bin/betake" "$0" boundary || status=$?
+    BETAKE_BIN="$out/bin/betake" "$BASH" "$0" boundary || status=$?
   fi
   exit "$status"
   ;;

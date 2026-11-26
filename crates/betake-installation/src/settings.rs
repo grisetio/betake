@@ -11,6 +11,8 @@ use crate::python;
 
 const ADDON_SEPARATOR: u8 = b':';
 const QUERY_PLACE: &str = "{query}";
+pub const LEFTOVER_CREDENTIAL_FILES: [&str; 2] =
+    ["admin.credential", "administrator-authority.json"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Engine {
@@ -155,6 +157,16 @@ impl DataDir {
 
     pub fn tailnet_state_dir(&self) -> PathBuf {
         python::joined(&self.0, &["tailnet"])
+    }
+
+    pub fn remove_leftover_credentials(&self) -> io::Result<()> {
+        for name in LEFTOVER_CREDENTIAL_FILES {
+            match std::fs::remove_file(python::joined(&self.0, &[name])) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                Ok(()) | Err(_) => {}
+            }
+        }
+        Ok(())
     }
 }
 
@@ -644,4 +656,64 @@ fn search_engines<Identity>(
             })
         })
         .collect::<Result<Vec<_>, _>>()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use super::{DataDir, LEFTOVER_CREDENTIAL_FILES};
+
+    fn scratch(name: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("betake-installation-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn both_leftover_credential_files_go_and_every_other_file_stays() {
+        let root = scratch("leftovers");
+        for name in LEFTOVER_CREDENTIAL_FILES.into_iter().chain(["kept.json"]) {
+            fs::write(root.join(name), "leftover\n").unwrap();
+        }
+
+        DataDir(root.clone()).remove_leftover_credentials().unwrap();
+
+        let mut left: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(vec!["kept.json"], left);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn absent_files_and_an_absent_data_directory_are_not_refused() {
+        let root = scratch("absent");
+
+        assert!(
+            DataDir(root.join("data"))
+                .remove_leftover_credentials()
+                .is_ok()
+        );
+        assert!(DataDir(root.clone()).remove_leftover_credentials().is_ok());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_data_directory_that_is_a_file_is_refused() {
+        let root = scratch("file");
+        fs::write(root.join("data"), "").unwrap();
+
+        assert!(
+            DataDir(root.join("data"))
+                .remove_leftover_credentials()
+                .is_err()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 }

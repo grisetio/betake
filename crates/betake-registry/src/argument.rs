@@ -12,6 +12,7 @@ named! {
         Direction = "direction",
         Download = "download",
         DurationMs = "duration_ms",
+        Engine = "engine",
         Failed = "failed",
         File = "file",
         Find = "find",
@@ -139,6 +140,7 @@ pub enum ValueType {
     Offset,
     Box,
     File,
+    Engine,
 }
 
 impl ValueType {
@@ -155,6 +157,7 @@ impl ValueType {
             Self::Offset => "offset",
             Self::Box => "box",
             Self::File => "file",
+            Self::Engine => "engine",
         }
     }
 }
@@ -212,11 +215,27 @@ impl Argument {
         }
     }
 
+    pub const fn value(&self) -> Option<ValueType> {
+        match self.shape {
+            Shape::Positional { value, .. }
+            | Shape::Repeated { value, .. }
+            | Shape::Named { value, .. } => Some(value),
+            Shape::Switch { .. } => None,
+        }
+    }
+
     pub fn usage(&self) -> String {
+        self.usage_naming(None)
+    }
+
+    pub fn usage_naming(&self, values: Option<&str>) -> String {
         let usage = match self.shape {
-            Shape::Repeated { metavar, .. } => return format!("{metavar} [{metavar}...]"),
-            Shape::Positional { metavar, .. } => metavar.to_owned(),
-            Shape::Named { flag, metavar, .. } => format!("{flag} {metavar}"),
+            Shape::Repeated { metavar, .. } => {
+                let metavar = values.unwrap_or(metavar);
+                return format!("{metavar} [{metavar}...]");
+            }
+            Shape::Positional { metavar, .. } => values.unwrap_or(metavar).to_owned(),
+            Shape::Named { flag, metavar, .. } => format!("{flag} {}", values.unwrap_or(metavar)),
             Shape::Switch { flag, .. } => flag.to_owned(),
         };
         match self.need() {

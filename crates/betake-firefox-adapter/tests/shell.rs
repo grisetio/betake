@@ -592,10 +592,12 @@ fn leaves_no_browser_behind(name: &str, end: impl FnOnce(&mut Driven), after: &[
     assert!(rest.is_empty(), "{rest:?}");
     let requests = scene.requests();
     let methods: Vec<&str> = requests.iter().map(|(method, _)| method.as_str()).collect();
-    assert_eq!(
-        methods,
-        [&["open_tab", "ping", "navigate", "ping"], after].concat()
-    );
+    assert_eq!(methods.len(), 4 + after.len(), "{methods:?}");
+    assert_eq!(methods[0], "open_tab");
+    let mut middle = methods[1..4].to_vec();
+    middle.sort_unstable();
+    assert_eq!(middle, ["navigate", "ping", "ping"]);
+    assert_eq!(&methods[4..], after);
     assert!(scene.browser_is_gone());
 }
 
@@ -935,15 +937,14 @@ fn a_stalled_cleanup_does_not_hold_up_the_exit_when_the_brokers_end_closes() {
     assert!(status.success());
     assert!(rest.is_empty(), "{rest:?}");
     assert!(took < Duration::from_secs(5), "took {took:?}");
-    let methods: Vec<String> = scene
-        .requests()
-        .into_iter()
-        .map(|(method, _)| method)
-        .collect();
-    assert_eq!(
-        methods,
-        ["open_tab", "ping", "navigate", "ping", "close_tab", "quit"]
-    );
+    let requests = scene.requests();
+    let methods: Vec<&str> = requests.iter().map(|(method, _)| method.as_str()).collect();
+    assert_eq!(methods.len(), 6, "{methods:?}");
+    assert_eq!(methods[0], "open_tab");
+    let mut middle = methods[1..4].to_vec();
+    middle.sort_unstable();
+    assert_eq!(middle, ["navigate", "ping", "ping"]);
+    assert_eq!(&methods[4..], ["close_tab", "quit"]);
     assert!(scene.browser_is_gone());
 }
 

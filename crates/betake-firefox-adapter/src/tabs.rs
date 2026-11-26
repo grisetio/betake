@@ -694,14 +694,22 @@ impl Adapter {
                 Effect::Read(read) => {
                     reading_spawned = true;
                     let adapter = Rc::clone(self);
+                    let permits = std::sync::Arc::clone(&self.redactions);
                     tokio::task::spawn_local(async move {
+                        let permit = permits.acquire_owned().await.ok();
                         let outcome = tokio::task::spawn_blocking(move || {
-                            let redacted = read.decoded().and_then(|decoded| {
-                                let size = decoded.len();
-                                let content = redacted_json(&decoded).ok()?;
-                                let url = safe_url(read.url());
-                                Some(Redacted { url, size, content })
-                            });
+                            let _permit = permit;
+                            let redacted =
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    read.decoded().and_then(|decoded| {
+                                        let size = decoded.len();
+                                        let content = redacted_json(&decoded).ok()?;
+                                        let url = safe_url(read.url());
+                                        Some(Redacted { url, size, content })
+                                    })
+                                }))
+                                .ok()
+                                .flatten();
                             (read, redacted)
                         })
                         .await;

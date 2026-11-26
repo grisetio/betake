@@ -291,7 +291,14 @@ impl From<Failure> for AdapterError {
             Failure::TabIdInUse => ErrorCode::BrowserStateChanged,
             Failure::Unsupported(_) => ErrorCode::UnsupportedOperation,
             Failure::StaleRef(_) => ErrorCode::StaleRef,
-            Failure::InvalidTarget(_) => ErrorCode::InvalidTarget,
+            Failure::InvalidTarget(_) => {
+                return Self::DriverFailure(DriverFailure {
+                    stage: DiagnosticStage::TargetValidation,
+                    cause: SanitizedCause::InvalidTarget,
+                    code: ErrorCode::InvalidTarget,
+                    detail,
+                });
+            }
         };
         Self::Failed(PlainFailure { code, detail })
     }

@@ -329,9 +329,8 @@ mod tests {
     fn deeply_nested_json_from_a_page_decodes_without_overflow() {
         let depth = 5_000;
         let payload = format!(
-            r#"{{"type":"response","id":9,"result":{}{}"ok"{}}}"#,
+            r#"{{"type":"response","id":9,"result":{}"ok"{}}}"#,
             "[".repeat(depth),
-            "",
             "]".repeat(depth),
         );
         let decoded = decode_message(payload.as_bytes()).unwrap();

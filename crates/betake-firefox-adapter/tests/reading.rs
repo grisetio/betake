@@ -8,15 +8,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AbckState, AdapterError, AttributeInspection, AttributeMissing, Bounds, ElementInspection,
-    ElementInspectionKind, ElementWaitState, EmbeddedDataKind, EmbeddedScript, ErrorCode,
-    LookupKind, MediaBody, MediaKind, MetaTag, ModalCover, ObservationFailed, ObservationFailure,
-    PageLoad, PlainFailure, RenderedPart, ShownDocumentState, ShownFile, SnapshotEntry,
-    TextInspection, ValueInspection,
+    AbckState, AdapterError, AttributeInspection, AttributeMissing, Bounds, DiagnosticStage,
+    DriverFailure, ElementInspection, ElementInspectionKind, ElementWaitState, EmbeddedDataKind,
+    EmbeddedScript, ErrorCode, LookupKind, MediaBody, MediaKind, MetaTag, ModalCover,
+    ObservationFailed, ObservationFailure, PageLoad, PlainFailure, RenderedPart, SanitizedCause,
+    ShownDocumentState, ShownFile, SnapshotEntry, TextInspection, ValueInspection,
 };
 use betake_adapter_protocol::{
-    BrokerSession, Bytes, Call, DeadlineMs, ElementTarget, Event, FiniteF64, FromAdapter,
-    Json as PageJson, JsonObject, MINORS, Outcome, TabId, Ticket, ops,
+    BrokerSession, Bytes, Call, Completion, DeadlineMs, ElementTarget, Event, FiniteF64,
+    FromAdapter, Json as PageJson, JsonObject, MINORS, Outcome, TabId, Ticket, ops,
 };
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -142,6 +142,7 @@ struct Driven {
     output: Option<ChildStdout>,
     session: BrokerSession,
     events: Vec<Event>,
+    completed: Vec<Completion>,
 }
 
 impl Driven {
@@ -153,6 +154,7 @@ impl Driven {
             child,
             session: BrokerSession::new(MINORS.to_vec()).unwrap(),
             events: Vec::new(),
+            completed: Vec::new(),
         };
         driven.flush();
         let Some(FromAdapter::Welcomed(_)) = driven.next() else {
@@ -213,14 +215,23 @@ impl Driven {
     }
 
     fn result<C: Call>(&mut self, ticket: &Ticket<C>) -> Outcome<C::Output> {
+        if let Some(index) = self
+            .completed
+            .iter()
+            .position(|item| item.id() == ticket.id())
+        {
+            let completion = self.completed.remove(index);
+            return ticket
+                .claim(completion)
+                .unwrap_or_else(|other| panic!("unexpected result {}", other.id()));
+        }
         loop {
             match self.next() {
                 Some(FromAdapter::Event(event)) => self.events.push(event),
-                Some(FromAdapter::Completed(completion)) => {
-                    return ticket
-                        .claim(completion)
-                        .unwrap_or_else(|other| panic!("unexpected result {}", other.id()));
-                }
+                Some(FromAdapter::Completed(completion)) => match ticket.claim(completion) {
+                    Ok(outcome) => return outcome,
+                    Err(other) => self.completed.push(other),
+                },
                 other => panic!("no result for request {}: {other:?}", ticket.id()),
             }
         }
@@ -1028,6 +1039,320 @@ fn stale_detached_browser_page_pdf_surrogate_deep_json_and_deadline_match_contra
         150,
     );
     assert_eq!(adapter.result(&expired), Err(AdapterError::DeadlineExpired));
+
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn stranded_reveal_returns_driver_failure_wire_shape() {
+    let scene = Scene::new("stranded");
+    let button = target(0, "d1", "fixed-outside");
+    let script = json!({
+        "replies": [
+            open_tab_reply("h1"),
+            page_run_reply(json!(null)),
+            page_run_reply(json!([800, 600])),
+            {"method": "input_read", "params": {"name": "revealRoute"}, "result": {"value": {"stranded": true}}},
+        ]
+    });
+    let mut adapter = Driven::start(&scene, &script);
+    adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab("tab-1")),
+            jar: None,
+        })
+        .unwrap();
+
+    assert_eq!(
+        adapter.call(ops::CaptureView {
+            tab_id: tab("tab-1"),
+            target: Some(button),
+            marks: vec![],
+            media: vec![],
+            region: None,
+        }),
+        Err(AdapterError::DriverFailure(DriverFailure {
+            stage: DiagnosticStage::TargetValidation,
+            cause: SanitizedCause::InvalidTarget,
+            code: ErrorCode::InvalidTarget,
+            detail: "the ref is fixed outside the viewport, so no scroll can bring it into view"
+                .into(),
+        }))
+    );
+
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn request_media_unexpect_runs_at_deadline_and_timeout_reports_unloaded_media() {
+    let scene = Scene::new("media-timeout");
+    let script = json!({
+        "replies": [
+            open_tab_reply("h1"),
+            {"method": "media_expect", "result": {}},
+            {"method": "page_run", "error": {"class": "timeout"}},
+            {"method": "media_unexpect", "result": {}},
+            {"method": "media_expect", "result": {}},
+            {"method": "page_run", "silent": true},
+            {"method": "media_unexpect", "result": {}},
+        ]
+    });
+    let mut adapter = Driven::start(&scene, &script);
+    adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab("tab-1")),
+            jar: None,
+        })
+        .unwrap();
+
+    assert_eq!(
+        adapter.call(ops::RequestMedia {
+            tab_id: tab("tab-1"),
+            url: "https://a.test/timeout.png".into(),
+        }),
+        Err(failed(
+            ErrorCode::NotFound,
+            "the browser could not load the media",
+        ))
+    );
+    scene.await_requests("media_unexpect", 1);
+
+    let expired = adapter.send_within(
+        ops::RequestMedia {
+            tab_id: tab("tab-1"),
+            url: "https://a.test/deadline.png".into(),
+        },
+        150,
+    );
+    let outcome = adapter.result(&expired);
+    assert!(
+        matches!(
+            outcome,
+            Err(AdapterError::DeadlineExpired)
+                | Err(AdapterError::Failed(PlainFailure {
+                    code: ErrorCode::NotFound,
+                    ..
+                }))
+        ),
+        "unexpected outcome: {outcome:?}"
+    );
+    scene.await_requests("media_unexpect", 2);
+    let recorded = scene.requests();
+    let unexpect_urls: Vec<&str> = recorded
+        .iter()
+        .filter(|(method, _)| method == "media_unexpect")
+        .filter_map(|(_, params)| params.get("url").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        unexpect_urls,
+        vec!["https://a.test/timeout.png", "https://a.test/deadline.png"]
+    );
+
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn reading_operation_fails_with_not_found_when_tab_rebinds_or_channel_restarts() {
+    let scene = Scene::new("rebind");
+    let script = json!({
+        "replies": [
+            open_tab_reply("h1"),
+            page_run_reply(json!({"frames": [], "parts": [{"text": "Not yet"}]})),
+            {"method": "close_tab", "result": {}},
+            open_tab_reply("h2"),
+            page_run_reply(json!({"frames": [], "parts": [{"text": "Not yet"}]})),
+        ]
+    });
+    let mut adapter = Driven::start(&scene, &script);
+    adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab("tab-1")),
+            jar: None,
+        })
+        .unwrap();
+
+    let waiting = adapter.send(ops::WaitForText {
+        tab_id: tab("tab-1"),
+        text: "Ready".into(),
+        timeout_ms: 5_000,
+    });
+    scene.await_requests("page_run", 1);
+    adapter
+        .call(ops::CloseTab {
+            tab_id: tab("tab-1"),
+        })
+        .unwrap();
+    adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab("tab-1")),
+            jar: None,
+        })
+        .unwrap();
+    assert_eq!(
+        adapter.result(&waiting),
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
+    );
+    assert_eq!(
+        scene
+            .methods()
+            .iter()
+            .filter(|method| method.as_str() == "page_run")
+            .count(),
+        1
+    );
+
+    let waiting_restart = adapter.send(ops::WaitForText {
+        tab_id: tab("tab-1"),
+        text: "Ready".into(),
+        timeout_ms: 5_000,
+    });
+    scene.await_requests("page_run", 2);
+    adapter.call(ops::Stop {}).unwrap();
+    assert_eq!(
+        adapter.result(&waiting_restart),
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
+    );
+
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn page_data_skips_ninth_response_while_eight_reading_slots_are_held() {
+    let scene = Scene::new("reading-cap");
+    let mut events = Vec::new();
+    for slot in 0..8 {
+        events.push(json!({
+            "event": {
+                "name": "data_response",
+                "tab": "h1",
+                "request": format!("hold-{slot}"),
+                "url": format!("https://a.test/slot/{slot}"),
+                "declared": "application/json",
+                "length": null,
+                "body": true,
+                "navigation": false
+            }
+        }));
+    }
+    events.push(json!({
+        "event": {
+            "name": "data_response",
+            "tab": "h1",
+            "request": "overflow-9",
+            "url": "https://a.test/slot/overflow",
+            "declared": "application/json",
+            "length": null,
+            "body": true,
+            "navigation": false
+        }
+    }));
+    events.push(json!({
+        "event": {
+            "name": "data_body",
+            "tab": "h1",
+            "request": "overflow-9",
+            "body": b64url(br#"{"skipped":true}"#)
+        }
+    }));
+    for slot in 0..8 {
+        let body = format!(r#"{{"slot":{slot}}}"#);
+        events.push(json!({
+            "event": {
+                "name": "data_body",
+                "tab": "h1",
+                "request": format!("hold-{slot}"),
+                "body": b64url(body.as_bytes())
+            }
+        }));
+    }
+
+    let after_events = vec![
+        json!({
+            "event": {
+                "name": "data_response",
+                "tab": "h1",
+                "request": "after-10",
+                "url": "https://a.test/slot/after",
+                "declared": "application/json",
+                "length": null,
+                "body": true,
+                "navigation": false
+            }
+        }),
+        json!({
+            "event": {
+                "name": "data_body",
+                "tab": "h1",
+                "request": "after-10",
+                "body": b64url(br#"{"kept":true}"#)
+            }
+        }),
+    ];
+
+    let script = json!({
+        "replies": [
+            open_tab_reply("h1"),
+            {"method": "navigate",
+             "send": events,
+             "result": {"tab": "h1", "url": "https://a.test/cap", "title": "Cap"}},
+            page_run_reply(json!({"scripts": [], "meta": []})),
+            {"method": "describe_tab",
+             "send": after_events,
+             "result": {"tab": "h1", "url": "https://a.test/cap", "title": "Cap"}},
+            page_run_reply(json!({"scripts": [], "meta": []})),
+        ]
+    });
+    let mut adapter = Driven::start(&scene, &script);
+    adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab("tab-1")),
+            jar: None,
+        })
+        .unwrap();
+    adapter
+        .call(ops::Navigate {
+            tab_id: tab("tab-1"),
+            url: "https://a.test/cap".into(),
+            wait_until: betake_adapter_protocol::types::LoadState::Domcontentloaded,
+        })
+        .unwrap();
+
+    let first = adapter
+        .call(ops::PageData {
+            tab_id: tab("tab-1"),
+        })
+        .unwrap();
+    let urls: Vec<&str> = first
+        .responses
+        .iter()
+        .map(|item| item.url.as_str())
+        .collect();
+    assert_eq!(urls.len(), 8);
+    assert!(!urls.contains(&"https://a.test/slot/overflow"));
+
+    adapter
+        .call(ops::GetUrl {
+            tab_id: tab("tab-1"),
+        })
+        .unwrap();
+    let second = adapter
+        .call(ops::PageData {
+            tab_id: tab("tab-1"),
+        })
+        .unwrap();
+    let second_urls: Vec<&str> = second
+        .responses
+        .iter()
+        .map(|item| item.url.as_str())
+        .collect();
+    assert_eq!(second_urls.len(), 9);
+    assert!(second_urls.contains(&"https://a.test/slot/after"));
+    assert!(!second_urls.contains(&"https://a.test/slot/overflow"));
 
     assert!(adapter.close().success());
 }

@@ -22,7 +22,9 @@ use betake_firefox::state::Bookkeeping;
 use betake_firefox::wire::command::Command as FirefoxCommand;
 use betake_firefox::wire::json::Json as WireJson;
 use betake_protocol::{Integer, Object, Value};
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, Notify, Semaphore};
+
+const MAX_CONCURRENT_REDACTIONS: usize = 8;
 
 use crate::channel::{ExtensionChannel, Pending};
 use crate::clock::Stopwatch;
@@ -55,6 +57,7 @@ pub struct Adapter {
     pub(crate) bookkeeping: RefCell<Bookkeeping>,
     pub(crate) input: InputState,
     pub(crate) responses_changed: Notify,
+    pub(crate) redactions: Arc<Semaphore>,
     clock: Stopwatch,
     last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
     stopped_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
@@ -92,6 +95,7 @@ impl Adapter {
             bookkeeping: RefCell::new(Bookkeeping::default()),
             input: InputState::default(),
             responses_changed: Notify::new(),
+            redactions: Arc::new(Semaphore::new(MAX_CONCURRENT_REDACTIONS)),
             clock: Stopwatch::start(),
             last_configuration: RefCell::new(None),
             stopped_configuration: RefCell::new(stopped_configuration),
@@ -371,16 +375,18 @@ impl Adapter {
         self.responses_changed.notify_waiters();
     }
 
-    pub(crate) async fn call_command(
+    pub(crate) async fn call_command_on(
         &self,
+        channel: &Rc<ExtensionChannel>,
         request: &Request,
         command: &FirefoxCommand,
     ) -> Result<WireJson, Failure> {
         admitted(request)?;
+        if !channel.is_open() {
+            return Err(Failure::NotRunning);
+        }
         let budget = request.deadline.remaining_ms();
-        let mut pending = self
-            .channel()?
-            .request_command_with_timeout(command, Some(budget))?;
+        let mut pending = channel.request_command_with_timeout(command, Some(budget))?;
         let answered = self.answer(request, &mut pending).await;
         if answered.is_err() {
             pending.abandon();

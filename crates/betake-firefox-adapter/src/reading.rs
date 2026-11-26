@@ -24,6 +24,7 @@ use betake_firefox::wire::json::{Finite, Json as WireJson, Object as WireObject}
 use tokio::sync::Mutex;
 
 use crate::adapter::Adapter;
+use crate::channel::ExtensionChannel;
 use crate::clock::wall_ms;
 use crate::failure::Failure;
 use crate::request::Request;
@@ -40,44 +41,6 @@ const FIXED_OUT_OF_VIEW_DETAIL: &str =
 const CANNOT_SCROLL_DETAIL: &str = "the element cannot be scrolled into view";
 const DETACHED_DETAIL: &str = "element is detached";
 
-struct FallbackDraws(u64);
-
-impl FallbackDraws {
-    fn next_u64(&mut self) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        self.0
-    }
-
-    fn unit(&mut self) -> f64 {
-        ((self.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
-    }
-}
-
-impl Draws for FallbackDraws {
-    fn uniform(&mut self, low: f64, high: f64) -> f64 {
-        low + (high - low) * self.unit()
-    }
-
-    fn log_normal(&mut self, median: f64, _spread: f64) -> f64 {
-        median
-    }
-
-    fn integer(&mut self, low: i64, high: i64) -> i64 {
-        if high <= low {
-            return low;
-        }
-        let span = high.abs_diff(low);
-        let offset = match span.checked_add(1) {
-            Some(width) => self.next_u64() % width,
-            None => self.next_u64(),
-        };
-        low.wrapping_add_unsigned(offset)
-    }
-}
-
 struct InputMemory {
     draws: Box<dyn Draws>,
     pointers: BTreeMap<TabId, PlanPoint>,
@@ -86,10 +49,11 @@ struct InputMemory {
 
 impl Default for InputMemory {
     fn default() -> Self {
-        let draws: Box<dyn Draws> = match RandomDraws::from_os() {
-            Ok(draws) => Box::new(draws),
-            Err(_) => Box::new(FallbackDraws(0x9e37_79b9_7f4a_7c15)),
-        };
+        let draws: Box<dyn Draws> = Box::new(RandomDraws::from_os().unwrap_or_else(|_| {
+            let millis = u64::try_from(wall_ms()).unwrap_or(u64::MAX);
+            let pid = u64::from(std::process::id());
+            RandomDraws::from_seed(millis ^ pid.rotate_left(32))
+        }));
         Self {
             draws,
             pointers: BTreeMap::new(),
@@ -129,6 +93,7 @@ impl PlanClock for AdapterClock<'_> {
 pub(crate) struct AdapterPageHost {
     adapter: Rc<Adapter>,
     request: Rc<Request>,
+    channel: Rc<ExtensionChannel>,
     tab_id: TabId,
     handle: String,
     armed_media: Option<(TabHandle, String)>,
@@ -138,12 +103,14 @@ impl AdapterPageHost {
     pub(crate) fn new(
         adapter: Rc<Adapter>,
         request: Rc<Request>,
+        channel: Rc<ExtensionChannel>,
         tab_id: TabId,
         handle: String,
     ) -> Self {
         Self {
             adapter,
             request,
+            channel,
             tab_id,
             handle,
             armed_media: None,
@@ -154,6 +121,29 @@ impl AdapterPageHost {
         TabHandle::new(self.handle.clone())
     }
 
+    fn ensure_bound(&self) -> Result<(), Failure> {
+        if !self.adapter.is_active_channel(&self.channel)
+            || self
+                .adapter
+                .tabs
+                .borrow()
+                .handle(&self.tab_id)
+                .ok()
+                .as_deref()
+                != Some(self.handle.as_str())
+        {
+            return Err(Failure::TabNotFound);
+        }
+        Ok(())
+    }
+
+    async fn call_bound(&self, command: &FirefoxCommand) -> Result<WireJson, Failure> {
+        self.ensure_bound()?;
+        self.adapter
+            .call_command_on(&self.channel, &self.request, command)
+            .await
+    }
+
     async fn input_read(
         &self,
         frame: FrameId,
@@ -161,16 +151,12 @@ impl AdapterPageHost {
         args: WireObject,
     ) -> Result<WireJson, Failure> {
         let reply = self
-            .adapter
-            .call_command(
-                &self.request,
-                &FirefoxCommand::InputRead {
-                    tab: self.tab_handle(),
-                    frame,
-                    name: name.to_owned(),
-                    args,
-                },
-            )
+            .call_bound(&FirefoxCommand::InputRead {
+                tab: self.tab_handle(),
+                frame,
+                name: name.to_owned(),
+                args,
+            })
             .await?;
         content_value(&reply)
     }
@@ -200,13 +186,9 @@ impl AdapterPageHost {
 
     async fn recover_pointer(&self) {
         let Ok(reply) = self
-            .adapter
-            .call_command(
-                &self.request,
-                &FirefoxCommand::InputPointer {
-                    tab: self.tab_handle(),
-                },
-            )
+            .call_bound(&FirefoxCommand::InputPointer {
+                tab: self.tab_handle(),
+            })
             .await
         else {
             return;
@@ -226,7 +208,10 @@ impl AdapterPageHost {
             return Ok(());
         }
         let lock = Arc::clone(&self.adapter.input.lock);
-        let _guard = lock.lock_owned().await;
+        let _guard = {
+            let _paused = self.request.deadline.pause();
+            lock.lock_owned().await
+        };
         let budget_ms = self.request.deadline.remaining_ms() as f64;
         if admitted_ms(plan) >= budget_ms {
             return Err(Failure::DeadlineExpired);
@@ -250,7 +235,7 @@ impl AdapterPageHost {
                 focus: None,
             },
         };
-        match self.adapter.call_command(&self.request, &command).await {
+        match self.call_bound(&command).await {
             Ok(_) => {
                 if let Some(point) = plan.pointer() {
                     self.adapter
@@ -479,9 +464,19 @@ impl AdapterPageHost {
 impl Drop for AdapterPageHost {
     fn drop(&mut self) {
         if let Some((tab, url)) = self.armed_media.take()
-            && let Ok(channel) = self.adapter.channel()
-            && let Ok(pending) =
-                channel.request_command(&FirefoxCommand::MediaUnexpect { tab, url })
+            && self.adapter.is_active_channel(&self.channel)
+            && self.channel.is_open()
+            && self
+                .adapter
+                .tabs
+                .borrow()
+                .handle(&self.tab_id)
+                .ok()
+                .as_deref()
+                == Some(self.handle.as_str())
+            && let Ok(pending) = self
+                .channel
+                .request_command(&FirefoxCommand::MediaUnexpect { tab, url })
         {
             pending.abandon();
         }
@@ -499,14 +494,7 @@ impl PageHost for AdapterPageHost {
             command,
             FirefoxCommand::MediaArrived { .. } | FirefoxCommand::MediaUnexpect { .. }
         );
-        if matches!(command, FirefoxCommand::MediaUnexpect { .. }) {
-            self.armed_media = None;
-        }
-        let outcome = self
-            .adapter
-            .call_command(&self.request, &command)
-            .await
-            .map_err(AdapterError::from);
+        let outcome = self.call_bound(&command).await.map_err(AdapterError::from);
         if outcome.is_ok() {
             if let Some(armed) = expect {
                 self.armed_media = Some(armed);
@@ -642,9 +630,11 @@ fn step_object(step: &PlanStep) -> Result<WireObject, Failure> {
 macro_rules! page_operation {
     ($adapter:expr, $request:expr, $tab_id:expr, |$page:ident| $body:expr) => {{
         let handle = $adapter.tabs.borrow().handle(&$tab_id)?;
+        let channel = $adapter.channel()?;
         let mut host = AdapterPageHost::new(
             Rc::clone(&$adapter),
             Rc::clone(&$request),
+            channel,
             $tab_id.clone(),
             handle.clone(),
         );
@@ -876,11 +866,13 @@ pub async fn page_data(
     call: ops::PageData,
 ) -> Result<ProtocolPageData, Failure> {
     let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
+    let channel = adapter.channel()?;
     let state_id = StateTabId::new(call.tab_id.as_str());
     let wait_budget = Duration::from_millis(PAGE_DATA_WAIT_MS);
     let mut host = AdapterPageHost::new(
         Rc::clone(&adapter),
         Rc::clone(&request),
+        channel,
         call.tab_id.clone(),
         handle.clone(),
     );
@@ -910,6 +902,7 @@ pub async fn page_data(
                     }
                 }
             }
+            host.ensure_bound()?;
             let (responses, loading) = {
                 let bookkeeping = reader.bookkeeping.borrow();
                 let responses = bookkeeping

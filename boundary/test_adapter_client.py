@@ -155,6 +155,12 @@ class RunTests(Scratch):
             REWRITE,
         )
 
+    def test_checked_in_tabs_navigation_session_validates(self) -> None:
+        steps = adapter_client.load_steps(
+            BOUNDARY / "adapter_sessions" / "tabs-navigation" / "steps.jsonl"
+        )
+        self.assertGreater(len(steps), 0)
+
     def test_closing_early_leaves_the_request_in_flight_unanswered(self) -> None:
         finished = self.session(
             {"replies": [{"operation": "settle", "await_cancel": True}]},

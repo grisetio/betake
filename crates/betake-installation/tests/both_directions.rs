@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs::{self, DirBuilder};
-use std::io::{self, Write as _};
+use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use betake_artifacts::{ArtifactId, ArtifactStore, Captures, Downloads, Layout, Looks, Wall};
+use betake_installation::{DataDir, Environment, RuntimeDir, Settings, Sources, Variable};
 use betake_journal::{
     Context, DATABASE_NAME, Event, Journal, Kind as EventKind, Query, QueryLimit, QueryPage,
     Request, RequestOperation, RequestPhase, RequestStage, RetentionPolicy, Scope, Timestamp, Uuid,
@@ -32,11 +33,7 @@ type Outcome<T = ()> = Result<T, Box<dyn Error>>;
 const NOW: i64 = 1_767_323_045_000_000;
 const HOUR: i64 = 60 * 60 * 1_000_000;
 const DAY: i64 = 24 * HOUR;
-const JOURNAL_DIRECTORY: &str = "journal";
-const TAILNET_STATE_DIRECTORY: &str = "tailnet";
 const TAILNET_STATE_FILE: &str = "tailscaled.state";
-const FIREFOX_PROFILE_DIRECTORY: &str = "firefox-profile";
-const AUTHORITY_FILE: &str = "firefox-profile-authority.json";
 const PROFILE_IN_USE: &str = "refused: profile_in_use";
 const WORKSPACE: &str = "workspace-33333333-3333-4333-8333-333333333333";
 const BROKER: &str = "11111111-1111-4111-8111-111111111111";
@@ -83,25 +80,26 @@ impl FileKind {
         }
     }
 
-    fn data_entries(self) -> &'static [&'static str] {
+    fn directories(self, installation: &Installation) -> Vec<PathBuf> {
+        let data = installation.data();
         match self {
-            Self::Journal => &[JOURNAL_DIRECTORY],
-            Self::MachineIdentity => &["profile"],
-            Self::SecurityWatch => &["security-watch.json"],
-            Self::ProfileAuthority => &[FIREFOX_PROFILE_DIRECTORY],
-            Self::TailnetState => &[TAILNET_STATE_DIRECTORY],
-            Self::ArtifactStores => &["capture", "downloads", "looks"],
+            Self::Journal => vec![data.journal_dir()],
+            Self::ProfileAuthority => vec![data.firefox_profile_dir()],
+            Self::TailnetState => vec![data.tailnet_state_dir()],
+            Self::ArtifactStores => vec![data.capture_dir(), data.look_dir(), data.download_dir()],
+            Self::MachineIdentity | Self::SecurityWatch => Vec::new(),
         }
     }
 
-    fn runtime_entries(self) -> &'static [&'static str] {
+    fn files(self, installation: &Installation) -> Vec<PathBuf> {
+        let data = installation.data();
         match self {
-            Self::ProfileAuthority => &[AUTHORITY_FILE],
-            Self::Journal
-            | Self::MachineIdentity
-            | Self::SecurityWatch
-            | Self::TailnetState
-            | Self::ArtifactStores => &[],
+            Self::Journal => vec![data.journal_dir().join(DATABASE_NAME)],
+            Self::MachineIdentity => vec![data.machine_identity_path()],
+            Self::SecurityWatch => vec![watch_state_path(data.path())],
+            Self::ProfileAuthority => vec![installation.runtime().firefox_profile_authority_path()],
+            Self::TailnetState => vec![data.tailnet_state_dir().join(TAILNET_STATE_FILE)],
+            Self::ArtifactStores => Vec::new(),
         }
     }
 }
@@ -129,8 +127,15 @@ fn private_directory(path: &Path) -> io::Result<()> {
 
 struct Installation {
     root: PathBuf,
-    data: PathBuf,
-    runtime: PathBuf,
+    environment: BTreeMap<String, String>,
+    settings: Settings<()>,
+}
+
+fn path_text(path: &Path) -> Outcome<String> {
+    Ok(path
+        .to_str()
+        .ok_or("the scratch path is not UTF-8")?
+        .to_owned())
 }
 
 impl Installation {
@@ -147,32 +152,52 @@ impl Installation {
             NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed)
         ));
         private_directory(&root)?;
-        let installation = Self {
-            data: root.join("data"),
-            runtime: root.join("runtime"),
-            root,
+        let (data, runtime) = (root.join("data"), root.join("runtime"));
+        private_directory(&data)?;
+        private_directory(&runtime)?;
+        let environment = BTreeMap::from([
+            (Variable::DataDir.name().to_owned(), path_text(&data)?),
+            (Variable::RuntimeDir.name().to_owned(), path_text(&runtime)?),
+            (
+                Variable::FirefoxPatchedBrowserDir.name().to_owned(),
+                path_text(&root.join("browser"))?,
+            ),
+            (
+                Variable::TailnetHelper.name().to_owned(),
+                path_text(&root.join("betake-tailnet"))?,
+            ),
+        ]);
+        let sources = Sources {
+            registrable_site: &|_| None,
+            read_file: &|_| Err(io::ErrorKind::NotFound.into()),
+            load_identity: &|_| Ok(()),
+            search_engines: &[],
         };
-        private_directory(&installation.data)?;
-        private_directory(&installation.runtime)?;
-        Ok(installation)
+        let settings = Settings::from_env(&environment.iter().collect::<Environment>(), &sources)?;
+        Ok(Self {
+            root,
+            environment,
+            settings,
+        })
     }
 
-    fn authority_path(&self) -> PathBuf {
-        self.runtime.join(AUTHORITY_FILE)
+    fn data(&self) -> &DataDir {
+        &self.settings.data_dir
     }
 
-    fn profile_dir(&self) -> PathBuf {
-        self.data.join(FIREFOX_PROFILE_DIRECTORY)
+    fn runtime(&self) -> &RuntimeDir {
+        &self.settings.runtime_dir
     }
 
-    fn python(&self, kind: FileKind, request: Value) -> Outcome<Value> {
+    fn spawn_python(&self, kind: FileKind, request: Value) -> Outcome<(Child, Vec<u8>)> {
         let Value::Object(mut fields) = request else {
             return Err("a Python request is an object".into());
         };
         fields.insert("kind".into(), json!(kind.name()));
-        fields.insert("data_dir".into(), json!(self.data));
-        fields.insert("runtime_dir".into(), json!(self.runtime));
-        let mut child = Command::new("python")
+        fields.insert("environment".into(), json!(self.environment));
+        let mut line = Value::Object(fields).to_string().into_bytes();
+        line.push(b'\n');
+        let child = Command::new("python")
             .args(["-m", "tests.disk_steps"])
             .current_dir(repository())
             .env("PYTHONPATH", repository().join("src"))
@@ -181,11 +206,15 @@ impl Installation {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        child
-            .stdin
-            .take()
-            .ok_or("python has no stdin")?
-            .write_all(Value::Object(fields).to_string().as_bytes())?;
+        Ok((child, line))
+    }
+
+    fn python(&self, kind: FileKind, request: Value) -> Outcome<Value> {
+        let (mut child, line) = self.spawn_python(kind, request)?;
+        let written = match child.stdin.take() {
+            Some(mut stdin) => stdin.write_all(&line),
+            None => Err(io::ErrorKind::BrokenPipe.into()),
+        };
         let output = child.wait_with_output()?;
         if !output.status.success() {
             return Err(format!(
@@ -195,7 +224,55 @@ impl Installation {
             )
             .into());
         }
+        written?;
         Ok(serde_json::from_slice(&output.stdout)?)
+    }
+}
+
+struct PythonHolder(Child);
+
+impl PythonHolder {
+    fn start(
+        installation: &Installation,
+        kind: FileKind,
+        request: Value,
+    ) -> Outcome<(Self, Value)> {
+        let (child, line) = installation.spawn_python(kind, request)?;
+        let mut holder = Self(child);
+        holder
+            .0
+            .stdin
+            .as_mut()
+            .ok_or("python has no stdin")?
+            .write_all(&line)?;
+        let mut reply = String::new();
+        BufReader::new(holder.0.stdout.take().ok_or("python has no stdout")?)
+            .read_line(&mut reply)?;
+        if reply.is_empty() {
+            let status = holder.stop()?;
+            let mut stderr = String::new();
+            if let Some(mut pipe) = holder.0.stderr.take() {
+                pipe.read_to_string(&mut stderr)?;
+            }
+            return Err(format!("the Python holder stopped with {status}: {stderr}").into());
+        }
+        let reply = serde_json::from_str(&reply)?;
+        Ok((holder, reply))
+    }
+
+    fn stop(&mut self) -> io::Result<ExitStatus> {
+        drop(self.0.stdin.take());
+        self.0.wait()
+    }
+}
+
+impl Drop for PythonHolder {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        if matches!(self.0.try_wait(), Ok(None)) {
+            let _ = self.0.kill();
+        }
+        let _ = self.0.wait();
     }
 }
 
@@ -331,8 +408,7 @@ fn page_json(page: &QueryPage) -> Value {
     })
 }
 
-fn rust_journal(data: &Path, steps: &[Value]) -> Outcome<Value> {
-    let directory = data.join(JOURNAL_DIRECTORY);
+fn rust_journal(directory: &Path, steps: &[Value]) -> Outcome<Value> {
     let mut journal: Option<Journal> = None;
     let mut now = Timestamp::from_unix_micros(NOW)?;
     let mut results = Vec::new();
@@ -342,7 +418,7 @@ fn rust_journal(data: &Path, steps: &[Value]) -> Outcome<Value> {
         }
         let result = match text(step, "do")? {
             "open" => {
-                journal = Some(Journal::open(&directory, now, RetentionPolicy::default())?);
+                journal = Some(Journal::open(directory, now, RetentionPolicy::default())?);
                 json!({"ok": true})
             }
             "query" => {
@@ -392,7 +468,7 @@ fn journal_step(writer: Writer, installation: &Installation, index: usize) -> Ou
         Writer::Python => {
             Ok(installation.python(FileKind::Journal, json!({"steps": steps}))?["results"].take())
         }
-        Writer::Rust => rust_journal(&installation.data, &steps),
+        Writer::Rust => rust_journal(&installation.data().journal_dir(), &steps),
     }
 }
 
@@ -447,7 +523,7 @@ fn measured(spec: &Value) -> Outcome<MeasuredMachine> {
                 )?,
                 pixel_ratio: number(display, "pixel_ratio")?,
                 colour_depth: ColourDepth::new(number(display, "colour_depth")?)?,
-                hdr: display["hdr"] == true,
+                hdr: display["hdr"].as_bool().ok_or("no hdr flag")?,
                 refresh_rate: u32::try_from(number(display, "refresh_rate")?)?,
             })
         },
@@ -465,9 +541,10 @@ fn machine_step(writer: Writer, installation: &Installation, index: usize) -> Ou
         Writer::Rust => {
             reset_time_zone_path(Some(vec![repository().join("fixtures/machine/zoneinfo")]));
             let machine = measured(&spec)?;
-            let mut setup = MachineSetup::new(&installation.data, Some(repository()), move || {
-                Ok(machine.clone())
-            });
+            let mut setup =
+                MachineSetup::new(installation.data().path(), Some(repository()), move || {
+                    Ok(machine.clone())
+                });
             let report = setup.apply()?;
             let previous = report
                 .previous()
@@ -475,7 +552,7 @@ fn machine_step(writer: Writer, installation: &Installation, index: usize) -> Ou
                 .transpose()?;
             Ok(json!({
                 "previous": previous,
-                "stored": fs::read_to_string(identity_path(&installation.data))?,
+                "stored": fs::read_to_string(installation.data().machine_identity_path())?,
             }))
         }
     }
@@ -483,7 +560,7 @@ fn machine_step(writer: Writer, installation: &Installation, index: usize) -> Ou
 
 fn machine_versions(installation: &Installation) -> Outcome<Versions> {
     versions_in(
-        &fs::read_to_string(identity_path(&installation.data))?,
+        &fs::read_to_string(installation.data().machine_identity_path())?,
         "version",
     )
 }
@@ -508,52 +585,81 @@ fn watch_responses(index: usize) -> BTreeMap<String, String> {
     }
 }
 
+fn carried(stored: &Value) -> Outcome {
+    let document: Value = serde_json::from_str(text(stored, "stored")?)?;
+    let releases = document["releases"].as_array().ok_or("no releases list")?;
+    assert!(
+        !releases.is_empty(),
+        "the watch carried no releases: {document}"
+    );
+    assert!(
+        !document["releases_checked_at"].is_null(),
+        "the watch lost its last check: {document}"
+    );
+    assert!(
+        !document["releases_failed_at"].is_null(),
+        "the watch hid its failed check: {document}"
+    );
+    Ok(())
+}
+
 fn watch_step(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
+    let stored = watch_written(writer, installation, index)?;
+    if index == 1 {
+        carried(&stored)?;
+    }
+    Ok(stored)
+}
+
+fn watch_written(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
     let at = *WATCH_MOMENTS.get(index).ok_or("no moment for this watch")?;
     let responses = watch_responses(index);
+    let data = installation.data().path();
     match writer {
         Writer::Python => installation.python(
             FileKind::SecurityWatch,
             json!({"line": ReleaseLine::Rapid.as_str(), "at": at, "responses": responses}),
         ),
         Writer::Rust => {
-            run_watch(
-                &installation.data,
-                ReleaseLine::Rapid,
-                &mut Recorded(responses),
-                || Instant::from_unix_micros(at),
-            )?;
-            Ok(json!({"stored": fs::read_to_string(watch_state_path(&installation.data))?}))
+            run_watch(data, ReleaseLine::Rapid, &mut Recorded(responses), || {
+                Instant::from_unix_micros(at)
+            })?;
+            Ok(json!({"stored": fs::read_to_string(watch_state_path(data))?}))
         }
     }
 }
 
 fn watch_versions(installation: &Installation) -> Outcome<Versions> {
     versions_in(
-        &fs::read_to_string(watch_state_path(&installation.data))?,
+        &fs::read_to_string(watch_state_path(installation.data().path()))?,
         "format",
     )
 }
 
+fn mode(path: &Path) -> io::Result<u32> {
+    Ok(fs::symlink_metadata(path)?.mode() & 0o7777)
+}
+
 fn modes(installation: &Installation) -> Outcome<Value> {
-    let state = installation.data.join(TAILNET_STATE_DIRECTORY);
+    let state = installation.data().tailnet_state_dir();
     [
-        installation.data.clone(),
+        installation.data().path().to_owned(),
         state.clone(),
         state.join(TAILNET_STATE_FILE),
     ]
     .iter()
-    .map(|path| {
-        Ok(json!(format!(
-            "{:o}",
-            fs::symlink_metadata(path)?.mode() & 0o7777
-        )))
-    })
+    .map(|path| Ok(json!(format!("{:o}", mode(path)?))))
     .collect()
 }
 
 fn tailnet_step(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
-    let state = installation.data.join(TAILNET_STATE_DIRECTORY);
+    let data = installation.data().path();
+    let state = installation.data().tailnet_state_dir();
+    let tailnet = installation
+        .settings
+        .tailnet()
+        .ok_or("the installation names no tailnet helper")?;
+    assert_eq!(state, tailnet.state_dir);
     let action = if index == 0 { "prepare" } else { "check" };
     match writer {
         Writer::Python => {
@@ -563,9 +669,14 @@ fn tailnet_step(writer: Writer, installation: &Installation, index: usize) -> Ou
                 checked["checked"],
                 "Python refused the tailnet state"
             );
+            assert_eq!(
+                json!(true),
+                checked["configured"],
+                "Python finds no tailnet state"
+            );
         }
         Writer::Rust => {
-            PrivateDir::ensure(&installation.data)?;
+            PrivateDir::ensure(data)?;
             if index == 0 {
                 PrivateDir::ensure(&state)?.replace(TAILNET_STATE_FILE, b"{}")?;
             }
@@ -593,19 +704,41 @@ fn listed<L: Layout>(store: &mut ArtifactStore<L>, now: i64) -> Outcome<Vec<Arti
     Ok(ids)
 }
 
+fn stored_modes(path: &Path, index: usize) -> Outcome {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(path)? {
+        let entry = entry?.path();
+        assert!(
+            fs::symlink_metadata(&entry)?.is_file(),
+            "{}",
+            entry.display()
+        );
+        files.push((entry.clone(), mode(&entry)?));
+    }
+    if index < 2 {
+        assert_eq!(0o700, mode(path)?, "{}", path.display());
+        assert_eq!(index + 1, files.len(), "{files:?}");
+        for (file, file_mode) in &files {
+            assert_eq!(0o600, *file_mode, "{}", file.display());
+        }
+    } else {
+        assert!(files.is_empty(), "the purged store keeps {files:?}");
+    }
+    Ok(())
+}
+
 fn artifact_step<L: Layout>(
-    directory: &str,
+    path: &Path,
     store: &str,
     part: Option<&str>,
     writer: Writer,
     installation: &Installation,
     index: usize,
 ) -> Outcome<Value> {
-    let path = installation.data.join(directory);
     let python = |steps: Value| {
         installation.python(
             FileKind::ArtifactStores,
-            json!({"directory": directory, "store": store, "steps": steps}),
+            json!({"store": store, "steps": steps}),
         )
     };
     let observed = match (writer, index) {
@@ -637,7 +770,7 @@ fn artifact_step<L: Layout>(
         (Writer::Rust, step) => {
             let name = L::name_from_part(part).ok_or("not a name for this store")?;
             let opened = if step == 0 { NOW } else { NOW + HOUR };
-            let mut opened_store = ArtifactStore::<L>::open(&path, at(opened))?;
+            let mut opened_store = ArtifactStore::<L>::open(path, at(opened))?;
             match step {
                 0 => {
                     opened_store.write(b"first", ["a".repeat(32).parse()?], name, at(NOW))?;
@@ -652,7 +785,7 @@ fn artifact_step<L: Layout>(
                         name,
                         at(NOW + HOUR),
                     )?;
-                    assert_eq!(1, found.len(), "Rust lists {found:?} in {directory}");
+                    assert_eq!(1, found.len(), "Rust lists {found:?} in {}", path.display());
                     json!({"next_expiry": next.map(|left| left.as_secs_f64())})
                 }
                 _ => {
@@ -669,15 +802,24 @@ fn artifact_step<L: Layout>(
             }
         }
     };
+    stored_modes(path, index)?;
     Ok(observed)
 }
 
 fn artifacts_step(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
+    let data = installation.data();
     Ok(json!([
-        artifact_step::<Captures>("capture", "captures", None, writer, installation, index)?,
-        artifact_step::<Looks>("looks", "looks", None, writer, installation, index)?,
+        artifact_step::<Captures>(
+            &data.capture_dir(),
+            "captures",
+            None,
+            writer,
+            installation,
+            index
+        )?,
+        artifact_step::<Looks>(&data.look_dir(), "looks", None, writer, installation, index)?,
         artifact_step::<Downloads>(
-            "downloads",
+            &data.download_dir(),
             "downloads",
             Some("statement-2026-03.csv"),
             writer,
@@ -689,14 +831,16 @@ fn artifacts_step(writer: Writer, installation: &Installation, index: usize) -> 
 
 fn rust_claim(installation: &Installation) -> Result<Authority, ProfileGuardError> {
     Authority::claim(
-        &installation.profile_dir(),
-        &installation.authority_path(),
+        &installation.data().firefox_profile_dir(),
+        &installation.runtime().firefox_profile_authority_path(),
         &SystemProbe::from_process_environment(),
     )
 }
 
 fn stored_authority(installation: &Installation) -> Outcome<String> {
-    Ok(fs::read_to_string(installation.authority_path())?)
+    Ok(fs::read_to_string(
+        installation.runtime().firefox_profile_authority_path(),
+    )?)
 }
 
 fn pid_in(record: &str) -> Outcome<u64> {
@@ -748,6 +892,7 @@ fn the_profile_authority_record_continues_in_both_directions() {
         .python(FileKind::ProfileAuthority, json!({}))
         .unwrap();
     let installation = Installation::new(FileKind::ProfileAuthority.name()).unwrap();
+    let authority_path = installation.runtime().firefox_profile_authority_path();
     let python = |request: Value| {
         installation
             .python(FileKind::ProfileAuthority, request)
@@ -770,6 +915,24 @@ fn the_profile_authority_record_continues_in_both_directions() {
     let retaken_by_rust = rust_claim(&installation).unwrap();
     let written_again = stored_authority(&installation).unwrap();
     drop(retaken_by_rust);
+    let released = !authority_path.exists();
+
+    let (mut holder, held) = PythonHolder::start(
+        &installation,
+        FileKind::ProfileAuthority,
+        json!({"hold": true}),
+    )
+    .unwrap();
+    let held_record = stored_authority(&installation).unwrap();
+    let refused_while_python_holds = matches!(
+        rust_claim(&installation),
+        Err(ProfileGuardError::ProfileInUse)
+    );
+    let untouched = stored_authority(&installation).unwrap();
+    let holder_exit = holder.stop().unwrap();
+    let taken_from_holder = rust_claim(&installation).unwrap();
+    let written_after_holder = stored_authority(&installation).unwrap();
+    drop(taken_from_holder);
 
     assert_eq!("claimed", written_by_python["outcome"]);
     assert_eq!(rust_pid, pid_in(&written_by_rust).unwrap());
@@ -790,59 +953,76 @@ fn the_profile_authority_record_continues_in_both_directions() {
         without_owner(&written_by_rust).unwrap()
     );
     assert_eq!(rust_pid, pid_in(&written_again).unwrap());
-    assert!(!installation.authority_path().exists());
+    assert!(released, "Rust kept the record it released");
+    assert_eq!("claimed", held["outcome"]);
+    assert_eq!(json!(held_record), held["stored"]);
+    assert_eq!(held["pid"], json!(pid_in(&held_record).unwrap()));
+    assert!(
+        refused_while_python_holds,
+        "Rust claimed a profile a live Python holder owns"
+    );
+    assert_eq!(held_record, untouched);
+    assert!(holder_exit.success(), "{holder_exit}");
+    assert_eq!(rust_pid, pid_in(&written_after_holder).unwrap());
+    assert!(!authority_path.exists());
 }
 
 #[test]
 fn the_kinds_are_every_entry_python_writes_in_the_installation() {
     let installation = Installation::new("inventory").unwrap();
-    installation
-        .python(FileKind::Journal, json!({"steps": journal_steps(0)}))
-        .unwrap();
-    installation
-        .python(
-            FileKind::MachineIdentity,
-            json!({"measured": machine_spec(0)}),
-        )
-        .unwrap();
+    journal_step(Writer::Python, &installation, 0).unwrap();
+    machine_step(Writer::Python, &installation, 0).unwrap();
     watch_step(Writer::Python, &installation, 0).unwrap();
     installation
         .python(FileKind::ProfileAuthority, json!({}))
         .unwrap();
     tailnet_step(Writer::Python, &installation, 0).unwrap();
     artifacts_step(Writer::Python, &installation, 0).unwrap();
-    let entries = |path: &Path| -> BTreeSet<String> {
+    let data = installation.data().path().to_owned();
+    let runtime = installation.runtime().path().to_owned();
+    let entries = |path: &Path| -> BTreeSet<PathBuf> {
         fs::read_dir(path)
             .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .map(|entry| entry.unwrap().path())
             .collect()
     };
-    let named = |pick: fn(FileKind) -> &'static [&'static str]| -> BTreeSet<String> {
-        FileKind::ALL
-            .into_iter()
-            .flat_map(pick)
-            .map(|entry| (*entry).to_owned())
+    let under = |root: &Path, paths: &[PathBuf]| -> BTreeSet<PathBuf> {
+        paths
+            .iter()
+            .filter_map(|path| {
+                let first = path.strip_prefix(root).ok()?.components().next()?;
+                Some(root.join(first))
+            })
             .collect()
     };
+    let directories: Vec<PathBuf> = FileKind::ALL
+        .into_iter()
+        .flat_map(|kind| kind.directories(&installation))
+        .collect();
+    let files: Vec<PathBuf> = FileKind::ALL
+        .into_iter()
+        .flat_map(|kind| kind.files(&installation))
+        .collect();
+    let named: Vec<PathBuf> = directories.iter().chain(&files).cloned().collect();
 
-    assert_eq!(named(FileKind::data_entries), entries(&installation.data));
-    assert_eq!(
-        named(FileKind::runtime_entries),
-        entries(&installation.runtime)
-    );
-    for file in [
-        identity_path(&installation.data),
-        watch_state_path(&installation.data),
-        installation
-            .data
-            .join(JOURNAL_DIRECTORY)
-            .join(DATABASE_NAME),
-        installation.authority_path(),
-    ] {
+    assert_eq!(under(&data, &named), entries(&data));
+    assert_eq!(under(&runtime, &named), entries(&runtime));
+    for directory in &directories {
         assert!(
-            fs::symlink_metadata(&file).unwrap().is_file(),
+            fs::symlink_metadata(directory).unwrap().is_dir(),
+            "{}",
+            directory.display()
+        );
+    }
+    for file in &files {
+        assert!(
+            fs::symlink_metadata(file).unwrap().is_file(),
             "{}",
             file.display()
         );
     }
+    assert_eq!(
+        identity_path(&data),
+        installation.data().machine_identity_path()
+    );
 }

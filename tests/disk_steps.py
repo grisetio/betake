@@ -12,7 +12,7 @@ from unittest import mock
 
 from betake import profile_lock
 from betake.firefox_releases import ReleaseLine
-from betake.installation import FIREFOX_PROFILE_AUTHORITY_NAME, FIREFOX_PROFILE_NAME
+from betake.installation import InstallationPaths
 from betake.machine_identity import Area, Size
 from betake.machine_measure import MeasuredDisplay, MeasuredMachine
 from betake.machine_setup import MachineSetup
@@ -23,7 +23,6 @@ from betake.security_hold import watch_state_path
 from betake.security_watch import FetchError, run_watch
 from betake.tailnet_node import (
     TAILNET_STATE_FILE,
-    TAILNET_STATE_NAME,
     UnsafeStateError,
     check_state_directory,
 )
@@ -38,10 +37,22 @@ def moment(micros: int) -> datetime:
     return EPOCH + timedelta(microseconds=micros)
 
 
-def journal(data_dir: Path, request: dict[str, Any]) -> dict[str, object]:
-    results = journal_scripts.run(request["steps"], data_dir)
-    database = data_dir / journal_scripts.DATABASE
-    connection = sqlite3.connect(f"file:{database}?immutable=1", uri=True)
+class InstalledJournal(journal_scripts.Runner):
+    def __init__(self, directory: Path) -> None:
+        super().__init__(directory.parent)
+        self.directory = directory
+
+    def path(self, name: str) -> Path:
+        return self.directory / Path(name).relative_to(journal_scripts.DIRECTORY)
+
+
+def journal(paths: InstallationPaths, request: dict[str, Any]) -> dict[str, object]:
+    runner = InstalledJournal(paths.journal_dir)
+    results = [runner.run(step) for step in request["steps"]]
+    if runner.journal is not None:
+        raise AssertionError("a journal step must end with its journal closed")
+    database = runner.path(journal_scripts.DATABASE)
+    connection = sqlite3.connect(f"{database.as_uri()}?immutable=1", uri=True)
     try:
         (schema_version,) = connection.execute(
             "SELECT schema_version FROM journal_metadata"
@@ -81,20 +92,26 @@ def measured(spec: dict[str, Any]) -> MeasuredMachine:
     )
 
 
-def machine_identity(data_dir: Path, request: dict[str, Any]) -> dict[str, object]:
+def machine_identity(
+    paths: InstallationPaths, request: dict[str, Any]
+) -> dict[str, object]:
     zoneinfo.reset_tzpath([str(ZONES)])
     zoneinfo.ZoneInfo.clear_cache()
     machine = measured(request["measured"])
-    setup = MachineSetup(data_dir, measure=lambda: machine, repository=REPOSITORY)
+    setup = MachineSetup(paths.data_dir, measure=lambda: machine, repository=REPOSITORY)
+    if setup.path != paths.machine_identity_path:
+        raise AssertionError(f"machine setup stores {setup.path}")
     previous = setup.stored()
     setup.apply()
     return {
         "previous": None if previous is None else previous.record(),
-        "stored": setup.path.read_text(encoding="utf-8"),
+        "stored": paths.machine_identity_path.read_text(encoding="utf-8"),
     }
 
 
-def security_watch(data_dir: Path, request: dict[str, Any]) -> dict[str, object]:
+def security_watch(
+    paths: InstallationPaths, request: dict[str, Any]
+) -> dict[str, object]:
     responses: dict[str, str] = request["responses"]
 
     def fetch(url: str) -> bytes:
@@ -104,19 +121,19 @@ def security_watch(data_dir: Path, request: dict[str, Any]) -> dict[str, object]
         return (REPOSITORY / "fixtures" / name).read_bytes()
 
     run_watch(
-        data_dir,
+        paths.data_dir,
         ReleaseLine(request["line"]),
         fetch,
         now=lambda: moment(request["at"]),
     )
-    return {"stored": watch_state_path(data_dir).read_text(encoding="utf-8")}
+    return {"stored": watch_state_path(paths.data_dir).read_text(encoding="utf-8")}
 
 
 def profile_authority(
-    data_dir: Path, runtime_dir: Path, request: dict[str, Any]
+    paths: InstallationPaths, request: dict[str, Any]
 ) -> dict[str, object]:
-    authority_path = runtime_dir / FIREFOX_PROFILE_AUTHORITY_NAME
-    lock = ProfileLock(data_dir / FIREFOX_PROFILE_NAME, authority_path)
+    authority_path = paths.firefox_profile_authority_path
+    lock = ProfileLock(paths.firefox_profile_dir, authority_path)
     gone = request.get("gone_pid")
     real_start = profile_lock._process_start
 
@@ -137,47 +154,55 @@ def profile_authority(
     }
 
 
-def tailnet(data_dir: Path, request: dict[str, Any]) -> dict[str, object]:
-    state_dir = data_dir / TAILNET_STATE_NAME
+def tailnet(paths: InstallationPaths, request: dict[str, Any]) -> dict[str, object]:
+    settings = paths.tailnet
+    if settings is None:
+        raise AssertionError("the installation names no tailnet helper")
+    state_dir = settings.state_dir
+    ensure_private_directory(paths.data_dir)
     if request["action"] == "prepare":
-        ensure_private_directory(data_dir)
         ensure_private_directory(state_dir)
         state_file = state_dir / TAILNET_STATE_FILE
         state_file.write_bytes(b"{}")
         state_file.chmod(0o600)
-    else:
-        ensure_private_directory(data_dir)
     try:
         checked = str(check_state_directory(state_dir))
     except UnsafeStateError as error:
         checked = f"unsafe: {error}"
-    return {"checked": checked}
+    return {"checked": checked, "configured": settings.configured}
 
 
-def artifacts(data_dir: Path, request: dict[str, Any]) -> list[object]:
-    return artifact_store_steps.run(
-        request["store"], data_dir / request["directory"], request["steps"]
-    )
+def artifacts(paths: InstallationPaths, request: dict[str, Any]) -> list[object]:
+    stores = {
+        "captures": paths.capture_dir,
+        "looks": paths.look_dir,
+        "downloads": paths.download_dir,
+    }
+    store = request["store"]
+    return artifact_store_steps.run(store, stores[store], request["steps"])
 
 
 def perform(request: dict[str, Any]) -> object:
-    data_dir = Path(request["data_dir"])
+    paths = InstallationPaths.from_environment(request["environment"])
     match request["kind"]:
         case "journal":
-            return journal(data_dir, request)
+            return journal(paths, request)
         case "machine-identity":
-            return machine_identity(data_dir, request)
+            return machine_identity(paths, request)
         case "security-watch":
-            return security_watch(data_dir, request)
+            return security_watch(paths, request)
         case "profile-authority":
-            return profile_authority(data_dir, Path(request["runtime_dir"]), request)
+            return profile_authority(paths, request)
         case "tailnet":
-            return tailnet(data_dir, request)
+            return tailnet(paths, request)
         case "artifacts":
-            return artifacts(data_dir, request)
+            return artifacts(paths, request)
         case kind:
             raise ValueError(f"unknown file kind {kind!r}")
 
 
 if __name__ == "__main__":
-    print(json.dumps(perform(json.load(sys.stdin))))
+    request = json.loads(sys.stdin.readline())
+    print(json.dumps(perform(request)), flush=True)
+    if request.get("hold"):
+        sys.stdin.read()

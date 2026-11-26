@@ -46,7 +46,7 @@ pub fn modal_notice(row: &Object) -> PythonText {
     let mut notice = python_display(field(row, "role"));
     notice.append(&named(row));
     notice.push_str(" is open and ");
-    if python_eq(inert, &Value::Integer(1.into())) {
+    if python_eq(inert, &Value::Integer(1_u64.into())) {
         notice.push_str("1 control behind it is");
     } else {
         notice.append(&python_display(inert));

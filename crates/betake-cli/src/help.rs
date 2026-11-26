@@ -1,0 +1,184 @@
+use betake_registry::{Command, CommonOption, Shape, commands};
+
+use crate::parse::{UsageError, starts};
+
+pub const HELP_COMMAND: &str = "help";
+const HELP_FLAGS: [&str; 2] = ["-h", "--help"];
+const HELP_SYNTAX: &str = "betake help [COMMAND...]";
+const SEPARATOR: &str = "--";
+
+fn is_help_flag(token: &str) -> bool {
+    HELP_FLAGS.contains(&token)
+}
+
+fn help_prefix(tokens: &[String]) -> Vec<String> {
+    commands()
+        .filter(|command| starts(tokens, command.path))
+        .map(|command| command.path)
+        .max_by_key(|path| path.len())
+        .map_or_else(
+            || tokens.to_vec(),
+            |path| path.iter().map(|word| (*word).to_owned()).collect(),
+        )
+}
+
+pub fn help_topic(arguments: &[String]) -> Option<Vec<String>> {
+    if arguments.first().map(String::as_str) == Some(HELP_COMMAND) {
+        let named: Vec<String> = arguments
+            .iter()
+            .skip(1)
+            .filter(|token| !is_help_flag(token))
+            .cloned()
+            .collect();
+        return Some(help_prefix(&named));
+    }
+    let before_separator = arguments
+        .iter()
+        .position(|token| token == SEPARATOR)
+        .unwrap_or(arguments.len());
+    let flag = arguments
+        .iter()
+        .take(before_separator)
+        .position(|token| is_help_flag(token))?;
+    Some(help_prefix(arguments.get(..flag)?))
+}
+
+fn is_maintenance(command: &Command) -> bool {
+    command.session().is_none()
+}
+
+fn is_shared(option: CommonOption) -> bool {
+    option.summary().is_some()
+}
+
+fn syntax_with(command: &Command, shown: impl Fn(CommonOption) -> bool) -> String {
+    std::iter::once(command.syntax())
+        .chain(
+            command
+                .accepted_common_options()
+                .filter(|option| *option != CommonOption::Full && shown(*option))
+                .map(|option| option.argument().usage()),
+        )
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn accepted_syntax(command: &Command) -> String {
+    syntax_with(command, |_| true)
+}
+
+fn listed_syntax(command: &Command) -> String {
+    syntax_with(command, |option| !is_shared(option))
+}
+
+fn distinct(items: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = Vec::new();
+    for item in items {
+        if !seen.contains(&item) {
+            seen.push(item);
+        }
+    }
+    seen
+}
+
+fn shared_option_lines(listed: &[&Command]) -> Vec<String> {
+    let paths = distinct(listed.iter().map(|command| command.path.join(" ")));
+    CommonOption::ALL
+        .iter()
+        .filter_map(|option| {
+            let summary = option.summary()?;
+            let lacking = distinct(
+                listed
+                    .iter()
+                    .filter(|command| !command.accepts(*option))
+                    .map(|command| command.path.join(" ")),
+            );
+            if lacking.len() == paths.len() {
+                return None;
+            }
+            let usage = match option.argument().shape {
+                Shape::Named { flag, metavar, .. } => format!("{flag} {metavar}"),
+                Shape::Switch { flag, .. } => flag.to_owned(),
+                Shape::Positional { .. } | Shape::Repeated { .. } => return None,
+            };
+            let mut line = format!("  {usage}  {summary}");
+            if !lacking.is_empty() {
+                line.push_str(&format!(" Not on {}.", lacking.join(", ")));
+            }
+            Some(line)
+        })
+        .collect()
+}
+
+fn is_maintenance_root(root: &str) -> bool {
+    commands().any(|command| is_maintenance(command) && command.path.first() == Some(&root))
+}
+
+fn listed(path: &[String], maintenance: bool) -> Vec<&'static Command> {
+    commands()
+        .filter(|command| {
+            is_maintenance(command) == maintenance
+                && command.path.len() >= path.len()
+                && command
+                    .path
+                    .iter()
+                    .zip(path)
+                    .all(|(word, token)| word == token)
+        })
+        .collect()
+}
+
+fn render(path: &[String], maintenance: bool, listed: &[&Command]) -> String {
+    let usage = if path.is_empty() {
+        "  betake COMMAND [ARGS] [OPTIONS]".to_owned()
+    } else {
+        format!("  betake {} COMMAND [ARGS] [OPTIONS]", path.join(" "))
+    };
+    let heading = if maintenance {
+        "Maintenance commands:"
+    } else {
+        "Commands:"
+    };
+    let mut lines = vec![
+        "Usage:".to_owned(),
+        usage,
+        format!("  {HELP_SYNTAX}"),
+        String::new(),
+        heading.to_owned(),
+    ];
+    for command in listed {
+        let syntax = if maintenance {
+            accepted_syntax(command)
+        } else {
+            listed_syntax(command)
+        };
+        lines.push(format!("  {syntax}"));
+        lines.push(format!("      {}", command.summary));
+        if let Some(details) = command.details
+            && command.path.len() == path.len()
+        {
+            lines.push(format!("      {details}"));
+        }
+    }
+    if !maintenance {
+        lines.push(String::new());
+        lines.push("Options:".to_owned());
+        lines.extend(shared_option_lines(listed));
+        lines.push(String::new());
+        lines.push("Durations use ms, s, m, or h units.".to_owned());
+    }
+    lines.join("\n") + "\n"
+}
+
+pub fn render_help(path: &[String]) -> Result<String, UsageError> {
+    let maintenance = path.first().is_some_and(|root| is_maintenance_root(root));
+    let listed = listed(path, maintenance);
+    if listed.is_empty() {
+        return Err(UsageError::UnknownHelpTopic(path.join(" ")));
+    }
+    Ok(render(path, maintenance, &listed))
+}
+
+pub fn render_overview() -> String {
+    render(&[], false, &listed(&[], false))
+}

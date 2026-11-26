@@ -52,9 +52,8 @@ pub(super) fn text(sandbox: &LabSandbox) -> String {
         "(allow file-read* file-write* {})\n",
         filter("subpath", sandbox.scratch.as_str())
     ));
-    text.push_str(
-        "(allow file-read* file-write-data (literal \"/dev/null\") (literal \"/dev/urandom\"))\n",
-    );
+    text.push_str("(allow file-read* file-write-data (literal \"/dev/null\"))\n");
+    text.push_str("(allow file-read* (literal \"/dev/urandom\"))\n");
     text.push_str("(allow sysctl-read)\n");
     text.push_str(&format!(
         "(allow network-outbound (remote tcp4 \"localhost:{}\"))\n",

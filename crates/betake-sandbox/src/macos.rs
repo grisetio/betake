@@ -84,7 +84,8 @@ mod tests {
   (subpath "/nix/store/adapter")
   (subpath "/nix/store/libiconv"))
 (allow file-read* file-write* (subpath "/private/var/run/betake/lab/1"))
-(allow file-read* file-write-data (literal "/dev/null") (literal "/dev/urandom"))
+(allow file-read* file-write-data (literal "/dev/null"))
+(allow file-read* (literal "/dev/urandom"))
 (allow sysctl-read)
 (allow network-outbound (remote tcp4 "localhost:49152"))
 "#;

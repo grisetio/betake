@@ -24,6 +24,7 @@ const HOST_ROOTS: [&str; 14] = [
 const HOST_ROOT_VARIABLES: [&str; 2] = ["HOME", "XDG_RUNTIME_DIR"];
 const SHARED_ROOTS: [&str; 1] = ["/tmp"];
 const SHARED_ROOT_VARIABLES: [&str; 1] = ["TMPDIR"];
+const UNLINKED: &str = "the path was unlinked";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PathRefused {
@@ -181,6 +182,13 @@ fn pin(requested: &SandboxPath, role: Role, roots: &HostRoots) -> Result<Pinned,
         Mode::empty(),
     )
     .map_err(|errno| unresolved(errno.into()))?;
+    let stat = fstat(&descriptor).map_err(|errno| unresolved(errno.into()))?;
+    if stat.st_nlink == 0 {
+        return Err(PathRefused::Unresolved {
+            path: path(),
+            reason: UNLINKED.to_owned(),
+        });
+    }
     let location = std::fs::read_link(through(&descriptor)).map_err(unresolved)?;
     if let Some(root) = roots.overlapped_by(&location) {
         return Err(PathRefused::HostDirectory {
@@ -189,11 +197,7 @@ fn pin(requested: &SandboxPath, role: Role, roots: &HostRoots) -> Result<Pinned,
             root: root.to_path_buf(),
         });
     }
-    let kind = FileType::from_raw_mode(
-        fstat(&descriptor)
-            .map_err(|errno| unresolved(errno.into()))?
-            .st_mode,
-    );
+    let kind = FileType::from_raw_mode(stat.st_mode);
     let refused = match (role, kind) {
         (Role::ReadOnly, FileType::Directory | FileType::RegularFile)
         | (Role::Socket, FileType::Socket) => None,
@@ -303,12 +307,14 @@ impl AsFd for ProxySocket {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
-    use std::os::fd::AsFd;
+    use std::os::fd::{AsFd, AsRawFd};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::symlink;
     use std::os::unix::net::UnixListener;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use rustix::fs::{MemfdFlags, memfd_create};
 
     use super::{
         HostRoots, PathRefused, ProxySocket, ReadOnlySource, SandboxPath, ScratchDirectory,
@@ -577,6 +583,48 @@ mod tests {
         assert_eq!(
             host.refused_root(ProxySocket::resolve(&inside_a_root, &host.roots)),
             host.at("run")
+        );
+    }
+
+    #[test]
+    fn an_unlinked_object_named_through_its_descriptor_is_refused() {
+        let host = Host::new();
+        let file = host.at("tmp/lab/store/file");
+        let opened = std::fs::File::create(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let directory = host.at("tmp/lab/removed");
+        std::fs::create_dir(&directory).unwrap();
+        let opened_directory = std::fs::File::open(&directory).unwrap();
+        std::fs::remove_dir(&directory).unwrap();
+        let memory = memfd_create("betake-sandbox", MemfdFlags::CLOEXEC).unwrap();
+        let unlinked = |descriptor: &dyn AsRawFd| {
+            let named = format!("/proc/self/fd/{}", descriptor.as_raw_fd());
+            let refused = Some(PathRefused::Unresolved {
+                path: PathBuf::from(&named),
+                reason: "the path was unlinked".to_owned(),
+            });
+            assert_eq!(
+                ReadOnlySource::resolve(&named, &host.roots).err(),
+                refused,
+                "{named}"
+            );
+            assert_eq!(
+                ScratchDirectory::resolve(&named, &host.roots).err(),
+                refused,
+                "{named}"
+            );
+        };
+        unlinked(&opened);
+        unlinked(&opened_directory);
+        unlinked(&memory);
+        let kept = host.at("tmp/lab/store/kept");
+        let opened_kept = std::fs::File::create(&kept).unwrap();
+        let named = format!("/proc/self/fd/{}", opened_kept.as_raw_fd());
+        assert_eq!(
+            ReadOnlySource::resolve(&named, &host.roots)
+                .unwrap()
+                .outside(),
+            kept
         );
     }
 

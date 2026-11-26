@@ -127,7 +127,11 @@ pub(super) fn render_tab_list(result: &Object, streams: &mut Streams) -> Rendere
         ) else {
             return Err(Invalid::TabList);
         };
-        let mut line = text!(if current { "* " } else { "  " }, tab_id, "\t", url);
+        let mut line = text!(if current { "* " } else { "  " }, tab_id);
+        if let (Some(kind), Some(engine)) = (string(get(tab, "kind")), string(get(tab, "engine"))) {
+            line.push(text!("\t", kind, " ", engine));
+        }
+        line.push(text!("\t", url));
         if !title.is_empty() {
             line.push(text!("\t", title));
         }
@@ -511,4 +515,91 @@ pub(super) fn render_security_status(result: &Object, streams: &mut Streams) -> 
         streams.out(&text!(name, ": ", shown, "\n"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::io::{self, Write};
+    use std::rc::Rc;
+
+    use betake_protocol::{Integer, JsonString, Object, Value};
+
+    use super::render_tab_list;
+    use crate::streams::Streams;
+
+    #[derive(Clone)]
+    struct Captured(Rc<RefCell<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(data);
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn tab(fields: &[(&str, Value)]) -> Value {
+        let mut tab = Object::new();
+        for (name, value) in fields {
+            tab.insert(*name, value.clone());
+        }
+        Value::Object(tab)
+    }
+
+    fn text(value: &str) -> Value {
+        Value::String(JsonString::from(value))
+    }
+
+    #[test]
+    fn a_tab_that_names_its_kind_and_engine_lists_them_after_its_id() {
+        let mut result = Object::new();
+        result.insert(
+            "tabs",
+            Value::Array(vec![
+                tab(&[
+                    ("tab_id", text("tab-1")),
+                    ("url", text("https://example.com/")),
+                    ("title", text("Example Domain")),
+                    ("current", Value::Bool(false)),
+                    ("kind", text("signed-in")),
+                    ("engine", text("firefox")),
+                ]),
+                tab(&[
+                    ("tab_id", text("tab-2")),
+                    ("url", text("http://localhost:8000/")),
+                    ("title", text("Home")),
+                    ("current", Value::Bool(true)),
+                    ("kind", text("lab")),
+                    ("engine", text("chrome")),
+                ]),
+                tab(&[
+                    ("tab_id", text("tab-3")),
+                    ("url", text("about:blank")),
+                    ("title", text("")),
+                    ("current", Value::Bool(false)),
+                ]),
+            ]),
+        );
+        result.insert("count", Value::Integer(Integer::from(3_i64)));
+        result.insert("limit", Value::Integer(Integer::from(8_i64)));
+        let written = Rc::new(RefCell::new(Vec::new()));
+        let mut streams = Streams::over(
+            Box::new(Captured(Rc::clone(&written))),
+            16,
+            false,
+            Box::new(io::sink()),
+            16,
+        );
+        render_tab_list(&result, &mut streams).expect("a valid tab list");
+        assert!(streams.finish());
+        assert_eq!(
+            "tabs: 3/8\n  tab-1\tsigned-in firefox\thttps://example.com/\tExample Domain\n* \
+             tab-2\tlab chrome\thttp://localhost:8000/\tHome\n  tab-3\tabout:blank\n",
+            String::from_utf8(written.borrow().clone()).expect("UTF-8")
+        );
+    }
 }

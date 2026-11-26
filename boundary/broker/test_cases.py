@@ -115,7 +115,11 @@ def _tests(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
 def load_tests(
     loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None
 ) -> unittest.TestSuite:
-    chosen = {test.id().rpartition(".")[2] for test in _tests(tests)}
+    chosen = {
+        test.id().rpartition(".")[2]
+        for test in _tests(tests)
+        if isinstance(test, BrokerCases)
+    }
     BrokerCases.selected = tuple(
         name for name in case_names() if _test_name(name) in chosen
     )

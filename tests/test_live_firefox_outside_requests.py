@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Final, cast
 
 from betake.browser_processes import PsProcessTable
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, serial_live
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_live_native_windows import (
     OPEN_AND_SAVE_PANEL_OWNER,
@@ -86,8 +88,7 @@ class FirefoxOutsideRequestTests(LiveHarness, unittest.TestCase):
         pages = self.root / "fixture-pages"
         (pages / "outside.html").write_text(OUTSIDE_PAGE, encoding="utf-8")
         (pages / RECEIPT_NAME).write_text(RECEIPT, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             url = self.pages.index_url.rsplit("/", 1)[0] + "/outside.html"
             opened = self.session_result(session, "tab", "new", *private, url)
@@ -96,7 +97,7 @@ class FirefoxOutsideRequestTests(LiveHarness, unittest.TestCase):
                 session, "wait", "--text", "outside ready", "--tab", tab
             )
             yield session, tab
-            self.stop_browser()
+            self.stop_broker()
 
     @contextmanager
     def nothing_outside_the_browser(self) -> Iterator[None]:

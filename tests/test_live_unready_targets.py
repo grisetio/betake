@@ -6,9 +6,11 @@ from typing import cast
 
 from betake.driver import UNREADY_DETAILS, UNREADY_GUIDANCE
 from betake.registry import TARGET_READY_GRACE_MS
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, parallel_live
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
 
 CLICK_TIMEOUT_SECONDS = 10.0
 LATE_ENABLE_MS = 1_500
@@ -37,8 +39,7 @@ class LiveUnreadyTargetTests(LiveHarness, unittest.TestCase):
     ) -> None:
         (self.root / "fixture-pages" / "form.html").write_text(FORM, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/form.html"
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "wait", "--text", "form ready")
@@ -64,7 +65,7 @@ class LiveUnreadyTargetTests(LiveHarness, unittest.TestCase):
             )
             self.assertGreaterEqual(elapsed, TARGET_READY_GRACE_MS / 1000)
             self.assertLess(elapsed, CLICK_TIMEOUT_SECONDS)
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

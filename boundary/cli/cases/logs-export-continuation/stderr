@@ -1,0 +1,3 @@
+cursor_expired: oldest retained sequence is 8
+More records:
+  betake logs export --failed --before 9 --full

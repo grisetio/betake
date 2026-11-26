@@ -1,0 +1,2 @@
+late download on tab-2, started after an earlier click: /data/downloads/0200-r.pdf "r.pdf" application/pdf 10 bytes
+late download on tab-2, started after an earlier press, failed: "big.bin" application/octet-stream: larger than 25 MiB; cancelled

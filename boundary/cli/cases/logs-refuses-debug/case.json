@@ -1,0 +1,7 @@
+{
+  "args": [
+    "logs",
+    "--debug"
+  ],
+  "exit": 2
+}

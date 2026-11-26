@@ -23,9 +23,11 @@ COMPONENTS = (
     "stays-python",
 )
 FATES = ("cli-boundary", "broker-boundary", "rust-unit", "driven", "dropped", "stays")
+BOUNDARY_FATES = ("cli-boundary", "broker-boundary")
 OPEN = "open"
+COVERED = "covered"
 DONE = "done"
-STATES = (OPEN, DONE)
+STATES = (OPEN, COVERED, DONE)
 NOTE_NEEDS = {
     "driven": "say what to run on both binaries and compare",
     "dropped": "say why it is dropped",
@@ -130,6 +132,11 @@ def entry_problems(fate: Fate) -> list[str]:
             problems.append(
                 f"{where}: unknown {name} {value!r}; use one of {', '.join(known)}"
             )
+    if fate.state == COVERED and fate.fate not in BOUNDARY_FATES:
+        problems.append(
+            f"{where}: only a boundary case covers a test, and {fate.target} has "
+            f"the fate {fate.fate}; set its state to open"
+        )
     if len(fate.target.split(".")) not in (2, 3, 4) or not fate.target.startswith(
         f"{TESTS_DIRECTORY}."
     ):
@@ -178,7 +185,7 @@ def gone_reason(fate: Fate, modules: Mapping[str, Module]) -> str | None:
 def state_problems(fate: Fate, modules: Mapping[str, Module]) -> list[str]:
     where = f"{FATES_PATH}:{fate.line}"
     reason = gone_reason(fate, modules)
-    if fate.state == OPEN and reason is not None:
+    if fate.state != DONE and reason is not None:
         return [f"{where}: {fate.module} {reason}; mark {fate.target} done"]
     if fate.state == DONE and reason is None:
         return [
@@ -233,13 +240,13 @@ def fate_problems(fates: Sequence[Fate], modules: Mapping[str, Module]) -> list[
     for fate in fates:
         problems.extend(entry_problems(fate))
         problems.extend(state_problems(fate, modules))
-    open_fates: dict[str, list[Fate]] = {}
+    live_fates: dict[str, list[Fate]] = {}
     for fate in fates:
-        if fate.state == OPEN:
-            open_fates.setdefault(fate.module, []).append(fate)
+        if fate.state != DONE:
+            live_fates.setdefault(fate.module, []).append(fate)
     for name, module in sorted(modules.items()):
         if module.imports_package:
-            problems.extend(coverage_problems(name, module, open_fates.get(name, [])))
+            problems.extend(coverage_problems(name, module, live_fates.get(name, [])))
     return problems
 
 
@@ -289,6 +296,7 @@ def receipt(
     fates: Sequence[Fate], modules: Mapping[str, Module], python_bytes: int
 ) -> str:
     suites, live, support = importer_kinds(modules)
+    covered = sum(fate.state == COVERED for fate in fates)
     done = sum(fate.state == DONE for fate in fates)
     return "\n".join(
         [
@@ -296,6 +304,7 @@ def receipt(
             "",
             *count_table(fates),
             "",
+            f"Covered entries: {covered}.",
             f"Done entries: {done}.",
             (
                 f"Modules under {TESTS_DIRECTORY}/ importing {PACKAGE}: {suites} "

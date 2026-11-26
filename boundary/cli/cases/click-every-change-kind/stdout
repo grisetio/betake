@@ -1,0 +1,12 @@
+navigated: https://a.test/next "Next"
+loading: https://a.test/slow (the page has not answered yet)
+dialog: alert "Saved" (dismissed)
+new tab: tab-2 https://a.test/help
+new tab: tab-3 https://a.test/faq "FAQ"
++ @e9 button "Confirm"
++ dialog
++ button "Edit" (cannot tell which of 3 is new)
++ 4 more appeared
+- @e2 link "Next"
+- button "Add" (cannot tell which of 2 is gone)
+- 1 more disappeared

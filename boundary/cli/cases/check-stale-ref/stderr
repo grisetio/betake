@@ -1,0 +1,6 @@
+stale_ref: the referenced element no longer exists after the page changed
+Try:
+  betake read
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

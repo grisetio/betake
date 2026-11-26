@@ -85,7 +85,7 @@ class LiveDownloadTests(LiveHarness, unittest.TestCase):
 
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:
-        with FixtureServer() as server, self.running_broker():
+        with FixtureServer() as server, self.broker():
             yield server, self.session_name()
 
     def open_studio(self, server: FixtureServer, session: str, path: str) -> str:
@@ -105,7 +105,7 @@ class LiveDownloadTests(LiveHarness, unittest.TestCase):
             {"name": name, "type": kind, "size": len(content.encode())},
             {key: value for key, value in download.items() if key != "path"},
         )
-        self.assertEqual(self.root / "downloads", path.parent)
+        self.assertEqual(self.data_dir / "downloads", path.parent)
         self.assertTrue(path.name.endswith("-" + name))
         self.assertEqual(content, path.read_text(encoding="utf-8"))
         self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
@@ -271,7 +271,7 @@ class LiveDownloadTests(LiveHarness, unittest.TestCase):
                 )
                 self.assertTrue(endless.closed.wait(10))
                 self.assertLess(endless.sent, 4 * DOWNLOAD_MAX_BYTES)
-                self.assertEqual([], list((self.root / "downloads").iterdir()))
+                self.assertEqual([], list((self.data_dir / "downloads").iterdir()))
         finally:
             endless.close()
 

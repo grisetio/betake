@@ -1,0 +1,13 @@
+{
+  "args": [
+    "type",
+    "@e1",
+    "caf\udce9"
+  ],
+  "exit": 2,
+  "env": {
+    "LC_ALL": "C",
+    "PYTHONUTF8": "0",
+    "PYTHONCOERCECLOCALE": "0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "args": [
+    "tab",
+    "new",
+    "https://other.example@challenged.example/"
+  ],
+  "exit": 2
+}

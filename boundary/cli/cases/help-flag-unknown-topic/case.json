@@ -1,0 +1,7 @@
+{
+  "args": [
+    "bogus",
+    "--help"
+  ],
+  "exit": 2
+}

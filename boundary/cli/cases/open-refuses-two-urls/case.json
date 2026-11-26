@@ -1,0 +1,8 @@
+{
+  "args": [
+    "open",
+    "https://a.example/",
+    "https://b.example/"
+  ],
+  "exit": 2
+}

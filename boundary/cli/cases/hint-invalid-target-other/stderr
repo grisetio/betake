@@ -1,0 +1,6 @@
+invalid_target: select requires a native <select> element
+Try:
+  betake snapshot -i
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

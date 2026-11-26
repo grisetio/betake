@@ -585,10 +585,13 @@ mod python_watch {
                 field(case, "status"),
                 &standing.status(),
             );
-            let error = standing
-                .error_detail()
-                .map_or(JsonValue::Null, |detail| str_value(&detail));
-            mismatches.check("evaluations.error", &label, field(case, "error"), &error);
+            let warning = standing.warning().unwrap_or(JsonValue::Null);
+            mismatches.check(
+                "evaluations.warning",
+                &label,
+                field(case, "warning"),
+                &warning,
+            );
         }
 
         for (index, case) in list(field(&vectors, "hold_sequences")).iter().enumerate() {
@@ -621,10 +624,13 @@ mod python_watch {
                     field(step, "status"),
                     &standing.status(),
                 );
-                let error = standing
-                    .error_detail()
-                    .map_or(JsonValue::Null, |detail| str_value(&detail));
-                mismatches.check("hold_sequences.error", &label, field(step, "error"), &error);
+                let warning = standing.warning().unwrap_or(JsonValue::Null);
+                mismatches.check(
+                    "hold_sequences.warning",
+                    &label,
+                    field(step, "warning"),
+                    &warning,
+                );
             }
         }
 

@@ -14,7 +14,6 @@ pub const WATCH_STATE_NAME: &str = "security-watch.json";
 const WATCH_STATE_FORMAT: i64 = 1;
 pub const TOLERANCE: Span = Span::days(7);
 const RELEASES_STALE_AFTER: Span = Span::hours(24);
-const RETRY_HINT_MINUTES: u32 = 60;
 pub const MAX_WATCH_STATE_BYTES: usize = 1 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,12 +40,12 @@ impl AdvisoryVerdict {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PauseReason {
+pub enum WarningReason {
     ExploitedInTheWild,
     ToleranceSpent,
 }
 
-impl PauseReason {
+impl WarningReason {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ExploitedInTheWild => "exploited_in_the_wild",
@@ -288,7 +287,7 @@ pub struct SecurityStanding {
     pub newest: Option<FirefoxVersion>,
     pub behind_since: Option<Instant>,
     pub checked_at: Option<Instant>,
-    pub pause: Option<PauseReason>,
+    pub warning_reason: Option<WarningReason>,
     pub exploited: Vec<PyStr>,
     pub unknown: Vec<UnknownSource>,
 }
@@ -312,14 +311,14 @@ impl SecurityStanding {
             newest: None,
             behind_since: None,
             checked_at: None,
-            pause: None,
+            warning_reason: None,
             exploited: Vec::new(),
             unknown: Vec::new(),
         }
     }
 
-    pub fn paused(&self) -> bool {
-        self.pause.is_some()
+    pub fn warning_active(&self) -> bool {
+        self.warning_reason.is_some()
     }
 
     pub fn behind(&self) -> Option<Span> {
@@ -356,10 +355,10 @@ impl SecurityStanding {
                 "tolerance_hours_left",
                 self.tolerance_left().map_or(JsonValue::Null, hours),
             ),
-            field("paused", JsonValue::Bool(self.paused())),
+            field("warning", JsonValue::Bool(self.warning_active())),
             field(
-                "pause_reason",
-                optional_text(self.pause.map(|reason| reason.as_str().to_owned())),
+                "warning_reason",
+                optional_text(self.warning_reason.map(|reason| reason.as_str().to_owned())),
             ),
             field(
                 "exploited",
@@ -381,16 +380,25 @@ impl SecurityStanding {
         ])
     }
 
-    pub fn error_detail(&self) -> Option<String> {
-        let reason = self.pause?;
+    pub fn warning(&self) -> Option<JsonValue> {
+        let reason = self.warning_reason?;
         let newest = self
             .newest
             .as_ref()
             .map_or_else(|| "None".to_owned(), ToString::to_string);
-        Some(format!(
-            "the browser is waiting for a security update to Firefox {newest} because {}; retry in about {RETRY_HINT_MINUTES} minutes",
+        let field = |name: &str, value: JsonValue| (PyStr::from(name), value);
+        let detail = format!(
+            "a security update to Firefox {newest} is pending (running {}) because {}; betake security status shows it",
+            self.running,
             reason.detail()
-        ))
+        );
+        Some(JsonValue::Object(vec![
+            field(
+                "code",
+                JsonValue::Str(PyStr::from("security_update_pending")),
+            ),
+            field("detail", JsonValue::Str(PyStr::from(detail.as_str()))),
+        ]))
     }
 }
 
@@ -435,13 +443,13 @@ pub fn evaluate(
         .iter()
         .flat_map(|watched| watched.exploited.iter().cloned())
         .collect();
-    standing.pause = if !standing.exploited.is_empty() {
-        Some(PauseReason::ExploitedInTheWild)
+    standing.warning_reason = if !standing.exploited.is_empty() {
+        Some(WarningReason::ExploitedInTheWild)
     } else if standing
         .behind_since
         .is_some_and(|since| now.since(since) >= TOLERANCE)
     {
-        Some(PauseReason::ToleranceSpent)
+        Some(WarningReason::ToleranceSpent)
     } else {
         None
     };

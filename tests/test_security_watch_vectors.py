@@ -2411,8 +2411,8 @@ def hold_vector(payload: Body) -> dict[str, object]:
 
 
 def standing_vector(standing: SecurityStanding) -> dict[str, object]:
-    error = standing.error().detail if standing.paused else None
-    return {"status": standing.status(), "error": error}
+    warning = standing.warning() if standing.warning_active else None
+    return {"status": standing.status(), "warning": warning}
 
 
 def evaluation_vector(

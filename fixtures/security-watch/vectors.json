@@ -5091,13 +5091,13 @@
     "behind_since": null,
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5113,15 +5113,15 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5137,15 +5137,18 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5161,8 +5164,8 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [
      "releases",
@@ -5170,7 +5173,10 @@
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5186,15 +5192,15 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 30.0,
     "tolerance_hours_left": 138.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5210,13 +5216,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5232,13 +5238,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 3.2,
     "tolerance_hours_left": 164.8,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5254,13 +5260,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.1,
     "tolerance_hours_left": 167.9,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5276,13 +5282,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.1,
     "tolerance_hours_left": 167.8,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5298,13 +5304,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.2,
     "tolerance_hours_left": 167.8,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5320,13 +5326,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.3,
     "tolerance_hours_left": 167.7,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5342,13 +5348,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5364,13 +5370,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5386,15 +5392,18 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 69891456.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5410,13 +5419,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 22.0,
     "tolerance_hours_left": 146.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5432,13 +5441,16 @@
     "behind_since": "2026-10-21T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5454,15 +5466,18 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": true,
-    "pause_reason": "exploited_in_the_wild",
+    "warning": true,
+    "warning_reason": "exploited_in_the_wild",
     "exploited": [
      "CVE-2024-9680"
     ],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because Mozilla reports a flaw it fixes as exploited in the wild; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5478,13 +5493,13 @@
     "behind_since": null,
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "esr",
@@ -5500,15 +5515,18 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 153.6 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 153.6 is pending (running 153.5.1) because the running build has been behind for 7 days; betake security status shows it"
+   }
   },
   {
    "line": "esr",
@@ -5524,15 +5542,15 @@
     "behind_since": null,
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "esr",
@@ -5548,13 +5566,13 @@
     "behind_since": null,
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2027-07-01T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "esr",
@@ -5570,13 +5588,13 @@
     "behind_since": "2027-07-13T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2027-07-19T23:59:59+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "esr",
@@ -5592,13 +5610,16 @@
     "behind_since": "2027-07-13T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [],
     "checked_at": "2027-07-20T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 175.3 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 175.3 is pending (running 153.12) because the running build has been behind for 7 days; betake security status shows it"
+   }
   },
   {
    "line": "esr",
@@ -5614,15 +5635,18 @@
     "behind_since": "2027-07-13T00:00:00+00:00",
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": true,
-    "pause_reason": "exploited_in_the_wild",
+    "warning": true,
+    "warning_reason": "exploited_in_the_wild",
     "exploited": [
      "CVE-2027-0001"
     ],
     "unknown": [],
     "checked_at": "2027-07-13T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 175.3 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 175.3 is pending (running 153.12) because Mozilla reports a flaw it fixes as exploited in the wild; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5638,15 +5662,15 @@
     "behind_since": null,
     "hours_behind": null,
     "tolerance_hours_left": null,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "watch_state"
     ],
     "checked_at": null
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5662,15 +5686,15 @@
     "behind_since": null,
     "hours_behind": null,
     "tolerance_hours_left": null,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "watch_state"
     ],
     "checked_at": null
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "esr",
@@ -5686,15 +5710,15 @@
     "behind_since": null,
     "hours_behind": null,
     "tolerance_hours_left": null,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "watch_state"
     ],
     "checked_at": null
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5710,15 +5734,18 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5734,13 +5761,13 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 1.0,
     "tolerance_hours_left": 167.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5756,15 +5783,15 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 1.0,
     "tolerance_hours_left": 167.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": null
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5780,13 +5807,13 @@
     "behind_since": null,
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5802,15 +5829,15 @@
     "behind_since": null,
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5826,15 +5853,15 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "advisories"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5850,8 +5877,8 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 168.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [
      "advisories",
@@ -5859,7 +5886,10 @@
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5875,15 +5905,15 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "advisories"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5899,13 +5929,13 @@
     "behind_since": null,
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5921,8 +5951,8 @@
     "behind_since": "2026-10-27T00:00:00+00:00",
     "hours_behind": 72.0,
     "tolerance_hours_left": 96.0,
-    "paused": true,
-    "pause_reason": "exploited_in_the_wild",
+    "warning": true,
+    "warning_reason": "exploited_in_the_wild",
     "exploited": [
      "A",
      "B",
@@ -5934,7 +5964,10 @@
     ],
     "checked_at": "2026-10-27T05:30:00+05:30"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0.1 is pending (running 158.0.1) because Mozilla reports a flaw it fixes as exploited in the wild; betake security status shows it"
+   }
   },
   {
    "line": "rapid",
@@ -5950,15 +5983,15 @@
     "behind_since": "2026-10-25T00:00:00+00:00",
     "hours_behind": 120.0,
     "tolerance_hours_left": 48.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5974,15 +6007,15 @@
     "behind_since": "9999-12-31T00:00:00+00:00",
     "hours_behind": 0.0,
     "tolerance_hours_left": 168.0,
-    "paused": false,
-    "pause_reason": null,
+    "warning": false,
+    "warning_reason": null,
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": null
+   "warning": null
   },
   {
    "line": "rapid",
@@ -5998,15 +6031,18 @@
     "behind_since": "0001-01-01T00:00:00+00:00",
     "hours_behind": 17758032.0,
     "tolerance_hours_left": 0.0,
-    "paused": true,
-    "pause_reason": "tolerance_spent",
+    "warning": true,
+    "warning_reason": "tolerance_spent",
     "exploited": [],
     "unknown": [
      "releases"
     ],
     "checked_at": "2026-10-27T00:00:00+00:00"
    },
-   "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+   "warning": {
+    "code": "security_update_pending",
+    "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+   }
   }
  ],
  "hold_sequences": [
@@ -6025,15 +6061,15 @@
       "behind_since": null,
       "hours_behind": null,
       "tolerance_hours_left": null,
-      "paused": false,
-      "pause_reason": null,
+      "warning": false,
+      "warning_reason": null,
       "exploited": [],
       "unknown": [
        "watch_state"
       ],
       "checked_at": null
      },
-     "error": null
+     "warning": null
     }
    ]
   },
@@ -6052,15 +6088,15 @@
       "behind_since": null,
       "hours_behind": null,
       "tolerance_hours_left": null,
-      "paused": false,
-      "pause_reason": null,
+      "warning": false,
+      "warning_reason": null,
       "exploited": [],
       "unknown": [
        "watch_state"
       ],
       "checked_at": null
      },
-     "error": null
+     "warning": null
     }
    ]
   },
@@ -6079,13 +6115,13 @@
       "behind_since": "2026-10-27T00:00:00+00:00",
       "hours_behind": 0.0,
       "tolerance_hours_left": 168.0,
-      "paused": false,
-      "pause_reason": null,
+      "warning": false,
+      "warning_reason": null,
       "exploited": [],
       "unknown": [],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": null
+     "warning": null
     },
     {
      "action": "write",
@@ -6099,8 +6135,8 @@
       "behind_since": "2026-10-27T00:00:00+00:00",
       "hours_behind": 168.0,
       "tolerance_hours_left": 0.0,
-      "paused": true,
-      "pause_reason": "tolerance_spent",
+      "warning": true,
+      "warning_reason": "tolerance_spent",
       "exploited": [],
       "unknown": [
        "releases",
@@ -6108,7 +6144,10 @@
       ],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+     "warning": {
+      "code": "security_update_pending",
+      "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+     }
     },
     {
      "action": "same",
@@ -6122,8 +6161,8 @@
       "behind_since": "2026-10-27T00:00:00+00:00",
       "hours_behind": 192.0,
       "tolerance_hours_left": 0.0,
-      "paused": true,
-      "pause_reason": "tolerance_spent",
+      "warning": true,
+      "warning_reason": "tolerance_spent",
       "exploited": [],
       "unknown": [
        "releases",
@@ -6131,7 +6170,10 @@
       ],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+     "warning": {
+      "code": "security_update_pending",
+      "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+     }
     }
    ]
   },
@@ -6150,15 +6192,18 @@
       "behind_since": "2026-10-27T00:00:00+00:00",
       "hours_behind": 0.0,
       "tolerance_hours_left": 168.0,
-      "paused": true,
-      "pause_reason": "exploited_in_the_wild",
+      "warning": true,
+      "warning_reason": "exploited_in_the_wild",
       "exploited": [
        "CVE-1"
       ],
       "unknown": [],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": "the browser is waiting for a security update to Firefox 159.0 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
+     "warning": {
+      "code": "security_update_pending",
+      "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because Mozilla reports a flaw it fixes as exploited in the wild; betake security status shows it"
+     }
     },
     {
      "action": "remove",
@@ -6172,8 +6217,8 @@
       "behind_since": "2026-10-27T00:00:00+00:00",
       "hours_behind": 0.0,
       "tolerance_hours_left": 168.0,
-      "paused": true,
-      "pause_reason": "exploited_in_the_wild",
+      "warning": true,
+      "warning_reason": "exploited_in_the_wild",
       "exploited": [
        "CVE-1"
       ],
@@ -6182,7 +6227,10 @@
       ],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": "the browser is waiting for a security update to Firefox 159.0 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
+     "warning": {
+      "code": "security_update_pending",
+      "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because Mozilla reports a flaw it fixes as exploited in the wild; betake security status shows it"
+     }
     }
    ]
   },
@@ -6201,13 +6249,13 @@
       "behind_since": null,
       "hours_behind": 0.0,
       "tolerance_hours_left": 168.0,
-      "paused": false,
-      "pause_reason": null,
+      "warning": false,
+      "warning_reason": null,
       "exploited": [],
       "unknown": [],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": null
+     "warning": null
     },
     {
      "action": "replace",
@@ -6221,15 +6269,18 @@
       "behind_since": "2026-10-27T00:00:00+00:00",
       "hours_behind": 0.0,
       "tolerance_hours_left": 168.0,
-      "paused": true,
-      "pause_reason": "exploited_in_the_wild",
+      "warning": true,
+      "warning_reason": "exploited_in_the_wild",
       "exploited": [
        "CVE-1"
       ],
       "unknown": [],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": "the browser is waiting for a security update to Firefox 159.0 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
+     "warning": {
+      "code": "security_update_pending",
+      "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because Mozilla reports a flaw it fixes as exploited in the wild; betake security status shows it"
+     }
     },
     {
      "action": "replace",
@@ -6243,8 +6294,8 @@
       "behind_since": "2026-10-27T00:00:00+00:00",
       "hours_behind": 0.0,
       "tolerance_hours_left": 168.0,
-      "paused": true,
-      "pause_reason": "exploited_in_the_wild",
+      "warning": true,
+      "warning_reason": "exploited_in_the_wild",
       "exploited": [
        "CVE-1"
       ],
@@ -6253,7 +6304,10 @@
       ],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": "the browser is waiting for a security update to Firefox 159.0 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
+     "warning": {
+      "code": "security_update_pending",
+      "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because Mozilla reports a flaw it fixes as exploited in the wild; betake security status shows it"
+     }
     },
     {
      "action": "replace",
@@ -6267,13 +6321,13 @@
       "behind_since": null,
       "hours_behind": 0.0,
       "tolerance_hours_left": 168.0,
-      "paused": false,
-      "pause_reason": null,
+      "warning": false,
+      "warning_reason": null,
       "exploited": [],
       "unknown": [],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": null
+     "warning": null
     }
    ]
   },
@@ -6292,15 +6346,15 @@
       "behind_since": null,
       "hours_behind": 0.0,
       "tolerance_hours_left": 168.0,
-      "paused": false,
-      "pause_reason": null,
+      "warning": false,
+      "warning_reason": null,
       "exploited": [],
       "unknown": [
        "releases"
       ],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": null
+     "warning": null
     }
    ]
   },
@@ -6319,15 +6373,18 @@
       "behind_since": "2026-10-27T00:00:00+00:00",
       "hours_behind": 192.0,
       "tolerance_hours_left": 0.0,
-      "paused": true,
-      "pause_reason": "tolerance_spent",
+      "warning": true,
+      "warning_reason": "tolerance_spent",
       "exploited": [],
       "unknown": [
        "releases"
       ],
       "checked_at": "2026-10-27T00:00:00+00:00"
      },
-     "error": "the browser is waiting for a security update to Firefox 159.0 because the running build has been behind for 7 days; retry in about 60 minutes"
+     "warning": {
+      "code": "security_update_pending",
+      "detail": "a security update to Firefox 159.0 is pending (running 158.0.1) because the running build has been behind for 7 days; betake security status shows it"
+     }
     }
    ]
   },
@@ -6346,15 +6403,15 @@
       "behind_since": null,
       "hours_behind": null,
       "tolerance_hours_left": null,
-      "paused": false,
-      "pause_reason": null,
+      "warning": false,
+      "warning_reason": null,
       "exploited": [],
       "unknown": [
        "watch_state"
       ],
       "checked_at": null
      },
-     "error": null
+     "warning": null
     }
    ]
   }

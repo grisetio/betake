@@ -82,6 +82,7 @@ from benchmark.engine.scoring import (
     RESULTS_SCHEMA,
 )
 from benchmark.engine.stream import receiver_seconds, streamed
+from benchmark.isolation import RELEASE_LINE_ENV
 from tests.outside_requests import outside_requests
 
 if TYPE_CHECKING:
@@ -641,7 +642,7 @@ class Runner:
         result = gate_engine(
             build.engine.value,
             IDENTITY_TESTS,
-            {**os.environ, BROWSER_DIR_ENVS[build.engine]: str(build.browser_dir)},
+            gate_environment(build),
         )
         if not result.outcomes:
             raise BenchmarkError(
@@ -660,7 +661,7 @@ class Runner:
         result = gate_engine(
             build.engine.value,
             LIVE_PATTERN,
-            {**os.environ, BROWSER_DIR_ENVS[build.engine]: str(build.browser_dir)},
+            gate_environment(build),
         )
         self.recorder.results["gate"] = {
             "engine": build.engine.value,
@@ -669,6 +670,17 @@ class Runner:
             "problems": [entry.test for entry in result.problems],
         }
         self.recorder.save()
+
+
+def gate_environment(build: Build) -> dict[str, str]:
+    environment = {
+        **os.environ,
+        BROWSER_DIR_ENVS[build.engine]: str(build.browser_dir),
+    }
+    environment.pop(RELEASE_LINE_ENV, None)
+    if build.release_line is not None:
+        environment[RELEASE_LINE_ENV] = build.release_line.value
+    return environment
 
 
 def gate_engine(engine: str, pattern: str, environ: Mapping[str, str]) -> EngineResult:

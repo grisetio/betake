@@ -812,6 +812,32 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             self.assertEqual(harness.data_dir, paths.data_dir)
             self.assertEqual(harness.socket_path, paths.socket_path)
 
+    def test_the_harness_launches_an_esr_build_s_broker_on_esr(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            browser_dir = make_patched_build(
+                Path(directory), "140.5.0", "FIREFOX_140_5_0esr_RELEASE"
+            )
+
+            class EsrHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_PATCHED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_PATCHED],
+                )
+
+            with mock.patch.dict(os.environ, {RELEASE_LINE_ENV: ReleaseLine.ESR.value}):
+                harness = EsrHarness()
+                harness.setUp()
+                self.addCleanup(harness.doCleanups)
+                environment = harness.launch_environment()
+
+        self.assertIs(
+            ReleaseLine.ESR,
+            InstallationPaths.from_environment(environment).release_line,
+        )
+
     def test_the_broker_accepts_the_signed_builds_launch_settings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             browser_dir = make_signed_build(Path(directory))

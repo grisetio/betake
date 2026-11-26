@@ -105,6 +105,7 @@ from benchmark.engine.scoring import (
 )
 from benchmark.engine.stream import STREAM_PAD, STREAM_REASON, frame_is_lit, streamed
 from benchmark.handoff_viewer import FRAME_HEADER, StreamedFrame
+from benchmark.isolation import RELEASE_LINE_ENV
 from tests.broker_client import run_cli
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
 from tests.outside_requests import outside_requests
@@ -1153,6 +1154,48 @@ class GateTests(unittest.TestCase):
 
         self.assertEqual("tab\nlist\n", ran.read_text())
         self.assertIs(True, recorder.results["gate"]["passed"])
+
+    def test_an_esr_build_s_gate_and_identity_checks_name_its_release_line(
+        self,
+    ) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        build = identify(
+            CANDIDATE,
+            fake_app(root / "esr", "Nightly", "firefox", True, ESR_TAG).parent,
+        )
+        runner = Runner(
+            {CANDIDATE: build},
+            Recorder(root / "out.json", {"records": []}),
+            rounds=1,
+            tell_runs=1,
+            metrics=[],
+            quiet_limit=0.0,
+            log=lambda _message: None,
+        )
+        lines: list[str | None] = []
+
+        def live_suite(
+            _engine: str, _pattern: str, environ: dict[str, str]
+        ) -> SimpleNamespace:
+            lines.append(environ.get(RELEASE_LINE_ENV))
+            return SimpleNamespace(
+                passed_gate=True,
+                summary=lambda: "",
+                problems=[],
+                outcomes=[SimpleNamespace(test="identity", outcome="passed")],
+                exit_code=0,
+            )
+
+        with (
+            mock.patch.dict(os.environ, {RELEASE_LINE_ENV: ReleaseLine.RAPID.value}),
+            mock.patch("benchmark.engine.live.gate_engine", live_suite),
+        ):
+            runner.gate()
+            self.assertEqual([], runner.consistency(build))
+
+        self.assertEqual([ReleaseLine.ESR.value, ReleaseLine.ESR.value], lines)
 
 
 class CommandTests(unittest.TestCase):

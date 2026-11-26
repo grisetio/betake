@@ -31,13 +31,17 @@ pub const SERVED: &[Capability] = &[
 ];
 
 const READ_BYTES: usize = 64 * 1024;
-const INPUT_WHILE_WRITING: usize = 16 * READ_BYTES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flushed {
     Written,
-    WrittenAfterReading,
     InputClosed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Dispatch,
+    Discard,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -102,7 +106,56 @@ struct Server<B> {
     cancels: HashMap<RequestId, oneshot::Sender<()>>,
     opening: HashSet<StreamId>,
     held: VecDeque<Out>,
+    staged: VecDeque<Staged>,
     requests: JoinSet<()>,
+}
+
+struct Staged {
+    encoded: Encoded,
+    chunk: usize,
+    offset: usize,
+}
+
+impl Staged {
+    fn new(encoded: Encoded) -> Self {
+        let mut staged = Self {
+            encoded,
+            chunk: 0,
+            offset: 0,
+        };
+        staged.advance(0);
+        staged
+    }
+
+    fn rest(&self) -> Option<&[u8]> {
+        self.encoded
+            .chunks()
+            .nth(self.chunk)
+            .and_then(|chunk| chunk.get(self.offset..))
+    }
+
+    fn advance(&mut self, written: usize) {
+        self.offset += written;
+        while let Some(chunk) = self.encoded.chunks().nth(self.chunk)
+            && self.offset >= chunk.len()
+        {
+            self.chunk += 1;
+            self.offset = 0;
+        }
+    }
+}
+
+async fn write_or_flush(
+    output: &mut (impl AsyncWrite + Unpin),
+    rest: Option<&[u8]>,
+) -> std::io::Result<Option<usize>> {
+    match rest {
+        Some(rest) => match output.write(rest).await? {
+            0 => Err(std::io::ErrorKind::WriteZero.into()),
+            written => Ok(Some(written)),
+        },
+        None => output.flush().await.map(|()| None),
+    }
 }
 
 enum Out {
@@ -446,40 +499,62 @@ impl<B: Backend> Server<B> {
         }
     }
 
+    fn stage(&mut self) {
+        self.staged
+            .extend(std::iter::from_fn(|| self.session.poll_transmit()).map(Staged::new));
+    }
+
+    fn wrote(&mut self, written: usize) {
+        if let Some(front) = self.staged.front_mut() {
+            front.advance(written);
+        }
+        while self
+            .staged
+            .front()
+            .is_some_and(|front| front.rest().is_none())
+        {
+            self.staged.pop_front();
+        }
+    }
+
+    fn receive(&mut self) -> Result<(), ServeError> {
+        while let Some(message) = self.session.poll_message()? {
+            self.message(message)?;
+        }
+        Ok(())
+    }
+
     async fn flush(
         &mut self,
         input: &mut (impl AsyncRead + Unpin),
         output: &mut (impl AsyncWrite + Unpin),
-    ) -> std::io::Result<Flushed> {
-        let outgoing: Vec<Encoded> = std::iter::from_fn(|| self.session.poll_transmit()).collect();
-        if outgoing.is_empty() {
+        reading: Reading,
+    ) -> Result<Flushed, ServeError> {
+        self.stage();
+        self.wrote(0);
+        if self.staged.is_empty() {
             return Ok(Flushed::Written);
         }
-        let written = async {
-            for encoded in &outgoing {
-                for chunk in encoded.chunks() {
-                    output.write_all(chunk).await?;
-                }
-            }
-            output.flush().await
-        };
-        tokio::pin!(written);
-        let mut flushed = Flushed::Written;
         loop {
+            let rest = self.staged.front().and_then(Staged::rest);
             let buffer = self.session.buffer_mut();
-            let room = buffer.len() < INPUT_WHILE_WRITING;
             buffer.reserve(READ_BYTES);
             tokio::select! {
                 biased;
-                done = &mut written => {
-                    done?;
-                    return Ok(flushed);
-                }
-                read = input.read_buf(buffer), if room => {
+                written = write_or_flush(output, rest) => match written? {
+                    Some(written) => self.wrote(written),
+                    None => return Ok(Flushed::Written),
+                },
+                read = input.read_buf(buffer) => {
                     if read? == 0 {
                         return Ok(Flushed::InputClosed);
                     }
-                    flushed = Flushed::WrittenAfterReading;
+                    match reading {
+                        Reading::Dispatch => self.receive()?,
+                        Reading::Discard => self.session.buffer_mut().clear(),
+                    }
+                    self.stage();
+                    self.wrote(0);
                 }
             }
         }
@@ -492,20 +567,9 @@ impl<B: Backend> Server<B> {
         output: &mut (impl AsyncWrite + Unpin),
     ) -> Result<(), ServeError> {
         loop {
-            loop {
-                match self.session.poll_message() {
-                    Ok(Some(message)) => self.message(message)?,
-                    Ok(None) => break,
-                    Err(violation) => {
-                        self.flush(input, output).await?;
-                        return Err(violation.into());
-                    }
-                }
-            }
-            match self.flush(input, output).await? {
-                Flushed::InputClosed => return Ok(()),
-                Flushed::WrittenAfterReading => continue,
-                Flushed::Written => {}
+            self.receive()?;
+            if self.flush(input, output, Reading::Dispatch).await? == Flushed::InputClosed {
+                return Ok(());
             }
             self.session.buffer_mut().reserve(READ_BYTES);
             tokio::select! {
@@ -549,15 +613,18 @@ pub async fn serve<B: Backend>(
         cancels: HashMap::new(),
         opening: HashSet::new(),
         held: VecDeque::new(),
+        staged: VecDeque::new(),
         requests: JoinSet::new(),
     };
     let served = server.serve(items, &mut input, &mut output).await;
     let flushed = if matches!(served, Err(ServeError::Overwhelmed(_))) {
         Ok(Flushed::Written)
     } else {
-        server.flush(&mut input, &mut output).await
+        server
+            .flush(&mut input, &mut output, Reading::Discard)
+            .await
     };
     drop(server);
     core.backend.stop().await;
-    served.and(flushed.map(drop).map_err(ServeError::from))
+    served.and(flushed.map(drop))
 }

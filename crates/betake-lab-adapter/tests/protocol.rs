@@ -1062,3 +1062,55 @@ async fn a_request_read_while_the_output_is_full_is_answered_once_the_output_dra
     assert_eq!(events.len(), 200);
     assert_eq!(outcome, Ok("about:blank".to_owned()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_input_stops_the_engine_after_more_input_than_it_buffers_while_the_output_is_full()
+{
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.send(
+        ops::RunPageScript {
+            tab_id: tab(),
+            script: "x".repeat(2 << 20),
+            argument: Json::Null,
+        },
+        30_000,
+    );
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        lab.flush().await;
+        lab.pipe.shutdown().await.unwrap();
+    })
+    .await;
+    assert!(closed.is_ok(), "the adapter stopped reading its input");
+
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(matches!(served, Ok(Ok(Ok(())))), "{served:?}");
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_read_while_the_output_is_full_keeps_the_deadline_it_arrived_with() {
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(200);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let ticket = lab.send(
+        ops::Navigate {
+            tab_id: tab(),
+            url: NEVER_LOADS.to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        },
+        50,
+    );
+    lab.flush().await;
+    let sent = Instant::now();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let (events, outcome) = lab.finish(&ticket).await;
+    assert_eq!(
+        (events.len(), outcome, sent.elapsed().as_millis()),
+        (200, Err(AdapterError::DeadlineExpired), 200)
+    );
+}

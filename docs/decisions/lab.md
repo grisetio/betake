@@ -49,11 +49,13 @@ The engine runs under bubblewrap in fresh namespaces, with a root that holds onl
 
 Without unprivileged user namespaces there is no airtight route, and the lab is then unavailable rather than weaker.
 
-Accepted risk: every mount is judged by the path it resolves to, but a directory under the shared temporary directory is trusted to be the lab's own. The check refuses that directory itself and the socket directories the display server keeps in it, not another program's directory beside the lab's.
+Accepted risk: every mount is the object the check opened, not whatever its path names later, but what a directory holds can still change after the check. A directory under the shared temporary directory is therefore trusted to be the lab's own. The check refuses that directory itself and the socket directories the display server keeps in it, not another program's directory beside the lab's.
 
 Rejected:
 
 - Landlock as the wall, because on the network it covers TCP and UDP ports only.
+- Checking that every parent of a mount is private instead of pinning it, because the engine runs as the user, so ownership cannot tell its writes from the broker's.
+- Clearing close-on-exec on the pinned descriptors, because every program the broker starts meanwhile, another lab included, would inherit them.
 - A container runtime, because it needs a daemon and privileges for what one unprivileged tool does.
 
 ## macOS: Seatbelt through the system's sandbox command, failing closed (2026-11-20, orchestrator under #552)

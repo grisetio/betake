@@ -22,10 +22,10 @@ pub enum Unavailable {
     Refused { reason: String },
 }
 
-pub fn start_check(launcher: &SandboxPath, filter: &SandboxPath) -> SandboxedCommand {
+pub fn start_check(launcher: &SandboxPath, filter: &SandboxPath) -> SandboxedCommand<'static> {
     let mut inside = ["--ro-bind", "/", "/", "--"].map(OsString::from).to_vec();
     inside.extend([launcher.as_os_str().to_owned(), OsString::from("--version")]);
-    behind_the_walls(launcher, filter, inside)
+    behind_the_walls(launcher, filter, inside, Vec::new())
 }
 
 fn one_line(text: &str) -> Option<String> {

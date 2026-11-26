@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 use std::os::linux::net::SocketAddrExt;
+use std::os::unix::fs::symlink;
 use std::os::unix::net::{SocketAddr as UnixAddress, UnixListener};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -125,10 +126,10 @@ fn forbidding_setting() -> Option<String> {
         })
 }
 
-fn run(command: &SandboxedCommand) -> Command {
-    let mut process = Command::new(command.program());
-    process.args(command.arguments()).env_clear();
-    process
+fn run(command: &SandboxedCommand) -> io::Result<Command> {
+    let mut process = command.process()?;
+    process.env_clear();
+    Ok(process)
 }
 
 struct Host {
@@ -151,7 +152,8 @@ impl Host {
             filter: path(filter_file)?,
         };
         let check = start_check(&host.launcher, &host.filter);
-        let Err(unavailable) = read_start_check(run(&check).output()) else {
+        let Err(unavailable) = read_start_check(run(&check).and_then(|mut check| check.output()))
+        else {
             return Ok(Some(host));
         };
         let required = std::env::var_os(REQUIRED_VARIABLE).is_some_and(|value| value == "1");
@@ -166,7 +168,7 @@ impl Host {
         }
     }
 
-    fn sandbox(&self, lab: &Lab, routes: &[Route]) -> io::Result<SandboxedCommand> {
+    fn sandbox(&self, lab: &Lab, routes: &[Route]) -> io::Result<LabSandbox> {
         let roots = HostRoots::of_this_host();
         let refused = io::Error::other;
         let environment = if public_targets() {
@@ -190,8 +192,7 @@ impl Host {
             fonts: None,
             scratch: ScratchDirectory::resolve(&lab.scratch, &roots).map_err(refused)?,
             proxy_socket: ProxySocket::resolve(&lab.proxy_socket, &roots).map_err(refused)?,
-        }
-        .command())
+        })
     }
 
     fn namespaces_that_keep_the_capability(&self, filtered: bool, family: &str) -> Command {
@@ -644,7 +645,8 @@ fn inside_the_sandbox_only_the_relay_and_the_scratch_directory_are_reached() {
         .into_iter()
         .filter(|route| !route.sandboxed.is_empty())
         .collect();
-    let report = report(&mut run(&host.sandbox(&lab, &routes).unwrap())).unwrap();
+    let sandbox = host.sandbox(&lab, &routes).unwrap();
+    let report = report(&mut run(&sandbox.command()).unwrap()).unwrap();
     assert_eq!(
         unexpected(&routes, &report, |route| route.sandboxed),
         Vec::<String>::new()
@@ -663,6 +665,27 @@ fn inside_the_sandbox_only_the_relay_and_the_scratch_directory_are_reached() {
     }
     assert!(!lab.outside.join("written").exists());
     assert_eq!(std::fs::read(lab.scratch.join("written")).unwrap(), PAYLOAD);
+}
+
+#[test]
+fn a_directory_replaced_after_the_check_is_not_what_the_sandbox_mounts() {
+    let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
+        return;
+    };
+    let lab = Lab::new(&host.directory).unwrap();
+    let inside = |name: &str| lab.programs.join(name).display().to_string();
+    let routes = [
+        Route::new("checked", "read", inside(PROBE_NAME), &["reached"], &[]),
+        Route::new("swapped-in", "read", inside("canary"), &["failed"], &[]),
+    ];
+    let sandbox = host.sandbox(&lab, &routes).unwrap();
+    std::fs::rename(&lab.programs, lab.programs.with_extension("checked")).unwrap();
+    symlink(&lab.outside, &lab.programs).unwrap();
+    let report = report(&mut run(&sandbox.command()).unwrap()).unwrap();
+    assert_eq!(
+        unexpected(&routes, &report, |route| route.sandboxed),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -764,7 +787,9 @@ fn ending_the_launcher_leaves_no_process() {
     };
     let lab = Lab::new(&host.directory).unwrap();
     let held = [Route::new("hold", "hold", 1, &[], &[])];
-    let mut launcher = run(&host.sandbox(&lab, &held).unwrap())
+    let sandbox = host.sandbox(&lab, &held).unwrap();
+    let mut launcher = run(&sandbox.command())
+        .unwrap()
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
@@ -801,11 +826,12 @@ fn a_missing_launcher_and_a_missing_filter_are_each_named_in_one_line() {
     let nowhere = host.directory.0.join("nowhere");
     let no_launcher = start_check(&path(&nowhere).unwrap(), &host.filter);
     assert!(matches!(
-        read_start_check(run(&no_launcher).output()),
+        read_start_check(run(&no_launcher).and_then(|mut check| check.output())),
         Err(Unavailable::LauncherMissing { .. })
     ));
     let no_filter = start_check(&host.launcher, &path(&nowhere).unwrap());
-    let refused = read_start_check(run(&no_filter).output()).unwrap_err();
+    let refused =
+        read_start_check(run(&no_filter).and_then(|mut check| check.output())).unwrap_err();
     assert!(matches!(refused, Unavailable::Refused { .. }), "{refused}");
     assert_eq!(refused.to_string().lines().count(), 1);
 }

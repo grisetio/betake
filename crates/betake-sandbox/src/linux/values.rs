@@ -1,6 +1,9 @@
 use std::ffi::OsStr;
-use std::os::unix::fs::FileTypeExt;
+use std::io;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
+
+use rustix::fs::{FileType, Mode, OFlags, fstat, open};
 
 const HOST_ROOTS: [&str; 14] = [
     "/run",
@@ -145,38 +148,75 @@ enum Role {
     Socket,
 }
 
-fn resolve(requested: &SandboxPath, role: Role, roots: &HostRoots) -> Result<PathBuf, PathRefused> {
-    let path = || requested.0.clone();
-    let unresolved = |error: std::io::Error| PathRefused::Unresolved {
-        path: path(),
-        reason: error.to_string(),
-    };
-    let resolved = requested.0.canonicalize().map_err(unresolved)?;
-    if let Some(root) = roots.overlapped_by(&resolved) {
-        return Err(PathRefused::HostDirectory {
-            path: path(),
-            resolved,
-            root: root.to_path_buf(),
-        });
-    }
-    let kind = resolved.symlink_metadata().map_err(unresolved)?.file_type();
-    match role {
-        Role::ReadOnly if !(kind.is_dir() || kind.is_file()) => {
-            Err(PathRefused::NotAFileOrDirectory { path: path() })
+#[derive(Debug)]
+struct Pinned {
+    descriptor: OwnedFd,
+    location: PathBuf,
+}
+
+impl Pinned {
+    #[cfg(test)]
+    fn unchecked() -> Self {
+        let root = Path::new("/");
+        Self {
+            descriptor: open(root, OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap(),
+            location: root.to_path_buf(),
         }
-        Role::Scratch if !kind.is_dir() => Err(PathRefused::NotADirectory { path: path() }),
-        Role::Scratch => match std::fs::read_dir(&resolved).map_err(unresolved)?.next() {
-            Some(_) => Err(PathRefused::ScratchNotEmpty { path: path() }),
-            None => Ok(resolved),
-        },
-        Role::Socket if !kind.is_socket() => Err(PathRefused::NotASocket { path: path() }),
-        Role::ReadOnly | Role::Socket => Ok(resolved),
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+fn through(descriptor: &OwnedFd) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", descriptor.as_raw_fd()))
+}
+
+fn pin(requested: &SandboxPath, role: Role, roots: &HostRoots) -> Result<Pinned, PathRefused> {
+    let path = || requested.0.clone();
+    let unresolved = |error: io::Error| PathRefused::Unresolved {
+        path: path(),
+        reason: error.to_string(),
+    };
+    let descriptor = open(
+        requested.as_path(),
+        OFlags::PATH | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|errno| unresolved(errno.into()))?;
+    let location = std::fs::read_link(through(&descriptor)).map_err(unresolved)?;
+    if let Some(root) = roots.overlapped_by(&location) {
+        return Err(PathRefused::HostDirectory {
+            path: path(),
+            resolved: location,
+            root: root.to_path_buf(),
+        });
+    }
+    let kind = FileType::from_raw_mode(
+        fstat(&descriptor)
+            .map_err(|errno| unresolved(errno.into()))?
+            .st_mode,
+    );
+    let refused = match (role, kind) {
+        (Role::ReadOnly, FileType::Directory | FileType::RegularFile)
+        | (Role::Socket, FileType::Socket) => None,
+        (Role::Scratch, FileType::Directory) => std::fs::read_dir(through(&descriptor))
+            .map_err(unresolved)?
+            .next()
+            .map(|_| PathRefused::ScratchNotEmpty { path: path() }),
+        (Role::ReadOnly, _) => Some(PathRefused::NotAFileOrDirectory { path: path() }),
+        (Role::Scratch, _) => Some(PathRefused::NotADirectory { path: path() }),
+        (Role::Socket, _) => Some(PathRefused::NotASocket { path: path() }),
+    };
+    match refused {
+        Some(refused) => Err(refused),
+        None => Ok(Pinned {
+            descriptor,
+            location,
+        }),
+    }
+}
+
+#[derive(Debug)]
 pub struct ReadOnlySource {
-    outside: PathBuf,
+    pinned: Pinned,
     inside: PathBuf,
 }
 
@@ -184,21 +224,21 @@ impl ReadOnlySource {
     pub fn resolve(path: impl AsRef<Path>, roots: &HostRoots) -> Result<Self, PathRefused> {
         let inside = SandboxPath::new(path)?;
         Ok(Self {
-            outside: resolve(&inside, Role::ReadOnly, roots)?,
+            pinned: pin(&inside, Role::ReadOnly, roots)?,
             inside: inside.0,
         })
     }
 
     #[cfg(test)]
-    pub(super) fn unchecked(path: &str) -> Self {
+    pub(super) fn unchecked(inside: &str) -> Self {
         Self {
-            outside: path.into(),
-            inside: path.into(),
+            pinned: Pinned::unchecked(),
+            inside: inside.into(),
         }
     }
 
     pub fn outside(&self) -> &Path {
-        &self.outside
+        &self.pinned.location
     }
 
     pub fn inside(&self) -> &Path {
@@ -206,45 +246,64 @@ impl ReadOnlySource {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScratchDirectory(PathBuf);
-
-impl ScratchDirectory {
-    pub fn resolve(path: impl AsRef<Path>, roots: &HostRoots) -> Result<Self, PathRefused> {
-        resolve(&SandboxPath::new(path)?, Role::Scratch, roots).map(Self)
-    }
-
-    #[cfg(test)]
-    pub(super) fn unchecked(path: &str) -> Self {
-        Self(path.into())
-    }
-
-    pub fn outside(&self) -> &Path {
-        &self.0
+impl AsFd for ReadOnlySource {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.pinned.descriptor.as_fd()
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProxySocket(PathBuf);
+#[derive(Debug)]
+pub struct ScratchDirectory(Pinned);
 
-impl ProxySocket {
+impl ScratchDirectory {
     pub fn resolve(path: impl AsRef<Path>, roots: &HostRoots) -> Result<Self, PathRefused> {
-        resolve(&SandboxPath::new(path)?, Role::Socket, roots).map(Self)
+        pin(&SandboxPath::new(path)?, Role::Scratch, roots).map(Self)
     }
 
     #[cfg(test)]
-    pub(super) fn unchecked(path: &str) -> Self {
-        Self(path.into())
+    pub(super) fn unchecked() -> Self {
+        Self(Pinned::unchecked())
     }
 
     pub fn outside(&self) -> &Path {
-        &self.0
+        &self.0.location
+    }
+}
+
+impl AsFd for ScratchDirectory {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.descriptor.as_fd()
+    }
+}
+
+#[derive(Debug)]
+pub struct ProxySocket(Pinned);
+
+impl ProxySocket {
+    pub fn resolve(path: impl AsRef<Path>, roots: &HostRoots) -> Result<Self, PathRefused> {
+        pin(&SandboxPath::new(path)?, Role::Socket, roots).map(Self)
+    }
+
+    #[cfg(test)]
+    pub(super) fn unchecked() -> Self {
+        Self(Pinned::unchecked())
+    }
+
+    pub fn outside(&self) -> &Path {
+        &self.0.location
+    }
+}
+
+impl AsFd for ProxySocket {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.descriptor.as_fd()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
+    use std::os::fd::AsFd;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::symlink;
     use std::os::unix::net::UnixListener;
@@ -256,6 +315,16 @@ mod tests {
     };
 
     static NAMES: AtomicUsize = AtomicUsize::new(0);
+
+    fn identity(path: &Path) -> (u64, u64) {
+        let found = rustix::fs::stat(path).unwrap();
+        (found.st_dev, found.st_ino)
+    }
+
+    fn pinned_identity(pinned: &impl AsFd) -> (u64, u64) {
+        let found = rustix::fs::fstat(pinned).unwrap();
+        (found.st_dev, found.st_ino)
+    }
 
     struct Host {
         top: PathBuf,
@@ -379,8 +448,8 @@ mod tests {
         let socket_alias = host.at("tmp/lab/bus");
         symlink(&socket, &socket_alias).unwrap();
         assert_eq!(
-            ReadOnlySource::resolve(&alias, &host.roots),
-            Err(PathRefused::HostDirectory {
+            ReadOnlySource::resolve(&alias, &host.roots).err(),
+            Some(PathRefused::HostDirectory {
                 path: alias.clone(),
                 resolved: host.at("run/user/1000"),
                 root: host.at("run"),
@@ -428,9 +497,37 @@ mod tests {
         let socket = host.at("tmp/lab/proxy.sock");
         let _listener = UnixListener::bind(&socket).unwrap();
         assert_eq!(
-            ReadOnlySource::resolve(&socket, &host.roots),
-            Err(PathRefused::NotAFileOrDirectory { path: socket })
+            ReadOnlySource::resolve(&socket, &host.roots).err(),
+            Some(PathRefused::NotAFileOrDirectory { path: socket })
         );
+    }
+
+    #[test]
+    fn a_mount_keeps_the_object_that_was_checked_when_its_path_is_replaced() {
+        let host = Host::new();
+        let store = host.at("tmp/lab/store");
+        let scratch = host.at("tmp/lab/scratch");
+        let socket = host.at("tmp/lab/proxy.sock");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        let source = ReadOnlySource::resolve(&store, &host.roots).unwrap();
+        let checked_scratch = ScratchDirectory::resolve(&scratch, &host.roots).unwrap();
+        let proxy = ProxySocket::resolve(&socket, &host.roots).unwrap();
+        let checked = [store.clone(), scratch.clone(), socket.clone()].map(|path| {
+            let moved = path.with_extension("checked");
+            std::fs::rename(&path, &moved).unwrap();
+            symlink(host.at("run/user/1000"), &path).unwrap();
+            identity(&moved)
+        });
+        assert_eq!(
+            [
+                pinned_identity(&source),
+                pinned_identity(&checked_scratch),
+                pinned_identity(&proxy),
+            ],
+            checked
+        );
+        assert_ne!(pinned_identity(&source), identity(&store));
+        assert_eq!(source.outside(), store);
     }
 
     #[test]
@@ -445,14 +542,14 @@ mod tests {
         );
         std::fs::write(scratch.join("left"), b"").unwrap();
         assert_eq!(
-            ScratchDirectory::resolve(&scratch, &host.roots),
-            Err(PathRefused::ScratchNotEmpty {
+            ScratchDirectory::resolve(&scratch, &host.roots).err(),
+            Some(PathRefused::ScratchNotEmpty {
                 path: scratch.clone()
             })
         );
         assert_eq!(
-            ScratchDirectory::resolve(scratch.join("left"), &host.roots),
-            Err(PathRefused::NotADirectory {
+            ScratchDirectory::resolve(scratch.join("left"), &host.roots).err(),
+            Some(PathRefused::NotADirectory {
                 path: scratch.join("left")
             })
         );
@@ -470,8 +567,8 @@ mod tests {
             socket
         );
         assert_eq!(
-            ProxySocket::resolve(host.at("tmp/lab/store"), &host.roots),
-            Err(PathRefused::NotASocket {
+            ProxySocket::resolve(host.at("tmp/lab/store"), &host.roots).err(),
+            Some(PathRefused::NotASocket {
                 path: host.at("tmp/lab/store")
             })
         );

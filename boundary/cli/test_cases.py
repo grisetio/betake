@@ -20,7 +20,7 @@ from .cases import (
     canonical,
     case_names,
     load,
-    local_today,
+    today_in_dated_zone,
     relative,
 )
 from .run import (
@@ -43,7 +43,7 @@ RECORD_COMMAND: Final = "devenv shell -- uv run python -m boundary.cli.record"
 def _outcome(name: str, executable: Path) -> Outcome | CaseError | date:
     try:
         case = load(name)
-        waiting = case.waits_until(local_today())
+        waiting = case.waits_until(today_in_dated_zone())
         return run(case, executable) if waiting is None else waiting
     except CaseError as error:
         return error
@@ -152,8 +152,9 @@ class PlaceholderTests(unittest.TestCase):
 class CaseFileTests(unittest.TestCase):
     def test_a_case_waits_for_the_day_it_runs_from(self) -> None:
         case = load("name-live-web-after-cutoff")
-        self.assertEqual(date(2026, 11, 26), case.waits_until(date(2026, 11, 25)))
-        self.assertIsNone(case.waits_until(date(2026, 11, 26)))
+        self.assertEqual(date(2026, 11, 25), case.waits_until(date(2026, 11, 24)))
+        self.assertIsNone(case.waits_until(date(2026, 11, 25)))
+        self.assertEqual("UTC", case.env.get("TZ"))
 
     def test_a_case_that_pins_a_bug_names_its_issue_when_it_fails(self) -> None:
         case = replace(load("success-json"), issue=720)

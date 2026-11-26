@@ -16,7 +16,7 @@ from .cases import (
     comparable,
     frame_text,
     load,
-    local_today,
+    today_in_dated_zone,
 )
 from .run import BinaryMissing, Outcome, binary, recorded, run
 
@@ -77,7 +77,7 @@ def _recorded_connections(
 
 def record(name: str, executable: Path) -> list[str] | date:
     case = load(name)
-    waiting = case.waits_until(local_today())
+    waiting = case.waits_until(today_in_dated_zone())
     if waiting is not None:
         return waiting
     outcome: Outcome = run(case, executable)

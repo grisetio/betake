@@ -4,6 +4,9 @@
     "title"
   ],
   "name": "live-web",
-  "from": "2026-11-26",
+  "env": {
+    "TZ": "UTC"
+  },
+  "from": "2026-11-25",
   "exit": 2
 }

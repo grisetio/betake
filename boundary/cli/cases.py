@@ -5,7 +5,7 @@ import re
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, cast
 
@@ -52,6 +52,7 @@ CASE_FILES: Final = frozenset(
 )
 LONE_SURROGATE: Final = re.compile("[\ud800-\udfff]")
 ISO_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+DATED_ZONE: Final = "UTC"
 
 
 class CaseError(ValueError):
@@ -108,8 +109,8 @@ class Case:
         return path.read_bytes() if path.exists() else b""
 
 
-def local_today() -> date:
-    return datetime.now().astimezone().date()
+def today_in_dated_zone() -> date:
+    return datetime.now(UTC).date()
 
 
 def relative(path: Path) -> str:
@@ -335,6 +336,10 @@ def load(name: str) -> Case:
         f"exit must be 0 to 255, {TIMED_OUT!r} or 'signal N'",
     )
     runs_from = reader.day(fields.get("from"), "from")
+    reader.require(
+        runs_from is None or env.get("TZ") == DATED_ZONE,
+        f"a case with from sets env TZ to {DATED_ZONE}, the zone the runner reads the day in",
+    )
     issue = fields.get("issue")
     reader.require(
         issue is None or (type(issue) is int and issue > 0),

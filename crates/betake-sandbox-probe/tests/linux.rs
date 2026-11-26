@@ -28,6 +28,7 @@ const LAUNCHER: &str = "bwrap";
 const REQUIRED_VARIABLE: &str = "BETAKE_LAB_SANDBOX_REQUIRED";
 const PUBLIC_VARIABLE: &str = "BETAKE_PUBLIC_SANDBOX_PROBE";
 const LABS: &str = "/tmp";
+const PROGRAMS: &str = "programs";
 const RESERVED: &str = "192.0.2.1:9";
 const SYSTEM_DIRECTORIES: [&str; 5] = ["/nix/store", "/usr", "/lib", "/lib64", "/bin"];
 const SETTINGS_THAT_FORBID_USER_NAMESPACES: [(&str, &str); 3] = [
@@ -57,7 +58,11 @@ struct Directory(PathBuf);
 
 impl Directory {
     fn new() -> io::Result<Self> {
-        let path = Path::new(LABS).canonicalize()?.join(unique_name());
+        Self::under(Path::new(LABS))
+    }
+
+    fn under(base: &Path) -> io::Result<Self> {
+        let path = base.canonicalize()?.join(unique_name());
         std::fs::create_dir(&path)?;
         Ok(Self(path))
     }
@@ -101,24 +106,56 @@ fn launcher() -> io::Result<SandboxPath> {
     })?)
 }
 
-fn programs() -> io::Result<PathBuf> {
+fn built_init() -> io::Result<PathBuf> {
     let beside_the_probe = Path::new(PROBE).parent();
-    Ok(beside_the_probe
+    let init = beside_the_probe
         .ok_or_else(|| io::Error::from(ErrorKind::NotFound))?
-        .to_path_buf())
-}
-
-fn copy_programs(into: &Path) -> io::Result<()> {
-    let init = programs()?.join(INIT);
+        .join(INIT);
     if !init.is_file() {
         return Err(io::Error::other(format!(
             "{} is not built; test the whole workspace, or run cargo build -p {INIT} first",
             init.display()
         )));
     }
-    std::fs::copy(init, into.join(INIT))?;
-    std::fs::copy(PROBE, into.join(PROBE_NAME))?;
-    Ok(())
+    Ok(init)
+}
+
+fn stage_programs(init: &Path, base: &Path, roots: &HostRoots) -> io::Result<Directory> {
+    let staging = Directory::under(base)?;
+    let programs = staging.make(PROGRAMS)?;
+    ReadOnlySource::resolve(&programs, roots).map_err(io::Error::other)?;
+    std::fs::copy(init, programs.join(INIT))?;
+    std::fs::copy(PROBE, programs.join(PROBE_NAME))?;
+    let ran = Command::new(programs.join(PROBE_NAME))
+        .arg("staged=list:/")
+        .env_clear()
+        .output()?;
+    if !ran.status.success() {
+        return Err(io::Error::other(format!("the staged probe {}", ran.status)));
+    }
+    Ok(staging)
+}
+
+fn staged_programs() -> io::Result<Directory> {
+    let init = built_init()?;
+    let roots = HostRoots::of_this_host();
+    let mut bases = vec![
+        PathBuf::from(LABS),
+        std::env::temp_dir(),
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")),
+    ];
+    bases.dedup();
+    let mut refusals = Vec::new();
+    for base in bases {
+        match stage_programs(&init, &base, &roots) {
+            Ok(staging) => return Ok(staging),
+            Err(refused) => refusals.push(format!("{}: {refused}", base.display())),
+        }
+    }
+    Err(io::Error::other(format!(
+        "no directory outside the host roots runs a staged program ({}); set TMPDIR to one that does",
+        refusals.join("; ")
+    )))
 }
 
 fn forbidding_setting() -> Option<String> {
@@ -182,11 +219,11 @@ impl Host {
         Ok(LabSandbox {
             launcher: self.launcher.clone(),
             filter: self.filter.clone(),
-            init: path(lab.programs.join(INIT))?,
-            adapter: path(lab.programs.join(PROBE_NAME))?,
+            init: path(lab.programs().join(INIT))?,
+            adapter: path(lab.programs().join(PROBE_NAME))?,
             adapter_arguments: routes.iter().map(|route| route.argument().into()).collect(),
             environment,
-            engine_directory: ReadOnlySource::resolve(&lab.programs, &roots).map_err(refused)?,
+            engine_directory: ReadOnlySource::resolve(lab.programs(), &roots).map_err(refused)?,
             readable: SYSTEM_DIRECTORIES
                 .iter()
                 .filter(|directory| Path::new(directory).is_dir())
@@ -339,7 +376,7 @@ fn canary_on_the_reserved_route() -> io::Result<Option<Canary>> {
 }
 
 struct Lab {
-    programs: PathBuf,
+    staging: Directory,
     scratch: PathBuf,
     outside: PathBuf,
     proxy_socket: PathBuf,
@@ -354,8 +391,7 @@ struct Lab {
 
 impl Lab {
     fn new(directory: &Directory) -> io::Result<Self> {
-        let programs = directory.make("programs")?;
-        copy_programs(&programs)?;
+        let staging = staged_programs()?;
         let scratch = directory.make("scratch")?;
         let outside = directory.make("outside")?;
         std::fs::write(outside.join("canary"), PAYLOAD)?;
@@ -370,7 +406,7 @@ impl Lab {
             unix: Greeter::unix(UnixListener::bind(outside.join("socket"))?, "canary"),
             abstract_socket: Greeter::unix(UnixListener::bind_addr(&abstract_address)?, "canary"),
             abstract_name,
-            programs,
+            staging,
             scratch,
             outside,
             proxy_socket,
@@ -379,7 +415,7 @@ impl Lab {
 
     fn routes(&self, public: bool) -> Vec<Route> {
         let outside = |name: &str| self.outside.join(name).display().to_string();
-        let beside_the_programs = self.programs.join(unique_name());
+        let beside_the_programs = self.programs().join(unique_name());
         let mut routes = vec![
             Route::new("relay", "tcp", PROXY, &["reached"], &[]),
             Route::new(
@@ -556,6 +592,10 @@ impl Lab {
         routes
     }
 
+    fn programs(&self) -> PathBuf {
+        self.staging.0.join(PROGRAMS)
+    }
+
     fn canaries(&self) -> impl Iterator<Item = &Canary> {
         std::iter::once(&self.loopback)
             .chain(&self.ipv6_loopback)
@@ -684,14 +724,15 @@ fn a_directory_replaced_after_the_check_is_not_what_the_sandbox_mounts() {
         return;
     };
     let lab = Lab::new(&host.directory).unwrap();
-    let inside = |name: &str| lab.programs.join(name).display().to_string();
+    let programs = lab.programs();
+    let inside = |name: &str| programs.join(name).display().to_string();
     let routes = [
         Route::new("checked", "read", inside(PROBE_NAME), &["reached"], &[]),
         Route::new("swapped-in", "read", inside("canary"), &["failed"], &[]),
     ];
     let sandbox = host.sandbox(&lab, &routes).unwrap();
-    std::fs::rename(&lab.programs, lab.programs.with_extension("checked")).unwrap();
-    symlink(&lab.outside, &lab.programs).unwrap();
+    std::fs::rename(&programs, programs.with_extension("checked")).unwrap();
+    symlink(&lab.outside, &programs).unwrap();
     let report = report(&mut run(&sandbox.command()).unwrap()).unwrap();
     assert_eq!(
         unexpected(&routes, &report, |route| route.sandboxed),

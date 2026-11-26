@@ -1,0 +1,106 @@
+{
+  "args": [
+    "fetch",
+    "HTTPS://Example.COM:443",
+    "http://a.example:80/x?y#z",
+    "--from",
+    "9",
+    "--find",
+    "price|cost",
+    "--private",
+    "--timeout",
+    "2m",
+    "--queue-timeout",
+    "1h"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "web.fetch",
+          "arguments": {
+            "urls": [
+              "https://example.com/",
+              "http://a.example/x?y#z"
+            ],
+            "from_byte": 9,
+            "find": "price|cost",
+            "private": true,
+            "full": false,
+            "timeout_ms": 120000,
+            "queue_timeout_ms": 3600000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "pages": [
+                {
+                  "url": "https://example.com/",
+                  "final_url": "https://example.com/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "",
+                  "from": 9,
+                  "returned_bytes": 0,
+                  "total_bytes": 9,
+                  "matches": 0
+                },
+                {
+                  "url": "http://a.example/x?y#z",
+                  "final_url": "http://a.example/x?y#z",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "",
+                  "from": 9,
+                  "returned_bytes": 0,
+                  "total_bytes": 9,
+                  "matches": 0
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

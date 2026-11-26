@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import Path
 
 from .cases import (
@@ -15,6 +16,7 @@ from .cases import (
     comparable,
     frame_text,
     load,
+    today_in_dated_zone,
 )
 from .run import BinaryMissing, Outcome, binary, recorded, run
 
@@ -73,9 +75,20 @@ def _recorded_connections(
     return rewritten
 
 
-def record(name: str, executable: Path) -> list[str]:
+def record(name: str, executable: Path) -> list[str] | date:
     case = load(name)
+    waiting = case.waits_until(today_in_dated_zone())
+    if waiting is not None:
+        return waiting
     outcome: Outcome = run(case, executable)
+    where = case.directory / CASE_FILE
+    data = json.loads(where.read_text(encoding="utf-8"))
+    data["exit"] = outcome.exit
+    if outcome.connections or "connections" in data:
+        data["connections"] = _recorded_connections(
+            case, data, outcome.connections, outcome.values
+        )
+    text = canonical(data)
     changed = [
         stream
         for stream in STREAMS
@@ -88,14 +101,6 @@ def record(name: str, executable: Path) -> list[str]:
             ),
         )
     ]
-    where = case.directory / CASE_FILE
-    data = json.loads(where.read_text(encoding="utf-8"))
-    data["exit"] = outcome.exit
-    if outcome.connections or "connections" in data:
-        data["connections"] = _recorded_connections(
-            case, data, outcome.connections, outcome.values
-        )
-    text = canonical(data)
     if text != where.read_text(encoding="utf-8"):
         where.write_text(text, encoding="utf-8")
         changed.append(CASE_FILE)
@@ -113,7 +118,9 @@ def main(arguments: Sequence[str]) -> int:
     if unknown:
         print(f"no such cases: {', '.join(unknown)}", file=sys.stderr)
         return 2
+    ran = 0
     rewritten = 0
+    waiting = 0
     failed = 0
     for name in names:
         try:
@@ -122,11 +129,24 @@ def main(arguments: Sequence[str]) -> int:
             print(error, file=sys.stderr)
             failed += 1
             continue
+        if isinstance(changed, date):
+            print(f"{name}: runs from {changed.isoformat()}, so it was not recorded")
+            waiting += 1
+            continue
+        ran += 1
         if changed:
             rewritten += 1
             print(f"{name}: rewrote {', '.join(changed)}")
     print(
-        f"recorded {len(names)} cases from {executable}; {rewritten} changed; review with git diff"
+        "; ".join(
+            [
+                f"recorded {ran} cases from {executable}",
+                f"{rewritten} changed",
+                *([f"{waiting} not yet due"] if waiting else []),
+                *([f"{failed} failed"] if failed else []),
+                "review with git diff",
+            ]
+        )
     )
     return 1 if failed else 0
 

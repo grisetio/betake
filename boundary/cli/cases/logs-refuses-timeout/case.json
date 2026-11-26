@@ -1,0 +1,8 @@
+{
+  "args": [
+    "logs",
+    "--timeout",
+    "1s"
+  ],
+  "exit": 2
+}

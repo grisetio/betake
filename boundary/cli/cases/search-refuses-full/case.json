@@ -1,0 +1,8 @@
+{
+  "args": [
+    "search",
+    "q",
+    "--full"
+  ],
+  "exit": 2
+}

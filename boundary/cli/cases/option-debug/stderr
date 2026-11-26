@@ -1,0 +1,7 @@
+debug	3f2b8c1e-5d4a-4e6f-9b7c-1a2d3e4f5a6b
+debug	request	accepted
+debug	request	queued
+debug	request	execution_started
+debug	recovery	started
+debug	recovery	succeeded
+debug	request	terminal	succeeded

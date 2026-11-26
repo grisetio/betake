@@ -10,6 +10,7 @@ pub mod date_keys;
 pub mod deadline;
 pub mod downloads;
 pub mod error_code;
+pub mod handoff;
 pub mod handoff_refusal;
 pub mod ids;
 pub mod inputs;

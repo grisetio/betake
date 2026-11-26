@@ -14,7 +14,7 @@ use betake_lab_adapter::{
     NavigateFailure, PageKey,
 };
 use serde_json::Value;
-use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::error::{is_context_gone, map_failure, navigation_reason};
@@ -316,6 +316,14 @@ impl Drop for Armed<'_> {
     }
 }
 
+struct SetUp<'a>(&'a watch::Sender<bool>);
+
+impl Drop for SetUp<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(true);
+    }
+}
+
 struct Issued<'a> {
     state: &'a Mutex<PageState>,
     settled: bool,
@@ -346,6 +354,7 @@ pub(crate) struct ChromePage {
     children: Arc<Mutex<JoinSet<()>>>,
     frames: Arc<Mutex<FrameSessions>>,
     navigation: AsyncMutex<()>,
+    set_up: watch::Sender<bool>,
     control: mpsc::UnboundedSender<PageControl>,
     task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -381,6 +390,7 @@ impl ChromePage {
             children,
             frames,
             navigation: AsyncMutex::new(()),
+            set_up: watch::Sender::new(false),
             control,
             task: Mutex::new(Some(handle)),
         }))
@@ -391,6 +401,7 @@ impl ChromePage {
     }
 
     pub(crate) async fn enable(&self, waiting_for_debugger: bool) -> Result<(), Failure> {
+        let _set_up = SetUp(&self.set_up);
         tokio::try_join!(
             self.cdp.call(page::Enable {}),
             self.cdp
@@ -452,10 +463,19 @@ impl ChromePage {
             state.closed = true;
             state.fail_waiter(failure);
         }
+        self.set_up.send_replace(true);
         if let Some(handle) = lock(&self.task).take() {
             handle.abort();
         }
         lock(&self.children).abort_all();
+    }
+
+    async fn until_set_up(&self) -> Result<(), Failure> {
+        let mut set_up = self.set_up.subscribe();
+        if set_up.wait_for(|set_up| *set_up).await.is_err() || lock(&self.state).closed {
+            return Err(Failure::Gone);
+        }
+        Ok(())
     }
 
     pub(crate) async fn sync_events(&self) {
@@ -474,6 +494,7 @@ impl ChromePage {
     }
 
     pub(crate) async fn round_trip(&self) -> Result<(), Failure> {
+        self.until_set_up().await?;
         let history = self
             .cdp
             .call(page::GetNavigationHistory {})
@@ -512,6 +533,7 @@ impl ChromePage {
     }
 
     pub(crate) async fn navigate(&self, url: &str) -> Result<(), NavigateFailure> {
+        self.until_set_up().await?;
         let _serial = self.navigation.lock().await;
         self.issue(async {
             let navigated = self
@@ -571,6 +593,7 @@ impl ChromePage {
     }
 
     pub(crate) async fn reload(&self) -> Result<(), NavigateFailure> {
+        self.until_set_up().await?;
         let _serial = self.navigation.lock().await;
         self.stop_unsettled_navigation().await?;
         self.load_next(async {
@@ -584,6 +607,7 @@ impl ChromePage {
         &self,
         direction: HistoryDirection,
     ) -> Result<(), NavigateFailure> {
+        self.until_set_up().await?;
         let _serial = self.navigation.lock().await;
         self.stop_unsettled_navigation().await?;
         let history = self
@@ -639,6 +663,7 @@ impl ChromePage {
     }
 
     pub(crate) async fn frames(&self) -> Result<Vec<FrameInfo>, Failure> {
+        self.until_set_up().await?;
         let result = self
             .cdp
             .call(page::GetFrameTree {})
@@ -654,6 +679,7 @@ impl ChromePage {
         frame: &FrameKey,
         evaluation: Evaluation,
     ) -> Result<Value, EvaluateFailure> {
+        self.until_set_up().await?;
         let frame_id = FrameId::new(frame.as_str());
         let context_id = self.isolated_world(&frame_id).await?;
         let mut arguments = Vec::with_capacity(1 + evaluation.owners.len());

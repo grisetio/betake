@@ -13,6 +13,7 @@ const RELOAD_PAUSE: Duration = Duration::from_millis(300);
 const LATE_RELOAD_LOAD: Duration = Duration::from_millis(300);
 const DISPOSE_STALL: Duration = Duration::from_millis(2000);
 const FRAME_NETWORK_STALL: Duration = Duration::from_millis(500);
+const POPUP_SETUP_STALL: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scenario {
@@ -24,6 +25,7 @@ enum Scenario {
     LateStaleReload,
     DisposeStalls,
     FrameRequest,
+    PopupSetupStalls,
 }
 
 impl Scenario {
@@ -37,6 +39,7 @@ impl Scenario {
             "late-stale-reload" => Self::LateStaleReload,
             "dispose-stalls" => Self::DisposeStalls,
             "frame-request" => Self::FrameRequest,
+            "popup-setup-stalls" => Self::PopupSetupStalls,
             _ => return None,
         })
     }
@@ -60,6 +63,7 @@ struct Chrome {
     targets: BTreeMap<String, Target>,
     sessions: HashMap<String, String>,
     frame_sessions: HashSet<String>,
+    enabled: HashSet<String>,
     contexts: u64,
     created: u64,
     loaders: u64,
@@ -187,6 +191,9 @@ impl Chrome {
         let session = target.session.clone();
         let frame = target.frame.clone();
         let url = target.url.clone();
+        if !self.enabled.contains(&session) {
+            return;
+        }
         self.emit(
             "Page.frameNavigated",
             json!({"frame": {"id": frame, "loaderId": loader, "url": url}, "type": "Navigation"}),
@@ -376,7 +383,28 @@ impl Chrome {
         let frame = json!({"id": target.frame, "loaderId": target.loader, "url": target.url});
         let entry = json!({"id": 1, "url": target.url, "title": target.title});
         let title = target.title.clone();
+        let context = target.context.clone();
+        let popup = target.opener.is_some();
         match method {
+            "Page.enable" => {
+                let message = message.clone();
+                let session = session.to_owned();
+                let enable = move |chrome: &mut Self| {
+                    chrome.enabled.insert(session);
+                    chrome.answer(&message, json!({}));
+                };
+                if popup && self.scenario == Scenario::PopupSetupStalls {
+                    self.later(POPUP_SETUP_STALL, enable);
+                } else {
+                    enable(self);
+                }
+            }
+            "Runtime.runIfWaitingForDebugger" => {
+                self.answer(message, json!({}));
+                if self.scenario == Scenario::PopupSetupStalls && self.created == 1 {
+                    self.create(context, Some(target_id));
+                }
+            }
             "Page.getFrameTree" => self.answer(message, json!({"frameTree": {"frame": frame}})),
             "Page.getNavigationHistory" => {
                 if self.scenario == Scenario::FrameRequest {
@@ -524,6 +552,7 @@ fn main() -> ExitCode {
         targets: BTreeMap::new(),
         sessions: HashMap::new(),
         frame_sessions: HashSet::new(),
+        enabled: HashSet::new(),
         contexts: 0,
         created: 0,
         loaders: 0,

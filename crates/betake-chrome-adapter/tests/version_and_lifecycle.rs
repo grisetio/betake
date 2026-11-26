@@ -458,3 +458,45 @@ async fn a_refused_reload_leaves_the_reload_after_it_waiting_on_its_own_document
     assert!(first.is_err(), "{first:?}");
     assert_eq!(second.unwrap().title, "Reload 2");
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_popup_reloaded_as_it_opens_waits_for_its_setup_and_loads() {
+    let scripted = Scripted::new("popup-setup-stalls");
+    let mut adapter = scripted.started().await;
+    let (mut events, created) = adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(TabId::new("tab-1")),
+            jar: None,
+        })
+        .await;
+    let opener = created.unwrap().tab_id;
+    let popup = loop {
+        if let Some(popup) = events.iter().find_map(|event| {
+            if let Event::PageOpened { opened } = event
+                && opened.opener_tab_id.as_ref() == Some(&opener)
+            {
+                Some(opened.tab.tab_id.clone())
+            } else {
+                None
+            }
+        }) {
+            break popup;
+        }
+        let FromAdapter::Event(event) = adapter.next().await else {
+            panic!("the adapter answered before the popup opened");
+        };
+        events.push(event);
+    };
+
+    let reload = adapter.send(
+        ops::Reload {
+            tab_id: popup,
+            wait_until: LoadState::Domcontentloaded,
+        },
+        3_000,
+    );
+    let (_, reloaded) = adapter.finish(&reload).await;
+    assert_eq!(reloaded.unwrap().title, "Reload 1");
+    assert!(adapter.wait_exit().await.success());
+}

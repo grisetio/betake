@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use betake_adapter_protocol::{Event, RequestId, TabId, ops};
+use betake_adapter_protocol::{RequestId, TabId, ops};
 use betake_firefox::state::dialogs::{AnswerRefusal, DialogWatch};
 use betake_firefox::state::standin::{
     Command as StateCommand, HoldId as StateHoldId, TabId as StateTabId,
@@ -11,6 +11,7 @@ use betake_firefox::wire::ids::{DialogHandle, DownloadHandle};
 use crate::adapter::Adapter;
 use crate::failure::Failure;
 use crate::request::Request;
+use crate::tabs::from_state_event;
 
 pub(crate) fn state_tab_id(tab_id: &TabId) -> StateTabId {
     StateTabId::new(tab_id.as_str())
@@ -82,9 +83,7 @@ pub async fn answer_dialog(
         .dialogs
         .answer(&state_tab_id(&call.tab_id), call.accept, call.text)
         .map_err(refusal)?;
-    adapter.emit(Event::DialogClosed {
-        tab_id: call.tab_id,
-    });
+    adapter.emit(from_state_event(answer.event));
     adapter
         .call_command(&request, &wire_command(answer.command))
         .await

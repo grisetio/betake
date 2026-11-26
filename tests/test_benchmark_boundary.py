@@ -16,6 +16,7 @@ from typing import cast
 
 from benchmark import binaries, handoff_viewer, isolation, trace
 from benchmark.engine import builds, device, live, stream
+from benchmark.engine.firefox_launch import FixtureServer
 from benchmark.engine.scoring import BASELINE, CANDIDATE, REFERENCE, RESULTS_SCHEMA
 from benchmark.handoff_viewer import ScriptedViewer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
@@ -38,6 +39,7 @@ from tests import live_engines, presented_device_case
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.presented_device import MOVE_INTERVAL_SECONDS, MOVE_POINTS
+from tests.test_benchmark_engine import StreamView
 from tests.test_presented_device import report
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -65,15 +67,22 @@ BETAKE_BLOCKED = (
     "        if name.split('.', 1)[0] == 'betake':\n"
     "            raise ModuleNotFoundError(f'{name} is blocked', name=name)\n"
     "sys.meta_path.insert(0, Blocked())\n"
+    "import benchmark.engine.device as device\n"
     "import benchmark.engine.live as live\n"
-    "from benchmark.engine.device import DeviceSample\n"
     "measured = {'at': '-', 'load_average': [0.0] * 3, 'displays_asleep': False,"
     " 'waited_seconds': 0.0}\n"
     "def told(_runner, _build, runs):\n"
     "    for found in (runs.static, runs.dynamic, runs.headers, runs.detect):\n"
     "        found.append({})\n"
-    "def sampled(commands, server):\n"
-    "    return DeviceSample(json.loads(os.environ['DEVICE_REPORT']), 0.0, False)\n"
+    "class Page(live.FixtureServer):\n"
+    "    def __enter__(self):\n"
+    "        shown = super().__enter__()\n"
+    "        for name, body in ((device.IDLE_REPORT, {'now': 0.0}),"
+    " (device.MOVED_REPORT, {}), (device.PRESSING_REPORT, {}),"
+    " (device.RELEASED_REPORT, {}),"
+    " (device.DEVICE_REPORT, json.loads(os.environ['DEVICE_REPORT']))):\n"
+    "            shown.reports[name].append(body)\n"
+    "        return shown\n"
     "started = live.run\n"
     "def invoked(builds, out, argv, **options):\n"
     "    print(json.dumps({role: build.engine.value for role, build in builds.items()}))\n"
@@ -83,7 +92,8 @@ BETAKE_BLOCKED = (
     "live.Runner.efficiency = lambda _runner, _work: None\n"
     "live.Runner.undriven_tells = told\n"
     "live.Runner.driven_tells = told\n"
-    "live.device_sample = sampled\n"
+    "live.FixtureServer = Page\n"
+    "device.read_displays_asleep = lambda: False\n"
     "from benchmark.engine.__main__ import main\n"
     "code = main(sys.argv[1:])\n"
     "results = json.loads(open(sys.argv[-1]).read())\n"
@@ -225,7 +235,14 @@ class IsolationTests(unittest.TestCase):
             root = Path(directory).resolve()
             candidate = fake_build(root / "patched", {"format": 1, "patches": []})
             baseline = fake_build(root / "signed", None)
-            chosen = write_fake_binaries(root, {})
+            pages = FixtureServer()
+            self.enterContext(pages)
+            view = StreamView(pages, viewers=1)
+            self.addCleanup(view.close)
+            chosen = write_fake_binaries(
+                root,
+                {"handoff": {"status": "succeeded", "result": {"link": view.link}}},
+            )
             started = subprocess.run(
                 [
                     sys.executable,
@@ -287,7 +304,21 @@ class IsolationTests(unittest.TestCase):
             started.stdout.splitlines(),
         )
         self.assertEqual(device.IDENTITY_RECORD, identity)
-        self.assertEqual([["tab", "list"]], sent)
+        self.assertEqual(
+            [
+                ["tab", "list"],
+                ["open", device.DEVICE_PAGE, "--json"],
+                ["handoff", device.DEVICE_REASON, "--json"],
+            ],
+            [[word.rpartition("/")[2] for word in argv] for argv in sent],
+        )
+        self.assertEqual(
+            [
+                *(["moves"] * len(MOVE_POINTS)),
+                *("move", "down", "move", "up"),
+            ],
+            [message["type"] for message in view.received[0]],
+        )
 
     def test_the_engine_benchmark_scores_a_recorded_run_without_betake(self) -> None:
         records = [

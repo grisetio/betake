@@ -7,7 +7,11 @@ publish.workspace = true
 
 [dependencies]
 betake-core = { path = "../betake-core" }
+betake-firefox = { path = "../betake-firefox" }
+betake-machine = { path = "../betake-machine" }
+betake-private-fs = { path = "../betake-private-fs" }
 betake-protocol = { path = "../betake-protocol" }
+rustix.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

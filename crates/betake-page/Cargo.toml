@@ -1,0 +1,12 @@
+[package]
+name = "betake-page"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+betake-observation = { path = "../betake-observation" }
+
+[lints]
+workspace = true

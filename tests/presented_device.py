@@ -11,6 +11,12 @@ from typing import Any, Final
 IDLE_SECONDS: Final = 10.0
 MOVES: Final = 60
 MOVE_INTERVAL_SECONDS: Final = 0.008
+SETTLE_SECONDS: Final = 0.5
+MOVE_POINTS: Final = tuple(
+    (120 + 7 * index, 300 + 3 * (index % 20)) for index in range(MOVES)
+)
+PRESS_FROM: Final = (400, 400)
+PRESS_TO: Final = (430, 410)
 MINIMUM_IDLE_FRAMES: Final = 500
 FRAME_MEDIAN_TOLERANCE_MS: Final = 0.05
 OFF_GRID_MS: Final = 0.4

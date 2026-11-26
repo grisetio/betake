@@ -583,9 +583,12 @@ with its license, source repository, pinned version, and local changes.
   `np.argsort` runs for `float64` wherever NumPy does not dispatch to
   x86-simd-sort, so keys at equal distance keep NumPy's order there.
 - Platform scope: NumPy builds x86-simd-sort into its x86 and x86-64 wheels
-  alone (`use_intel_sort` in `numpy/_core/meson.build`). On a CPU with AVX2 or
-  AVX-512, `aquicksort_dispatch` hands every ascending 32- and 64-bit argsort
-  to it, and equal keys can then land in another order. aarch64, and an
+  alone (`use_intel_sort` in `numpy/_core/meson.build`), and compiles its
+  argsort for the `X86_V4` and `X86_V3` targets only. `X86_V3` is the
+  x86-64-v3 level and needs AVX, AVX2, FMA3, BMI, BMI2, LZCNT, F16C and MOVBE
+  together; `X86_V4` adds AVX-512 F, CD, VL, BW and DQ. On a CPU that meets
+  either target, `aquicksort_dispatch` hands every ascending 32- and 64-bit
+  argsort to it, and equal keys can then land in another order. aarch64, and an
   x86-64 build or CPU that falls back to the scalar introsort, match the port.
   Every betake host and CI runner is aarch64: oracle on Linux and the Apple
   Silicon Mac. On an x86-64 host that dispatches to x86-simd-sort, the Python

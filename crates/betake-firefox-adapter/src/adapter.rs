@@ -422,6 +422,16 @@ impl Adapter {
         self.bookkeeping.borrow_mut().reset();
         self.input.borrow_mut().reset();
         self.responses_changed.notify_waiters();
+        self.activity.notify_waiters();
+    }
+
+    pub(crate) async fn call_command(
+        &self,
+        request: &Request,
+        command: &FirefoxCommand,
+    ) -> Result<WireJson, Failure> {
+        let channel = self.channel()?;
+        self.call_command_on(&channel, request, command).await
     }
 
     pub(crate) async fn call_command_on(

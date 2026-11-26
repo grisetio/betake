@@ -12,7 +12,7 @@ use betake_firefox::state::responses::Redacted;
 use betake_firefox::state::standin::{
     Dialog as StateDialog, DialogHandle as StateDialogHandle, DialogKind as StateDialogKind,
     DownloadHandle as StateDownloadHandle, Event as StateEvent, Finished, NetworkRequest,
-    PageEvent, Response as StateResponse, TabId as StateTabId,
+    PageEvent, Response as StateResponse,
 };
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::event::{
@@ -26,7 +26,7 @@ use tokio::sync::watch;
 
 use crate::adapter::{Adapter, admitted, budgeted};
 use crate::channel::{ExtensionChannel, Pending};
-use crate::dialogs::wire_command;
+use crate::dialogs::{state_tab_id, wire_command};
 use crate::extension_wire::{failure, string};
 use crate::failure::Failure;
 use crate::input::Input;

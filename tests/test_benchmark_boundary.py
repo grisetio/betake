@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import dataclasses
 import json
 import os
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from benchmark import binaries, handoff_viewer, isolation, trace
-from benchmark.engine import builds, live, stream
+from benchmark.engine import builds, device, live, stream
 from benchmark.engine.scoring import BASELINE, CANDIDATE, REFERENCE, RESULTS_SCHEMA
 from benchmark.handoff_viewer import ScriptedViewer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
@@ -26,8 +27,10 @@ from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
 from betake.handoff import parse_viewer_message
 from betake.registry import HANDOFF_PERSON_ACTIVE_SECONDS
 from betake.session import SESSION_ENVIRONMENT_VARIABLE
-from tests import live_engines
+from tests import live_engines, presented_device_case
+from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
+from tests.test_presented_device import report
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 BENCHMARK = REPOSITORY / "benchmark"
@@ -48,20 +51,37 @@ WITHOUT_BETAKE = (
     "runpy.run_module(sys.argv[0], run_name='__main__')\n"
 )
 BETAKE_BLOCKED = (
-    "import importlib.abc, json, sys\n"
+    "import importlib.abc, json, os, sys\n"
     "class Blocked(importlib.abc.MetaPathFinder):\n"
     "    def find_spec(self, name, path=None, target=None):\n"
     "        if name.split('.', 1)[0] == 'betake':\n"
     "            raise ModuleNotFoundError(f'{name} is blocked', name=name)\n"
     "sys.meta_path.insert(0, Blocked())\n"
     "import benchmark.engine.live as live\n"
+    "from benchmark.engine.device import DeviceSample\n"
+    "measured = {'at': '-', 'load_average': [0.0] * 3, 'displays_asleep': False,"
+    " 'waited_seconds': 0.0}\n"
+    "def told(_runner, _build, runs):\n"
+    "    for found in (runs.static, runs.dynamic, runs.headers, runs.detect):\n"
+    "        found.append({})\n"
+    "def sampled(commands, server):\n"
+    "    return DeviceSample(json.loads(os.environ['DEVICE_REPORT']), 0.0, False)\n"
+    "started = live.run\n"
     "def invoked(builds, out, argv, **options):\n"
     "    print(json.dumps({role: build.engine.value for role, build in builds.items()}))\n"
-    "    print(json.dumps(sorted(m for m in sys.modules if m.startswith(('betake', 'tests.live')))))\n"
-    "    return {}\n"
+    "    return started(builds, out, argv, **options)\n"
     "live.run = invoked\n"
+    "live.measured_conditions = lambda _limit: dict(measured)\n"
+    "live.Runner.efficiency = lambda _runner, _work: None\n"
+    "live.Runner.undriven_tells = told\n"
+    "live.Runner.driven_tells = told\n"
+    "live.device_sample = sampled\n"
     "from benchmark.engine.__main__ import main\n"
-    "sys.exit(main(sys.argv[1:]))\n"
+    "code = main(sys.argv[1:])\n"
+    "results = json.loads(open(sys.argv[-1]).read())\n"
+    "print(json.dumps(results['tells']['candidate']['consistency']))\n"
+    "print(json.dumps(sorted(m for m in sys.modules if m.startswith(('betake', 'tests.live')))))\n"
+    "sys.exit(code)\n"
 )
 
 
@@ -142,6 +162,10 @@ def fake_build(directory: Path, manifest: object | None) -> Path:
     app = directory / "Nightly.app"
     (app / builds.EXECUTABLE_IN_APP).parent.mkdir(parents=True)
     (app / builds.EXECUTABLE_IN_APP).write_text("")
+    (app / builds.APPLICATION_INI_IN_APP).parent.mkdir(parents=True, exist_ok=True)
+    (app / builds.APPLICATION_INI_IN_APP).write_text(
+        "[App]\nVersion=159.0\nBuildID=20261102114232\n"
+    )
     if manifest is not None:
         (app / builds.PATCH_MANIFEST_IN_APP).parent.mkdir(parents=True, exist_ok=True)
         (app / builds.PATCH_MANIFEST_IN_APP).write_text(json.dumps(manifest))
@@ -154,6 +178,22 @@ class SentMessages:
 
     def send(self, message: dict[str, object]) -> None:
         self.sent.append(message)
+
+
+class ForwardedInputs:
+    def __init__(self) -> None:
+        self.forwarded: list[object] = []
+
+    async def forward_input(self, _tab: str, event: object) -> None:
+        self.forwarded.append(event)
+
+
+def identity_case_input() -> list[object]:
+    driver = ForwardedInputs()
+    case = cast("presented_device_case.PresentedDeviceCase", None)
+    asyncio.run(presented_device_case.PresentedDeviceCase.move(case, driver, "tab"))
+    asyncio.run(presented_device_case.PresentedDeviceCase.press(case, driver, "tab"))
+    return driver.forwarded
 
 
 class IsolationTests(unittest.TestCase):
@@ -170,13 +210,14 @@ class IsolationTests(unittest.TestCase):
                 self.assertEqual(0, started.returncode, started.stderr)
                 self.assertIn(f"python -m {harness}", started.stdout)
 
-    def test_the_engine_benchmark_reaches_a_live_run_with_betake_blocked(
+    def test_the_engine_benchmark_runs_its_default_metrics_with_betake_blocked(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             candidate = fake_build(root / "patched", {"format": 1, "patches": []})
             baseline = fake_build(root / "signed", None)
+            chosen = write_fake_binaries(root, {})
             started = subprocess.run(
                 [
                     sys.executable,
@@ -187,21 +228,33 @@ class IsolationTests(unittest.TestCase):
                     str(candidate),
                     "--baseline",
                     str(baseline),
+                    "--tell-runs",
+                    "1",
+                    "--quiet-limit",
+                    "0",
                     "--out",
                     str(root / "run.json"),
                 ],
                 cwd=REPOSITORY,
                 env={
-                    name: value
-                    for name, value in os.environ.items()
-                    if not name.startswith("BETAKE_")
+                    **{
+                        name: value
+                        for name, value in os.environ.items()
+                        if not name.startswith("BETAKE_")
+                    },
+                    binaries.CLI_ENV: str(chosen.cli),
+                    binaries.BROKER_ENV: str(chosen.broker),
+                    RECORD_ENV: str(root),
+                    "DEVICE_REPORT": json.dumps(report()),
                 },
                 capture_output=True,
                 text=True,
                 timeout=120,
                 check=False,
             )
-        self.assertEqual(0, started.returncode, started.stderr)
+            self.assertEqual(0, started.returncode, started.stderr)
+            identity = launched(root)["files"]["BETAKE_MACHINE_IDENTITY"]
+            sent = [entry["argv"] for entry in issued(root)]
         self.assertEqual(
             [
                 f"results: {root / 'run.json'}",
@@ -212,10 +265,21 @@ class IsolationTests(unittest.TestCase):
                         REFERENCE: builds.Engine.FIREFOX_SIGNED.value,
                     }
                 ),
+                f"tells 1/1: {REFERENCE}",
+                f"tells 1/1: {CANDIDATE}",
+                f"identity consistency: {CANDIDATE}",
+                json.dumps(
+                    device.identity_failures(
+                        device.DeviceSample(report(), 0.0, False),
+                        device.IDENTITY_REFRESH_RATE,
+                    )
+                ),
                 "[]",
             ],
             started.stdout.splitlines(),
         )
+        self.assertEqual(device.IDENTITY_RECORD, identity)
+        self.assertEqual([["tab", "list"]], sent)
 
     def test_the_engine_benchmark_scores_a_recorded_run_without_betake(self) -> None:
         records = [
@@ -309,6 +373,15 @@ class ParityTests(unittest.TestCase):
                 PointerPress(pad, PointerButton.LEFT, True),
                 PointerPress(pad, PointerButton.LEFT, False),
             ],
+            [parse_viewer_message(json.dumps(message)) for message in viewer.sent],
+        )
+
+    def test_the_device_input_is_the_input_the_identity_case_sent(self) -> None:
+        viewer = SentMessages()
+        device.move(cast("ScriptedViewer", viewer))
+        device.press(cast("ScriptedViewer", viewer))
+        self.assertEqual(
+            identity_case_input(),
             [parse_viewer_message(json.dumps(message)) for message in viewer.sent],
         )
 

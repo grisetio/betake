@@ -170,6 +170,8 @@ fn drain_error(error: BodyError) -> FetchError {
         BodyError::IncompleteRead => FetchError::Crash(Crash::IncompleteRead),
         BodyError::LineTooLong => FetchError::Crash(Crash::LineTooLong),
         BodyError::TooManyTrailers => FetchError::Crash(Crash::HTTPException),
+        BodyError::NegativeReadLength => FetchError::Refused { status: None },
+        BodyError::IndexOverflow => FetchError::Crash(Crash::OverflowError),
         BodyError::Io(_) => FetchError::Refused { status: None },
     }
 }
@@ -685,6 +687,24 @@ mod tests {
                 result,
                 "{length:?}"
             );
+            assert_eq!(vec!["/start"], paths);
+        }
+        for (length, stopped) in [
+            (&b"-1"[..], FetchError::Crash(Crash::IncompleteRead)),
+            (b"-2", FetchError::Refused { status: None }),
+            (
+                b"-8000000000000001",
+                FetchError::Crash(Crash::OverflowError),
+            ),
+        ] {
+            let negative = [
+                &b"HTTP/1.1 302 Found\r\nLocation: /done\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"[..],
+                length,
+                b"\r\nabc",
+            ]
+            .concat();
+            let (result, paths) = fetch_through(vec![negative]);
+            assert_eq!(Err(stopped), result, "{length:?}");
             assert_eq!(vec!["/start"], paths);
         }
         let extended = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0;valid-extension-longer-than-twenty\r\n\r\n";

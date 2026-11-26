@@ -6,6 +6,7 @@ const MAX_LINE: usize = 65536;
 const MAX_TRAILERS: usize = 100;
 const CHUNK_END: u64 = 2;
 const CHUNKED: &[u8] = b"chunked";
+const READ_TO_END: u64 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Framing {
@@ -22,6 +23,10 @@ pub enum BodyError {
     LineTooLong,
     #[error("the body has more trailers than http.client reads")]
     TooManyTrailers,
+    #[error("a chunk size is a negative read length BufferedReader refuses")]
+    NegativeReadLength,
+    #[error("a chunk size does not fit an index-sized integer")]
+    IndexOverflow,
     #[error(transparent)]
     Io(#[from] io::Error),
 }
@@ -95,6 +100,18 @@ fn discard_trailer(body: &mut impl BufRead) -> Result<(), BodyError> {
     }
 }
 
+fn negative_chunk(body: &mut impl BufRead, magnitude: &PyInt) -> BodyError {
+    let index_limit = u64::try_from(isize::MIN.unsigned_abs()).unwrap_or(u64::MAX);
+    match magnitude.as_u64() {
+        Some(READ_TO_END) => match io::copy(body, &mut io::sink()) {
+            Ok(_) => BodyError::IncompleteRead,
+            Err(error) => BodyError::Io(error),
+        },
+        Some(magnitude) if magnitude <= index_limit => BodyError::NegativeReadLength,
+        _ => BodyError::IndexOverflow,
+    }
+}
+
 fn drain_chunks(body: &mut impl BufRead) -> Result<(), BodyError> {
     let mut first = true;
     loop {
@@ -107,8 +124,7 @@ fn drain_chunks(body: &mut impl BufRead) -> Result<(), BodyError> {
             return discard_trailer(body);
         }
         if size.is_negative() {
-            io::copy(body, &mut io::sink())?;
-            return Err(BodyError::IncompleteRead);
+            return Err(negative_chunk(body, &size.negated()));
         }
         skip(body, size.as_u64().unwrap_or(u64::MAX))?;
     }
@@ -167,6 +183,24 @@ mod tests {
             assert!(
                 matches!(chunked(unreadable), Err(BodyError::IncompleteRead)),
                 "{unreadable:?}"
+            );
+        }
+        for refused in [&b"-2\r\nabc"[..], b"-8000000000000000;x\r\n"] {
+            assert!(
+                matches!(chunked(refused), Err(BodyError::NegativeReadLength)),
+                "{refused:?}"
+            );
+        }
+        for overflowing in [&b"-8000000000000001\r\n"[..], b"-10000000000000000\r\n"] {
+            assert!(
+                matches!(chunked(overflowing), Err(BodyError::IndexOverflow)),
+                "{overflowing:?}"
+            );
+        }
+        for unread in [&b"8000000000000000\r\nabc"[..], b"+5\r\nabc"] {
+            assert!(
+                matches!(chunked(unread), Err(BodyError::IncompleteRead)),
+                "{unread:?}"
             );
         }
         let long_line = [vec![b'1'; 65537], b"\r\n".to_vec()].concat();

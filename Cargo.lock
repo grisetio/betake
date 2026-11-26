@@ -181,6 +181,7 @@ dependencies = [
 name = "betake-registry"
 version = "0.1.0"
 dependencies = [
+ "betake-adapter-protocol",
  "betake-protocol",
  "thiserror",
 ]

@@ -577,40 +577,14 @@ where
             }
         };
 
-        if let Some(machine) = &self.machine {
-            match launch_rpc(&adapter, &request, &channel, &FirefoxCommand::WebglRenderer).await {
-                Ok(graphics_report) => {
-                    let graphics = reported_graphics(&graphics_report);
-                    let machine = Arc::clone(machine);
-                    let observed = adapter
-                        .bounded(&request, async move {
-                            run_blocking(move || {
-                                machine
-                                    .lock()
-                                    .unwrap_or_else(PoisonError::into_inner)
-                                    .observe_graphics(graphics)
-                                    .map_err(|error| Failure::MachineSetup(error.to_string()))
-                            })
-                            .await
-                        })
-                        .await;
-                    if let Err(failure) = observed {
-                        return Err(self.fail_launch(
-                            failure,
-                            Some(TokioChild(child)),
-                            Some(ChannelHandle(channel)),
-                        ));
-                    }
-                }
-                Err(failure @ (Failure::Cancelled | Failure::DeadlineExpired)) => {
-                    return Err(self.fail_launch(
-                        failure,
-                        Some(TokioChild(child)),
-                        Some(ChannelHandle(channel)),
-                    ));
-                }
-                Err(_) => {}
-            }
+        if let Some(machine) = &self.machine
+            && let Err(failure) = observe_machine(&adapter, &request, &channel, machine).await
+        {
+            return Err(self.fail_launch(
+                failure,
+                Some(TokioChild(child)),
+                Some(ChannelHandle(channel)),
+            ));
         }
 
         let download_limit = FirefoxCommand::DownloadLimit {
@@ -927,6 +901,34 @@ async fn connect_real(
     };
     let decoder = adapter.bounded(request, shaking).await?;
     Ok((stream, decoder))
+}
+
+async fn observe_machine(
+    adapter: &Adapter,
+    request: &Request,
+    channel: &Rc<ExtensionChannel>,
+    machine: &SharedMachine,
+) -> Result<(), Failure> {
+    match launch_rpc(adapter, request, channel, &FirefoxCommand::WebglRenderer).await {
+        Ok(graphics_report) => {
+            let graphics = reported_graphics(&graphics_report);
+            let machine = Arc::clone(machine);
+            adapter
+                .bounded(request, async move {
+                    run_blocking(move || {
+                        machine
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .observe_graphics(graphics)
+                            .map_err(|error| Failure::MachineSetup(error.to_string()))
+                    })
+                    .await
+                })
+                .await
+        }
+        Err(failure @ (Failure::Cancelled | Failure::DeadlineExpired)) => Err(failure),
+        Err(_) => Ok(()),
+    }
 }
 
 async fn launch_rpc(
@@ -1381,25 +1383,36 @@ pub async fn sync(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Sync) -> R
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use betake_adapter_protocol::{DeadlineMs, RequestId};
+    use betake_adapter_protocol::{DeadlineMs, Json, RequestId};
+    use betake_firefox::launch::{
+        Area, Graphics as LaunchGraphics, MachineIdentity as LaunchIdentity, Size,
+    };
+    use betake_machine::MachineSetupError;
+    use betake_profile_guard::{
+        ProcessRecord, RecordedTable, ShutdownPolicy, Signal as GuardSignal,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::task::LocalSet;
 
     use super::*;
     use crate::config::Config;
+    use crate::extension_wire::encode_message;
     use crate::outbox::Outbox;
 
-    fn running_adapter() -> (Rc<Adapter>, UnixStream) {
-        let config = Config {
-            data_dir: PathBuf::new(),
-            runtime_dir: PathBuf::new(),
-            browser_dir: PathBuf::new(),
+    fn test_config(root: &Path, browser_dir: PathBuf) -> Config {
+        Config {
+            data_dir: root.join("data"),
+            runtime_dir: root.join("runtime"),
+            browser_dir,
             addon_paths: Vec::new(),
             disable_addons: true,
             phishing_list: None,
             engine: "firefox-patched".into(),
-            release_line: "esr".into(),
+            release_line: "rapid".into(),
             expected_release: None,
             firefox_prefs: betake_firefox::launch::Prefs::new(),
             refuse_nonlocal_connections: false,
@@ -1408,13 +1421,24 @@ mod tests {
             firefox_app_copy_dir: None,
             profile_dir: None,
             profile_authority_path: None,
-            channel_parent: None,
+            channel_parent: Some(root.to_path_buf()),
             patch_gates: betake_firefox::launch::PatchGates::default(),
-            launch_timeout: crate::config::DEFAULT_LAUNCH_TIMEOUT,
-            handshake_timeout: crate::config::DEFAULT_HANDSHAKE_TIMEOUT,
-            shutdown_policy: betake_profile_guard::ShutdownPolicy::default(),
-            scripted_browser: Some(PathBuf::from("/no/scripted")),
-        };
+            launch_timeout: Duration::from_millis(120),
+            handshake_timeout: Duration::from_millis(120),
+            shutdown_policy: ShutdownPolicy::new(
+                Duration::from_millis(50),
+                Duration::from_millis(50),
+                Duration::from_millis(50),
+                Duration::from_millis(10),
+            )
+            .unwrap(),
+            scripted_browser: None,
+        }
+    }
+
+    fn running_adapter() -> (Rc<Adapter>, UnixStream) {
+        let mut config = test_config(Path::new(""), PathBuf::new());
+        config.scripted_browser = Some(PathBuf::from("/no/scripted"));
         let adapter = Adapter::new(config, Outbox::start(io::sink()).unwrap());
         let (ours, theirs) = UnixStream::pair().unwrap();
         let (channel, _) = ExtensionChannel::establish(ours, FrameDecoder::default());
@@ -1455,6 +1479,304 @@ mod tests {
                     recover(adapter, request, ops::Recover {})
                 })
                 .await;
+            })
+            .await;
+    }
+
+    fn unique_temp_dir(name: &str) -> PathBuf {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("betake-lc-{name}-{}-{id}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write_fake_app(browser_dir: &Path, script_body: &str) {
+        let platform = LaunchPlatform::current();
+        let app = match platform {
+            LaunchPlatform::MacOs => browser_dir.join("Firefox.app"),
+            LaunchPlatform::Linux => browser_dir.to_path_buf(),
+        };
+        let executable = platform.executable(&app);
+        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        std::fs::write(&executable, script_body).unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ini = platform.application_ini(&app);
+        std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
+        std::fs::write(&ini, "[App]\nVersion=160.0\nBuildID=20261101000000\n").unwrap();
+        let manifest = platform.patch_manifest(&app);
+        std::fs::write(
+            &manifest,
+            r#"{"format": 1, "tag": "FIREFOX_160_0_RELEASE", "patches": []}"#,
+        )
+        .unwrap();
+    }
+
+    fn sample_identity(width: u32) -> LaunchIdentity {
+        LaunchIdentity {
+            screen: Size { width, height: 900 },
+            available: Area {
+                left: 0,
+                top: 25,
+                width,
+                height: 875,
+            },
+            pixel_ratio: 2,
+            colour_depth: 24,
+            hdr: false,
+            refresh_rate: 60,
+            graphics: None,
+            fonts: vec!["Helvetica".into()],
+            logical_cores: 8,
+            time_zone: "UTC".into(),
+            languages: vec!["en-US".into()],
+        }
+    }
+
+    struct FakeMachine {
+        identities: Vec<LaunchIdentity>,
+        observed: Arc<StdMutex<Vec<Option<LaunchGraphics>>>>,
+        reports: Vec<MachineReport>,
+    }
+
+    impl MachineSource for FakeMachine {
+        fn apply(&mut self) -> Result<(), MachineSetupError> {
+            Ok(())
+        }
+
+        fn current(&mut self) -> Result<LaunchIdentity, MachineSetupError> {
+            if self.identities.len() > 1 {
+                Ok(self.identities.remove(0))
+            } else {
+                Ok(self.identities[0].clone())
+            }
+        }
+
+        fn observe_graphics(
+            &mut self,
+            graphics: Option<LaunchGraphics>,
+        ) -> Result<(), MachineSetupError> {
+            self.observed.lock().unwrap().push(graphics);
+            self.reports.push(MachineReport {
+                previous: None,
+                identity: Json::Null,
+                built_in_display: false,
+            });
+            Ok(())
+        }
+
+        fn take_reports(&mut self) -> Vec<MachineReport> {
+            std::mem::take(&mut self.reports)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_browser_surviving_sigkill_keeps_the_authority_file_and_refuses_next_start() {
+        LocalSet::new()
+            .run_until(async {
+                let root = unique_temp_dir("stuck");
+                let browser_dir = root.join("browser");
+                write_fake_app(&browser_dir, "#!/bin/sh\nsleep 60\n");
+
+                let mut config = test_config(&root, browser_dir);
+                config.machine_identity = Some(sample_identity(1440));
+                let authority_path = config.profile_authority_path();
+                let profile_dir = config.profile_dir();
+                let executable =
+                    LaunchPlatform::current().executable(&launch_install(&config.browser_home()));
+
+                let table = Arc::new(RecordedTable::default());
+                let stuck_pid: i64 = 999_001;
+                let command = format!(
+                    "{} -headless -no-remote -profile {}",
+                    executable.display(),
+                    profile_dir.display()
+                );
+                let table_for_observer = Arc::clone(&table);
+                let inserted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let inserted_obs = Arc::clone(&inserted);
+                table.observe(move || {
+                    if inserted_obs.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    table_for_observer.put([ProcessRecord {
+                        pid: stuck_pid,
+                        parent_pid: i64::from(std::process::id()),
+                        started: "Mon Jan  1 00:00:00 2026".into(),
+                        command: command.clone(),
+                        defunct: false,
+                    }]);
+                    table_for_observer.make_immune([
+                        (stuck_pid, GuardSignal::Terminate),
+                        (stuck_pid, GuardSignal::Kill),
+                    ]);
+                });
+
+                let browser = Browser::real_with(
+                    &config,
+                    None,
+                    Arc::clone(&table),
+                    Arc::new(SystemProbe::from_process_environment()),
+                    Arc::new(SystemClock::default()),
+                );
+                let adapter =
+                    Adapter::with_browser(config, Outbox::start(io::sink()).unwrap(), browser);
+                let req = |id: i64| {
+                    Rc::new(Request::received(
+                        RequestId::new(id).unwrap(),
+                        DeadlineMs::new(10_000).unwrap(),
+                    ))
+                };
+
+                let first = start(Rc::clone(&adapter), req(1), ops::Start {}).await;
+                assert_eq!(first, Err(Failure::StartLeftAProcess));
+                assert!(
+                    authority_path.is_file(),
+                    "authority file must remain while a surviving process holds the profile"
+                );
+                assert!(
+                    table.sent().contains(&(stuck_pid, GuardSignal::Terminate))
+                        && table.sent().contains(&(stuck_pid, GuardSignal::Kill)),
+                    "sent signals: {:?}",
+                    table.sent()
+                );
+
+                let second = start(Rc::clone(&adapter), req(2), ops::Start {}).await;
+                assert_eq!(second, Err(Failure::DidNotExit));
+                assert!(authority_path.is_file());
+
+                let third = recover(Rc::clone(&adapter), req(3), ops::Recover {}).await;
+                assert_eq!(third, Err(Failure::DidNotExit));
+                assert!(authority_path.is_file());
+
+                table.exit([stuck_pid]);
+                let stopped = stop(Rc::clone(&adapter), req(4), ops::Stop {}).await;
+                assert_eq!(stopped, Ok(()));
+                assert!(
+                    !authority_path.exists(),
+                    "authority file must be removed once the surviving process exits"
+                );
+
+                let _ = std::fs::remove_dir_all(&root);
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn observe_machine_records_reported_graphics_and_ignores_extension_errors() {
+        LocalSet::new()
+            .run_until(async {
+                let (adapter, _unused) = running_adapter();
+                let observed = Arc::new(StdMutex::new(Vec::new()));
+                let machine: SharedMachine = Arc::new(StdMutex::new(Box::new(FakeMachine {
+                    identities: vec![sample_identity(1440)],
+                    observed: Arc::clone(&observed),
+                    reports: Vec::new(),
+                })));
+
+                let (ours, mut theirs) = UnixStream::pair().unwrap();
+                let (channel, reader) = ExtensionChannel::establish(ours, FrameDecoder::default());
+                let reader_channel = Rc::clone(&channel);
+                tokio::task::spawn_local(async move {
+                    reader.run(&reader_channel, |_| {}).await;
+                });
+
+                let responder = tokio::task::spawn_local(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = theirs.read(&mut buf).await.unwrap();
+                    let ok = encode_message(
+                        br#"{"type":"response","id":1,"result":{"vendor":"Apple","renderer":"Apple M3"}}"#,
+                    )
+                    .unwrap();
+                    theirs.write_all(&ok).await.unwrap();
+
+                    let _ = theirs.read(&mut buf).await.unwrap();
+                    let err = encode_message(
+                        br#"{"type":"response","id":2,"error":{"class":"unsupported"}}"#,
+                    )
+                    .unwrap();
+                    theirs.write_all(&err).await.unwrap();
+                });
+
+                let request = Request::received(
+                    RequestId::new(1).unwrap(),
+                    DeadlineMs::new(10_000).unwrap(),
+                );
+                assert_eq!(
+                    observe_machine(&adapter, &request, &channel, &machine).await,
+                    Ok(())
+                );
+                assert_eq!(
+                    observe_machine(&adapter, &request, &channel, &machine).await,
+                    Ok(())
+                );
+                responder.await.unwrap();
+
+                assert_eq!(
+                    *observed.lock().unwrap(),
+                    vec![LaunchGraphics::new("Apple", "Apple M3")]
+                );
+                assert_eq!(machine.lock().unwrap().take_reports().len(), 1);
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn each_launch_presents_the_machine_as_measured_then() {
+        LocalSet::new()
+            .run_until(async {
+                let root = unique_temp_dir("machine-present");
+                let browser_dir = root.join("browser");
+                let widths_log = root.join("widths.log");
+                write_fake_app(
+                    &browser_dir,
+                    &format!(
+                        "#!/bin/sh\nprintf '%s\\n' \"$MOZ_HEADLESS_WIDTH\" >> '{}'\nexit 1\n",
+                        widths_log.display()
+                    ),
+                );
+                let mut config = test_config(&root, browser_dir);
+                config.launch_timeout = Duration::from_secs(5);
+                let machine: SharedMachine = Arc::new(StdMutex::new(Box::new(FakeMachine {
+                    identities: vec![sample_identity(1280), sample_identity(1920)],
+                    observed: Arc::new(StdMutex::new(Vec::new())),
+                    reports: Vec::new(),
+                })));
+                let browser = Browser::real_with(
+                    &config,
+                    Some(machine),
+                    Arc::new(PsProcessTable::from_process_environment()),
+                    Arc::new(SystemProbe::from_process_environment()),
+                    Arc::new(SystemClock::default()),
+                );
+                let adapter =
+                    Adapter::with_browser(config, Outbox::start(io::sink()).unwrap(), browser);
+                let req = |id: i64| {
+                    Rc::new(Request::received(
+                        RequestId::new(id).unwrap(),
+                        DeadlineMs::new(10_000).unwrap(),
+                    ))
+                };
+
+                assert_eq!(
+                    start(Rc::clone(&adapter), req(1), ops::Start {}).await,
+                    Err(Failure::ExitedWhileStarting)
+                );
+                assert_eq!(
+                    start(Rc::clone(&adapter), req(2), ops::Start {}).await,
+                    Err(Failure::ExitedWhileStarting)
+                );
+
+                let widths: Vec<String> = std::fs::read_to_string(&widths_log)
+                    .unwrap()
+                    .lines()
+                    .map(str::to_owned)
+                    .collect();
+                assert_eq!(widths, ["2560", "3840"]);
+
+                let _ = std::fs::remove_dir_all(&root);
             })
             .await;
     }

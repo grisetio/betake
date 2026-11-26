@@ -1,0 +1,8 @@
+{
+  "args": [
+    "drag",
+    "--release",
+    "--hold"
+  ],
+  "exit": 2
+}

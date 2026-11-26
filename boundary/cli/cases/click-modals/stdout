@@ -1,0 +1,4 @@
+dismissed alert "Hi", which was left unanswered, before running the command
+refused consent in dialog "Cookies", which covered the page, before running the command
+dialog "Project" closed; dialog "Projects" is active again
+alertdialog is open and 1 control behind it is inert; refuse consent with: betake click @e3

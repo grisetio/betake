@@ -249,6 +249,12 @@ class MachineSetup:
                     SetupReport(current, identity, self._built_in_display)
                 )
 
+    def adopt(self, report: SetupReport) -> None:
+        with self._lock:
+            self._current = report.identity
+            self._built_in_display = report.built_in_display
+            self._reports.append(report)
+
     def take_reports(self) -> tuple[SetupReport, ...]:
         with self._lock:
             reports = tuple(self._reports)

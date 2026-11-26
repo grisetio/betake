@@ -15,9 +15,12 @@ from betake.adapter import (
     Event,
     RawMessage,
     Result,
+    encode_message,
     load_schema,
 )
-from betake.adapter.bindings import StructBinding
+from betake.adapter.bindings import BROWSER_UNAVAILABLE_DETAIL, StructBinding
+from betake.adapter.framing import MAX_MESSAGE_BYTES
+from betake.adapter.proxy import setup_report
 from betake.adapter.schema import EnumDef, Ref
 from betake.deadlines import DeadlineExpired
 from betake.diagnostics import DiagnosticStage, SanitizedCause
@@ -33,6 +36,7 @@ from betake.driver import (
 )
 from betake.firefox_channel import channel_lost
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.machine_setup import MachineSetupError
 from betake.observation import ObservationAdapterError, ObservationAdapterFailure
 from betake.protocol import (
     MAX_FRAME_BYTES,
@@ -40,7 +44,11 @@ from betake.protocol import (
     ProtocolError,
     ProtocolViolation,
 )
-from betake.protocol.errors import STALE_REF
+from betake.protocol.errors import (
+    BROWSER_UNAVAILABLE,
+    IDENTITY_INCOMPATIBLE,
+    STALE_REF,
+)
 from betake.shown_documents import ViewerShown
 from tests.adapter_vectors import FIXTURE_ROOT, REGENERATE, fixtures, render
 
@@ -74,6 +82,7 @@ class AdapterProtocolTests(unittest.TestCase):
         assert isinstance(codes, EnumDef)
 
         self.assertEqual(SCHEMA.max_frame_bytes, MAX_FRAME_BYTES)
+        self.assertEqual(SCHEMA.max_message_bytes, MAX_MESSAGE_BYTES)
         self.assertLessEqual(set(codes.values), STABLE_ERROR_CODES)
 
     def test_checked_in_vectors_are_what_the_schema_and_codec_produce(self) -> None:
@@ -117,8 +126,33 @@ class AdapterProtocolTests(unittest.TestCase):
             with self.subTest(vector=name):
                 data = bytes.fromhex(vector["bytes_hex"])
                 message = decode_one(data, operations(vector))
+                received = decode_one(
+                    bytes.fromhex(vector.get("received_hex", vector["bytes_hex"])),
+                    operations(vector),
+                )
 
                 self.assertEqual(CODEC.encode(cast("Any", message)), data)
+                self.assertEqual(received, message)
+                self.assertEqual(CODEC.encode(cast("Any", received)), data)
+
+    def test_every_machine_report_vector_carries_identities_the_broker_reads(
+        self,
+    ) -> None:
+        reports = [
+            case["value"] for case in load("values/MachineReport.json")["cases"]
+        ] + [
+            vector["message"]["data"]["report"]
+            for vector in load("messages/events.json")["vectors"]
+            if vector["name"] == "machine_report"
+        ]
+
+        self.assertEqual(len(reports), 3)
+        for index, report in enumerate(reports):
+            with self.subTest(report=index):
+                self.assertEqual(
+                    setup_report(report).identity.record()["version"],
+                    report["identity"]["version"],
+                )
 
     def test_messages_decode_the_same_whatever_the_stream_splits(self) -> None:
         stream = b"".join(
@@ -142,6 +176,24 @@ class AdapterProtocolTests(unittest.TestCase):
 
                 self.assertEqual(caught.exception.reason, vector["reason"])
 
+    def test_a_frame_past_the_message_limit_is_refused_at_its_length(self) -> None:
+        frame = {"jpeg": 0, "width": 1, "height": 1}
+        data = encode_message(
+            {
+                "type": "event",
+                "event": "stream_frame",
+                "data": {"stream": 7, "frame": frame},
+            },
+            [b"jpeg"],
+        )
+        head = len(data) - 2 * 4 - len(b"jpeg")
+        decoder = AdapterFrameDecoder(max_message_bytes=head + len(b"jpeg") - 1)
+
+        with self.assertRaises(ProtocolViolation) as caught:
+            decoder.feed(data[:-4])
+
+        self.assertEqual(caught.exception.reason, "frame_too_large")
+
     def test_driver_failures_keep_the_class_and_fields_the_broker_reads(self) -> None:
         failures: list[BaseException] = [
             *(navigation_failure(reason) for reason in NavigationFailureReason),
@@ -164,15 +216,22 @@ class AdapterProtocolTests(unittest.TestCase):
             asyncio.CancelledError(),
             AdapterUnexpectedError("KeyError"),
         ]
+        machine_failure = ProtocolError(
+            IDENTITY_INCOMPATIBLE, "the identity cannot be stored safely"
+        )
+        machine_failure.__cause__ = MachineSetupError(machine_failure.detail)
+        failures.append(machine_failure)
         for failure in failures:
             with self.subTest(failure=repr(failure)):
                 result = decode_one(
                     CODEC.encode(Result(5, "navigate", error=failure)), {5: "navigate"}
                 )
                 assert isinstance(result, Result)
+                assert result.error is not None
 
                 self.assertIs(type(result.error), type(failure))
                 self.assertEqual(vars(result.error), vars(failure))
+                self.assertIs(type(result.error.__cause__), type(failure.__cause__))
 
         result = decode_one(
             CODEC.encode(Result(5, "navigate", error=RuntimeError("page text"))),
@@ -181,6 +240,33 @@ class AdapterProtocolTests(unittest.TestCase):
         assert isinstance(result, Result)
         self.assertIsInstance(result.error, AdapterUnexpectedError)
         self.assertEqual(str(result.error), "RuntimeError")
+
+    def test_an_unavailable_browser_crosses_as_a_failure_version_1_0_reads(
+        self,
+    ) -> None:
+        data = CODEC.encode(
+            Result(
+                5,
+                "create_tab",
+                error=ProtocolError(
+                    BROWSER_UNAVAILABLE,
+                    "the private browser failed to start; retry in about 3 seconds",
+                ),
+            )
+        )
+        [raw] = AdapterFrameDecoder().feed(data)
+        result = decode_one(data, {5: "create_tab"})
+        assert isinstance(result, Result)
+
+        self.assertEqual(
+            raw.message["error"], {"kind": "unexpected", "detail": BROWSER_UNAVAILABLE}
+        )
+        self.assertIsInstance(result.error, ProtocolError)
+        error = cast("ProtocolError", result.error)
+        self.assertEqual(
+            (error.code, error.detail),
+            (BROWSER_UNAVAILABLE, BROWSER_UNAVAILABLE_DETAIL),
+        )
 
     def test_page_text_with_a_lone_surrogate_arrives_as_a_replacement(self) -> None:
         opened = DriverPageOpened(DriverTab("tab-1", "about:blank", "a\ud800b"), None)

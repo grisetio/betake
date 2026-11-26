@@ -1,0 +1,4 @@
+browser_page: this is a browser page, such as New Tab, that betake cannot read or drive
+Try:
+  betake open URL
+  betake forward

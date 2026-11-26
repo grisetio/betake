@@ -36,6 +36,7 @@ from benchmark.viewbench.metrics import (
     summary,
     wrapped_ms,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 def timeline(
@@ -524,7 +525,7 @@ class DelegatedPanTests(unittest.TestCase):
             request = urllib.request.Request(
                 f"{server.url}log", data=b"[]", method="POST"
             )
-            with urllib.request.urlopen(request, timeout=5) as reply:
+            with urllib.request.urlopen(request, timeout=HANG_GUARD_SECONDS) as reply:
                 self.assertIs(on, json.loads(reply.read())["delegated"])
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import struct
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, cast
 
@@ -28,16 +28,21 @@ from betake.adapter.schema import (
     TypeExpr,
     UnionDef,
 )
+from betake.adapter.server import machine_report_fields
+from betake.machine_setup import SetupReport
 from betake.protocol import MAX_FRAME_BYTES
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 FIXTURE_ROOT: Final = (
-    Path(__file__).resolve().parents[1] / "fixtures" / "adapter" / "v1"
+    Path(__file__).resolve().parents[1] / "fixtures" / "adapter" / "v2"
 )
 REGENERATE: Final = "devenv shell -- uv run python -m tests.adapter_vectors"
 MAX_DEPTH: Final = 3
 ENCODING: Final = (
     "bytes_hex is the encoding the Python codec writes. Another codec must decode it "
-    "to the value it describes, and its own encoding must decode to the same value."
+    "to the value it describes, and its own encoding must decode to the same value. "
+    "received_hex is a frame a peer may send in another form; a codec must decode it "
+    "and encode it as bytes_hex."
 )
 
 
@@ -103,6 +108,17 @@ SNAPSHOT_DOCUMENTS: Final = (
     },
 )
 
+MACHINE_REPORTS: Final = (
+    machine_report_fields(SetupReport(None, SYNTHETIC_IDENTITY, False)),
+    machine_report_fields(
+        SetupReport(
+            replace(SYNTHETIC_IDENTITY, time_zone="Asia/Tokyo"),
+            SYNTHETIC_IDENTITY,
+            True,
+        )
+    ),
+)
+
 
 class Sampler:
     def __init__(self, schema: Schema) -> None:
@@ -126,6 +142,8 @@ class Sampler:
             return PRIMITIVE_SAMPLES[name]
         if name == "SnapshotDocument":
             return SNAPSHOT_DOCUMENTS
+        if name == "MachineReport":
+            return MACHINE_REPORTS
         definition = self.schema.types[name]
         if isinstance(definition, TokenDef):
             return ("e1", "e2")
@@ -206,6 +224,17 @@ def _codec_vector(
     }
 
 
+def _received_vector(
+    codec: AdapterCodec, name: str, message: Welcome
+) -> dict[str, object]:
+    vector = _codec_vector(codec, name, message)
+    received = {
+        **cast("dict[str, object]", vector["message"]),
+        "capabilities": list(message.capabilities),
+    }
+    return {**vector, "received_hex": encode_message(received, []).hex()}
+
+
 def _invalid(
     name: str, frames: bytes, reason: str, operations: Mapping[int, str] | None = None
 ) -> dict[str, object]:
@@ -249,10 +278,24 @@ def fixtures(schema: Schema | None = None) -> dict[str, object]:
                     schema.major,
                 ),
             ),
+            _received_vector(
+                codec,
+                "welcome_with_capabilities_out_of_order",
+                Welcome(
+                    max(schema.minors),
+                    "firefox-patched",
+                    "150.0.1-20261101",
+                    ("serial_input", "core", "observe", "core"),
+                    schema.major,
+                ),
+            ),
             _codec_vector(
                 codec,
                 "refused",
-                Refused("the adapter speaks major 1, the broker offered major 2"),
+                Refused(
+                    f"the adapter speaks major {schema.major},"
+                    f" the broker offered major {schema.major + 1}"
+                ),
             ),
         ]
     }
@@ -295,6 +338,18 @@ def fixtures(schema: Schema | None = None) -> dict[str, object]:
                 {index: name},
             )
         )
+    requests.append(
+        _vector(
+            "sync_without_deadline",
+            {
+                "type": "request",
+                "request_id": len(requests) + 1,
+                "operation": "sync",
+                "deadline_ms": None,
+                "arguments": {},
+            },
+        )
+    )
     files["messages/requests.json"] = {"vectors": requests}
     files["messages/results.json"] = {"vectors": results}
     error_union = schema.types["AdapterError"]
@@ -372,6 +427,12 @@ def fixtures(schema: Schema | None = None) -> dict[str, object]:
             _invalid(
                 "unreferenced_attachment",
                 _frame(view + ',"attachments":2}') + _raw(b"a") + _raw(b"b"),
+                "invalid_message",
+                {7: "capture_view"},
+            ),
+            _invalid(
+                "attachments_beyond_references",
+                _frame(view + ',"attachments":9223372036854775807}'),
                 "invalid_message",
                 {7: "capture_view"},
             ),

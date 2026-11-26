@@ -1,0 +1,4252 @@
+{
+ "reading": "Each step is one extension event or one call, with what the Python adapter did: events are the adapter events the broker must receive to keep what the driver would have answered, commands are the requests sent to the extension, read is the body handed to redaction with what redaction returned, and tabs holds each tab's state where it is not empty. A download that was taken carries the path the adapter went on to read, or the failure it reported without reading. Absent keys mean none.",
+ "sequences": [
+  {
+   "name": "bodies the extension sends are kept with secrets blanked",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "7",
+      "url": "https://a.test/me?token=abc",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "7",
+      "body": "eyJuYW1lIjoiYSIsImFjY2Vzc190b2tlbiI6InQifQ=="
+     },
+     "expect": {
+      "read": {
+       "body_hex": "7b226e616d65223a2261222c226163636573735f746f6b656e223a2274227d",
+       "content": "{\"name\":\"a\",\"access_token\":\"[redacted]\"}",
+       "url": "https://a.test/me?token=[redacted]"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 40
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "8",
+      "url": "https://a.test/page",
+      "declared": "text/html",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 40
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "8",
+      "body": "PGh0bWw-"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 40
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "9",
+      "url": "https://a.test/2?token=abc",
+      "declared": "application/problem+json; charset=utf-8",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 40
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "9",
+      "body": "eyJiIjoyLCJpZF90b2tlbiI6InQifQ=="
+     },
+     "expect": {
+      "read": {
+       "body_hex": "7b2262223a322c2269645f746f6b656e223a2274227d",
+       "content": "{\"b\":2,\"id_token\":\"[redacted]\"}",
+       "url": "https://a.test/2?token=[redacted]"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         3
+        ],
+        "kept_bytes": 71
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 1,
+         "url": "https://a.test/me?token=[redacted]",
+         "size": 31,
+         "content": "{\"name\":\"a\",\"access_token\":\"[redacted]\"}"
+        },
+        {
+         "sequence": 3,
+         "url": "https://a.test/2?token=[redacted]",
+         "size": 22,
+         "content": "{\"b\":2,\"id_token\":\"[redacted]\"}"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         3
+        ],
+        "kept_bytes": 71
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "responses without a usable body are not listed",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/skipped",
+      "declared": "application/json",
+      "length": null,
+      "body": false
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/failed",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": null
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/garbled",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "3",
+      "body": "not base64!"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/invalid",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "4",
+      "body": "e25vcGU="
+     },
+     "expect": {
+      "read": {
+       "body_hex": "7b6e6f7065",
+       "content": null,
+       "url": "https://a.test/invalid"
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "5",
+      "url": "https://a.test/unasked",
+      "declared": "application/json",
+      "length": null,
+      "body": "yes"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "5",
+      "body": "WzVd"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "6",
+      "body": "WzZd"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "7",
+      "url": "https://a.test/kept",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "7",
+      "body": "Wzdd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b375d",
+       "content": "[7]",
+       "url": "https://a.test/kept"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         6
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "7",
+      "body": "Wzdd"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         6
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 6,
+         "url": "https://a.test/kept",
+         "size": 3,
+         "content": "[7]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         6
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a response with fields of the wrong type is read as one without them",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/typed",
+      "declared": 7,
+      "length": null,
+      "body": true
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "declared": "application/json"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": 7,
+      "declared": "application/json",
+      "length": "3",
+      "body": true,
+      "navigation": "yes"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b325d",
+       "content": "[2]",
+       "url": ""
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": 3
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/next"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 3,
+         "url": "",
+         "size": 3,
+         "content": "[2]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "bodies that are too large or not JSON are skipped",
+   "limits": {
+    "max_body_bytes": 16,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/big",
+      "declared": "application/json",
+      "length": 17,
+      "body": true
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/fits",
+      "declared": "application/json",
+      "length": 16,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b325d",
+       "content": "[2]",
+       "url": "https://a.test/fits"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/long",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "3",
+      "body": "WzEsMSwxLDEsMSwxLDEsMSwxXQ=="
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/edge",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "4",
+      "body": "WzEsMSwxLDEsMSwxLDExXQ=="
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b312c312c312c312c312c312c31315d",
+       "content": "[1,1,1,1,1,1,11]",
+       "url": "https://a.test/edge"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2,
+         4
+        ],
+        "kept_bytes": 19
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "5",
+      "url": "https://a.test/bad",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         2,
+         4
+        ],
+        "kept_bytes": 19
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "5",
+      "body": "e25vcGU="
+     },
+     "expect": {
+      "read": {
+       "body_hex": "7b6e6f7065",
+       "content": null,
+       "url": "https://a.test/bad"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2,
+         4
+        ],
+        "kept_bytes": 19
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "the oldest bodies are evicted past the entry bound",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 2,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "0",
+      "url": "https://a.test/0",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "0",
+      "body": "WzBd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b305d",
+       "content": "[0]",
+       "url": "https://a.test/0"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/1",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/1"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         2
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/2",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1,
+         2
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b325d",
+       "content": "[2]",
+       "url": "https://a.test/2"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2,
+         3
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/3",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         2,
+         3
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "3",
+      "body": "WzNd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b335d",
+       "content": "[3]",
+       "url": "https://a.test/3"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3,
+         4
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 3,
+         "url": "https://a.test/2",
+         "size": 3,
+         "content": "[2]"
+        },
+        {
+         "sequence": 4,
+         "url": "https://a.test/3",
+         "size": 3,
+         "content": "[3]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3,
+         4
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "the oldest bodies are evicted past the byte bound",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 14,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "0",
+      "url": "https://a.test/",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "0",
+      "body": "WyJhYWFhIl0="
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b2261616161225d",
+       "content": "[\"aaaa\"]",
+       "url": "https://a.test/"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 8
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 8
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WyJiYmJiIl0="
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b2262626262225d",
+       "content": "[\"bbbb\"]",
+       "url": "https://a.test/"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 8
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         2
+        ],
+        "kept_bytes": 8
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WyJjYyJd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b226363225d",
+       "content": "[\"cc\"]",
+       "url": "https://a.test/"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2,
+         3
+        ],
+        "kept_bytes": 14
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "9",
+      "url": "https://a.test/over",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         2,
+         3
+        ],
+        "kept_bytes": 14
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "9",
+      "body": "WyJkZGRkZGRkZGRkZGRkIl0="
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b2264646464646464646464646464225d",
+       "content": "[\"ddddddddddddd\"]",
+       "url": "https://a.test/over"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2,
+         3
+        ],
+        "kept_bytes": 14
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 2,
+         "url": "https://a.test/",
+         "size": 8,
+         "content": "[\"bbbb\"]"
+        },
+        {
+         "sequence": 3,
+         "url": "https://a.test/",
+         "size": 6,
+         "content": "[\"cc\"]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2,
+         3
+        ],
+        "kept_bytes": 14
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "tabs are bounded separately",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 1,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h2",
+      "request": "1",
+      "url": "https://b.test/",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h2",
+      "request": "1",
+      "body": "WzJd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b325d",
+       "content": "[2]",
+       "url": "https://b.test/"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a new document drops what the old one received",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/old",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/old"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/late",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "3"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "3"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 1,
+        "in_flight": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "4"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "4"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 3,
+        "holding": 2,
+        "in_flight": 2,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/doc.json",
+      "declared": "application/json",
+      "length": null,
+      "body": true,
+      "navigation": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 3,
+        "holding": 2,
+        "in_flight": 2,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "4",
+      "body": "WzNd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b335d",
+       "content": "[3]",
+       "url": "https://a.test/doc.json"
+      },
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 2,
+        "in_flight": 2,
+        "kept": [
+         1,
+         5
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "5"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "5"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 3,
+        "holding": 3,
+        "in_flight": 3,
+        "kept": [
+         1,
+         5
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/doc.json"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 3,
+        "in_flight": 3,
+        "kept": [
+         5
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b325d",
+       "content": "[2]",
+       "url": "https://a.test/late"
+      },
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 3,
+        "in_flight": 3,
+        "kept": [
+         5
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "6",
+      "url": "https://a.test/new",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 3,
+        "in_flight": 3,
+        "kept": [
+         5
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "6",
+      "body": "WzRd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b345d",
+       "content": "[4]",
+       "url": "https://a.test/new"
+      },
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 3,
+        "in_flight": 3,
+        "kept": [
+         5,
+         7
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50
+       ],
+       "responses": [
+        {
+         "sequence": 5,
+         "url": "https://a.test/doc.json",
+         "size": 3,
+         "content": "[3]"
+        },
+        {
+         "sequence": 7,
+         "url": "https://a.test/new",
+         "size": 3,
+         "content": "[4]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 3,
+        "in_flight": 3,
+        "kept": [
+         5,
+         7
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "navigations that bring no new document keep bodies",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/1",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/1"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/1#top"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://ads.test/frame",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b325d",
+       "content": "[2]",
+       "url": "https://ads.test/frame"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         2
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/1#end"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         2
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "closing the tab drops its bodies and pending reads",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/1",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/1"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h2",
+      "request": "1",
+      "url": "https://b.test/1",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h2",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://b.test/1"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/2",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "3"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "3"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 1,
+        "in_flight": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_closed",
+      "tab": "h1"
+     },
+     "expect": {
+      "tabs": {
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {
+      "tabs": {
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {
+      "tabs": {
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {
+      "tabs": {
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "stopping the browser drops every tab",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h2",
+      "request": "1",
+      "url": "https://b.test/",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h2",
+      "request": "1",
+      "body": "WzJd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b325d",
+       "content": "[2]",
+       "url": "https://b.test/"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/2",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h2",
+      "request": "3"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-2",
+        "request": "3"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1,
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "reset",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/4",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "4",
+      "body": "WzRd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b345d",
+       "content": "[4]",
+       "url": "https://a.test/4"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         5
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "concurrent reads per tab are bounded",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 2,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "0",
+      "url": "https://a.test/0",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/1",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 2
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/2",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 2
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/3",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 2
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h2",
+      "request": "0",
+      "url": "https://b.test/0",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 2
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "0",
+      "body": "WzBd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b305d",
+       "content": "[0]",
+       "url": "https://a.test/0"
+      },
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/1"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         2
+        ],
+        "kept_bytes": 6
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzJd"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         2
+        ],
+        "kept_bytes": 6
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "3",
+      "body": "WzNd"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         2
+        ],
+        "kept_bytes": 6
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/4",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         1,
+         2
+        ],
+        "kept_bytes": 6
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "4",
+      "body": "WzRd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b345d",
+       "content": "[4]",
+       "url": "https://a.test/4"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1,
+         2,
+         6
+        ],
+        "kept_bytes": 9
+       },
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a second response to one request releases the first read",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 2,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/first",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/second",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/third",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzNd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b335d",
+       "content": "[3]",
+       "url": "https://a.test/third"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/2",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/3",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/3-again",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "3",
+      "body": "WzBd"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/2-empty",
+      "declared": "application/json",
+      "length": null,
+      "body": false
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/4",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "4",
+      "body": "WzRd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b345d",
+       "content": "[4]",
+       "url": "https://a.test/4"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3,
+         8
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 100,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 3,
+         "url": "https://a.test/third",
+         "size": 3,
+         "content": "[3]"
+        },
+        {
+         "sequence": 8,
+         "url": "https://a.test/4",
+         "size": 3,
+         "content": "[4]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3,
+         8
+        ],
+        "kept_bytes": 6
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "requests hold a settle until they stop or grow old",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "long poll"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "long poll"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "advance",
+     "ms": 750,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "fresh"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "fresh"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 2,
+        "in_flight": 2
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h2",
+      "request": "other"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-2",
+        "request": "other"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 2,
+        "in_flight": 2
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "fresh",
+      "url": "https://a.test/listing",
+      "declared": "application/json",
+      "length": null,
+      "body": false
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 2,
+        "in_flight": 2
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "advance",
+     "ms": 750,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 2
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "long poll"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 2
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "advance",
+     "ms": 750,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "in_flight": 2
+       },
+       "tab-2": {
+        "loading": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request_ended",
+      "tab": "h1",
+      "request": "fresh"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_ended",
+        "tab": "tab-1",
+        "request": "fresh"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "in_flight": 1
+       },
+       "tab-2": {
+        "loading": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request_ended",
+      "tab": "h1",
+      "request": "fresh"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "in_flight": 1
+       },
+       "tab-2": {
+        "loading": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request_ended",
+      "tab": "h1",
+      "request": "long poll"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_ended",
+        "tab": "tab-1",
+        "request": "long poll"
+       }
+      ],
+      "tabs": {
+       "tab-2": {
+        "loading": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "advance",
+     "ms": 60000,
+     "expect": {
+      "tabs": {
+       "tab-2": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_closed",
+      "tab": "h2"
+     },
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "an idle tab is listed without waiting",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/1",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "1",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/1"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 1,
+         "url": "https://a.test/1",
+         "size": 3,
+         "content": "[1]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 0,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 1,
+         "url": "https://a.test/1",
+         "size": 3,
+         "content": "[1]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         1
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a request answered within the bound is listed",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "1"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "during": [
+      {
+       "after_ms": 100,
+       "op": "event",
+       "message": {
+        "name": "data_response",
+        "tab": "h1",
+        "request": "1",
+        "url": "https://a.test/late",
+        "declared": "application/json",
+        "length": null,
+        "body": true
+       },
+       "expect": {
+        "tabs": {
+         "tab-1": {
+          "loading": 1,
+          "holding": 1,
+          "in_flight": 1
+         }
+        }
+       }
+      },
+      {
+       "after_ms": 100,
+       "op": "event",
+       "message": {
+        "name": "data_request_ended",
+        "tab": "h1",
+        "request": "1"
+       },
+       "expect": {
+        "events": [
+         {
+          "event": "network_request_ended",
+          "tab": "tab-1",
+          "request": "1"
+         }
+        ],
+        "tabs": {
+         "tab-1": {
+          "loading": 1
+         }
+        }
+       }
+      },
+      {
+       "after_ms": 150,
+       "op": "event",
+       "message": {
+        "name": "data_body",
+        "tab": "h1",
+        "request": "1",
+        "body": "WzFd"
+       },
+       "expect": {
+        "read": {
+         "body_hex": "5b315d",
+         "content": "[1]",
+         "url": "https://a.test/late"
+        },
+        "tabs": {
+         "tab-1": {
+          "kept": [
+           2
+          ],
+          "kept_bytes": 3
+         }
+        }
+       }
+      }
+     ],
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50,
+        50,
+        50
+       ],
+       "responses": [
+        {
+         "sequence": 2,
+         "url": "https://a.test/late",
+         "size": 3,
+         "content": "[1]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "requests past the bound are counted",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "1"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/slow",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 220,
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50,
+        50,
+        50,
+        50,
+        20
+       ],
+       "responses": []
+      },
+      "tabs": {
+       "tab-1": {
+        "loading": 2,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": "WzFd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b315d",
+       "content": "[1]",
+       "url": "https://a.test/slow"
+      },
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1,
+        "kept": [
+         2
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a fresh document waits for requests not yet reported",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 300
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/chart",
+      "declared": "text/html",
+      "length": null,
+      "body": false,
+      "navigation": true
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/chart"
+     },
+     "expect": {}
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "during": [
+      {
+       "after_ms": 150,
+       "op": "event",
+       "message": {
+        "name": "data_request",
+        "tab": "h1",
+        "request": "2"
+       },
+       "expect": {
+        "events": [
+         {
+          "event": "network_request_started",
+          "tab": "tab-1",
+          "request": "2"
+         }
+        ],
+        "tabs": {
+         "tab-1": {
+          "loading": 1,
+          "holding": 1,
+          "in_flight": 1
+         }
+        }
+       }
+      },
+      {
+       "after_ms": 200,
+       "op": "event",
+       "message": {
+        "name": "data_response",
+        "tab": "h1",
+        "request": "2",
+        "url": "https://a.test/rows",
+        "declared": "application/json",
+        "length": null,
+        "body": true
+       },
+       "expect": {
+        "tabs": {
+         "tab-1": {
+          "loading": 1,
+          "holding": 1,
+          "in_flight": 1
+         }
+        }
+       }
+      },
+      {
+       "after_ms": 400,
+       "op": "event",
+       "message": {
+        "name": "data_body",
+        "tab": "h1",
+        "request": "2",
+        "body": "WzFd"
+       },
+       "expect": {
+        "read": {
+         "body_hex": "5b315d",
+         "content": "[1]",
+         "url": "https://a.test/rows"
+        },
+        "tabs": {
+         "tab-1": {
+          "holding": 1,
+          "in_flight": 1,
+          "kept": [
+           3
+          ],
+          "kept_bytes": 3
+         }
+        }
+       }
+      }
+     ],
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50
+       ],
+       "responses": [
+        {
+         "sequence": 3,
+         "url": "https://a.test/rows",
+         "size": 3,
+         "content": "[1]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "holding": 1,
+        "in_flight": 1,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": {
+       "pauses_ms": [],
+       "responses": [
+        {
+         "sequence": 3,
+         "url": "https://a.test/rows",
+         "size": 3,
+         "content": "[1]"
+        }
+       ]
+      },
+      "tabs": {
+       "tab-1": {
+        "holding": 1,
+        "in_flight": 1,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "the fresh document wait stays within the bound",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 5000
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/chart",
+      "declared": "text/html",
+      "length": null,
+      "body": false,
+      "navigation": true
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/chart"
+     },
+     "expect": {}
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 200,
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50,
+        50,
+        50,
+        50
+       ],
+       "responses": []
+      }
+     }
+    },
+    {
+     "op": "advance",
+     "ms": 4750,
+     "expect": {}
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 200,
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50
+       ],
+       "responses": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a document committed during a wait does not extend it",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "1"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 200,
+     "during": [
+      {
+       "after_ms": 50,
+       "op": "event",
+       "message": {
+        "name": "data_response",
+        "tab": "h1",
+        "request": "2",
+        "url": "https://a.test/next",
+        "declared": "text/html",
+        "length": null,
+        "body": false,
+        "navigation": true
+       },
+       "expect": {
+        "tabs": {
+         "tab-1": {
+          "loading": 1,
+          "holding": 1,
+          "in_flight": 1
+         }
+        }
+       }
+      },
+      {
+       "after_ms": 50,
+       "op": "event",
+       "message": {
+        "name": "tab_navigated",
+        "tab": "h1",
+        "url": "https://a.test/next"
+       },
+       "expect": {
+        "tabs": {
+         "tab-1": {
+          "holding": 1,
+          "in_flight": 1
+         }
+        }
+       }
+      }
+     ],
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50
+       ],
+       "responses": []
+      },
+      "tabs": {
+       "tab-1": {
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 200,
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50,
+        50,
+        50,
+        50
+       ],
+       "responses": []
+      },
+      "tabs": {
+       "tab-1": {
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a new document stops counting the old requests",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "1"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h2",
+      "request": "1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-2",
+        "request": "1"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/next",
+      "declared": "text/html",
+      "length": null,
+      "body": false,
+      "navigation": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/next"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "holding": 1,
+        "in_flight": 1
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "3"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "3"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 2,
+        "in_flight": 2
+       },
+       "tab-2": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_closed",
+      "tab": "h2"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 2,
+        "in_flight": 2
+       }
+      }
+     }
+    },
+    {
+     "op": "reset",
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  }
+ ]
+}

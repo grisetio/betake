@@ -1,14 +1,15 @@
 {
   "name": "betake-adapter",
-  "version": {"major": 1, "minors": [0]},
+  "version": {"major": 2, "minors": [0]},
   "doc": "The seam between the broker core and one browser engine's adapter process. The broker starts the adapter as a child process and speaks this protocol over the child's standard input and output; standard error carries the adapter's own log. One adapter process serves one engine.",
 
   "frame": {
     "length_prefix_bytes": 4,
     "byte_order": "big",
     "max_frame_bytes": 67108864,
+    "max_message_bytes": 268435456,
     "payload": "A message frame is a frame of the client protocol: a UTF-8 JSON object with no duplicate keys and only finite numbers. Every value in it, envelope fields, json values and object keys included, keeps within the primitive domains, and a decoder refuses a message that does not.",
-    "attachments": "A message whose values hold bytes sets its top-level attachments member to the number of byte values it holds, and the raw frames follow it at once, one per byte value, in the order the values are first met when the message is read depth first in schema field order. A bytes value is written as the index of its frame. The attachments member is absent when there are none, and every attachment is referenced exactly once."
+    "attachments": "A message whose values hold bytes sets its top-level attachments member to the number of byte values it holds, and the raw frames follow it at once, one per byte value, in the order the values are first met when the message is read depth first in schema field order. A bytes value is written as the index of its frame. The attachments member is absent when there are none, and every attachment is referenced exactly once. A decoder refuses a message whose head does not hold every index below its attachments member before it reads any attachment, and refuses a frame that takes the payloads of one message, head included, past max_message_bytes before it reads that frame."
   },
 
   "primitives": {
@@ -31,9 +32,9 @@
     {"name": "request_ids", "rule": "The broker numbers requests from 1, strictly increasing over the connection. Every request gets exactly one result. A hold and a stream are named by the request_id of the request that began them."},
     {"name": "cancellation", "rule": "The broker sends cancel for a request whose result it no longer awaits. The adapter stops the work if it still can and still sends exactly one result: the result it finished with, or the error cancelled. A cancel for an unknown or finished request is ignored. A cancelled stream open leaves no stream behind."},
     {"name": "stream_lifecycle", "rule": "A stream begins with the successful result of its open request. Its data events follow that result and precede either the result of stream_close for it or a stream_ended event, whichever comes first; nothing for the stream follows. stream_close for a stream that already ended succeeds."},
-    {"name": "deadlines", "rule": "The broker owns each request's overall deadline and sends deadline_ms, the milliseconds it has left, with the request. The adapter bounds every engine call it makes for that request by deadline_ms counted from receipt. Arguments named timeout_ms or quiet_ms are budgets the adapter enforces itself, with the outcome each request states. When a request outlives the broker's deadline, the broker sends cancel and fails the call itself."},
+    {"name": "deadlines", "rule": "The broker owns each request's overall deadline and sends deadline_ms, the milliseconds it has left, with the request, or null when the request has no deadline. The adapter bounds every engine call it makes for that request by deadline_ms counted from receipt, and each engine call of a request without one by the adapter's own limit. When the adapter declares serial_input, the broker sends one input request at a time for each jar, so an input request never waits in the adapter for another to release the pointer. Arguments named timeout_ms or quiet_ms are budgets the adapter enforces itself, with the outcome each request states. When a request outlives the broker's deadline, the broker sends cancel and fails the call itself."},
     {"name": "connection_loss", "rule": "When either stream closes, every in-flight request fails on the broker side as a transport failure, every stream ends, every hold is released and every tab of the adapter is gone. An adapter whose input closes stops its engine and exits."},
-    {"name": "capabilities", "rule": "The adapter declares its capabilities in welcome and must declare core. The broker sends a request only when the adapter declared one of its capabilities; otherwise the adapter fails it with unsupported_operation. The adapter sends an event only when it declared one of its capabilities."},
+    {"name": "capabilities", "rule": "The adapter declares its capabilities in welcome and must declare core. An encoder writes each declared capability once, in the order capabilities lists them. The broker sends a request only when the adapter declared one of its capabilities; otherwise the adapter fails it with unsupported_operation. The adapter sends an event only when it declared one of its capabilities."},
     {"name": "violations", "rule": "A side that reads a message the schema does not allow, at the negotiated version, may send violation and closes the connection. Requests that are valid but cannot be carried out fail with an error instead."},
     {"name": "versioning", "rule": "Both sides agree on one major and the highest common minor. A minor adds requests, events and capabilities; any change to an existing message or type takes a new major."}
   ],
@@ -47,7 +48,7 @@
 
   "messages": {
     "doc": "Every message is a JSON object whose type member names it. Field order here is the order an encoder writes.",
-    "request": {"from": "broker", "fields": [["request_id", "int"], ["operation", "string"], ["deadline_ms", "int"], ["arguments", "arguments"]]},
+    "request": {"from": "broker", "fields": [["request_id", "int"], ["operation", "string"], ["deadline_ms", {"option": "int"}], ["arguments", "arguments"]]},
     "cancel": {"from": "broker", "fields": [["request_id", "int"]]},
     "result": {"from": "adapter", "fields": [["request_id", "int"], ["status", "string", "succeeded or failed"], ["result", "result", "when succeeded"], ["error", "AdapterError", "when failed"]]},
     "event": {"from": "adapter", "fields": [["event", "string"], ["data", "data"]]},
@@ -70,7 +71,8 @@
     "encoded_stream": {"doc": "A stream of H.264 units and PNG stills of a tab."},
     "handoff_input": {"doc": "Input a person forwards through the handoff view, and the focused field."},
     "window": {"doc": "The window's size."},
-    "private_jars": {"doc": "Opening a tab in a named private jar. Without it the broker sends jar as null."}
+    "private_jars": {"doc": "Opening a tab in a named private jar. Without it the broker sends jar as null."},
+    "serial_input": {"doc": "The engine takes one input action at a time in each jar. With it the broker sends a jar's input requests one at a time, and a request's wait for the one before it does not count against its deadline."}
   },
 
   "types": {
@@ -78,7 +80,7 @@
     "ProtocolChoice": {"kind": "struct", "fields": [["name", "string", "betake-adapter"], ["major", "int"], ["minor", "int"]]},
     "EngineInfo": {"kind": "struct", "fields": [["name", "string", "the engine this adapter serves, such as firefox-patched"], ["version", "string", "the engine's build"]]},
     "RefusalError": {"kind": "struct", "fields": [["code", "string", "incompatible_protocol"], ["detail", "string"]]},
-    "Capability": {"kind": "enum", "values": ["core", "observe", "page_script", "page_data", "page_signals", "page_activity", "view", "input", "uploads", "dialogs", "downloads", "frame_stream", "encoded_stream", "handoff_input", "window", "private_jars"]},
+    "Capability": {"kind": "enum", "values": ["core", "observe", "page_script", "page_data", "page_signals", "page_activity", "view", "input", "uploads", "dialogs", "downloads", "frame_stream", "encoded_stream", "handoff_input", "window", "private_jars", "serial_input"]},
 
     "ElementTarget": {"kind": "token", "doc": "An element handle the adapter issued in a result. The broker only passes it back; it is valid until the element's document goes away."},
 
@@ -194,6 +196,7 @@
       ["driver_failure", "DriverFailure"],
       ["navigation_failed", "NavigationFailed"],
       ["launch_failed", "LaunchFailed"],
+      ["machine_setup_failed", "MachineSetupFailed"],
       ["observation_failed", "ObservationFailed"],
       ["unsupported_codec", "Nothing"],
       ["viewer_shown", "Nothing"],
@@ -205,14 +208,16 @@
     "DriverFailure": {"kind": "struct", "fields": [["stage", "DiagnosticStage"], ["cause", "SanitizedCause"], ["code", "ErrorCode"], ["detail", "string"]]},
     "NavigationFailed": {"kind": "struct", "fields": [["reason", "NavigationFailureReason"]]},
     "LaunchFailed": {"kind": "struct", "fields": [["cause", "LaunchFailureCause"], ["detail", "string"]]},
+    "MachineSetupFailed": {"kind": "struct", "doc": "The machine identity could not be measured or stored. Its code is identity_incompatible.", "fields": [["detail", "string"]]},
+    "MachineReport": {"kind": "struct", "doc": "A change start or recover made to the stored machine identity. Each identity is the record the identity file holds.", "fields": [["previous", {"option": "json"}], ["identity", "json"], ["built_in_display", "bool"]]},
     "ObservationFailed": {"kind": "struct", "fields": [["failure", "ObservationFailure"]]},
     "Unexpected": {"kind": "struct", "doc": "A failure outside this set. The detail names its kind, never page data.", "fields": [["detail", "string"]]}
   },
 
   "requests": {
-    "start": {"capabilities": ["core"], "arguments": [], "result": "unit"},
+    "start": {"capabilities": ["core"], "doc": "Prepares what the engine runs from, the machine identity it presents included, then starts the engine.", "arguments": [], "result": "unit"},
     "stop": {"capabilities": ["core"], "arguments": [], "result": "unit"},
-    "recover": {"capabilities": ["core"], "arguments": [], "result": "unit"},
+    "recover": {"capabilities": ["core"], "doc": "Stops the engine whatever its state, then does what start does.", "arguments": [], "result": "unit"},
     "check_health": {"capabilities": ["core"], "arguments": [], "result": "unit"},
     "sync": {"capabilities": ["core"], "doc": "The barrier of rule sync_barrier.", "arguments": [], "result": "unit"},
     "create_tab": {"capabilities": ["core"], "doc": "Opens a tab and loads url when given. tab_id is the broker's choice when given, else the adapter's.", "arguments": [["url", {"option": "string"}], ["tab_id", {"option": "string"}], ["jar", {"option": "string"}]], "result": "Tab"},
@@ -294,8 +299,10 @@
 
   "events": {
     "launch_configuration": {"capabilities": ["core"], "doc": "Sent right after welcome and whenever the configuration changes.", "fields": [["configuration", {"option": "LaunchConfiguration"}]]},
+    "machine_report": {"capabilities": ["core"], "doc": "Sent before the result of the start or recover that changed the stored machine identity, once for each change.", "fields": [["report", "MachineReport"]]},
     "page_opened": {"capabilities": ["core"], "doc": "A tab the page opened, not one create_tab opened.", "fields": [["opened", "PageOpened"]]},
-    "tab_navigated": {"capabilities": ["core"], "doc": "The tab's document changed to url.", "fields": [["tab_id", "string"], ["url", "string"]]},
+    "tab_navigated": {"capabilities": ["core"], "doc": "The tab navigated to url. The adapter may repeat a navigation for a tab whose page_opened the broker was still handling.", "fields": [["tab_id", "string"], ["url", "string"]]},
+    "document_changed": {"capabilities": ["core"], "doc": "The tab's document changed, so element targets the broker holds for it may be stale. It follows the tab_navigated that caused it.", "fields": [["tab_id", "string"]]},
     "page_closed": {"capabilities": ["core"], "doc": "The tab went away without close_tab.", "fields": [["tab_id", "string"]]},
     "page_loaded": {"capabilities": ["core"], "fields": [["tab_id", "string"], ["load", "PageLoad"]]},
     "network_request_started": {"capabilities": ["core"], "fields": [["tab_id", "string"], ["request", "string", "unique among the tab's requests in flight"]]},
@@ -320,7 +327,7 @@
       "find": {"shape": "call", "request": "find"},
       "resolve_url": {"shape": "call", "request": "resolve_url"},
       "set_page_opened_handler": {"shape": "handler", "event": "page_opened", "passes": ["opened"]},
-      "set_document_changed_handler": {"shape": "handler", "event": "tab_navigated", "passes": ["tab_id"]},
+      "set_document_changed_handler": {"shape": "handler", "event": "document_changed", "passes": ["tab_id"]},
       "set_navigation_handler": {"shape": "handler", "event": "tab_navigated", "passes": ["tab_id", "url"]},
       "set_page_closed_handler": {"shape": "handler", "event": "page_closed", "passes": ["tab_id"]},
       "launch_configuration": {"shape": "mirror", "events": ["launch_configuration"], "parameters": [], "returns": {"option": "LaunchConfiguration"}},

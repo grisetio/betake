@@ -1,0 +1,9 @@
+{
+  "args": [
+    "uncheck",
+    "@e3",
+    "--tab",
+    "tab 2"
+  ],
+  "exit": 2
+}

@@ -9,6 +9,7 @@ from betake.browser_processes import (
     ProcessTableError,
     ShutdownPolicy,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 OWNER = 100
 PROFILE = Path("/profiles/betake")
@@ -17,6 +18,12 @@ FAST = ShutdownPolicy(
     terminate_timeout=0.15,
     kill_timeout=0.15,
     poll_interval=0.01,
+)
+PATIENT = ShutdownPolicy(
+    graceful_timeout=HANG_GUARD_SECONDS,
+    terminate_timeout=FAST.terminate_timeout,
+    kill_timeout=FAST.kill_timeout,
+    poll_interval=FAST.poll_interval,
 )
 
 

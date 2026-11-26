@@ -1,0 +1,8 @@
+{
+  "args": [
+    "view",
+    "status",
+    "tailnet"
+  ],
+  "exit": 2
+}

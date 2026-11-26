@@ -3,13 +3,20 @@ from __future__ import annotations
 import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Final, cast
 
 from ..protocol.errors import FRAME_TOO_LARGE, ProtocolViolation
-from ..protocol.framing import MAX_FRAME_BYTES, decode_payload, encode_frame
+from ..protocol.framing import (
+    MAX_FRAME_BYTES,
+    FrameTooLargeError,
+    decode_payload,
+    encode_frame,
+)
 
 ATTACHMENTS_KEY: Final = "attachments"
 INVALID_ATTACHMENTS: Final = "invalid_attachments"
+INVALID_MESSAGE: Final = "invalid_message"
+MAX_MESSAGE_BYTES: Final = 4 * MAX_FRAME_BYTES
 
 _LENGTH_PREFIX = struct.Struct(">I")
 
@@ -22,7 +29,7 @@ class RawMessage:
 
 def _raw_frame(payload: bytes) -> bytes:
     if len(payload) > MAX_FRAME_BYTES:
-        raise ValueError(
+        raise FrameTooLargeError(
             f"attachment of {len(payload)} bytes exceeds the {MAX_FRAME_BYTES}-byte limit"
         )
     return _LENGTH_PREFIX.pack(len(payload)) + payload
@@ -50,9 +57,33 @@ def _attachment_count(message: Mapping[str, object]) -> int:
     return count
 
 
+def _check_references(message: Mapping[str, object], count: int) -> None:
+    referenced: set[int] = set()
+    stack = [value for key, value in message.items() if key != ATTACHMENTS_KEY]
+    while stack and len(referenced) < count:
+        value = stack.pop()
+        if type(value) is int and 0 <= value < count:
+            referenced.add(value)
+        elif isinstance(value, Mapping):
+            stack.extend(cast("Mapping[str, object]", value).values())
+        elif isinstance(value, list):
+            stack.extend(cast("list[object]", value))
+    if len(referenced) < count:
+        raise ProtocolViolation(
+            INVALID_MESSAGE,
+            f"the message references {len(referenced)} of its {count} attachments",
+        )
+
+
 class AdapterFrameDecoder:
-    def __init__(self, max_frame_bytes: int = MAX_FRAME_BYTES) -> None:
+    def __init__(
+        self,
+        max_frame_bytes: int = MAX_FRAME_BYTES,
+        max_message_bytes: int = MAX_MESSAGE_BYTES,
+    ) -> None:
         self._max_frame_bytes = max_frame_bytes
+        self._max_message_bytes = max_message_bytes
+        self._held = 0
         self._buffer = bytearray()
         self._message: dict[str, object] | None = None
         self._expected = 0
@@ -68,11 +99,17 @@ class AdapterFrameDecoder:
                 FRAME_TOO_LARGE,
                 f"declared frame of {length} bytes exceeds the {self._max_frame_bytes}-byte limit",
             )
+        if self._held + length > self._max_message_bytes:
+            raise ProtocolViolation(
+                FRAME_TOO_LARGE,
+                f"declared frame of {length} bytes takes the message past its {self._max_message_bytes}-byte limit",
+            )
         end = _LENGTH_PREFIX.size + length
         if len(self._buffer) < end:
             return None
         payload = bytes(self._buffer[_LENGTH_PREFIX.size : end])
         del self._buffer[:end]
+        self._held += length
         return payload
 
     def feed(self, data: bytes) -> list[RawMessage]:
@@ -87,7 +124,9 @@ class AdapterFrameDecoder:
                     count = _attachment_count(message)
                     if count == 0:
                         decoded.append(RawMessage(message))
+                        self._held = 0
                         continue
+                    _check_references(message, count)
                     del message[ATTACHMENTS_KEY]
                     self._message, self._expected = message, count
                     continue
@@ -95,6 +134,7 @@ class AdapterFrameDecoder:
                 if len(self._attachments) == self._expected:
                     decoded.append(RawMessage(self._message, tuple(self._attachments)))
                     self._message, self._expected, self._attachments = None, 0, []
+                    self._held = 0
         except ProtocolViolation as violation:
             self._buffer.clear()
             self._violation = violation

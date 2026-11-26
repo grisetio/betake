@@ -1,0 +1,7 @@
+tab_id: tab-2
+unavailable: the live view is unavailable because the tailnet node is offline or still starting
+ends: at 2026-11-20T10:30:00Z, in 30 minutes
+view open: no
+Next: tell the person in your reply why the view cannot open and what to do about it, then end your turn and wait for their reply in chat; once they say it is fixed, run handoff again for the link.
+Once they say the view is fixed: betake handoff REASON --tab tab-2
+Only after the person replies: betake takeback --tab tab-2

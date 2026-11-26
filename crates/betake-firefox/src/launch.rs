@@ -32,7 +32,7 @@ pub use prefs::{
     ACCEPTED_DATE_PREF, GPU_PROCESS_PREF, PrefValue, Prefs, STARTUP_SCAN_SCOPES_PREF, driver_prefs,
     pref_line,
 };
-pub use release::{Release, read_release};
+pub use release::{Release, ReleaseLine, check_patched_build, read_release};
 pub use report::check_startup_report;
 pub use ublock::{
     MAX_POLICY_INDEX, PHISHING_FILTER_LIST, UBLOCK_ID, USER_FILTERS, selected_filter_lists,

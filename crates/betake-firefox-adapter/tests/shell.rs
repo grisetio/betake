@@ -306,13 +306,13 @@ fn without_a_browser_the_shell_answers_the_handshake_sync_and_every_operation() 
             "this adapter does not support capture"
         ))
     );
-    assert_eq!(
+    assert!(matches!(
         adapter.call(ops::Start {}),
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support start"
-        ))
-    );
+        Err(AdapterError::LaunchFailed(LaunchFailed {
+            cause: LaunchFailureCause::FileMissing,
+            ..
+        }))
+    ));
     assert_eq!(
         adapter.call(ops::CheckHealth {}),
         Err(failed(

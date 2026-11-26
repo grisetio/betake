@@ -75,7 +75,7 @@ in
 
   env.BETAKE_TZPATH = "${pkgs.tzdata}/share/zoneinfo";
 
-  env.GOFLAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper";
+  env.GOFLAGS = "-tags=${lib.concatStringsSep "," (import ./nix/tailnet-tags.nix)}";
 
   env.UV_PYTHON_DOWNLOADS = "never";
 

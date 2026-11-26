@@ -680,11 +680,7 @@ impl Backend for FakeBackend {
         self.started(&format!("size_window {size:?}")).map(drop)
     }
 
-    async fn capture_screenshot(
-        &self,
-        _: PageKey,
-        clip: ScreenshotClip,
-    ) -> Result<Bytes, Failure> {
+    async fn capture_screenshot(&self, _: PageKey, clip: ScreenshotClip) -> Result<Bytes, Failure> {
         self.started(&format!(
             "capture_screenshot {},{} {}x{} @{}",
             clip.x, clip.y, clip.width, clip.height, clip.scale

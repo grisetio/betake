@@ -57,7 +57,9 @@ fn rounded_side(side: f64) -> i64 {
 }
 
 fn finite(value: f64) -> Result<FiniteF64, Refusal> {
-    FiniteF64::new(value).ok_or(Refusal::InvalidReply("the browser returned a non-finite number"))
+    FiniteF64::new(value).ok_or(Refusal::InvalidReply(
+        "the browser returned a non-finite number",
+    ))
 }
 
 impl Area {
@@ -216,7 +218,9 @@ struct Clickables {
 }
 
 async fn device_scale<B: Backend>(runner: &Runner<'_, B>) -> Result<f64, Ran> {
-    let scale = runner.run(TOP_FRAME, scripts::SCALE, Value::Null, None).await?;
+    let scale = runner
+        .run(TOP_FRAME, scripts::SCALE, Value::Null, None)
+        .await?;
     number(&scale)
         .filter(|scale| *scale > 0.0)
         .ok_or(Ran::Malformed)
@@ -232,7 +236,10 @@ async fn bounding_box<B: Backend>(
     if raw.is_null() {
         return Ok(None);
     }
-    let local = raw.as_array().and_then(|sides| area_of(sides)).ok_or(Ran::Malformed)?;
+    let local = raw
+        .as_array()
+        .and_then(|sides| area_of(sides))
+        .ok_or(Ran::Malformed)?;
     if target.frame == TOP_FRAME {
         return Ok(Some(local));
     }
@@ -288,7 +295,10 @@ async fn clickables_in<B: Backend>(
     };
     let invalid = || Refusal::InvalidReply("the browser returned invalid clickable elements");
     let payload = found.as_object().ok_or_else(invalid)?;
-    let elements = payload.get("found").and_then(Value::as_array).ok_or_else(invalid)?;
+    let elements = payload
+        .get("found")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid)?;
     let described = payload
         .get("described")
         .and_then(Value::as_object)
@@ -354,7 +364,10 @@ async fn clickables_in<B: Backend>(
     })
 }
 
-async fn frames_within<B: Backend>(runner: &Runner<'_, B>, area: Area) -> Result<Vec<u32>, Refusal> {
+async fn frames_within<B: Backend>(
+    runner: &Runner<'_, B>,
+    area: Area,
+) -> Result<Vec<u32>, Refusal> {
     let mut frames = Vec::new();
     let mut pending = vec![(TOP_FRAME, PAGE_ORIGIN)];
     while !pending.is_empty() && frames.len() < LOOK_FRAME_LIMIT {
@@ -377,7 +390,11 @@ async fn frames_within<B: Backend>(runner: &Runner<'_, B>, area: Area) -> Result
             let Some(fields) = holder.as_array().filter(|fields| fields.len() == 5) else {
                 continue;
             };
-            let Some(child) = fields.first().and_then(Value::as_i64).and_then(|id| u32::try_from(id).ok()) else {
+            let Some(child) = fields
+                .first()
+                .and_then(Value::as_i64)
+                .and_then(|id| u32::try_from(id).ok())
+            else {
                 continue;
             };
             let Some(local) = fields.get(1..5).and_then(area_of) else {
@@ -423,10 +440,7 @@ async fn saveable_media<B: Backend>(
                 .collect::<Vec<_>>(),
             "root": root.filter(|root| root.frame == frame).map(Target::marker),
         });
-        let found = match runner
-            .run(frame, scripts::SAVEABLE_MEDIA, arg, None)
-            .await
-        {
+        let found = match runner.run(frame, scripts::SAVEABLE_MEDIA, arg, None).await {
             Ok(found) => found,
             Err(Ran::Refused(refusal)) => return Err(refusal),
             Err(Ran::Stale | Ran::Gone | Ran::Thrown | Ran::Malformed) => continue,
@@ -454,7 +468,10 @@ pub(crate) async fn capture_view<B: Backend>(
     let page = core.page(&call.tab_id)?;
     let runner = Runner::open(&core, &call.tab_id).await?;
     let settle = json!({ "quietMs": LOOK_QUIET_MS, "maxMs": LOOK_SETTLE_MS });
-    if let Err(ran) = runner.run(TOP_FRAME, scripts::LOOK_SETTLE, settle, None).await {
+    if let Err(ran) = runner
+        .run(TOP_FRAME, scripts::LOOK_SETTLE, settle, None)
+        .await
+    {
         return Err(element_failure(&runner, ran, target.as_ref(), CAPTURE_FAILURE).await);
     }
     let viewport_raw = match runner
@@ -462,7 +479,9 @@ pub(crate) async fn capture_view<B: Backend>(
         .await
     {
         Ok(value) => value,
-        Err(ran) => return Err(element_failure(&runner, ran, target.as_ref(), CAPTURE_FAILURE).await),
+        Err(ran) => {
+            return Err(element_failure(&runner, ran, target.as_ref(), CAPTURE_FAILURE).await);
+        }
     };
     let viewport = viewport_box(&viewport_raw)?;
     let mut area = viewport;
@@ -483,7 +502,9 @@ pub(crate) async fn capture_view<B: Backend>(
             input::reveal(&runner, target).await?;
             let measured = match bounding_box(&runner, target).await {
                 Ok(measured) => measured,
-                Err(ran) => return Err(element_failure(&runner, ran, Some(target), CAPTURE_FAILURE).await),
+                Err(ran) => {
+                    return Err(element_failure(&runner, ran, Some(target), CAPTURE_FAILURE).await);
+                }
             };
             let (Some(visible), Some(measured)) = (intersect(measured, viewport), measured) else {
                 return Err(Refusal::NotFound("the ref has no visible area"));
@@ -519,9 +540,14 @@ pub(crate) async fn capture_view<B: Backend>(
             "target": root.marker(),
             "marks": candidate_marks.iter().map(|mark| mark.marker()).collect::<Vec<_>>(),
         });
-        let same = match runner.run(TOP_FRAME, scripts::SAME_ELEMENT, arg, None).await {
+        let same = match runner
+            .run(TOP_FRAME, scripts::SAME_ELEMENT, arg, None)
+            .await
+        {
             Ok(same) => same,
-            Err(ran) => return Err(element_failure(&runner, ran, Some(root), CAPTURE_FAILURE).await),
+            Err(ran) => {
+                return Err(element_failure(&runner, ran, Some(root), CAPTURE_FAILURE).await);
+            }
         };
         if let Some(list) = same.as_array() {
             itself.extend(list.iter().filter_map(Value::as_i64));
@@ -542,8 +568,9 @@ pub(crate) async fn capture_view<B: Backend>(
         if *index >= i64::try_from(candidates.len()).unwrap_or(i64::MAX) {
             continue;
         }
-        let position = candidate_index(&candidates, *index)
-            .ok_or(Refusal::InvalidReply("the browser returned invalid clickable elements"))?;
+        let position = candidate_index(&candidates, *index).ok_or(Refusal::InvalidReply(
+            "the browser returned invalid clickable elements",
+        ))?;
         hidden.insert(position);
     }
     if target.is_none() {
@@ -584,8 +611,9 @@ pub(crate) async fn capture_view<B: Backend>(
                 if index >= i64::try_from(framed.len()).unwrap_or(i64::MAX) {
                     continue;
                 }
-                let position = candidate_index(&framed, index)
-                    .ok_or(Refusal::InvalidReply("the browser returned invalid clickable elements"))?;
+                let position = candidate_index(&framed, index).ok_or(Refusal::InvalidReply(
+                    "the browser returned invalid clickable elements",
+                ))?;
                 hidden.insert(position);
             }
         }
@@ -606,7 +634,9 @@ pub(crate) async fn capture_view<B: Backend>(
     }
     let device = match device_scale(&runner).await {
         Ok(scale) => scale,
-        Err(ran) => return Err(element_failure(&runner, ran, target.as_ref(), CAPTURE_FAILURE).await),
+        Err(ran) => {
+            return Err(element_failure(&runner, ran, target.as_ref(), CAPTURE_FAILURE).await);
+        }
     };
     let scale = match region {
         Some(_) => {

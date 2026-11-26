@@ -46,7 +46,8 @@ const INPUT_FAILURE: &str = "the page refused the input";
 const FIXED_OUT_OF_VIEW_DETAIL: &str =
     "the ref is fixed outside the viewport, so no scroll can bring it into view";
 const COVERED_REF_DETAIL: &str = "the ref is covered by another element";
-const UNREADY_GUIDANCE: &str = "it may still become ready: wait for the page to change, then try again";
+const UNREADY_GUIDANCE: &str =
+    "it may still become ready: wait for the page to change, then try again";
 const INVALID_CHECK_DETAIL: &str = "check and uncheck require a checkbox or radio button";
 const INVALID_SELECT_DETAIL: &str = "select requires a native <select> element";
 const UNCHANGED_CHOICE_DETAIL: &str = "the choice did not change";
@@ -57,18 +58,15 @@ const UNREACHABLE_DETAIL: &str = "the element cannot be reached by keyboard; cli
 const UNTYPABLE_TARGET_DETAIL: &str =
     "type and fill need a text field, text area, editable element, or date or time input";
 const FOCUS_LEFT_PAGE_DETAIL: &str = "Tab moved focus out of the page before reaching the element";
-const FOCUS_MISSED_DETAIL: &str =
-    "the click did not focus the field, so no keys were sent; run look again and click the field itself";
-const FOCUS_KEPT_DETAIL: &str =
-    "the click left focus on a field that already had it, so no keys were sent; run look again and act on the focused field";
+const FOCUS_MISSED_DETAIL: &str = "the click did not focus the field, so no keys were sent; run look again and click the field itself";
+const FOCUS_KEPT_DETAIL: &str = "the click left focus on a field that already had it, so no keys were sent; run look again and act on the focused field";
 const POINT_OUTSIDE_DETAIL: &str = "the point is outside the ref";
 const OUTSIDE_VIEW_DETAIL: &str = "the click point is outside the viewport even with the ref scrolled into view; choose a point in the part of the ref that fits on screen";
 const SCROLLED_SINCE_LOOK_DETAIL: &str = "the page scrolled since look; run look again";
 const OUTSIDE_LOOK_DETAIL: &str = "the point is outside the look image";
 const NOTHING_HELD_DETAIL: &str = "no drag holds the button; drag --hold starts one";
 const LEAVES_VIEW_DETAIL: &str = "the drag would leave the viewport";
-const CROWDED_LABEL_DETAIL: &str =
-    "the control's label is covered by links or other controls inside it, so pressing the label would press one of them instead";
+const CROWDED_LABEL_DETAIL: &str = "the control's label is covered by links or other controls inside it, so pressing the label would press one of them instead";
 
 pub(crate) struct VisibleInput {
     mirror: Arc<Mirror>,
@@ -199,10 +197,12 @@ fn unready_refusal(reason: &str) -> Refusal {
 
 fn make_point(x: f64, y: f64) -> Result<Point, Refusal> {
     Ok(Point {
-        x: FiniteF64::new(x)
-            .ok_or(Refusal::InvalidReply("the browser returned a non-finite coordinate"))?,
-        y: FiniteF64::new(y)
-            .ok_or(Refusal::InvalidReply("the browser returned a non-finite coordinate"))?,
+        x: FiniteF64::new(x).ok_or(Refusal::InvalidReply(
+            "the browser returned a non-finite coordinate",
+        ))?,
+        y: FiniteF64::new(y).ok_or(Refusal::InvalidReply(
+            "the browser returned a non-finite coordinate",
+        ))?,
     })
 }
 
@@ -322,7 +322,11 @@ async fn send_chord<B: Backend>(
     Ok(())
 }
 
-async fn send_typed<B: Backend>(core: &Shared<B>, tab_id: &TabId, text: &str) -> Result<(), Refusal> {
+async fn send_typed<B: Backend>(
+    core: &Shared<B>,
+    tab_id: &TabId,
+    text: &str,
+) -> Result<(), Refusal> {
     let page = core.page(tab_id)?;
     let editing = Editing::current();
     let mut non_ascii = String::new();
@@ -350,8 +354,14 @@ async fn send_typed<B: Backend>(core: &Shared<B>, tab_id: &TabId, text: &str) ->
     Ok(())
 }
 
-async fn read_viewport<B: Backend>(runner: &Runner<'_, B>, frame: u32) -> Result<ViewportInfo, Refusal> {
-    let value = match runner.run(frame, scripts::INPUT_VIEWPORT, Value::Null, None).await {
+async fn read_viewport<B: Backend>(
+    runner: &Runner<'_, B>,
+    frame: u32,
+) -> Result<ViewportInfo, Refusal> {
+    let value = match runner
+        .run(frame, scripts::INPUT_VIEWPORT, Value::Null, None)
+        .await
+    {
         Ok(value) => value,
         Err(ran) => return Err(element_failure(runner, ran, None, INPUT_FAILURE).await),
     };
@@ -360,7 +370,10 @@ async fn read_viewport<B: Backend>(runner: &Runner<'_, B>, frame: u32) -> Result
     ))
 }
 
-async fn frame_offset<B: Backend>(runner: &Runner<'_, B>, frame: u32) -> Result<(f64, f64), Refusal> {
+async fn frame_offset<B: Backend>(
+    runner: &Runner<'_, B>,
+    frame: u32,
+) -> Result<(f64, f64), Refusal> {
     if frame == TOP_FRAME {
         return Ok((0.0, 0.0));
     }
@@ -372,7 +385,12 @@ pub(crate) async fn reveal<B: Backend>(
     target: &Target,
 ) -> Result<(), Refusal> {
     let reply = match runner
-        .run(target.frame, scripts::INPUT_REVEAL, Value::Null, Some(target))
+        .run(
+            target.frame,
+            scripts::INPUT_REVEAL,
+            Value::Null,
+            Some(target),
+        )
         .await
     {
         Ok(reply) => reply,
@@ -607,9 +625,17 @@ fn clear_areas(area: Rect, avoid: &[Rect]) -> Vec<Rect> {
     cells
 }
 
-async fn read_choice<B: Backend>(runner: &Runner<'_, B>, target: &Target) -> Result<Value, Refusal> {
+async fn read_choice<B: Backend>(
+    runner: &Runner<'_, B>,
+    target: &Target,
+) -> Result<Value, Refusal> {
     match runner
-        .run(target.frame, scripts::INPUT_CHOICE, Value::Null, Some(target))
+        .run(
+            target.frame,
+            scripts::INPUT_CHOICE,
+            Value::Null,
+            Some(target),
+        )
         .await
     {
         Ok(value) if value.is_object() => Ok(value),
@@ -717,7 +743,8 @@ async fn focus_by_keyboard<B: Backend>(
     if distance == Some(0) {
         return Ok(());
     }
-    let Some(distance) = distance.filter(|distance| distance.unsigned_abs() <= TAB_LIMIT as u64) else {
+    let Some(distance) = distance.filter(|distance| distance.unsigned_abs() <= TAB_LIMIT as u64)
+    else {
         return Err(Refusal::InvalidTarget(UNREACHABLE_DETAIL));
     };
     let mut forward = distance > 0;
@@ -745,7 +772,10 @@ async fn focus_by_keyboard<B: Backend>(
         if reached == Some(0) {
             return Ok(());
         }
-        let focused = match runner.run(TOP_FRAME, scripts::INPUT_FOCUSED, Value::Null, None).await {
+        let focused = match runner
+            .run(TOP_FRAME, scripts::INPUT_FOCUSED, Value::Null, None)
+            .await
+        {
             Ok(value) => value == Value::Bool(true),
             Err(ran) => return Err(element_failure(runner, ran, None, INPUT_FAILURE).await),
         };
@@ -843,14 +873,8 @@ pub(crate) async fn click<B: Backend>(
             return Ok(());
         }
     }
-    let (_, _, spot) = pointer_target(
-        &runner,
-        &target,
-        POINTER_STATES,
-        call.point.as_ref(),
-        None,
-    )
-    .await?;
+    let (_, _, spot) =
+        pointer_target(&runner, &target, POINTER_STATES, call.point.as_ref(), None).await?;
     visible.mark();
     press_at(&core, &call.tab_id, spot).await
 }
@@ -1113,7 +1137,8 @@ async fn drag_ends<B: Backend>(
                 Some(point) => {
                     let px = point.x.get();
                     let py = point.y.get();
-                    if !(0.0 <= px && px <= drop_rect.width && 0.0 <= py && py <= drop_rect.height) {
+                    if !(0.0 <= px && px <= drop_rect.width && 0.0 <= py && py <= drop_rect.height)
+                    {
                         return Err(Refusal::InvalidTarget(POINT_OUTSIDE_DETAIL));
                     }
                     (drop_rect.x + px, drop_rect.y + py)
@@ -1243,7 +1268,12 @@ async fn focus_editable<B: Backend>(
     let (_, _, spot) = pointer_target(runner, target, EDITABLE_STATES, None, aim).await?;
     let focus_before = if kind.is_some() {
         runner
-            .run(target.frame, scripts::INPUT_FOCUSED_ELEMENT, Value::Null, None)
+            .run(
+                target.frame,
+                scripts::INPUT_FOCUSED_ELEMENT,
+                Value::Null,
+                None,
+            )
             .await
             .ok()
             .filter(|value| !value.is_null())
@@ -1331,7 +1361,10 @@ fn parse_segments(value: &Value) -> Option<(SegmentFacts, Area, f64, bool)> {
                 .get("defaultValue")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            step: object.get("step").and_then(Value::as_str).map(str::to_owned),
+            step: object
+                .get("step")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             minutes: read_parts("minutes")?,
             seconds: read_parts("seconds")?,
         },
@@ -1351,7 +1384,12 @@ async fn key_segments<B: Backend>(
     visible: &VisibleInput,
 ) -> Result<Option<ElementTarget>, Refusal> {
     let raw = match runner
-        .run(target.frame, scripts::INPUT_SEGMENTS, Value::Null, Some(target))
+        .run(
+            target.frame,
+            scripts::INPUT_SEGMENTS,
+            Value::Null,
+            Some(target),
+        )
         .await
     {
         Ok(value) => value,
@@ -1387,8 +1425,16 @@ async fn key_segments<B: Backend>(
         }
         .center()
     };
-    let replacement =
-        focus_editable(core, tab_id, runner, target, Some(kind), Some(&aim), visible).await?;
+    let replacement = focus_editable(
+        core,
+        tab_id,
+        runner,
+        target,
+        Some(kind),
+        Some(&aim),
+        visible,
+    )
+    .await?;
     match keys {
         None => send_chord(core, tab_id, &Editing::current().clear_segments()).await?,
         Some(keys) => send_typed(core, tab_id, &keys).await?,
@@ -1401,7 +1447,12 @@ async fn read_typable<B: Backend>(
     target: &Target,
 ) -> Result<String, Refusal> {
     let value = match runner
-        .run(target.frame, scripts::INPUT_TYPABLE, Value::Null, Some(target))
+        .run(
+            target.frame,
+            scripts::INPUT_TYPABLE,
+            Value::Null,
+            Some(target),
+        )
         .await
     {
         Ok(value) => value,
@@ -1423,11 +1474,27 @@ pub(crate) async fn fill<B: Backend>(
     let runner = Runner::open(&core, &call.tab_id).await?;
     let kind = read_typable(&runner, &target).await?;
     if SegmentedKind::named(&kind).is_some() {
-        return key_segments(&core, &call.tab_id, &runner, &target, &call.text, &kind, &visible)
-            .await;
+        return key_segments(
+            &core,
+            &call.tab_id,
+            &runner,
+            &target,
+            &call.text,
+            &kind,
+            &visible,
+        )
+        .await;
     }
-    let replacement =
-        focus_editable(&core, &call.tab_id, &runner, &target, Some(&kind), None, &visible).await?;
+    let replacement = focus_editable(
+        &core,
+        &call.tab_id,
+        &runner,
+        &target,
+        Some(&kind),
+        None,
+        &visible,
+    )
+    .await?;
     send_chord(&core, &call.tab_id, &Editing::current().select_all()).await?;
     send_chord(&core, &call.tab_id, &Chord::new(Vec::new(), Key::BACKSPACE)).await?;
     if !call.text.is_empty() {
@@ -1447,11 +1514,27 @@ pub(crate) async fn type_text<B: Backend>(
     let runner = Runner::open(&core, &call.tab_id).await?;
     let kind = read_typable(&runner, &target).await?;
     if SegmentedKind::named(&kind).is_some() {
-        return key_segments(&core, &call.tab_id, &runner, &target, &call.text, &kind, &visible)
-            .await;
+        return key_segments(
+            &core,
+            &call.tab_id,
+            &runner,
+            &target,
+            &call.text,
+            &kind,
+            &visible,
+        )
+        .await;
     }
-    let replacement =
-        focus_editable(&core, &call.tab_id, &runner, &target, Some(&kind), None, &visible).await?;
+    let replacement = focus_editable(
+        &core,
+        &call.tab_id,
+        &runner,
+        &target,
+        Some(&kind),
+        None,
+        &visible,
+    )
+    .await?;
     send_chord(&core, &call.tab_id, &Editing::current().to_end()).await?;
     if !call.text.is_empty() {
         send_typed(&core, &call.tab_id, &call.text).await?;
@@ -1477,7 +1560,12 @@ pub(crate) async fn press<B: Backend>(
     let runner = Runner::open(&core, &call.tab_id).await?;
     ready(&runner, &target, ENABLED_STATES, None).await?;
     let control = match runner
-        .run(target.frame, scripts::INPUT_CONTROL, Value::Null, Some(&target))
+        .run(
+            target.frame,
+            scripts::INPUT_CONTROL,
+            Value::Null,
+            Some(&target),
+        )
         .await
     {
         Ok(value) => value,
@@ -1650,7 +1738,8 @@ async fn settled_scroll<B: Backend>(
         let moved = (state.0 - origin).abs() >= SCROLL_TOLERANCE_PX;
         let quiet = now.saturating_duration_since(changed) >= SCROLL_QUIET;
         if now.saturating_duration_since(begun) >= SCROLL_SETTLE_MAX
-            || (quiet && (moved || !patient || now.saturating_duration_since(begun) >= SCROLL_PATIENCE))
+            || (quiet
+                && (moved || !patient || now.saturating_duration_since(begun) >= SCROLL_PATIENCE))
         {
             return Ok(state);
         }
@@ -1744,8 +1833,12 @@ async fn wheel_scroll<B: Backend>(
             if probe < 1 {
                 break;
             }
-            send_mouse(core, tab_id, wheel_burst(spot.point, horizontal, sign, probe, size))
-                .await?;
+            send_mouse(
+                core,
+                tab_id,
+                wheel_burst(spot.point, horizontal, sign, probe, size),
+            )
+            .await?;
             sent += probe;
             let before = position;
             (position, limit, size) =

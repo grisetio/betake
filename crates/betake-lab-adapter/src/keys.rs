@@ -508,7 +508,9 @@ fn macos_commands(key: Key, modifiers: u32) -> Vec<String> {
         (true, false, false, true, "z") => Some("redo"),
         (true, false, false, false, "arrowup") => Some("moveToBeginningOfDocument"),
         (true, false, false, false, "arrowdown") => Some("moveToEndOfDocument"),
-        (true, false, false, true, "arrowup") => Some("moveToBeginningOfDocumentAndModifySelection"),
+        (true, false, false, true, "arrowup") => {
+            Some("moveToBeginningOfDocumentAndModifySelection")
+        }
         (true, false, false, true, "arrowdown") => Some("moveToEndOfDocumentAndModifySelection"),
         (true, false, false, false, "arrowleft") => Some("moveToBeginningOfLine"),
         (true, false, false, false, "arrowright") => Some("moveToEndOfLine"),
@@ -962,7 +964,10 @@ mod tests {
             Editing::Macos.page_chord("Meta+Z"),
             Err(KeyError::ShiftUnnamed { .. })
         ));
-        assert!(matches!(Editing::Macos.page_chord(""), Err(KeyError::Empty)));
+        assert!(matches!(
+            Editing::Macos.page_chord(""),
+            Err(KeyError::Empty)
+        ));
         assert!(matches!(
             Editing::Macos.page_chord("Nope"),
             Err(KeyError::Unknown(_))

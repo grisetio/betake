@@ -1509,11 +1509,7 @@ macro_rules! delegate_backend {
                 self.0.dispatch_mouse(page, events).await
             }
 
-            async fn dispatch_key(
-                &self,
-                page: PageKey,
-                event: KeyEvent,
-            ) -> Result<(), Failure> {
+            async fn dispatch_key(&self, page: PageKey, event: KeyEvent) -> Result<(), Failure> {
                 self.0.dispatch_key(page, event).await
             }
 
@@ -2016,7 +2012,12 @@ async fn view_and_input_serve_pictures_emit_input_visible_before_results_and_tra
     let click_id = click_ticket.id();
     let (events, result) = lab.finish(&click_ticket).await;
     assert_eq!(result, Ok(()));
-    assert_eq!(events, vec![Event::InputVisible { request_id: click_id }]);
+    assert_eq!(
+        events,
+        vec![Event::InputVisible {
+            request_id: click_id
+        }]
+    );
 
     let fill_ticket = lab.send(
         ops::Fill {
@@ -2029,7 +2030,12 @@ async fn view_and_input_serve_pictures_emit_input_visible_before_results_and_tra
     let fill_id = fill_ticket.id();
     let (events, result) = lab.finish(&fill_ticket).await;
     assert_eq!(result, Ok(None));
-    assert_eq!(events, vec![Event::InputVisible { request_id: fill_id }]);
+    assert_eq!(
+        events,
+        vec![Event::InputVisible {
+            request_id: fill_id
+        }]
+    );
 
     let press_bad = lab.send(
         ops::Press {

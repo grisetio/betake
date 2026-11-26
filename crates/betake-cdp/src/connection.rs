@@ -364,11 +364,7 @@ impl<C: Command> Pending<C> {
                 });
             }
             Err(_) => {
-                return Err(self
-                    .connection
-                    .ended()
-                    .unwrap_or(Disconnect::Closed)
-                    .into());
+                return Err(self.connection.ended().unwrap_or(Disconnect::Closed).into());
             }
         };
         serde_json::from_value(value).map_err(|error| Error::UnexpectedReply {

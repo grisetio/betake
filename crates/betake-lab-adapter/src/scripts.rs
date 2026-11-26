@@ -40,7 +40,8 @@ pub(crate) const VIEWPORT: &str = script!("viewport");
 pub(crate) const VISIBILITY: &str = script!("visibility");
 
 pub(crate) const INPUT_VIEWPORT: &str = "() => betakeLabInput.viewport()";
-pub(crate) const INPUT_ACTIONABLE: &str = "(element, arg) => betakeLabInput.actionable(element, arg)";
+pub(crate) const INPUT_ACTIONABLE: &str =
+    "(element, arg) => betakeLabInput.actionable(element, arg)";
 pub(crate) const INPUT_COVERING: &str = "(element, arg) => betakeLabInput.covering(element, arg)";
 pub(crate) const INPUT_FRAME_COVERING: &str = "(arg) => betakeLabInput.frameCovering(arg)";
 pub(crate) const INPUT_REVEAL: &str = "(element) => betakeLabInput.reveal(element)";
@@ -53,13 +54,15 @@ pub(crate) const INPUT_FOCUSED_ELEMENT: &str = "() => betakeLabInput.focusedElem
 pub(crate) const INPUT_TYPING_FOCUS: &str = "(arg) => betakeLabInput.typingFocus(arg)";
 pub(crate) const INPUT_SEGMENTS: &str = "(element) => betakeLabInput.segments(element)";
 pub(crate) const INPUT_OPTION: &str = "(element, arg) => betakeLabInput.option(element, arg)";
-pub(crate) const INPUT_SELECT_OPTION: &str = "(element, arg) => betakeLabInput.selectOption(element, arg)";
+pub(crate) const INPUT_SELECT_OPTION: &str =
+    "(element, arg) => betakeLabInput.selectOption(element, arg)";
 pub(crate) const INPUT_TAB_DISTANCE: &str = "(element) => betakeLabInput.tabDistance(element)";
 pub(crate) const INPUT_RADIO_STEPS: &str = "(element) => betakeLabInput.radioSteps(element)";
 pub(crate) const INPUT_FOCUSED: &str = "() => betakeLabInput.focused()";
 pub(crate) const INPUT_PAGE_SCROLL_POINT: &str = "(arg) => betakeLabInput.pageScrollPoint(arg)";
 pub(crate) const INPUT_PAGE_SCROLL_STATE: &str = "(arg) => betakeLabInput.pageScrollState(arg)";
-pub(crate) const INPUT_SCROLL_ROUTE: &str = "(element, arg) => betakeLabInput.scrollRoute(element, arg)";
+pub(crate) const INPUT_SCROLL_ROUTE: &str =
+    "(element, arg) => betakeLabInput.scrollRoute(element, arg)";
 pub(crate) const INPUT_SCROLLER_STATE: &str = "(arg) => betakeLabInput.scrollerState(arg)";
 pub(crate) const INPUT_FORGET_SCROLLER: &str = "(arg) => betakeLabInput.forgetScroller(arg)";
 

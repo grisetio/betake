@@ -1,6 +1,6 @@
 # Lab
 
-How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). None of it is built yet. Each entry was decided by the orchestrator under #552, on the user's delegation of 2026-11-20, from the design for #544.
+How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). On Linux the sandbox is built: `crates/betake-sandbox` builds the bubblewrap command and its system-call filter, and `crates/betake-lab-init` relays the proxy port inside it. The broker does not start it yet, and the rest is not built. Each entry was decided by the orchestrator under #552, on the user's delegation of 2026-11-20, from the design for #544.
 
 ## A lab target is an origin the user declared theirs (2026-11-20, orchestrator under #552)
 
@@ -48,6 +48,8 @@ Rejected: each adapter starting its own sandbox, because each could forget.
 The engine runs under bubblewrap in fresh namespaces, with a root that holds only the engine's files. Its network namespace has only its own loopback, so nothing depends on a rule that names what to block. A seccomp filter allows only a few socket families, because some families, such as the one that reaches a cloud server's hypervisor, are not confined by a network namespace.
 
 Without unprivileged user namespaces there is no airtight route, and the lab is then unavailable rather than weaker.
+
+Accepted risk: every mount is judged by the path it resolves to, but a directory under the shared temporary directory is trusted to be the lab's own. The check refuses that directory itself and the socket directories the display server keeps in it, not another program's directory beside the lab's.
 
 Rejected:
 

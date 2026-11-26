@@ -1,8 +1,8 @@
 #![cfg(target_os = "macos")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, ErrorKind, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +22,8 @@ const PROGRAM_OUTSIDE: &str = "/bin/ls";
 const STORE: &str = "/nix/store";
 const PAYLOAD: &[u8] = b"betake-sandbox-probe";
 const PORT_ATTEMPTS: usize = 32;
+const HELD_PORTS: usize = 60;
+const PICKS: usize = 2000;
 static DIRECTORIES: AtomicUsize = AtomicUsize::new(0);
 
 struct Directory(PathBuf);
@@ -455,6 +457,37 @@ fn without_the_sandbox_every_route_is_open() {
     assert_eq!(&datagram[..length], PAYLOAD);
     assert!(lab.unix.accept().is_ok());
     assert_eq!(std::fs::read(lab.outside.join("written")).unwrap(), PAYLOAD);
+}
+
+#[test]
+fn a_loopback_port_the_kernel_picks_is_held_on_no_other_address() {
+    let mut addresses = vec![
+        SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)),
+        SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)),
+    ];
+    addresses.extend(own_address().map(|own| SocketAddr::from((own, 0))));
+    let held = addresses
+        .iter()
+        .flat_map(|address| (0..HELD_PORTS).map(move |_| TcpListener::bind(address)))
+        .collect::<io::Result<Vec<_>>>()
+        .unwrap();
+    let held_ports = held
+        .iter()
+        .map(|listener| listener.local_addr().map(|address| address.port()))
+        .collect::<io::Result<BTreeSet<_>>>()
+        .unwrap();
+    let picked = (0..PICKS)
+        .map(|_| TcpListener::bind("127.0.0.1:0")?.local_addr())
+        .map(|address| address.map(|address| address.port()))
+        .collect::<io::Result<BTreeSet<_>>>()
+        .unwrap();
+    assert!(picked.len() > PICKS / 2);
+    assert_eq!(
+        picked.intersection(&held_ports).collect::<Vec<_>>(),
+        Vec::<&u16>::new()
+    );
+    let wildcard_port = held[0].local_addr().unwrap().port();
+    assert!(TcpListener::bind(("127.0.0.1", wildcard_port)).is_ok());
 }
 
 #[test]

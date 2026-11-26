@@ -9,6 +9,8 @@ use tokio::net::UnixListener;
 
 const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
+const STAGING_BYTES: usize = 4;
+const STAGED_NAME: &str = "s";
 
 #[derive(Debug, Error)]
 pub enum SocketError {
@@ -62,6 +64,35 @@ pub fn claim(path: &Path) -> Result<(), SocketError> {
     Ok(())
 }
 
+struct Staging {
+    directory: PathBuf,
+}
+
+impl Staging {
+    fn create(beside: &Path) -> io::Result<Self> {
+        let mut bytes = [0; STAGING_BYTES];
+        getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+        let name: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        let directory = beside
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .join(format!(".{name}"));
+        DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)?;
+        Ok(Self { directory })
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.directory.join(STAGED_NAME)
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.socket());
+        let _ = fs::remove_dir(&self.directory);
+    }
+}
+
 #[derive(Debug)]
 pub struct SocketFile {
     path: PathBuf,
@@ -90,14 +121,24 @@ impl Listening {
             path: path.to_owned(),
             source,
         };
-        let listener = UnixListener::bind(path).map_err(unavailable)?;
-        let metadata = fs::symlink_metadata(path).map_err(unavailable)?;
+        let staging = Staging::create(path).map_err(unavailable)?;
+        let staged = staging.socket();
+        let listener = UnixListener::bind(&staged).map_err(unavailable)?;
+        restrict(&staged).map_err(unavailable)?;
+        let metadata = fs::symlink_metadata(&staged).map_err(unavailable)?;
+        fs::hard_link(&staged, path).map_err(|error| {
+            if error.kind() == ErrorKind::AlreadyExists {
+                SocketError::InUse(path.to_owned())
+            } else {
+                unavailable(error)
+            }
+        })?;
+        drop(staging);
         let file = SocketFile {
             path: path.to_owned(),
             device: metadata.dev(),
             inode: metadata.ino(),
         };
-        restrict(path).map_err(unavailable)?;
         Ok(Self { listener, file })
     }
 
@@ -118,8 +159,11 @@ impl Drop for SocketFile {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, Permissions};
     use std::io;
-    use std::path::PathBuf;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixStream;
+    use std::path::{Path, PathBuf};
 
     use tokio::runtime::Builder;
 
@@ -131,6 +175,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).expect("scratch directory");
         directory
+    }
+
+    fn entries(directory: &Path) -> Vec<PathBuf> {
+        fs::read_dir(directory)
+            .expect("listing")
+            .map(|entry| entry.expect("entry").path())
+            .collect()
+    }
+
+    fn mode(path: &Path) -> u32 {
+        fs::symlink_metadata(path)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777
     }
 
     #[test]
@@ -147,7 +206,53 @@ mod tests {
             })
         });
         assert!(matches!(bound, Err(SocketError::Unavailable { .. })));
-        assert!(std::fs::symlink_metadata(&path).is_err());
+        assert!(entries(&directory).is_empty());
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn a_bound_socket_answers_at_its_path_with_only_the_owner_allowed() {
+        let directory = scratch("bound");
+        let path = directory.join("broker.sock");
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        let (listener, file) = runtime
+            .block_on(async { Listening::bind(&path) })
+            .expect("bound")
+            .split();
+        assert_eq!(vec![path.clone()], entries(&directory));
+        assert_eq!(0o600, mode(&path));
+        UnixStream::connect(&path).expect("connected");
+        drop(listener);
+        drop(file);
+        assert!(entries(&directory).is_empty());
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn a_file_that_takes_the_path_while_binding_is_neither_changed_nor_removed() {
+        let directory = scratch("taken");
+        let path = directory.join("broker.sock");
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        let bound = runtime.block_on(async {
+            Listening::bind_then(&path, |staged| {
+                fs::write(&path, b"other")?;
+                fs::set_permissions(&path, Permissions::from_mode(0o644))?;
+                fs::set_permissions(staged, Permissions::from_mode(0o600))
+            })
+        });
+        assert!(matches!(bound, Err(SocketError::InUse(_))));
+        assert_eq!(vec![path.clone()], entries(&directory));
+        assert_eq!(0o644, mode(&path));
+        assert_eq!(
+            b"other".as_slice(),
+            fs::read(&path).expect("kept").as_slice()
+        );
         std::fs::remove_dir_all(&directory).expect("cleanup");
     }
 

@@ -10,8 +10,8 @@ use betake_adapter_protocol::types::{
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
-    ElementTarget, Event, FrameReader, FromAdapter, HoldId, Json, MINORS, Operation, Outcome,
-    Reply, Request, RequestId, StreamId, TabId, Ticket, decode_from_adapter, ops,
+    ElementTarget, Encoded, Event, FrameReader, FromAdapter, HoldId, Json, MINORS, Operation,
+    Outcome, Reply, Request, RequestId, StreamId, TabId, Ticket, decode_from_adapter, ops,
 };
 use betake_lab_adapter::fake::{
     CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, OPENED_PAGE,
@@ -156,6 +156,23 @@ impl Lab {
             wait_until: LoadState::Domcontentloaded,
         })
         .await
+    }
+
+    async fn write(&mut self, encoded: &Encoded) -> bool {
+        for chunk in encoded.chunks() {
+            if self.pipe.write_all(chunk).await.is_err() {
+                return false;
+            }
+        }
+        true
+    }
+
+    async fn flood(&mut self) {
+        while let Some(encoded) = self.session.poll_transmit() {
+            if !self.write(&encoded).await {
+                return;
+            }
+        }
     }
 
     async fn quiet(&mut self) {
@@ -1308,5 +1325,97 @@ async fn output_counts_against_the_backlog_until_it_is_written() {
     lab.backend.flood_requests(10_000);
     tokio::time::sleep(Duration::from_millis(1)).await;
     lab.backend.flood_requests(10_000);
+    overwhelmed(&mut lab).await;
+}
+
+fn click(id: i64) -> (RequestId, Encoded) {
+    let id = RequestId::new(id).unwrap();
+    let encoded = BrokerMessage::Request(Request {
+        id,
+        deadline: Some(DeadlineMs::new(30_000).unwrap()),
+        call: AnyCall::Click(ops::Click {
+            tab_id: tab(),
+            target: target("0:main:e1").unwrap(),
+            point: None,
+        }),
+    })
+    .encode()
+    .unwrap();
+    (id, encoded)
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_undeclared_operations_result_follows_the_events_before_it_while_the_output_is_full() {
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(200);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_requests(100);
+
+    let (id, encoded) = click(1_000);
+    assert!(lab.write(&encoded).await);
+    let mut reader = FrameReader::default();
+    let mut events = 0;
+    let reply = loop {
+        let Some(raw) = reader.next_message().unwrap() else {
+            let read = lab.pipe.read_buf(reader.buffer_mut()).await.unwrap();
+            assert_ne!(read, 0, "the adapter closed its output");
+            continue;
+        };
+        match decode_from_adapter(&raw, |of| (of == id).then_some(Operation::Click)).unwrap() {
+            AdapterMessage::Event(_) => events += 1,
+            AdapterMessage::Reply(reply) => break reply,
+            other @ (AdapterMessage::Welcome(_)
+            | AdapterMessage::Refused(_)
+            | AdapterMessage::Violation(_)) => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(
+        (events, reply),
+        (
+            300,
+            Reply {
+                id,
+                outcome: AnyOutcome::Click(Err(failed(
+                    ErrorCode::UnsupportedOperation,
+                    "this adapter does not support click",
+                ))),
+            }
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_floods_undeclared_operations_while_the_output_is_full_is_dropped() {
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    for id in 1_000..21_000 {
+        if !lab.write(&click(id).1).await {
+            break;
+        }
+    }
+
+    overwhelmed(&mut lab).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_floods_requests_while_the_output_is_full_is_dropped() {
+    let mut lab = Lab::started_through(4096).await;
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    for _ in 0..20_000 {
+        lab.send(
+            ops::Navigate {
+                tab_id: tab(),
+                url: NEVER_LOADS.to_owned(),
+                wait_until: LoadState::Domcontentloaded,
+            },
+            60_000,
+        );
+    }
+    lab.flood().await;
+
     overwhelmed(&mut lab).await;
 }

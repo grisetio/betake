@@ -172,13 +172,14 @@ enum Out {
         opens_stream: bool,
         answer: Answer,
     },
+    Write(Encoded),
 }
 
 impl Out {
     fn charge(&self) -> Charge {
         Charge::of(match self {
             Self::Event(event) => Some(event),
-            Self::Answer { .. } => None,
+            Self::Answer { .. } | Self::Write(_) => None,
         })
     }
 
@@ -208,7 +209,8 @@ impl Out {
                 | Event::ExternalAppRequested { .. }
                 | Event::PrintRequested { .. },
             )
-            | Self::Answer { .. } => None,
+            | Self::Answer { .. }
+            | Self::Write(_) => None,
         }
     }
 }
@@ -307,6 +309,9 @@ impl<B: Backend> Server<B> {
     }
 
     fn dispatch(&mut self, received: Received) {
+        if !self.core.mirror.reserve() {
+            return;
+        }
         match received {
             Received::Start(incoming) => self.run(incoming, lifecycle::start),
             Received::Stop(incoming) => self.run(incoming, lifecycle::stop),
@@ -422,6 +427,7 @@ impl<B: Backend> Server<B> {
                     self.queue(out);
                 }
             }
+            Timeline::Write(encoded) => self.queue(Out::Write(encoded)),
         }
         while self.requests.try_join_next().is_some() {}
     }
@@ -456,6 +462,8 @@ impl<B: Backend> Server<B> {
 
     fn send(&mut self, out: Out) {
         let charge = out.charge();
+        self.stage();
+        let before = self.staged.len();
         match out {
             Out::Event(event) => drop(self.session.event(event)),
             Out::Answer {
@@ -479,8 +487,14 @@ impl<B: Backend> Server<B> {
                         .spawn(async move { core.release(stream).await });
                 }
             }
+            Out::Write(encoded) => self.staged.push_back(Staged::new(encoded)),
         }
-        self.stage(Some(charge));
+        self.stage();
+        let produced = self.staged.len() > before;
+        match self.staged.back_mut() {
+            Some(last) if produced => last.charge = Some(charge),
+            Some(_) | None => self.core.mirror.delivered(charge),
+        }
     }
 
     fn message(&mut self, message: FromBroker) -> Result<(), ServeError> {
@@ -509,18 +523,9 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    fn stage(&mut self, charge: Option<Charge>) {
-        let before = self.staged.len();
+    fn stage(&mut self) {
         self.staged
             .extend(std::iter::from_fn(|| self.session.poll_transmit()).map(Staged::new));
-        let Some(charge) = charge else {
-            return;
-        };
-        let produced = self.staged.len() > before;
-        match self.staged.back_mut() {
-            Some(last) if produced => last.charge = Some(charge),
-            Some(_) | None => self.core.mirror.delivered(charge),
-        }
     }
 
     fn wrote(&mut self, written: usize) {
@@ -539,10 +544,22 @@ impl<B: Backend> Server<B> {
     }
 
     fn receive(&mut self) -> Result<(), ServeError> {
-        while let Some(message) = self.session.poll_message()? {
+        loop {
+            self.stage();
+            let message = self.session.poll_message()?;
+            if matches!(
+                message,
+                None | Some(FromBroker::Call(_) | FromBroker::Cancel(_))
+            ) {
+                while let Some(encoded) = self.session.poll_transmit() {
+                    self.core.mirror.write(encoded);
+                }
+            }
+            let Some(message) = message else {
+                return Ok(());
+            };
             self.message(message)?;
         }
-        Ok(())
     }
 
     async fn flush(
@@ -551,7 +568,7 @@ impl<B: Backend> Server<B> {
         output: &mut (impl AsyncWrite + Unpin),
         reading: Reading,
     ) -> Result<Flushed, ServeError> {
-        self.stage(None);
+        self.stage();
         self.wrote(0);
         if self.staged.is_empty() {
             return Ok(Flushed::Written);
@@ -577,7 +594,7 @@ impl<B: Backend> Server<B> {
                         Reading::Dispatch => self.receive()?,
                         Reading::Discard => self.session.buffer_mut().clear(),
                     }
-                    self.stage(None);
+                    self.stage();
                     self.wrote(0);
                 }
             }

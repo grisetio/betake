@@ -3,7 +3,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use betake_adapter_protocol::types::{
     DialogKind, LaunchConfiguration, PageLoad, PageOpened, StreamEndReason,
 };
-use betake_adapter_protocol::{AdapterSession, Event, RequestId, SendError};
+use betake_adapter_protocol::{AdapterSession, Encoded, Event, RequestId, SendError};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
@@ -24,6 +24,7 @@ pub(crate) enum Timeline {
         opens_stream: bool,
         answer: Answer,
     },
+    Write(Encoded),
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -74,6 +75,7 @@ impl std::fmt::Debug for Timeline {
             Self::Emit(event) => write!(formatter, "Emit({})", event.name()),
             Self::Dismiss(page) => write!(formatter, "Dismiss({page:?})"),
             Self::Answer { id, .. } => write!(formatter, "Answer({id})"),
+            Self::Write(_) => formatter.write_str("Write"),
         }
     }
 }
@@ -101,6 +103,18 @@ impl Mirror {
         self.backlog.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn admit(&self, backlog: &mut Backlog) -> bool {
+        if backlog.items >= QUEUED_ITEMS {
+            if !backlog.overflowed {
+                backlog.overflowed = true;
+                self.overflowed.send_replace(true);
+            }
+            return false;
+        }
+        backlog.items += 1;
+        true
+    }
+
     fn send(&self, item: Timeline) {
         let frame_bytes = item.frame_bytes();
         let mut backlog = self.backlog();
@@ -110,19 +124,19 @@ impl Mirror {
         {
             return;
         }
-        if backlog.items >= QUEUED_ITEMS {
-            if !backlog.overflowed {
-                backlog.overflowed = true;
-                self.overflowed.send_replace(true);
-            }
+        if !self.admit(&mut backlog) {
             return;
         }
-        backlog.items += 1;
         if let Some(bytes) = frame_bytes {
             backlog.frames += 1;
             backlog.frame_bytes += bytes;
         }
         drop(self.timeline.send(item));
+    }
+
+    pub(crate) fn reserve(&self) -> bool {
+        let mut backlog = self.backlog();
+        self.admit(&mut backlog)
     }
 
     pub(crate) fn delivered(&self, charge: Charge) {
@@ -139,11 +153,15 @@ impl Mirror {
     }
 
     pub(crate) fn answer(&self, id: RequestId, opens_stream: bool, answer: Answer) {
-        self.send(Timeline::Answer {
+        drop(self.timeline.send(Timeline::Answer {
             id,
             opens_stream,
             answer,
-        });
+        }));
+    }
+
+    pub(crate) fn write(&self, encoded: Encoded) {
+        self.send(Timeline::Write(encoded));
     }
 
     pub(crate) fn stopped(&self) {

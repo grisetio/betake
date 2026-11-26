@@ -417,7 +417,6 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn the_numbers_are_the_ones_this_kernel_uses() {
         let architecture = Architecture::of_this_build().unwrap();
@@ -495,7 +494,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(target_arch = "x86_64")]
     #[test]
     fn every_native_x86_64_call_the_filter_names_lies_below_the_legacy_x32_range() {
         let number = |call: libc::c_long| u32::try_from(call).unwrap();

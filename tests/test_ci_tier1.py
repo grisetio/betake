@@ -66,8 +66,8 @@ class PackageStepTests(unittest.TestCase):
     def output(self, name: str, binaries: Sequence[str] = ()) -> Path:
         out = self.directory / name
         (out / "bin").mkdir(parents=True)
-        for binary in binaries:
-            write_program(out / "bin", binary, "exit 0\n")
+        for program in binaries:
+            write_program(out / "bin", program, "exit 0\n")
         return out
 
     def package_output(self) -> Path:

@@ -15,6 +15,7 @@ from betake import profile_lock
 from betake.profile_lock import ProfileLock
 from betake.protocol import ProtocolError
 from betake.protocol.errors import PROFILE_IN_USE
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -70,7 +71,7 @@ def _identity(path: Path) -> tuple[int, int]:
 
 def _reaped_child_pid() -> int:
     child = subprocess.Popen([sys.executable, "-c", "pass"])
-    child.wait(5)
+    child.wait(HANG_GUARD_SECONDS)
     return child.pid
 
 
@@ -119,7 +120,7 @@ class ProfileLockAuthorityTests(unittest.TestCase):
 
                 assert holder.stdin is not None
                 holder.stdin.close()
-                holder.wait(5)
+                holder.wait(HANG_GUARD_SECONDS)
 
                 restarted = ProfileLock(profile_dir, authority_path)
                 restarted.acquire()
@@ -138,7 +139,7 @@ class ProfileLockAuthorityTests(unittest.TestCase):
             finally:
                 if holder.poll() is None:
                     holder.kill()
-                    holder.wait(5)
+                    holder.wait(HANG_GUARD_SECONDS)
                 assert holder.stdout is not None
                 holder.stdout.close()
 
@@ -373,7 +374,7 @@ class ProcessStartLocaleTests(unittest.TestCase):
                 french = profile_lock._process_start(child.pid)
         finally:
             child.kill()
-            child.wait(5)
+            child.wait(HANG_GUARD_SECONDS)
             assert child.stdin is not None
             child.stdin.close()
 
@@ -406,7 +407,7 @@ class ProcessStartLocaleTests(unittest.TestCase):
                     self.assertEqual(record, authority_path.read_bytes())
                 finally:
                     holder.kill()
-                    holder.wait(5)
+                    holder.wait(HANG_GUARD_SECONDS)
                     assert holder.stdin is not None
                     holder.stdin.close()
                     assert holder.stdout is not None
@@ -437,7 +438,7 @@ class NativeLockTests(unittest.TestCase):
                 with self.assertRaises(ProtocolError) as caught:
                     lock.acquire()
             finally:
-                holder.communicate("", timeout=5)
+                holder.communicate("", timeout=HANG_GUARD_SECONDS)
 
             self.assertEqual(PROFILE_IN_USE, caught.exception.code)
             self.assertFalse(lock.held)

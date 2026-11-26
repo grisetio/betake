@@ -52,6 +52,7 @@ from tests.broker_test_support import (
     bytes_under,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_capture_broker import stored_events
 
 IDLE: float = 0.05
@@ -482,17 +483,17 @@ class PrivateBrokerTests(unittest.TestCase):
                 snapshot = pool.submit(
                     run_cli, self.root, ("snapshot", "--json"), session="agent"
                 )
-                self.assertTrue(gate.entered.wait(5))
+                self.assertTrue(gate.entered.wait(HANG_GUARD_SECONDS))
                 stopping = asyncio.run_coroutine_threadsafe(
                     running.broker._stop_browser(None), running.loop
                 )
-                deadline = time.monotonic() + 2
+                deadline = time.monotonic() + HANG_GUARD_SECONDS
                 while running.broker._browser_state.value != "stopped":
                     self.assertLess(time.monotonic(), deadline)
                     time.sleep(0.005)
                 gate.release()
-                completed = snapshot.result(10)
-                stopping.result(5)
+                completed = snapshot.result(HANG_GUARD_SECONDS)
+                stopping.result(HANG_GUARD_SECONDS)
         self.assertEqual(
             "browser_state_changed", json.loads(completed.stdout)["error"]["code"]
         )

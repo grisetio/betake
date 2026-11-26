@@ -1,0 +1,8 @@
+{
+  "args": [
+    "handoff",
+    "sign",
+    "in"
+  ],
+  "exit": 2
+}

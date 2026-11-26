@@ -1,0 +1,2 @@
+/data/looks/0001.png
+image 1200x800: region 10,20,300,200 of the page's plain look, enlarged 4x; points without a ref use this image's pixels; --region still uses the plain look's pixels

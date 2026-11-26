@@ -1,0 +1,6 @@
+stale_ref: ref is stale: betake dismissed dialog "Cookie settings", which held it
+Try:
+  betake read
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

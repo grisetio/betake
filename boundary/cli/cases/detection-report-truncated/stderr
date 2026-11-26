@@ -1,0 +1,3 @@
+output_truncated: returned 120 of 16800 UTF-8 bytes
+Try:
+  betake detection report --since DURATION --full

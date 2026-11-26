@@ -1,0 +1,8 @@
+{
+  "args": [
+    "get",
+    "attribute",
+    "@e1"
+  ],
+  "exit": 2
+}

@@ -1,4 +1,4 @@
-use crate::decode::{FrameProblem, Violation, parse_object};
+use crate::decode::{DuplicateKeys, FrameProblem, Utf8Problem, Violation, parse_object};
 use crate::encode::{self, EncodeError};
 use crate::value::Object;
 
@@ -26,10 +26,28 @@ fn encode_frame_within(message: &Object, limit: usize) -> Result<Vec<u8>, Encode
 }
 
 pub fn decode_payload(payload: &[u8]) -> Result<Object, Violation> {
-    let text = std::str::from_utf8(payload).map_err(|error| Violation::InvalidUtf8 {
-        valid_up_to: error.valid_up_to(),
-    })?;
-    parse_object(text)
+    decode_payload_with(payload, DuplicateKeys::Refused)
+}
+
+pub fn decode_payload_with(payload: &[u8], duplicates: DuplicateKeys) -> Result<Object, Violation> {
+    let text = std::str::from_utf8(payload).map_err(|error| invalid_utf8(payload, error))?;
+    parse_object(text, duplicates)
+}
+
+fn invalid_utf8(payload: &[u8], error: std::str::Utf8Error) -> Violation {
+    let position = error.valid_up_to();
+    let byte = payload.get(position).copied().unwrap_or_default();
+    let (length, problem) = match error.error_len() {
+        None => (payload.len() - position, Utf8Problem::UnexpectedEnd),
+        Some(1) if matches!(byte, 0x80..=0xc1 | 0xf5..=0xff) => (1, Utf8Problem::InvalidStartByte),
+        Some(length) => (length, Utf8Problem::InvalidContinuationByte),
+    };
+    Violation::InvalidUtf8 {
+        position,
+        length,
+        byte,
+        problem,
+    }
 }
 
 fn declared_length(prefix: [u8; PREFIX_BYTES], limit: usize) -> Result<usize, Violation> {

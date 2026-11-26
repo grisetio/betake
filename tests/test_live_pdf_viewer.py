@@ -27,7 +27,7 @@ def dark_pixels(path: Path) -> int:
 class PdfViewerHarness(LiveHarness):
     @contextmanager
     def showing_plates(self) -> Iterator[tuple[PaperSite, str]]:
-        with PaperSite() as site, self.running_broker():
+        with PaperSite() as site, self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", site.url(PLATES_PATH))
             yield site, session

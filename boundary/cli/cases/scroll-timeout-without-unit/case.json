@@ -1,0 +1,10 @@
+{
+  "args": [
+    "scroll",
+    "down",
+    "10",
+    "--timeout",
+    "10"
+  ],
+  "exit": 2
+}

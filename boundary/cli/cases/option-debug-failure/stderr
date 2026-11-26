@@ -1,0 +1,12 @@
+stale_ref: the referenced element no longer exists after the page changed
+Try:
+  betake read
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT
+debug	3f2b8c1e-5d4a-4e6f-9b7c-1a2d3e4f5a6b
+debug	request	accepted
+debug	request	queued
+debug	request	execution_started
+debug	diagnostic	element_ref_resolution	unresolved_target
+debug	request	terminal	failed	stale_ref

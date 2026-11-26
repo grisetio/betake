@@ -1,0 +1,15 @@
+Usage:
+  betake find role COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake find role ROLE [--name NAME] [--limit N] [--with-url] [--full] [--tab TAB_ID]
+      Find elements by accessibility role; --name matches whole names, and --with-url adds link targets.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

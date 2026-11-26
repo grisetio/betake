@@ -1,0 +1,9 @@
+== https://a.example/ "T" (loaded 14 s ago; 1 match)
+Population 9
+== https://b.example/ "T" (no line matches, so this is the page itself; bytes 0-9 of 30)
+Page text
+truncated at byte 9 of 30; continue: betake fetch https://b.example/ --from 9
+== https://c.example/ "T" (2 matches)
+Population 9
+--
+population 10

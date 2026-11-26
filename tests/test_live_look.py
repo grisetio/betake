@@ -170,8 +170,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         from PIL import Image
 
         url = self.fixture_url("studio.html", STUDIO)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
 
@@ -205,8 +204,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("builder.html", BUILDER)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
 
@@ -224,8 +222,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
 
     def test_look_gives_refs_to_the_visible_labels_of_hidden_choices(self) -> None:
         url = self.fixture_url("choices.html", CHOICES)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
 
@@ -241,8 +238,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("components.html", COMPONENTS)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
 
@@ -262,8 +258,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("tile-tools.html", TILE_TOOLS)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             page = self.session_result(session, "look")
@@ -291,8 +286,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
 
     def test_elements_keep_their_refs_across_page_and_ref_looks(self) -> None:
         url = self.fixture_url("tile-tools.html", TILE_TOOLS)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             first = self.session_result(session, "look")
@@ -322,8 +316,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("edges.html", EDGES)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             looked = self.session_result(session, "look")
@@ -346,8 +339,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         from PIL import Image
 
         url = self.fixture_url("fading.html", FADING)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "read")

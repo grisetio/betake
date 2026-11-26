@@ -35,7 +35,7 @@ use betake_private_fs::PrivateFsError;
 use betake_profile_guard::{
     Clock as GuardClock, ProcessProbe, ProcessTable, PsProcessTable, SystemClock, SystemProbe,
 };
-use betake_protocol::{Object, Value};
+use betake_protocol::{FiniteF64, Integer, JsonString, Object, Value};
 use rustix::process::{Pid, Signal, kill_process};
 use tokio::net::UnixStream;
 use tokio::process::{Child, Command};
@@ -49,9 +49,7 @@ use crate::channel::{
 };
 use crate::clock::SystemWallClock;
 use crate::config::Config;
-use crate::extension_wire::{
-    CHANNEL_ENV, FrameDecoder, failure as extension_failure, value_to_wire_json,
-};
+use crate::extension_wire::{CHANNEL_ENV, FrameDecoder, failure as extension_failure};
 use crate::failure::{Failure, UNEXPECTED_FAILURE_DETAIL, from_launch_error, from_lifecycle_error};
 use crate::machine::{MachineSource, SystemMachine};
 use crate::private_files::{PrivateFs, browser_output_stdio, ensure_installation_directories};
@@ -301,7 +299,7 @@ impl LifecycleExtension for ChannelHandle {
                 detail: "the browser channel closed".to_owned(),
             })?;
         match timeout(limit, pending.reply()).await {
-            Ok(Ok(Ok(value))) => Ok(value_to_wire_json(&value)),
+            Ok(Ok(Ok(value))) => Ok(value),
             Ok(Ok(Err(error))) => Err(error.outcome()),
             Ok(Err(_)) => Err(EngineOutcome::Failed {
                 code: EngineErrorCode::BrowserCrashed,
@@ -547,6 +545,7 @@ where
                 Some(ChannelHandle(channel)),
             ));
         };
+        let report = wire_to_protocol_value(&report);
         let patches = match check_startup_report(
             &report,
             &build,
@@ -900,7 +899,7 @@ async fn observe_machine(
 ) -> Result<(), Failure> {
     match launch_rpc(adapter, request, channel, &FirefoxCommand::WebglRenderer).await {
         Ok(graphics_report) => {
-            let graphics = reported_graphics(&graphics_report);
+            let graphics = reported_graphics(&wire_to_protocol_value(&graphics_report));
             let machine = Arc::clone(machine);
             adapter
                 .bounded(request, async move {
@@ -920,12 +919,35 @@ async fn observe_machine(
     }
 }
 
+fn wire_to_protocol_value(value: &WireJson) -> Value {
+    match value {
+        WireJson::Null => Value::Null,
+        WireJson::Bool(flag) => Value::Bool(*flag),
+        WireJson::Number(number) => match number.as_i64() {
+            Some(integer) => Value::Integer(Integer::from(integer)),
+            None => number
+                .as_f64()
+                .and_then(FiniteF64::new)
+                .map_or(Value::Null, Value::Float),
+        },
+        WireJson::String(text) => Value::String(JsonString::from(text.as_str())),
+        WireJson::Array(items) => Value::Array(items.iter().map(wire_to_protocol_value).collect()),
+        WireJson::Object(fields) => {
+            let mut object = Object::new();
+            for (key, item) in fields.iter() {
+                object.insert(key, wire_to_protocol_value(item));
+            }
+            Value::Object(object)
+        }
+    }
+}
+
 async fn launch_rpc(
     adapter: &Adapter,
     request: &Request,
     channel: &Rc<ExtensionChannel>,
     command: &FirefoxCommand,
-) -> Result<Value, Failure> {
+) -> Result<WireJson, Failure> {
     admitted(request)?;
     let mut pending = channel
         .request_command(command)

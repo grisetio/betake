@@ -9,7 +9,8 @@ use std::rc::Rc;
 use betake_firefox::wire::command::{Command as FirefoxCommand, Request as FirefoxRequest};
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::ids::RequestId as FirefoxRequestId;
-use betake_protocol::{Object, Value};
+use betake_firefox::wire::json::Json as WireJson;
+use betake_protocol::Object;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixSocket, UnixStream};
@@ -157,7 +158,7 @@ pub async fn handshake(stream: &mut UnixStream) -> Result<FrameDecoder, Handshak
     outcome
 }
 
-pub type Reply = Result<Value, ExtensionError>;
+pub type Reply = Result<WireJson, ExtensionError>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {

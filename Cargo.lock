@@ -146,6 +146,7 @@ dependencies = [
  "betake-core",
  "betake-firefox",
  "betake-machine",
+ "betake-page-data",
  "betake-private-fs",
  "betake-profile-guard",
  "betake-protocol",

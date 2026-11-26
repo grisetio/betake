@@ -10,21 +10,25 @@ use betake_adapter_protocol::types::{
 use betake_adapter_protocol::{Event, Operation, TabId, ops};
 use betake_firefox::page::{Host as PageHost, Page, Target as PageTarget};
 use betake_firefox::state::Effect;
+use betake_firefox::state::responses::Redacted;
 use betake_firefox::state::standin::{
-    DialogKind as StateDialogKind, Event as StateEvent, NetworkRequest, PageEvent,
-    TabId as StateTabId,
+    Command as StateCommand, DialogKind as StateDialogKind, Event as StateEvent, NetworkRequest,
+    PageEvent, Response as StateResponse, TabId as StateTabId,
 };
 use betake_firefox::wire::command::Command as FirefoxCommand;
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::event::Event as FirefoxEvent;
-use betake_firefox::wire::ids::TabHandle;
-use betake_firefox::wire::json::Json as WireJson;
-use betake_protocol::{Object, Value};
+use betake_firefox::wire::ids::{
+    DialogHandle as WireDialogHandle, DownloadHandle as WireDownloadHandle, TabHandle,
+};
+use betake_firefox::wire::json::{Json as WireJson, Object as WireObject};
+use betake_page_data::redaction::{redacted_json, safe_url};
+use betake_protocol::Object;
 use tokio::sync::watch;
 
 use crate::adapter::{Adapter, admitted, budgeted};
 use crate::channel::{ExtensionChannel, Pending};
-use crate::extension_wire::{failure, string, text};
+use crate::extension_wire::{failure, string};
 use crate::failure::Failure;
 use crate::request::Request;
 
@@ -234,11 +238,11 @@ fn from_state_event(event: StateEvent) -> Event {
     }
 }
 
-fn field(described: &Object, name: &str) -> String {
-    described.get(name).and_then(text).unwrap_or_default()
+fn field(described: &WireObject, name: &str) -> String {
+    described.text(name).unwrap_or_default().to_owned()
 }
 
-fn described_tab(tab_id: TabId, described: &Object) -> Tab {
+fn described_tab(tab_id: TabId, described: &WireObject) -> Tab {
     Tab {
         tab_id,
         url: field(described, "url"),
@@ -246,16 +250,8 @@ fn described_tab(tab_id: TabId, described: &Object) -> Tab {
     }
 }
 
-fn object(value: &Value) -> Option<&Object> {
-    match value {
-        Value::Object(object) => Some(object),
-        Value::Null
-        | Value::Bool(_)
-        | Value::Integer(_)
-        | Value::Float(_)
-        | Value::String(_)
-        | Value::Array(_) => None,
-    }
+fn object(value: &WireJson) -> Option<&WireObject> {
+    value.as_object()
 }
 
 fn of_tab(handle: &str) -> Object {
@@ -394,8 +390,8 @@ async fn close(adapter: &Rc<Adapter>, request: &Request, tab_id: &TabId) -> Clos
     }
 }
 
-fn opened_handle(opened: &Value) -> Option<String> {
-    object(opened)?.get("tab").and_then(text)
+fn opened_handle(opened: &WireJson) -> Option<String> {
+    object(opened)?.text("tab").map(str::to_owned)
 }
 
 async fn close_when_opened(mut pending: Pending) {
@@ -429,7 +425,7 @@ async fn discard(
 async fn open(
     adapter: &Adapter,
     request: &Request,
-) -> Result<(Value, Rc<ExtensionChannel>), Failure> {
+) -> Result<(WireJson, Rc<ExtensionChannel>), Failure> {
     let mut pending = adapter.send(request, "open_tab", budgeted(request, Object::new()))?;
     let channel = Rc::clone(pending.channel());
     let opened = adapter.awaited(request, &mut pending).await;
@@ -648,6 +644,7 @@ impl Adapter {
                 request,
             });
         }
+        self.responses_changed.notify_waiters();
     }
 
     fn finish_creating_tab(&self, tab_id: &TabId, handle: &str) {
@@ -686,14 +683,41 @@ impl Adapter {
         }
     }
 
-    fn route_page_event(&self, tab: &TabHandle, event: PageEvent) {
+    fn send_state_command(&self, command: StateCommand) {
+        let wire_command = match command {
+            StateCommand::DialogAnswer {
+                dialog,
+                accept,
+                text,
+            } => FirefoxCommand::DialogAnswer {
+                dialog: WireDialogHandle::new(dialog.as_str()),
+                accept,
+                text,
+            },
+            StateCommand::DownloadDiscard { download } => FirefoxCommand::DownloadDiscard {
+                download: WireDownloadHandle::new(download.as_str()),
+            },
+        };
+        if let Ok(channel) = self.channel()
+            && let Ok(pending) = channel.request_command(&wire_command)
+        {
+            pending.abandon();
+        }
+    }
+
+    fn route_page_event(self: &Rc<Self>, tab: &TabHandle, event: PageEvent) {
         let Some(tab_id) = self.tabs.borrow().id(tab.as_str()) else {
             return;
         };
+        let notifies_responses = matches!(
+            event,
+            PageEvent::DataRequestEnded { .. } | PageEvent::DataBody { .. }
+        );
         let effects =
             self.bookkeeping
                 .borrow_mut()
                 .event(&state_tab_id(&tab_id), event, self.now());
+        let mut reading_spawned = false;
         for effect in effects {
             match effect {
                 Effect::Emit(state_event) => {
@@ -729,14 +753,38 @@ impl Adapter {
                     }
                 }
                 Effect::Read(read) => {
-                    self.bookkeeping.borrow_mut().responses.finish(read, None);
+                    reading_spawned = true;
+                    let adapter = Rc::clone(self);
+                    tokio::task::spawn_local(async move {
+                        let outcome = tokio::task::spawn_blocking(move || {
+                            let redacted = read.decoded().and_then(|decoded| {
+                                let size = decoded.len();
+                                let content = redacted_json(&decoded).ok()?;
+                                let url = safe_url(read.url());
+                                Some(Redacted { url, size, content })
+                            });
+                            (read, redacted)
+                        })
+                        .await;
+                        if let Ok((read, redacted)) = outcome {
+                            adapter
+                                .bookkeeping
+                                .borrow_mut()
+                                .responses
+                                .finish(read, redacted);
+                            adapter.responses_changed.notify_waiters();
+                        }
+                    });
                 }
-                Effect::Send(_) => {}
+                Effect::Send(command) => self.send_state_command(command),
             }
+        }
+        if notifies_responses && !reading_spawned {
+            self.responses_changed.notify_waiters();
         }
     }
 
-    pub(crate) fn extension_event(&self, event: FirefoxEvent) {
+    pub(crate) fn extension_event(self: &Rc<Self>, event: FirefoxEvent) {
         match event {
             FirefoxEvent::TabOpened {
                 tab,
@@ -767,6 +815,7 @@ impl Adapter {
                 self.bookkeeping
                     .borrow_mut()
                     .navigated(&state_tab_id(&tab_id), self.now());
+                self.responses_changed.notify_waiters();
                 if let Some(url) = url {
                     self.emit(Event::TabNavigated {
                         tab_id: tab_id.clone(),
@@ -801,6 +850,38 @@ impl Adapter {
                     },
                 );
             }
+            FirefoxEvent::DataResponse {
+                tab,
+                request,
+                url,
+                declared,
+                length,
+                body,
+                navigation,
+            } => {
+                self.route_page_event(
+                    &tab,
+                    PageEvent::DataResponse {
+                        request: NetworkRequest::new(request.as_str()),
+                        response: StateResponse {
+                            url,
+                            declared,
+                            length,
+                            body,
+                            navigation,
+                        },
+                    },
+                );
+            }
+            FirefoxEvent::DataBody { tab, request, body } => {
+                self.route_page_event(
+                    &tab,
+                    PageEvent::DataBody {
+                        request: NetworkRequest::new(request.as_str()),
+                        body,
+                    },
+                );
+            }
             FirefoxEvent::FileChooserOpened { tab } => {
                 self.route_page_event(&tab, PageEvent::FileChooserOpened);
             }
@@ -810,9 +891,7 @@ impl Adapter {
             FirefoxEvent::PrintRequested { tab } => {
                 self.route_page_event(&tab, PageEvent::PrintRequested);
             }
-            FirefoxEvent::DataResponse { .. }
-            | FirefoxEvent::DataBody { .. }
-            | FirefoxEvent::DialogOpened { .. }
+            FirefoxEvent::DialogOpened { .. }
             | FirefoxEvent::DialogClosed { .. }
             | FirefoxEvent::DownloadStarted { .. }
             | FirefoxEvent::DownloadFinished { .. } => {}

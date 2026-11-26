@@ -27,7 +27,7 @@ use tokio::sync::{Mutex, Notify};
 use crate::channel::{ExtensionChannel, Pending};
 use crate::clock::Stopwatch;
 use crate::config::Config;
-use crate::extension_wire::{failure, value_to_wire_json};
+use crate::extension_wire::failure;
 use crate::failure::Failure;
 use crate::lifecycle::{Browser, find_app_checked};
 use crate::outbox::Outbox;
@@ -52,6 +52,7 @@ pub struct Adapter {
     pub(crate) browser: RefCell<Browser>,
     pub(crate) tabs: RefCell<Tabs>,
     pub(crate) bookkeeping: RefCell<Bookkeeping>,
+    pub(crate) responses_changed: Notify,
     clock: Stopwatch,
     last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
     stopped_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
@@ -87,6 +88,7 @@ impl Adapter {
             browser: RefCell::new(browser),
             tabs: RefCell::new(Tabs::default()),
             bookkeeping: RefCell::new(Bookkeeping::default()),
+            responses_changed: Notify::new(),
             clock: Stopwatch::start(),
             last_configuration: RefCell::new(None),
             stopped_configuration: RefCell::new(stopped_configuration),
@@ -322,7 +324,7 @@ impl Adapter {
         &self,
         request: &Request,
         pending: &mut Pending,
-    ) -> Result<Result<Value, Failure>, Failure> {
+    ) -> Result<Result<WireJson, Failure>, Failure> {
         self.bounded(request, async {
             Ok(match pending.reply().await {
                 Ok(Ok(value)) => Ok(value),
@@ -337,7 +339,7 @@ impl Adapter {
         &self,
         request: &Request,
         pending: &mut Pending,
-    ) -> Result<Value, Failure> {
+    ) -> Result<WireJson, Failure> {
         self.awaited(request, pending).await?
     }
 
@@ -346,7 +348,7 @@ impl Adapter {
         request: &Request,
         method: &str,
         params: Object,
-    ) -> Result<Value, Failure> {
+    ) -> Result<WireJson, Failure> {
         let mut pending = self.send(request, method, params)?;
         let answered = self.answer(request, &mut pending).await;
         if answered.is_err() {
@@ -362,6 +364,7 @@ impl Adapter {
     pub(crate) fn reset_tabs(&self) {
         self.tabs.borrow_mut().clear();
         self.bookkeeping.borrow_mut().reset();
+        self.responses_changed.notify_waiters();
     }
 
     pub(crate) async fn call_command(
@@ -378,7 +381,7 @@ impl Adapter {
         if answered.is_err() {
             pending.abandon();
         }
-        answered.map(|value| value_to_wire_json(&value))
+        answered
     }
 }
 

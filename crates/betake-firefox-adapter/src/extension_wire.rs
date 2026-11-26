@@ -1,7 +1,8 @@
 use betake_adapter_protocol::{Bytes, BytesMut};
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::event::Event as FirefoxEvent;
-use betake_firefox::wire::json::{Json, Number as WireNumber, Object as WireObject};
+use betake_firefox::wire::incoming::Incoming;
+use betake_firefox::wire::json::Json;
 use betake_protocol::{Integer, JsonString, Object, Value, decode_payload, encode_frame};
 
 use crate::failure::Failure;
@@ -208,40 +209,11 @@ pub fn refused() -> Result<Vec<u8>, WireError> {
     encode_object(&message)
 }
 
-pub(crate) fn value_to_wire_json(value: &Value) -> Json {
-    match value {
-        Value::Null => Json::Null,
-        Value::Bool(flag) => Json::Bool(*flag),
-        Value::Integer(integer) => integer
-            .as_i64()
-            .map(Json::from)
-            .or_else(|| Json::parse(integer.as_str()).ok())
-            .unwrap_or(Json::Null),
-        Value::Float(float) => WireNumber::from_f64(float.get())
-            .map(Json::Number)
-            .unwrap_or(Json::Null),
-        Value::String(text) => Json::String(String::from_utf16_lossy(text.units())),
-        Value::Array(items) => Json::Array(items.iter().map(value_to_wire_json).collect()),
-        Value::Object(entries) => Json::Object(object_to_wire_object(entries)),
-    }
-}
-
-pub(crate) fn object_to_wire_object(entries: &Object) -> WireObject {
-    let mut object = WireObject::new();
-    for (key, item) in entries.iter() {
-        object = object.with(
-            &String::from_utf16_lossy(key.units()),
-            value_to_wire_json(item),
-        );
-    }
-    object
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum FromExtension {
     Response {
         id: i64,
-        outcome: Result<Value, ExtensionError>,
+        outcome: Result<Json, ExtensionError>,
     },
     Event(FirefoxEvent),
     Ignored,
@@ -267,39 +239,21 @@ pub fn failure(error: &ExtensionError) -> Failure {
     }
 }
 
-fn extension_error(body: &[u8]) -> ExtensionError {
-    let message = std::str::from_utf8(body)
-        .ok()
-        .and_then(|text| Json::parse(text).ok());
-    message
-        .as_ref()
-        .and_then(Json::as_object)
-        .and_then(|message| message.get("error"))
-        .map_or_else(
-            || ExtensionError::Other(String::new()),
-            ExtensionError::decode,
-        )
-}
-
 pub fn decode_message(body: &[u8]) -> Result<FromExtension, WireError> {
-    let message = decode_object(body)?;
-    let kind = field_text(&message, "type");
-    Ok(match kind.as_deref() {
-        Some("response") => match message.get("id").and_then(integer) {
-            Some(id) => FromExtension::Response {
+    let text = std::str::from_utf8(body).map_err(|_| WireError::NotAnObject)?;
+    let message = Json::parse(text)
+        .map_err(|_| WireError::NotAnObject)?
+        .into_object()
+        .ok_or(WireError::NotAnObject)?;
+    Ok(match Incoming::decode(message) {
+        Incoming::Response { id, outcome } => {
+            i64::try_from(id.get()).map_or(FromExtension::Ignored, |id| FromExtension::Response {
                 id,
-                outcome: match message.get("error") {
-                    Some(_) => Err(extension_error(body)),
-                    None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
-                },
-            },
-            None => FromExtension::Ignored,
-        },
-        Some("event") => match FirefoxEvent::decode(&object_to_wire_object(&message)) {
-            Ok(event) => FromExtension::Event(event),
-            Err(_) => FromExtension::Ignored,
-        },
-        Some(_) | None => FromExtension::Ignored,
+                outcome,
+            })
+        }
+        Incoming::Event(Ok(event)) => FromExtension::Event(event),
+        Incoming::Event(Err(_)) | Incoming::Ignored => FromExtension::Ignored,
     })
 }
 
@@ -368,7 +322,28 @@ mod tests {
             panic!("not a response");
         };
         assert_eq!(id, 3);
-        assert_eq!(text(&outcome.unwrap()).as_deref(), Some("a\u{fffd}b"));
+        assert_eq!(outcome.unwrap().as_str(), Some("a\u{fffd}b"));
+    }
+
+    #[test]
+    fn deeply_nested_json_from_a_page_decodes_without_overflow() {
+        let depth = 5_000;
+        let payload = format!(
+            r#"{{"type":"response","id":9,"result":{}{}"ok"{}}}"#,
+            "[".repeat(depth),
+            "",
+            "]".repeat(depth),
+        );
+        let decoded = decode_message(payload.as_bytes()).unwrap();
+        let FromExtension::Response { id, outcome } = decoded else {
+            panic!("not a response");
+        };
+        assert_eq!(id, 9);
+        let mut current = &outcome.unwrap();
+        for _ in 0..depth {
+            current = &current.as_array().unwrap()[0];
+        }
+        assert_eq!(current.as_str(), Some("ok"));
     }
 
     #[test]

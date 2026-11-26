@@ -18,6 +18,7 @@ betake-adapter-protocol = { path = "../betake-adapter-protocol" }
 betake-core = { path = "../betake-core" }
 betake-firefox = { path = "../betake-firefox" }
 betake-machine = { path = "../betake-machine" }
+betake-page-data = { path = "../betake-page-data" }
 betake-private-fs = { path = "../betake-private-fs" }
 betake-profile-guard = { path = "../betake-profile-guard" }
 betake-protocol = { path = "../betake-protocol" }

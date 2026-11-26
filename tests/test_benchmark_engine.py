@@ -1502,6 +1502,7 @@ class FrameReaderTests(unittest.TestCase):
         self.addCleanup(peer.close)
         started = time.monotonic()
         with (
+            mock.patch("benchmark.engine.device.LAUNCH_TIMEOUT_SECONDS", 5.0),
             self.assertRaisesRegex(BenchmarkError, "no frame reached"),
             watched(peer.link),
         ):

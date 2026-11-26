@@ -24,8 +24,6 @@ use betake_firefox::wire::json::Json as WireJson;
 use betake_protocol::{Integer, Object, Value};
 use tokio::sync::{Mutex, Notify, Semaphore};
 
-const MAX_CONCURRENT_REDACTIONS: usize = 8;
-
 use crate::channel::{ExtensionChannel, Pending};
 use crate::clock::Stopwatch;
 use crate::config::Config;
@@ -36,6 +34,8 @@ use crate::outbox::Outbox;
 use crate::reading::InputState;
 use crate::request::Request;
 use crate::tabs::Tabs;
+
+const MAX_CONCURRENT_REDACTIONS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flow {

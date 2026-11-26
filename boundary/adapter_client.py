@@ -880,12 +880,8 @@ def ends(ended: Path, place: str, line: Any, sign: str) -> int:
 
 def compare(options: argparse.Namespace) -> int:
     names, skipped = frozenset(options.drop), frozenset(options.skip_event)
-    left = read_lines(
-        options.left, names, skipped, options.ignore_attachment_bytes
-    )
-    right = read_lines(
-        options.right, names, skipped, options.ignore_attachment_bytes
-    )
+    left = read_lines(options.left, names, skipped, options.ignore_attachment_bytes)
+    right = read_lines(options.right, names, skipped, options.ignore_attachment_bytes)
     for index in range(max(len(left), len(right))):
         if index == len(left):
             return ends(options.left, *right[index], "+")

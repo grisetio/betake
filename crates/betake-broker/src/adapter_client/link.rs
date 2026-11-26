@@ -275,17 +275,16 @@ impl EngineLink {
             {
                 return Err(EngineError::Unsupported(C::OPERATION));
             }
-            if state.slots.len() >= MAX_WAITING_REQUESTS
-                || state.session.queued_bytes() >= MAX_QUEUED_BYTES
-            {
+            if state.slots.len() >= MAX_WAITING_REQUESTS {
                 return Err(EngineError::Backpressure);
             }
             let ticket = state
                 .session
-                .send(call, deadline)
+                .send_within(call, deadline, MAX_QUEUED_BYTES)
                 .map_err(|error| match error {
                     SendError::Unsupported(operation) => EngineError::Unsupported(operation),
                     SendError::NotReady | SendError::Closed => EngineError::Lost,
+                    SendError::QueueFull { .. } => EngineError::Backpressure,
                     unsendable @ (SendError::RequestIdsExhausted
                     | SendError::EventNotDeclared(_)
                     | SendError::StreamNotOpen(_)

@@ -10,7 +10,8 @@ use betake_adapter_protocol::types::{
     BrowserMode, Dialog, DialogKind, Frame, LaunchConfiguration, LoadState, PageLoad, Tab,
 };
 use betake_adapter_protocol::{
-    Bytes, ElementTarget, Event, Operation, RequestId, StreamId, TabId, ops,
+    Bytes, Call, DeadlineMs, ElementTarget, EncodeError, Event, Operation, Request, RequestId,
+    SendError, StreamId, TabId, ops,
 };
 use betake_broker::adapter_client::{
     AdapterCommand, ConnectError, EngineDriver, EngineError, EngineEvents, EngineLink, LinkEnd,
@@ -1077,36 +1078,89 @@ fn requests_past_the_waiting_bound_are_refused_while_cancels_still_go_out() {
     assert_eq!(waiting, 256);
 }
 
+const QUEUED_BYTES_BOUND: usize = 16 << 20;
+
+fn navigate(url_bytes: usize) -> ops::Navigate {
+    ops::Navigate {
+        tab_id: tab(),
+        url: "x".repeat(url_bytes),
+        wait_until: LoadState::Domcontentloaded,
+    }
+}
+
+fn request_bytes(engine: &Engine, id: i64, call: impl Call) -> usize {
+    let remaining = deadline().remaining_ms(engine.clock.now());
+    Request {
+        id: RequestId::new(id).unwrap(),
+        deadline: DeadlineMs::new(i64::try_from(remaining).unwrap()).unwrap(),
+        call: call.into_any(),
+    }
+    .encode()
+    .unwrap()
+    .len()
+}
+
 #[test]
-fn requests_past_the_queued_bytes_bound_are_refused_while_cancels_still_go_out() {
+fn a_request_whose_frame_would_pass_the_queued_bytes_bound_is_refused_while_cancels_go_out() {
     let fake = Fake::new(
         "bytes-bound",
         &json!({"replies": [{"operation": "sync", "result": null, "repeat": true}]}),
     );
-    let navigate = || ops::Navigate {
-        tab_id: tab(),
-        url: "x".repeat(1 << 20),
-        wait_until: LoadState::Domcontentloaded,
-    };
 
     run(async {
         let engine = Engine::start(&fake.command()).await;
         let link = &engine.link;
         let mut queued = Vec::new();
-        let refusal = (0..64).find_map(|_| match link.send(navigate(), &deadline()) {
+        let refusal = (0..64).find_map(|_| match link.send(navigate(1 << 20), &deadline()) {
             Ok(navigating) => {
                 queued.push(navigating);
                 None
             }
             Err(refusal) => Some(refusal),
         });
+        let taken = |count: i64| -> usize {
+            (1..=count)
+                .map(|id| request_bytes(&engine, id, navigate(1 << 20)))
+                .sum()
+        };
 
         assert_eq!(
             (refusal, queued.len()),
-            (Some(EngineError::Backpressure), 16)
+            (Some(EngineError::Backpressure), 15)
         );
+        assert!(taken(15) <= QUEUED_BYTES_BOUND && taken(16) > QUEUED_BYTES_BOUND);
         drop(queued);
         until(|| link.unanswered() == 0).await;
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+
+        let filler = QUEUED_BYTES_BOUND
+            - request_bytes(&engine, 17, navigate(0))
+            - request_bytes(&engine, 18, ops::Sync {});
+        let filling = link.send(navigate(filler), &deadline()).unwrap();
+        let last = link.send(ops::Sync {}, &deadline()).unwrap();
+        let past = link.send(ops::Sync {}, &deadline()).err();
+
+        assert_eq!(
+            request_bytes(&engine, filling.id().get(), navigate(filler))
+                + request_bytes(&engine, last.id().get(), ops::Sync {}),
+            QUEUED_BYTES_BOUND
+        );
+        assert_eq!(past, Some(EngineError::Backpressure));
+        drop(filling);
+        assert_eq!(last.await, Ok(()));
+        until(|| link.unanswered() == 0).await;
+
+        let alone = link.send(navigate(QUEUED_BYTES_BOUND), &deadline()).err();
+
+        assert!(
+            matches!(
+                alone,
+                Some(EngineError::Unsendable(SendError::Encode(
+                    EncodeError::MessageTooLarge { limit, .. }
+                ))) if limit == QUEUED_BYTES_BOUND
+            ),
+            "{alone:?}"
+        );
         assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
         assert_eq!(engine.close().await, LinkEnd::Closed);
     });
@@ -1119,7 +1173,7 @@ fn requests_past_the_queued_bytes_bound_are_refused_while_cancels_still_go_out()
             count("cancel"),
             count("request sync")
         ),
-        (16, 16, 1)
+        (16, 16, 3)
     );
 }
 

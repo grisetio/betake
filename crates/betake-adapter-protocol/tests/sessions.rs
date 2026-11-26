@@ -5,9 +5,9 @@ use betake_adapter_protocol::types::{
     PageData, PlainFailure, StreamEndReason, Tab,
 };
 use betake_adapter_protocol::{
-    AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Completion, DeadlineMs,
-    Event, FromAdapter, FromBroker, MAX_FRAME_BYTES, MINORS, MonotonicMs, Operation, Received,
-    Reply, Request, RequestId, SendError, StreamId, TabId, Violation, ops,
+    AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Call, Completion,
+    DeadlineMs, EncodeError, Event, FromAdapter, FromBroker, MAX_FRAME_BYTES, MINORS, MonotonicMs,
+    Operation, Received, Reply, Request, RequestId, SendError, StreamId, TabId, Violation, ops,
 };
 
 fn deadline() -> DeadlineMs {
@@ -668,6 +668,63 @@ fn a_result_whose_attachments_pass_the_message_limit_is_answered_as_too_large() 
             ..
         })))
     ));
+}
+
+fn navigate(url_bytes: usize) -> ops::Navigate {
+    ops::Navigate {
+        tab_id: tab(),
+        url: "x".repeat(url_bytes),
+        wait_until: LoadState::Domcontentloaded,
+    }
+}
+
+fn request_bytes(id: i64, call: impl Call) -> usize {
+    Request {
+        id: RequestId::new(id).unwrap(),
+        deadline: deadline(),
+        call: call.into_any(),
+    }
+    .encode()
+    .unwrap()
+    .len()
+}
+
+#[test]
+fn a_send_within_a_queue_limit_counts_the_new_frame_and_a_refusal_leaves_the_session_unchanged() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core]);
+    let first = request_bytes(1, navigate(100));
+    let limit = first + request_bytes(2, navigate(200));
+
+    broker
+        .send_within(navigate(100), deadline(), limit)
+        .unwrap();
+    let over_by_one = broker.send_within(navigate(201), deadline(), limit).err();
+    let filling = broker
+        .send_within(navigate(200), deadline(), limit)
+        .unwrap();
+    let queued = broker.queued_bytes();
+    let full = broker.send_within(ops::Sync {}, deadline(), limit).err();
+    to_adapter(&mut broker, &mut adapter);
+    let alone_too_large = broker.send_within(navigate(limit), deadline(), limit).err();
+
+    assert_eq!(
+        over_by_one,
+        Some(SendError::QueueFull {
+            queued: first,
+            limit
+        })
+    );
+    assert_eq!((filling.id(), queued), (RequestId::new(2).unwrap(), limit));
+    assert_eq!(full, Some(SendError::QueueFull { queued, limit }));
+    assert_eq!(
+        alone_too_large,
+        Some(SendError::Encode(EncodeError::MessageTooLarge {
+            bytes: request_bytes(3, navigate(limit)),
+            limit
+        }))
+    );
+    assert_eq!((broker.pending_requests(), broker.queued_bytes()), (2, 0));
+    assert_eq!(received(&mut adapter).len(), 2);
 }
 
 #[test]

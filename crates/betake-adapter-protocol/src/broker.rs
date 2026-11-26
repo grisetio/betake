@@ -6,7 +6,7 @@ use core::marker::PhantomData;
 
 use bytes::BytesMut;
 
-use crate::error::{SendError, Violation, invalid};
+use crate::error::{EncodeError, SendError, Violation, invalid};
 use crate::events::Event;
 use crate::framing::{Encoded, FrameReader};
 use crate::ids::{DeadlineMs, HoldId, RequestId, SessionKey, StreamId, TabId};
@@ -222,6 +222,15 @@ impl BrokerSession {
     }
 
     pub fn send<C: Call>(&mut self, call: C, deadline: DeadlineMs) -> Result<Ticket<C>, SendError> {
+        self.send_within(call, deadline, usize::MAX)
+    }
+
+    pub fn send_within<C: Call>(
+        &mut self,
+        call: C,
+        deadline: DeadlineMs,
+        queue_limit: usize,
+    ) -> Result<Ticket<C>, SendError> {
         let capabilities = match &self.state {
             State::Ready { capabilities, .. } => *capabilities,
             State::AwaitingWelcome => return Err(SendError::NotReady),
@@ -230,7 +239,7 @@ impl BrokerSession {
         if !capabilities.any_of(C::OPERATION.capabilities()) {
             return Err(SendError::Unsupported(C::OPERATION));
         }
-        let id = self.issue(call, deadline, Origin::Caller)?;
+        let id = self.issue(call, deadline, Origin::Caller, queue_limit)?;
         Ok(Ticket {
             id,
             session: self.key,
@@ -243,11 +252,20 @@ impl BrokerSession {
         call: C,
         deadline: DeadlineMs,
         origin: Origin,
+        queue_limit: usize,
     ) -> Result<RequestId, SendError> {
         let id = match self.last_id {
             None => RequestId::MIN,
             Some(last) => last.next().ok_or(SendError::RequestIdsExhausted)?,
         };
+        let queued = self.queued_bytes();
+        let full = SendError::QueueFull {
+            queued,
+            limit: queue_limit,
+        };
+        if queued >= queue_limit {
+            return Err(full);
+        }
         let effect = call.effect();
         let encoded = Request {
             id,
@@ -255,6 +273,16 @@ impl BrokerSession {
             call: call.into_any(),
         }
         .encode()?;
+        if encoded.len() > queue_limit {
+            return Err(EncodeError::MessageTooLarge {
+                bytes: encoded.len(),
+                limit: queue_limit,
+            }
+            .into());
+        }
+        if queued.saturating_add(encoded.len()) > queue_limit {
+            return Err(full);
+        }
         let cleanup = matches!(origin, Origin::Session(_)).then_some(id);
         self.outbox.push_back((cleanup, encoded));
         self.last_id = Some(id);
@@ -315,6 +343,7 @@ impl BrokerSession {
             ops::StreamClose { stream },
             deadline,
             Origin::Session(Timer::Queued(deadline)),
+            usize::MAX,
         )?;
         self.streams.remove(&stream);
         self.closing.insert(stream);
@@ -458,6 +487,7 @@ impl BrokerSession {
                             ops::StreamClose { stream },
                             pending.deadline,
                             Origin::Session(Timer::Queued(pending.deadline)),
+                            usize::MAX,
                         )
                         .is_ok()
                     {

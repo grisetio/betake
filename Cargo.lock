@@ -70,6 +70,7 @@ dependencies = [
 name = "betake-firefox"
 version = "0.1.0"
 dependencies = [
+ "betake-profile-guard",
  "betake-protocol",
  "rand",
  "rustix",

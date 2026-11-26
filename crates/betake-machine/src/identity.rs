@@ -321,13 +321,15 @@ pub fn known_time_zone(name: &str) -> bool {
         .unwrap_or_else(PoisonError::into_inner)
     {
         Some(directories) => known_time_zone_in(name, directories.iter().map(PathBuf::as_path)),
-        None => known_time_zone_in(
-            name,
-            option_env!("BETAKE_TZPATH")
-                .unwrap_or(PYTHON_TZPATH)
-                .split(':')
-                .map(Path::new),
-        ),
+        None => {
+            let runtime = std::env::var("BETAKE_TZPATH").ok();
+            let path = runtime
+                .as_deref()
+                .filter(|value| !value.is_empty())
+                .or_else(|| option_env!("BETAKE_TZPATH").filter(|value| !value.is_empty()))
+                .unwrap_or(PYTHON_TZPATH);
+            known_time_zone_in(name, path.split(':').map(Path::new))
+        }
     }
 }
 

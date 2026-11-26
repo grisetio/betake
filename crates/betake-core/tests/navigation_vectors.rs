@@ -3,11 +3,13 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use betake_classifier::{AbckState, LoadError, PageClassifier, PageSignals};
+use betake_core::inputs::{ByteCount, ShownFile};
 use betake_core::navigation::{
     Answer, Ask, CallId, Direction, Effect, Ending, Event, Moment, Navigation, Page, PageLoad,
     PageLoadLog, PageLoadRow, Progress, Recording, RecordingEffect, RecordingEvent,
     RecordingProgress, Route, Settled, World,
 };
+use betake_core::shown_documents::shown_file_entry;
 use betake_core::site_pacing::{SiteBreaker, SitePacer, Ticket};
 use betake_core::{Deadline, Monotonic, TabId, Wall};
 use betake_values::CanonicalUrl;
@@ -18,7 +20,7 @@ const BROWSER_PAGE: &str = "browser_page";
 const MAX_WAKES_PER_TICK: usize = 64;
 
 type Failure = Value;
-type File = Value;
+type File = ShownFile;
 
 fn classifier() -> &'static Result<PageClassifier, LoadError> {
     static CLASSIFIER: OnceLock<Result<PageClassifier, LoadError>> = OnceLock::new();
@@ -224,11 +226,26 @@ fn answer_to(ask: &Value, answer: &Value) -> Option<Answer<Failure, File>> {
             Some(failure) => Settled::Failed(failure),
         }),
         "record_navigation" => Answer::Recorded(answered(failed, || Some(()))?),
-        "shown_file" => Answer::ShownFile(answered(failed, || {
-            Some(Some(answer["shown_file"].clone()).filter(|file| !file.is_null()))
-        })?),
+        "shown_file" => Answer::ShownFile(answered(failed, || shown_file(&answer["shown_file"]))?),
         _ => return None,
     })
+}
+
+fn shown_file(value: &Value) -> Option<Option<ShownFile>> {
+    if value.is_null() {
+        return Some(None);
+    }
+    let size = if value["size"].is_null() {
+        None
+    } else {
+        Some(ByteCount::new(value["size"].as_i64()?)?)
+    };
+    Some(Some(ShownFile {
+        url: text(&value["url"])?.to_owned(),
+        media_type: text(&value["media_type"])?.to_owned(),
+        file_name: text(&value["file_name"])?.to_owned(),
+        size,
+    }))
 }
 
 fn ending_object(route: &Route, ending: &Ending<Failure, File>) -> Option<Value> {
@@ -239,7 +256,14 @@ fn ending_object(route: &Route, ending: &Ending<Failure, File>) -> Option<Value>
             result.insert(route.address_key().to_owned(), json!(reached.page.url));
             result.insert("title".to_owned(), json!(reached.page.title));
             if let Some(file) = &reached.file {
-                result.insert("file".to_owned(), file.clone());
+                let entry = shown_file_entry(file).ok()?;
+                let mut described = Map::new();
+                described.insert("name".to_owned(), json!(entry.name.as_str()));
+                described.insert("type".to_owned(), json!(entry.media_type));
+                if let Some(size) = entry.size {
+                    described.insert("size".to_owned(), json!(size.get()));
+                }
+                result.insert("file".to_owned(), Value::Object(described));
             }
             json!({"result": result})
         }
@@ -252,17 +276,6 @@ fn ending_object(route: &Route, ending: &Ending<Failure, File>) -> Option<Value>
             json!({"error": {"code": error.code().as_str(), "detail": error.to_string()}})
         }
     })
-}
-
-fn without_file_details(ending: &Value) -> Value {
-    let mut ending = ending.clone();
-    if let Some(file) = ending
-        .get_mut("result")
-        .and_then(|result| result.get_mut("file"))
-    {
-        *file = json!(true);
-    }
-    ending
 }
 
 enum Machine {
@@ -562,8 +575,8 @@ fn every_recorded_navigation_steps_as_the_python_broker_did() {
             );
             if text(&entry["kind"]) == Some("navigation") {
                 assert_eq!(
-                    Some(without_file_details(&entry["ending"])),
-                    replay.endings[run].as_ref().map(without_file_details),
+                    Some(&entry["ending"]),
+                    replay.endings[run].as_ref(),
                     "{name}: run {run} ended otherwise"
                 );
             } else {

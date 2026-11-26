@@ -49,6 +49,7 @@ pub enum Custody {
     Returning {
         handoff: Handoff,
         outcome: HandoffOutcome,
+        awaited_by_take_back: bool,
     },
 }
 
@@ -97,6 +98,7 @@ impl Custody {
                 *self = Self::Returning {
                     handoff: handoff.clone(),
                     outcome,
+                    awaited_by_take_back: outcome == HandoffOutcome::TakenBack,
                 };
                 true
             }
@@ -106,15 +108,18 @@ impl Custody {
 
     pub fn revoked(&mut self, view_fallback: Option<String>) -> Option<EndedHandoff> {
         match *self {
-            Self::Returning { outcome, .. } => {
+            Self::Returning {
+                outcome,
+                awaited_by_take_back,
+                ..
+            } => {
                 let ended = EndedHandoff {
                     outcome,
                     view_fallback,
                 };
-                let unasked = outcome != HandoffOutcome::TakenBack;
                 *self = Self::Agent {
                     seen: PageSeen::AwaitingLook,
-                    ended: unasked.then(|| ended.clone()),
+                    ended: (!awaited_by_take_back).then(|| ended.clone()),
                 };
                 Some(ended)
             }
@@ -142,7 +147,13 @@ impl Custody {
                 self.finish(HandoffOutcome::TakenBack);
                 Ok(TakeBack::AwaitRevocation)
             }
-            Self::Returning { .. } => Ok(TakeBack::AwaitRevocation),
+            Self::Returning {
+                awaited_by_take_back,
+                ..
+            } => {
+                *awaited_by_take_back = true;
+                Ok(TakeBack::AwaitRevocation)
+            }
             Self::Agent { ended, .. } => {
                 ended
                     .take()
@@ -436,13 +447,7 @@ mod tests {
             custodies.revoked(ONE, tab(1), Some("loopback".to_owned()))
         );
         assert!(!custodies.with_person());
-        assert_eq!(
-            Ok(TakeBack::Ended(EndedHandoff {
-                outcome: HandoffOutcome::TimedOut,
-                view_fallback: Some("loopback".to_owned()),
-            })),
-            custodies.take_back(ONE, Some(tab(1)))
-        );
+        assert_eq!(None, custodies.target(ONE, None));
         assert_eq!(
             Err(HandoffError::NothingToTakeBack {
                 tab: Some(RequestedTab::Tab(tab(1))),

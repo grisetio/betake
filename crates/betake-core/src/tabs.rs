@@ -411,6 +411,9 @@ impl<E: Clone> Tabs<E> {
     }
 
     pub fn assign(&mut self, reservation: Reservation, tab: ShownTab, kind: TabKind) -> Assignment {
+        if reservation.table != self.id {
+            return Assignment::Reset { close_page: true };
+        }
         let closed = self.closed_before_recording.remove(&tab.id);
         let Some((owner, role)) = self.release(&reservation) else {
             return Assignment::Reset {
@@ -438,6 +441,9 @@ impl<E: Clone> Tabs<E> {
     }
 
     pub fn assignment_failed(&mut self, reservation: Reservation, tab: TabId) -> bool {
+        if reservation.table != self.id {
+            return true;
+        }
         let closed = self.closed_before_recording.remove(&tab);
         self.release(&reservation);
         !closed
@@ -1243,5 +1249,31 @@ mod tests {
         assert_eq!(0, second.reserved(two()));
         assert_eq!(vec![(two(), vec![tab(3)])], second.remembered());
         assert_eq!(3, first.reserved(ONE));
+    }
+
+    #[test]
+    fn a_foreign_reservation_leaves_close_before_recording_markers_intact() {
+        let mut first = opened(3);
+        let mut second = opened(3);
+        let foreign_assign = reserved(&mut first, ONE);
+        let foreign_fail = reserved(&mut first, ONE);
+        let own_assign = reserved(&mut second, two());
+        let own_fail = reserved(&mut second, two());
+
+        assert!(!second.begin_external_close(tab(1)));
+        assert!(!second.begin_external_close(tab(2)));
+
+        assert_eq!(
+            Assignment::Reset { close_page: true },
+            second.assign(foreign_assign, blank(1), TabKind::SignedIn)
+        );
+        assert!(second.assignment_failed(foreign_fail, tab(2)));
+
+        assert_eq!(
+            Assignment::ClosedFirst,
+            second.assign(own_assign, blank(1), TabKind::SignedIn)
+        );
+        assert!(!second.assignment_failed(own_fail, tab(2)));
+        assert!(second.records().is_empty());
     }
 }

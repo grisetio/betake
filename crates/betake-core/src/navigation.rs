@@ -8,6 +8,7 @@ use std::num::NonZeroU64;
 use betake_classifier::{PageClassifier, PageSignals};
 use betake_values::CanonicalUrl;
 
+use crate::error_code::{Coded, ErrorCode};
 use crate::ids::TabId;
 use crate::outcome::OutcomeError;
 use crate::site_pacing::{Decision, SiteBreaker, SitePacer, Step};
@@ -191,11 +192,24 @@ pub enum Effect {
     SaveBreaker { site: String, breaker: SiteBreaker },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Fault {
+    #[error("the navigation got an answer it did not ask for")]
     UnexpectedAnswer,
+    #[error("the navigation got a pacing step it did not wait for")]
     UnexpectedPacing,
+    #[error("the site breaker reopens outside the representable time range")]
     ReopenTimeOutOfRange,
+}
+
+impl Coded for Fault {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::UnexpectedAnswer | Self::UnexpectedPacing | Self::ReopenTimeOutOfRange => {
+                ErrorCode::UnknownOutcome
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,4 +248,25 @@ pub enum Progress<E, F> {
 pub struct Stepped<E, F> {
     pub progress: Progress<E, F>,
     pub effects: Vec<Effect>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Ending, Fault};
+    use crate::error_code::Coded;
+
+    #[test]
+    fn every_fault_codes_as_its_broken_ending() {
+        for fault in [
+            Fault::UnexpectedAnswer,
+            Fault::UnexpectedPacing,
+            Fault::ReopenTimeOutOfRange,
+        ] {
+            let ending: Ending<(), ()> = Ending::Broken(fault);
+            assert_eq!(
+                ending.outcome_error().map(|error| error.code()),
+                Some(fault.code())
+            );
+        }
+    }
 }

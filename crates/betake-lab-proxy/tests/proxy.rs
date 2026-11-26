@@ -893,6 +893,14 @@ fn a_websocket_switches_only_after_the_lab_target_confirms_the_asked_handshake()
              Connection: Upgrade\r\nSec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n\r\n",
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: h2c\r\n\
              Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n",
+            "HTTP/1.0 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+             Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n",
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+             Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\
+             Sec-WebSocket-Protocol: chat\r\n\r\n",
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+             Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\
+             Sec-WebSocket-Extensions: permessage-deflate\r\n\r\n",
         ] {
             let (port, socket) = websocket(reply).await.unwrap();
             let mut client = TcpStream::connect(proxy).await.unwrap();
@@ -919,6 +927,23 @@ fn a_websocket_switches_only_after_the_lab_target_confirms_the_asked_handshake()
                 socket.received.text()
             );
         }
+
+        let selected = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+            Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\
+            Sec-WebSocket-Protocol: chat\r\nSec-WebSocket-Extensions: permessage-deflate\r\n\r\n";
+        let (port, _socket) = websocket(selected).await.unwrap();
+        let mut client = TcpStream::connect(proxy).await.unwrap();
+        let offered = format!(
+            "GET http://localhost:{port}/socket HTTP/1.1\r\nConnection: Upgrade\r\n\
+             Upgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: chat, superchat\r\n\
+             Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n"
+        );
+        client.write_all(offered.as_bytes()).await.unwrap();
+        expect(&mut client, selected).await.unwrap();
+        client.write_all(frame).await.unwrap();
+        expect(&mut client, frame).await.unwrap();
+        assert_eq!("", finish(client).await.unwrap());
 
         let (port, socket) = websocket(SWITCHED).await.unwrap();
         let unkeyed = format!(

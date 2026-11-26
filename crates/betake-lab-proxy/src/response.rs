@@ -47,7 +47,7 @@ pub(crate) fn parse_response(buffer: &[u8], head_only: bool, upgrade: Option<&Ac
         return Reply::Malformed;
     };
     if status == SWITCHING {
-        if !upgrade.is_some_and(|accept| accept.confirmed_by(parsed.headers)) {
+        if version != 1 || !upgrade.is_some_and(|accept| accept.confirmed_by(parsed.headers)) {
             return Reply::Unconfirmed;
         }
         return Reply::Complete(Response {
@@ -216,6 +216,8 @@ mod tests {
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n\r\n",
+            "HTTP/1.0 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+             Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n",
         ] {
             assert_eq!(
                 Reply::Unconfirmed,

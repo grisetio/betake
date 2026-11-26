@@ -382,4 +382,5 @@ def failure(case: Case, outcome: Outcome, executable: Path) -> str | None:
     found = differences(case, outcome)
     if not found:
         return None
-    return "\n".join([f"case {case.name} fails on {executable}:", *found])
+    pins = "" if case.issue is None else f" (it pins the Python bug in #{case.issue})"
+    return "\n".join([f"case {case.name}{pins} fails on {executable}:", *found])

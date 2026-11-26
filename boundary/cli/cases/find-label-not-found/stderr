@@ -1,0 +1,3 @@
+not_found: no matches: dialog "Join our community" is open and 7 controls behind it are inert; close it with: betake click @e9
+Try:
+  betake snapshot -i

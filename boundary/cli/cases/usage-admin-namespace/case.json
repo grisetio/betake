@@ -1,0 +1,8 @@
+{
+  "args": [
+    "admin",
+    "detection",
+    "report"
+  ],
+  "exit": 2
+}

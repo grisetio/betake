@@ -1,0 +1,70 @@
+{
+  "args": [
+    "dialog",
+    "dismiss",
+    "--timeout",
+    "2s",
+    "--queue-timeout",
+    "3s",
+    "--json"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "dialog.dismiss",
+          "arguments": {
+            "timeout_ms": 2000,
+            "queue_timeout_ms": 3000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "changed": false
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

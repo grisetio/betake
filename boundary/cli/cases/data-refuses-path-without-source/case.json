@@ -1,0 +1,8 @@
+{
+  "args": [
+    "data",
+    "--path",
+    "items"
+  ],
+  "exit": 2
+}

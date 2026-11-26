@@ -1,0 +1,10 @@
+{
+  "args": [
+    "tab",
+    "select",
+    "tab-2",
+    "--tab",
+    "tab-1"
+  ],
+  "exit": 2
+}

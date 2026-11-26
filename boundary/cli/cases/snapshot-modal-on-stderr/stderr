@@ -1,0 +1,1 @@
+dialog "Join our community" is open and 1 control behind it is inert; close it with: betake click @e9

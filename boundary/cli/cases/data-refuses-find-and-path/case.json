@@ -1,0 +1,12 @@
+{
+  "args": [
+    "data",
+    "r1",
+    "--find",
+    "x",
+    "--path",
+    "items"
+  ],
+  "exit": 2,
+  "issue": 726
+}

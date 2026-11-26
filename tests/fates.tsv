@@ -33,7 +33,7 @@ tests.test_action_changes.HoverSurroundingsTests	broker-core	broker-boundary	ope
 tests.test_action_changes.ModalReportTests	broker-core	broker-boundary	open	
 tests.test_action_changes.ReplacementTests	broker-core	broker-boundary	open	
 tests.test_action_changes.ReporterTests	broker-core	broker-boundary	open	
-tests.test_action_report_rendering	cli	cli-boundary	open	
+tests.test_action_report_rendering	cli	cli-boundary	covered	
 tests.test_action_reports	broker-core	broker-boundary	open	
 tests.test_adapter_process.AdapterClockBarrierTests	broker-core	rust-unit	open	
 tests.test_adapter_process.AdapterCrashTests	broker-core	broker-boundary	open	needs two scripted fake adapters under one broker
@@ -54,7 +54,7 @@ tests.test_benchmark_isolation	benchmarks	stays	open	moves to the boundary with 
 tests.test_benchmark_person	benchmarks	stays	open	moves to the boundary with #621; needs BETAKE_BROKER_BIN against the scripted fake adapter (#612); loses betake.broker, betake.driver, betake.journal
 tests.test_benchmark_report	benchmarks	stays	open	moves to the boundary with #621; needs the generated skill text from BETAKE_BIN; loses betake.skill
 tests.test_benchmark_runner	benchmarks	stays	open	moves to the boundary with #621; needs the environment variables BETAKE_BROKER_BIN reads; loses betake.installation
-tests.test_boundary_expectations	cli	dropped	open	keeps the help cases and skill under boundary/cli/ equal to what the Python registry generates; goes with the Python registry, after which those files are the source
+tests.test_boundary_expectations	cli	dropped	open	keeps the help cases and skill under boundary/cli/ equal to what the Python registry generates, and a case for every registry command; goes with the Python registry, after which those files are the source
 tests.test_broker_boundary_expectations	broker-core	dropped	open	keeps the launch environment, stub browser, journal queries and browser-free operations under boundary/broker/ in step with the Python broker; goes with the Python broker, after which the cases are the source
 tests.test_broker_journal	journal	broker-boundary	open	
 tests.test_broker_shutdown.BrokerCloseTests	broker-core	broker-boundary	open	
@@ -83,9 +83,9 @@ tests.test_challenges.PuzzleChallengeTests	broker-core	dropped	open	duplicates t
 tests.test_challenges_broker	broker-core	broker-boundary	open	
 tests.test_classifier_rules	broker-core	rust-unit	open	
 tests.test_classifier_vectors	broker-core	dropped	open	records what the Python classifier does in fixtures/classifier and the data files of crates/betake-classifier, which the Rust classifier replays; goes with betake.page_classifier, and the files stay as the record
-tests.test_cli.CliContractTests	cli	cli-boundary	open	
+tests.test_cli.CliContractTests	cli	cli-boundary	covered	
 tests.test_cli.FormerNameTests	cli	dropped	open	the former name live-web stops working on 2026-11-25, before a Rust CLI ships
-tests.test_cli.ParserContractTests	cli	cli-boundary	open	
+tests.test_cli.ParserContractTests	cli	cli-boundary	covered	
 tests.test_client	cli	dropped	open	the session BETAKE_SESSION names is pinned by the CLI boundary's BETAKE_SESSION case (#608) and by tests.test_sessions
 tests.test_coordination	broker-core	broker-boundary	open	
 tests.test_core_action_change_vectors	broker-core	dropped	open	records the elements Python reports as appeared or gone after an action, and how it describes a page, in fixtures/core/action-changes.json, which crates/betake-core replays; goes with betake.action_changes, and the file stays as the record
@@ -219,7 +219,7 @@ tests.test_handoff_window.ViewerReportTests	broker-core	rust-unit	open	covered b
 tests.test_handoff_window.WindowFitTests	broker-core	broker-boundary	open	
 tests.test_handoff_window.WindowSizeTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
 tests.test_held_dialogs	firefox-adapter	rust-unit	open	fixtures/firefox/state/dialogs.json, replayed by crates/betake-firefox/tests/state_vectors.rs
-tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	open	
+tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	covered	
 tests.test_help_and_generation.RecoveryContractTests	cli	rust-unit	open	
 tests.test_image_commands	broker-core	broker-boundary	open	
 tests.test_image_measure	broker-core	rust-unit	open	
@@ -481,19 +481,22 @@ tests.test_ublock_policy.FilterListPolicyTests	firefox-adapter	dropped	open	dupl
 tests.test_ublock_policy.FirefoxDriverPolicyTests	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_ublock_policy.ShippedPhishingListTests	firefox-adapter	rust-unit	open	waits for profile preparation
 tests.test_uploads.BrokerUploadTests	broker-core	broker-boundary	open	
-tests.test_uploads.ReadUploadTests	cli	cli-boundary	open	
+tests.test_uploads.ReadUploadTests.test_a_file_is_sent_by_name_resolved_path_and_content	cli	cli-boundary	covered	
+tests.test_uploads.ReadUploadTests.test_malformed_uploads_are_refused_on_the_wire	cli	cli-boundary	open	the broker applies this check; from the CLI only a name over 255 bytes reaches it, and which names a file system allows differs
+tests.test_uploads.ReadUploadTests.test_only_readable_regular_files_within_the_limit_are_read	cli	cli-boundary	covered	
+tests.test_uploads.ReadUploadTests.test_the_cli_reads_the_file_into_the_request	cli	cli-boundary	covered	
 tests.test_usage_journal	journal	rust-unit	open	
 tests.test_usage_tracker	journal	rust-unit	open	
 tests.test_usage_uniqueness	journal	rust-unit	open	
 tests.test_values_vectors	cli	dropped	open	records what the Python URL, data path and upload checks do in fixtures/values/, which the Rust values crate replays; goes with betake.web_addresses, betake.data_paths and betake.uploads, and the files stay as the record
-tests.test_view_setup.SetupTests.test_setup_refuses_inside_a_harness_session	cli	cli-boundary	open	
+tests.test_view_setup.SetupTests.test_setup_refuses_inside_a_harness_session	cli	cli-boundary	covered	
 tests.test_view_setup.SetupTests.test_setup_refuses_without_terminals	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
 tests.test_view_setup.SetupTests.test_setup_without_a_helper_says_how_to_configure_one	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
 tests.test_view_setup.SetupTests.test_tailnet_setup_runs_the_helper_on_the_terminal	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
-tests.test_view_setup.SetupTests.test_the_machine_identity_report_needs_no_terminal	cli	cli-boundary	open	
+tests.test_view_setup.SetupTests.test_the_machine_identity_report_needs_no_terminal	cli	cli-boundary	covered	
 tests.test_wait_and_inspect	broker-core	broker-boundary	open	
 tests.test_web_addresses	broker-core	rust-unit	open	the Python urllib cross-check becomes one against the URL parser the Rust broker uses
-tests.test_web_addresses_broker.CliAddressTests	cli	cli-boundary	open	
+tests.test_web_addresses_broker.CliAddressTests	cli	cli-boundary	covered	
 tests.test_web_addresses_broker.FetchAddressTests	broker-core	broker-boundary	open	
 tests.test_web_addresses_broker.MediaAddressTests	broker-core	broker-boundary	open	
 tests.test_web_addresses_broker.OpenAndNewTabAddressTests	broker-core	broker-boundary	open	

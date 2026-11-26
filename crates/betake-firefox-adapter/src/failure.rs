@@ -127,7 +127,10 @@ pub fn from_launch_error(error: &LaunchError) -> Failure {
             cause: LaunchFailureCause::Timeout,
             detail: UNEXPECTED_FAILURE_DETAIL.to_owned(),
         },
-        LaunchError::Os(_) | LaunchError::Failed { .. } => {
+        LaunchError::Os(_)
+        | LaunchError::OsAt { .. }
+        | LaunchError::Failed { .. }
+        | LaunchError::MissingAttribute { .. } => {
             let cause = classify_launch_failure(error);
             if cause == FirefoxLaunchCause::Unclassified {
                 Failure::BrowserCrashed(UNEXPECTED_FAILURE_DETAIL.to_owned())

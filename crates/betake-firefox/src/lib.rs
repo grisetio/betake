@@ -8,6 +8,7 @@ pub mod lifecycle;
 pub mod page;
 pub mod plan;
 pub mod preparation;
+pub mod python_json;
 pub mod scripts;
 pub mod state;
 pub mod wire;

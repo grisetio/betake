@@ -1,5 +1,7 @@
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, Metadata, Permissions};
 use std::io::{self, ErrorKind};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{SocketAddr, UnixStream as ProbeStream};
 use std::path::{Path, PathBuf};
@@ -124,6 +126,10 @@ fn anchors(parent: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+fn same_name_ignoring_ascii_case(first: &OsStr, second: &OsStr) -> bool {
+    first.as_bytes().eq_ignore_ascii_case(second.as_bytes())
+}
+
 struct Staging {
     directory: PathBuf,
     socket: PathBuf,
@@ -177,11 +183,12 @@ impl Staging {
         let mut attempts = 1;
         loop {
             let directory = anchor.join(name(bytes)?);
-            let created = if directory == beside {
-                Err(io::Error::from(ErrorKind::AlreadyExists))
-            } else {
-                DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)
-            };
+            let created =
+                if same_name_ignoring_ascii_case(directory.as_os_str(), beside.as_os_str()) {
+                    Err(io::Error::from(ErrorKind::AlreadyExists))
+                } else {
+                    DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)
+                };
             match created {
                 Err(error)
                     if attempts < STAGING_ATTEMPTS && error.kind() == ErrorKind::AlreadyExists =>
@@ -538,6 +545,35 @@ mod tests {
             })
             .expect("staged");
         assert_eq!(parent.join("t"), staging.directory);
+        fs::hard_link(&staging.socket, &path).expect("linked");
+        drop(staging);
+        assert_eq!(vec![path.clone()], entries(&parent));
+        drop(listener);
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn a_staging_name_that_matches_the_public_name_in_another_case_is_drawn_again() {
+        let directory = scratch("case");
+        let parent = directory.join("d".repeat(room(&directory) - 1 - 3));
+        fs::create_dir(&parent).expect("parent");
+        fs::set_permissions(&parent, Permissions::from_mode(0o700)).expect("parent mode");
+        let path = parent.join("S");
+        let mut drawn = ["s", "t"].into_iter();
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        let (staging, listener) = runtime
+            .block_on(async {
+                Staging::bind_among(&path, [parent.clone()], |bytes| {
+                    assert_eq!(1, bytes);
+                    Ok(drawn.next().expect("name").to_owned())
+                })
+            })
+            .expect("staged");
+        assert_eq!(parent.join("t"), staging.directory);
+        assert_eq!(None, drawn.next());
         fs::hard_link(&staging.socket, &path).expect("linked");
         drop(staging);
         assert_eq!(vec![path.clone()], entries(&parent));

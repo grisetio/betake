@@ -158,6 +158,27 @@ impl Directory {
         }
     }
 
+    pub(crate) fn remove_held(&self, name: &OsStr, held: &Directory) {
+        held.empty_keeping_what_resists();
+        if self.holds(name, held) {
+            let _ = self.remove_directory(name);
+        }
+    }
+
+    pub(crate) fn rename_held(&self, from: &OsStr, held: &Directory, to: &OsStr) -> bool {
+        self.holds(from, held) && self.rename(from, to).is_ok()
+    }
+
+    pub(crate) fn holds(&self, name: &OsStr, held: &Directory) -> bool {
+        match (
+            rustix::fs::statat(&self.handle, name, AtFlags::SYMLINK_NOFOLLOW),
+            rustix::fs::fstat(&held.handle),
+        ) {
+            (Ok(found), Ok(opened)) => same_file(&found, &opened),
+            (Err(_), _) | (_, Err(_)) => false,
+        }
+    }
+
     pub(crate) fn link(&self, target: &Path, name: &OsStr) -> io::Result<()> {
         Ok(rustix::fs::symlinkat(target, &self.handle, name)?)
     }
@@ -233,15 +254,19 @@ impl Directory {
 
     fn remove_tree_keeping_what_resists(&self, name: &OsStr) {
         if let Ok(opened) = self.open_in(name) {
-            for entry in opened.names().unwrap_or_default() {
-                if opened.kind_of(&entry).ok().flatten() == Some(FileType::Directory) {
-                    opened.remove_tree_keeping_what_resists(&entry);
-                } else {
-                    let _ = opened.remove_file(&entry);
-                }
-            }
+            opened.empty_keeping_what_resists();
         }
         let _ = self.remove_directory(name);
+    }
+
+    fn empty_keeping_what_resists(&self) {
+        for entry in self.names().unwrap_or_default() {
+            if self.kind_of(&entry).ok().flatten() == Some(FileType::Directory) {
+                self.remove_tree_keeping_what_resists(&entry);
+            } else {
+                let _ = self.remove_file(&entry);
+            }
+        }
     }
 
     fn create_file(&self, name: &OsStr, mode: Mode) -> io::Result<OwnedFd> {
@@ -307,6 +332,10 @@ fn staged_file_name(name: &OsStr) -> OsString {
     ));
     staged.push(STAGED_SUFFIX);
     staged
+}
+
+fn same_file(found: &rustix::fs::Stat, other: &rustix::fs::Stat) -> bool {
+    (found.st_dev, found.st_ino) == (other.st_dev, other.st_ino)
 }
 
 fn write_made(mut file: File, payload: &[u8], made: Made) -> io::Result<()> {

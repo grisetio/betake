@@ -1,10 +1,10 @@
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::directory::Directory;
+use super::directory::{Directory, PrivateDirectory};
 use super::error::{At, PrepareError, create_directory_in, ensure_directory};
 use super::installation::PreparedInstallation;
 use super::media_plugins::carry_media_plugins;
@@ -25,6 +25,14 @@ const ACCESS_LIST_RESET: [&str; 2] = ["/bin/chmod", "-RN"];
 #[derive(Debug)]
 pub struct Scratch {
     path: PathBuf,
+    held: Option<Held>,
+}
+
+#[derive(Debug)]
+struct Held {
+    parent: Directory,
+    name: OsString,
+    directory: PrivateDirectory,
 }
 
 impl Scratch {
@@ -33,10 +41,15 @@ impl Scratch {
         let opened = Directory::open(&parent).at(&parent)?;
         let draws = RandomState::new();
         for attempt in 0..NAME_ATTEMPTS {
-            let name = drawn_name(draws.hash_one(attempt));
-            if let Some(made) = create_directory_in(files, &opened, OsStr::new(&name))? {
+            let name = OsString::from(drawn_name(draws.hash_one(attempt)));
+            if let Some(made) = create_directory_in(files, &opened, &name)? {
                 return Ok(Self {
                     path: made.path().to_path_buf(),
+                    held: Some(Held {
+                        parent: opened,
+                        name,
+                        directory: made,
+                    }),
                 });
             }
         }
@@ -44,7 +57,10 @@ impl Scratch {
     }
 
     pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self {
+            path: path.into(),
+            held: None,
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -88,7 +104,21 @@ impl Scratch {
             return;
         }
         let retired = sibling(&self.path, "", STOPPED_SUFFIX);
-        if fs::rename(&self.path, &retired).is_ok() {
+        let renamed = match &mut self.held {
+            Some(held) => {
+                let mut stopped = held.name.clone();
+                stopped.push(STOPPED_SUFFIX);
+                let renamed = held
+                    .parent
+                    .rename_held(&held.name, &held.directory, &stopped);
+                if renamed {
+                    held.name = stopped;
+                }
+                renamed
+            }
+            None => fs::rename(&self.path, &retired).is_ok(),
+        };
+        if renamed {
             self.path = retired;
         }
     }
@@ -107,7 +137,9 @@ impl Scratch {
     }
 
     pub fn remove(self) {
-        if let (Some(name), Ok(parent)) =
+        if let Some(held) = self.held {
+            held.parent.remove_held(&held.name, &held.directory);
+        } else if let (Some(name), Ok(parent)) =
             (self.path.file_name(), Directory::open(parent(&self.path)))
         {
             parent.remove_what_it_can(name);

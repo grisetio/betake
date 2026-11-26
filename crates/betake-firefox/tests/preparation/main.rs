@@ -369,6 +369,41 @@ fn a_private_profile_inside_the_persistent_one_is_refused() {
 }
 
 #[test]
+fn a_scratch_is_removed_from_the_directories_it_made_not_their_replacements() {
+    let outer = scratch().unwrap();
+    let parent = outer.path().join("parent");
+    fs::create_dir(&parent).unwrap();
+
+    let in_moved_parent = Scratch::create(&OwnerOnlyFiles, &parent).unwrap();
+    let name = in_moved_parent.path().file_name().unwrap().to_owned();
+    fs::write(in_moved_parent.path().join("made"), "made").unwrap();
+    let moved_parent = outer.path().join("moved-parent");
+    fs::rename(&parent, &moved_parent).unwrap();
+    fs::create_dir_all(parent.join(&name)).unwrap();
+    fs::write(parent.join(&name).join("kept"), "unrelated").unwrap();
+    in_moved_parent.remove();
+
+    assert!(!moved_parent.join(&name).exists());
+    assert_eq!(
+        "unrelated",
+        fs::read_to_string(parent.join(&name).join("kept")).unwrap()
+    );
+
+    let replaced = Scratch::create(&OwnerOnlyFiles, &parent).unwrap();
+    let made = replaced.path().to_path_buf();
+    fs::write(made.join("made"), "made").unwrap();
+    let moved = outer.path().join("moved-scratch");
+    fs::rename(&made, &moved).unwrap();
+    fs::create_dir(&made).unwrap();
+    fs::write(made.join("kept"), "unrelated").unwrap();
+    replaced.remove();
+
+    assert_eq!("unrelated", fs::read_to_string(made.join("kept")).unwrap());
+    assert_eq!(0, fs::read_dir(&moved).unwrap().count());
+    outer.remove();
+}
+
+#[test]
 fn a_retired_scratch_keeps_its_files_under_a_stopped_name() {
     let parent = scratch().unwrap();
     let mut scratch = Scratch::create(&OwnerOnlyFiles, parent.path()).unwrap();

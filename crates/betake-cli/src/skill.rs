@@ -1,4 +1,4 @@
-use betake_registry::Installed;
+use betake_registry::{Engine, Installed, Operation, TabUse, commands};
 
 use crate::help::render_overview;
 
@@ -48,9 +48,55 @@ pub const GUIDANCE: &str = "betake is a real browser in the background, signed i
     browser pop-ups. Put its link in your reply and end your turn; run takeback only \
     after they reply.";
 
+fn series(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
+fn unsupported_on(engine: Engine, installed: Installed) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for command in commands().filter(|command| {
+        let runs_on = command.runs_on();
+        matches!(runs_on.tab, TabUse::Existing(_))
+            && runs_on.available(installed)
+            && !runs_on.runs_on(engine)
+    }) {
+        let path = command.path.join(" ");
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn tab_kind_guidance(installed: Installed) -> String {
+    if !installed.has_lab_engine() {
+        return String::new();
+    }
+    let lab_open = Operation::LabOpen.command().path.join(" ");
+    let mut paragraph = format!("\n\nLab tabs, from {lab_open}, are not signed in.");
+    for engine in installed.engines() {
+        let unsupported = unsupported_on(engine, installed);
+        if !unsupported.is_empty() {
+            let verb = if unsupported.len() == 1 { "does" } else { "do" };
+            paragraph.push_str(&format!(
+                " On a {} tab, {} {verb} not work.",
+                engine.name(),
+                series(&unsupported)
+            ));
+        }
+    }
+    paragraph
+}
+
 pub fn render_skill(installed: Installed) -> String {
     let help = render_overview(installed);
+    let scope = tab_kind_guidance(installed);
     format!(
-        "---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n\n# Betake\n\n{GUIDANCE}\n\n```text\n{help}```\n"
+        "---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n\n# Betake\n\n{GUIDANCE}{scope}\n\n```text\n{help}```\n"
     )
 }

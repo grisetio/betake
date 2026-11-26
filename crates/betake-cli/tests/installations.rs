@@ -4,7 +4,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use betake_cli::{parse_command, render_skill};
+use betake_cli::{GUIDANCE, parse_command, render_skill};
 use betake_protocol::Value;
 use betake_registry::{Installed, Operation};
 
@@ -284,15 +284,31 @@ fn command_help_names_the_tabs_a_command_runs_on_only_when_a_lab_engine_is_insta
     assert!(!broker.was_contacted());
 }
 
+fn expected_guidance(variables: &[&str]) -> String {
+    let scope = match variables.len() {
+        0 => "",
+        1 => {
+            "\n\nLab tabs, from lab open, are not signed in. On a chrome tab, handoff and takeback do not work."
+        }
+        _ => {
+            "\n\nLab tabs, from lab open, are not signed in. On a chrome tab, handoff and takeback do not work. On a webkit tab, save, data, handoff, and takeback do not work."
+        }
+    };
+    format!("{GUIDANCE}{scope}")
+}
+
 #[test]
 fn the_skill_lists_exactly_the_available_commands_and_engines() {
     let broker = Broker::listen("skill").unwrap();
     for variables in [NO_LAB_ENGINE, CHROME, CHROME_AND_WEBKIT] {
-        let expected = checked_in_skill().unwrap().replacen(
-            &checked_in_help().unwrap(),
-            &expected_help(variables).unwrap(),
-            1,
-        );
+        let expected = checked_in_skill()
+            .unwrap()
+            .replacen(
+                &checked_in_help().unwrap(),
+                &expected_help(variables).unwrap(),
+                1,
+            )
+            .replacen(GUIDANCE, &expected_guidance(variables), 1);
         let output = run(env!("CARGO_BIN_EXE_betake-skill"), &[], variables, &broker).unwrap();
         assert_eq!(Some(0), output.status.code(), "{variables:?}");
         assert_eq!(expected, text(&output.stdout), "{variables:?}");

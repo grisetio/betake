@@ -8,6 +8,9 @@ let
   workspace = (lib.importTOML ../Cargo.toml).workspace;
   host = stdenv.hostPlatform;
   dynamicLibraries = import ./dynamic-libraries.nix;
+  buildOnlyBinaries = lib.filter (name: name != "") (
+    lib.splitString "\n" (lib.readFile ./build-only-binaries)
+  );
   linkage =
     if host.isDarwin then
       {
@@ -50,7 +53,22 @@ rustPlatform.buildRustPackage {
 
   cargoLock.lockFile = ../Cargo.lock;
 
+  env = lib.optionalAttrs host.isDarwin {
+    RUSTFLAGS = "-C link-arg=-Wl,-dead_strip_dylibs";
+  };
+
+  outputs = [
+    "out"
+    "skill"
+  ];
+
   doCheck = false;
+
+  postInstall = ''
+    mkdir -p "$skill"
+    "$out"/bin/betake-skill > "$skill"/SKILL.md
+    rm ${lib.concatMapStringsSep " " (name: ''"$out"/bin/${name}'') buildOnlyBinaries}
+  '';
 
   doInstallCheck = true;
   installCheckPhase = ''

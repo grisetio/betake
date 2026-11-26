@@ -308,9 +308,12 @@ impl Broker {
                     None => First::Left(turns.acquire_owned().await),
                 };
                 progress.send_replace(Progress::Running);
-                let _ = accepted.await;
-                match granted {
-                    First::Left(Ok(permit)) => {
+                let written = match queue_deadline.wake_at() {
+                    Some(wake_at) => first(accepted, self.clock.sleep_until(wake_at)).await,
+                    None => First::Left(accepted.await),
+                };
+                match (granted, written) {
+                    (First::Left(Ok(permit)), First::Left(_)) => {
                         turn = Some(permit);
                         self.run(
                             session,
@@ -321,7 +324,7 @@ impl Broker {
                             trace,
                         )
                     }
-                    First::Left(Err(_)) | First::Right(()) => {
+                    (First::Left(Err(_)) | First::Right(()), _) | (_, First::Right(())) => {
                         self.reject(request_id, trace, AdmissionError::QueueTimeout.into())
                     }
                 }

@@ -272,14 +272,15 @@ pub async fn accept(broker: &Rc<Broker>, listener: &UnixListener, stopped: impl 
 mod tests {
     use std::rc::Rc;
 
-    use betake_core::{SessionId, Span};
+    use betake_core::{Command, Deadline, SessionId, Span};
     use betake_protocol::{Object, Outcome, Status, TerminalResult};
+    use betake_registry::Operation;
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, duplex};
     use tokio::net::{UnixListener, UnixStream};
 
     use super::{accept, answer, serve};
-    use crate::broker::MAX_CONNECTIONS;
-    use crate::broker::tests::{on_broker, request_id};
+    use crate::broker::tests::{on_broker, request_id, terminal};
+    use crate::broker::{Admitted, MAX_CONNECTIONS};
     use crate::race::{First, first};
     use crate::requests::{Progress, Recorded, SESSION_FORGET};
 
@@ -432,6 +433,56 @@ mod tests {
                 Some(Status::Succeeded),
                 broker.requests.borrow().status(&key)
             );
+        });
+    }
+
+    #[test]
+    fn a_peer_that_stops_reading_accepted_frees_its_turn_at_the_queue_deadline() {
+        on_broker("stalled-accepted", |broker, _| async move {
+            let (mut client, server) = duplex(16);
+            broker
+                .connections
+                .spawn(answer(Rc::clone(&broker), server, true));
+            client.write_all(&frame(HELLO)).await.expect("hello");
+            read_frame(&mut client).await;
+            client
+                .write_all(&frame(
+                    r#"{"type":"request","request_id":"stalled","operation":"view.status","arguments":{"queue_timeout_ms":500}}"#,
+                ))
+                .await
+                .expect("request");
+            let stalled = (SessionId::DEFAULT, request_id("stalled"));
+            let mut progress = loop {
+                if let Some(progress) = broker.requests.borrow().attach(&stalled) {
+                    break progress;
+                }
+                tokio::task::yield_now().await;
+            };
+            progress
+                .wait_for(|progress| !progress.is_queued())
+                .await
+                .expect("holding its turn");
+            let next = request_id("next");
+            let next = terminal(
+                &broker,
+                &next,
+                Admitted::Ready {
+                    operation: Operation::ViewStatus,
+                    command: Command::ViewStatus,
+                    queue_deadline: Deadline::new(broker.clock.monotonic(), 60_000),
+                },
+            );
+            let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));
+            let First::Left(recorded) = first(next, broker.clock.sleep_until(patience)).await
+            else {
+                panic!("the next request in the session ran");
+            };
+            assert_eq!(Status::Succeeded, recorded.terminal.outcome.status());
+            assert_eq!(
+                Some(Status::Failed),
+                broker.requests.borrow().status(&stalled)
+            );
+            drop(client);
         });
     }
 }

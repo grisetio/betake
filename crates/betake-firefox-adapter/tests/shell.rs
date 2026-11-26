@@ -168,10 +168,14 @@ impl Driven {
 
     fn flush(&mut self) {
         let input = self.input.as_mut().unwrap();
+        let mut batch = Vec::new();
         while let Some(encoded) = self.session.poll_transmit() {
             for chunk in encoded.chunks() {
-                input.write_all(chunk).unwrap();
+                batch.extend_from_slice(chunk);
             }
+        }
+        if !batch.is_empty() {
+            input.write_all(&batch).unwrap();
         }
         input.flush().unwrap();
     }

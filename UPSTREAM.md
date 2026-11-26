@@ -633,3 +633,22 @@ with its license, source repository, pinned version, and local changes.
     ones that include user or local files, and its build fails when a font
     planted in the home directory or a user rule is listed.
   - Drops `SSL_CERT_FILE`, `gobject-introspection` and `patchelf`.
+
+## NixOS/nixpkgs Playwright WebKit packaging
+
+- Source repository: https://github.com/NixOS/nixpkgs
+- License: MIT, copied at `licenses/nixpkgs-MIT.txt`. It is not included in
+  the wheel, because the adapted code builds the dev shell's browser.
+- Pinned version: c8f90650c15282fa8656a041bfbbd2403997a9a7, the nixpkgs that
+  `devenv.lock`'s devenv-nixpkgs imports
+  (`pkgs/development/web/playwright/webkit.nix`, `webkit-linux` and `libjxl'`)
+- Adapted into `engine/webkit/package.nix` for Linux arm64:
+  - Fetches the archive `engine/webkit/pin.json` pins by its SHA-256 instead
+    of nixpkgs's `browser-downloads.nix`.
+  - Copies only `minibrowser-wpe` and `protocol.json`, drops `minibrowser-gtk`
+    and `minibrowser-wpe/sys`, and drops `libvpx'` and `woff2` which the WPE
+    binaries of revision 2336 do not link.
+  - Wraps `minibrowser-wpe/bin/MiniBrowser` with `FONTCONFIG_FILE` from
+    `engine/chrome/fontconfig.nix`, `WEBKIT_EXEC_PATH`,
+    `WEBKIT_INJECTED_BUNDLE_PATH`, `WEBKIT_INSPECTOR_RESOURCES_PATH`,
+    `WEBKIT_FORCE_COMPLEX_TEXT`, `GIO_EXTRA_MODULES` and `LD_LIBRARY_PATH`.

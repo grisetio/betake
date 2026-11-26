@@ -1,6 +1,16 @@
 use std::time::{Duration, SystemTime};
 
+use betake_firefox::clock::Clock as WallClock;
 use tokio::time::Instant;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemWallClock;
+
+impl WallClock for SystemWallClock {
+    fn unix_millis(&self) -> u64 {
+        u64::try_from(wall_ms()).unwrap_or(u64::MAX)
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Deadline(Instant);

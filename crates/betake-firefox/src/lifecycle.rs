@@ -24,6 +24,7 @@ pub const EXIT_REAP_LIMIT: Duration = Duration::from_secs(1);
 pub enum Phase {
     Stopped,
     Running,
+    Lost,
     Stuck,
 }
 
@@ -56,7 +57,11 @@ impl<S: Shell> Lifecycle<S> {
 
     pub fn phase(&self) -> Phase {
         if self.running {
-            Phase::Running
+            if self.extension.as_ref().is_some_and(Extension::is_open) {
+                Phase::Running
+            } else {
+                Phase::Lost
+            }
         } else if !self.pending.is_empty() || self.guard.holds_lease() {
             Phase::Stuck
         } else {
@@ -64,8 +69,22 @@ impl<S: Shell> Lifecycle<S> {
         }
     }
 
+    pub fn extension(&self) -> Option<&S::Extension> {
+        self.extension
+            .as_ref()
+            .filter(|extension| self.running && extension.is_open())
+    }
+
+    pub fn shell(&self) -> &S {
+        &self.shell
+    }
+
+    pub fn shell_mut(&mut self) -> &mut S {
+        &mut self.shell
+    }
+
     pub async fn start(&mut self) -> Result<(), LifecycleError> {
-        if self.running {
+        if self.phase() == Phase::Running {
             return Err(LifecycleError::AlreadyRunning);
         }
         self.teardown().await?;

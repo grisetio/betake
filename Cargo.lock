@@ -138,7 +138,11 @@ name = "betake-firefox-adapter"
 version = "0.1.0"
 dependencies = [
  "betake-adapter-protocol",
+ "betake-core",
  "betake-firefox",
+ "betake-machine",
+ "betake-private-fs",
+ "betake-profile-guard",
  "betake-protocol",
  "rustix",
  "serde_json",

@@ -970,4 +970,24 @@ mod sequences {
         assert!(!fixture.claimed());
         assert_eq!(Phase::Stopped, driver.phase());
     }
+
+    #[test]
+    fn a_closed_channel_moves_the_lifecycle_to_lost_and_start_replaces_it() {
+        let fixture = Fixture::new();
+        let mut driver = fixture.driver(fast());
+        finish(driver.start()).unwrap();
+        assert_eq!(Phase::Running, driver.phase());
+        assert!(driver.extension().is_some());
+
+        fixture.script.channels.borrow()[0].set(true);
+        assert_eq!(Phase::Lost, driver.phase());
+        assert!(driver.extension().is_none());
+        assert!(fixture.claimed());
+
+        finish(driver.start()).unwrap();
+        assert_eq!(2, fixture.launches());
+        assert_eq!(BTreeSet::new(), fixture.survivors(1));
+        assert!(fixture.claimed());
+        assert_eq!(Phase::Running, driver.phase());
+    }
 }

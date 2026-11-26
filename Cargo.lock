@@ -40,8 +40,13 @@ name = "betake-broker"
 version = "0.1.0"
 dependencies = [
  "betake-artifacts",
+ "betake-classifier",
  "betake-core",
+ "betake-firefox",
+ "betake-installation",
  "betake-journal",
+ "betake-machine",
+ "betake-private-fs",
  "betake-protocol",
  "betake-registry",
  "getrandom",

@@ -7,8 +7,13 @@ publish.workspace = true
 
 [dependencies]
 betake-artifacts = { path = "../betake-artifacts" }
+betake-classifier = { path = "../betake-classifier" }
 betake-core = { path = "../betake-core" }
+betake-firefox = { path = "../betake-firefox" }
+betake-installation = { path = "../betake-installation" }
 betake-journal = { path = "../betake-journal" }
+betake-machine = { path = "../betake-machine" }
+betake-private-fs = { path = "../betake-private-fs" }
 betake-protocol = { path = "../betake-protocol" }
 betake-registry = { path = "../betake-registry" }
 getrandom = "0.4"

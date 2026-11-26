@@ -1,15 +1,18 @@
+use std::cell::OnceCell;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use betake_classifier::PageClassifier;
+use betake_core::inputs::SEARCH_ENGINES;
+use betake_firefox::app_files::find_app;
+use betake_firefox::launch::{Platform, read_release};
+use betake_installation::{
+    DataDir, Environment, SearchEnginePlace, Settings as Installation,
+    SettingsError as InstallationError, Sources, Variable,
+};
+use betake_machine::{MachineIdentity, load_machine_identity};
 use thiserror::Error;
 
-const SOCKET_PATH: &str = "BETAKE_SOCKET_PATH";
-const DATA_DIR: &str = "BETAKE_DATA_DIR";
-const REQUIRED_PATHS: [&str; 3] = [
-    DATA_DIR,
-    "BETAKE_RUNTIME_DIR",
-    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
-];
 const CONTROLLABLE_CLOCK_FLAG: &str = "--controllable-clock";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -18,10 +21,10 @@ pub enum SettingsError {
         "the only argument is {CONTROLLABLE_CLOCK_FLAG}; every setting is read from the environment"
     )]
     Argument,
-    #[error("{SOCKET_PATH} is not configured")]
-    SocketPath,
-    #[error("installation paths are not configured: {}", .0.join(", "))]
-    Paths(Vec<&'static str>),
+    #[error(transparent)]
+    Installation(#[from] InstallationError),
+    #[error("{variable} must hold a patched Firefox build: {detail}")]
+    FirefoxBuild { variable: Variable, detail: String },
     #[error(
         "{CONTROLLABLE_CLOCK_FLAG} is not built into this broker yet; launch it without the flag"
     )]
@@ -31,13 +34,13 @@ pub enum SettingsError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub socket_path: PathBuf,
-    pub data_dir: PathBuf,
+    pub data_dir: DataDir,
 }
 
 impl Settings {
     pub fn read(
         arguments: impl IntoIterator<Item = OsString>,
-        variable: impl Fn(&str) -> Option<OsString>,
+        environment: &Environment,
     ) -> Result<Self, SettingsError> {
         let arguments: Vec<OsString> = arguments.into_iter().collect();
         if arguments
@@ -46,22 +49,42 @@ impl Settings {
         {
             return Err(SettingsError::Argument);
         }
-        let configured = |name: &str| variable(name).filter(|value| !value.is_empty());
-        let socket_path = configured(SOCKET_PATH).ok_or(SettingsError::SocketPath)?;
-        let missing: Vec<&'static str> = REQUIRED_PATHS
-            .into_iter()
-            .filter(|name| configured(name).is_none())
+        let classifier = OnceCell::new();
+        let registrable_site = |url: &str| {
+            let classifier = classifier.get_or_init(|| PageClassifier::load().ok());
+            let site = classifier.as_ref()?.registrable_site(url)?;
+            Some(site.as_str().to_owned())
+        };
+        let read_file = |path: &Path| std::fs::read(path);
+        let load_identity = |path: &Path| -> Result<MachineIdentity, String> {
+            load_machine_identity(path).map_err(|error| error.to_string())
+        };
+        let search_engines: Vec<SearchEnginePlace> = SEARCH_ENGINES
+            .iter()
+            .filter_map(|engine| {
+                SearchEnginePlace::new(engine.name, engine.host, engine.url_template)
+            })
             .collect();
-        if !missing.is_empty() {
-            return Err(SettingsError::Paths(missing));
-        }
-        let data_dir = configured(DATA_DIR).ok_or(SettingsError::Paths(vec![DATA_DIR]))?;
+        let sources = Sources {
+            registrable_site: &registrable_site,
+            read_file: &read_file,
+            load_identity: &load_identity,
+            search_engines: &search_engines,
+        };
+        let (broker, _) = Installation::broker_views_from_env(environment, &sources)?;
+        let platform = Platform::current();
+        find_app(&broker.browser_dir, platform)
+            .and_then(|app| read_release(&app, platform))
+            .map_err(|error| SettingsError::FirefoxBuild {
+                variable: broker.engine.browser_dir_variable(),
+                detail: error.to_string(),
+            })?;
         if !arguments.is_empty() {
             return Err(SettingsError::ControllableClock);
         }
         Ok(Self {
-            socket_path: PathBuf::from(socket_path),
-            data_dir: PathBuf::from(data_dir),
+            socket_path: broker.socket_path,
+            data_dir: broker.data_dir,
         })
     }
 }
@@ -70,15 +93,13 @@ impl Settings {
 mod tests {
     use std::ffi::OsString;
 
+    use betake_installation::Environment;
+
     use super::{Settings, SettingsError};
 
     fn read(variables: &[(&str, &str)], arguments: &[&str]) -> Result<Settings, SettingsError> {
-        Settings::read(arguments.iter().map(OsString::from), |name| {
-            variables
-                .iter()
-                .find(|(variable, _)| *variable == name)
-                .map(|(_, value)| OsString::from(value))
-        })
+        let environment: Environment = variables.iter().copied().collect();
+        Settings::read(arguments.iter().map(OsString::from), &environment)
     }
 
     #[test]
@@ -116,17 +137,22 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_flag_is_refused_until_the_clock_role_exists() {
+    fn a_browser_directory_without_a_firefox_app_is_named_with_its_variable() {
         let variables = [
             ("BETAKE_SOCKET_PATH", "/run/s"),
             ("BETAKE_DATA_DIR", "/data"),
             ("BETAKE_RUNTIME_DIR", "/runtime"),
-            ("BETAKE_FIREFOX_PATCHED_BROWSER_DIR", "/browser"),
+            (
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+                "/nonexistent/betake/browser",
+            ),
         ];
-        assert!(read(&variables, &[]).is_ok());
         assert_eq!(
-            Err(SettingsError::ControllableClock),
+            "BETAKE_FIREFOX_PATCHED_BROWSER_DIR must hold a patched Firefox build: \
+             expected one Firefox app in /nonexistent/betake/browser",
             read(&variables, &["--controllable-clock"])
+                .expect_err("no Firefox app")
+                .to_string()
         );
     }
 }

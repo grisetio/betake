@@ -215,6 +215,9 @@ impl<H: Host> Page<'_, H> {
                 Err(_) => continue,
             };
             for holder in list(&holders).unwrap_or_default() {
+                if frames.len() >= LOOK_FRAME_LIMIT {
+                    break;
+                }
                 let Some([child, sides @ ..]) = list(holder).filter(|holder| holder.len() == 5)
                 else {
                     continue;
@@ -232,7 +235,6 @@ impl<H: Host> Page<'_, H> {
                 pending.push((child, child_offset));
             }
         }
-        frames.truncate(LOOK_FRAME_LIMIT);
         Ok(frames)
     }
 

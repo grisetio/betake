@@ -1,4 +1,5 @@
 pub const FRAME_READ_LIMIT: usize = 256;
+pub const FRAME_DEPTH_LIMIT: usize = 16;
 
 pub(crate) struct Frames {
     read: Vec<(i64, Option<usize>)>,

@@ -1,7 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::area::{Area, Offset, PAGE_ORIGIN, element_box};
 use super::fault::{Fault, Step};
+use super::frames::FRAME_DEPTH_LIMIT;
 use super::reply::{field, int, is_true, list, numbers, object, text};
 use super::target::{TOP_FRAME, Target, frame_id};
 use super::{Host, Page};
@@ -220,16 +221,20 @@ impl<H: Host> Page<'_, H> {
             return Ok(Some(PAGE_ORIGIN));
         }
         let parents = self.frame_parents().await?;
-        let mut offset = PAGE_ORIGIN;
+        let mut chain = Vec::new();
         let mut current = frame;
-        let mut crossed = HashSet::new();
         while current != TOP_FRAME {
             let Some(Some(parent)) = parents.get(&current).copied() else {
                 return Ok(None);
             };
-            if !crossed.insert(current) {
+            if chain.len() >= FRAME_DEPTH_LIMIT {
                 return Ok(None);
             }
+            chain.push((current, parent));
+            current = parent;
+        }
+        let mut offset = PAGE_ORIGIN;
+        for (current, parent) in chain {
             let origin = match self
                 .run(parent, FRAME_ORIGIN_SOURCE, Json::from(current), None)
                 .await
@@ -243,7 +248,6 @@ impl<H: Host> Page<'_, H> {
             };
             offset.x += x;
             offset.y += y;
-            current = parent;
         }
         Ok(Some(offset))
     }

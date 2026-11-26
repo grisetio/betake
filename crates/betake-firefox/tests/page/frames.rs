@@ -1,9 +1,11 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use betake_adapter_protocol::ElementTarget;
 use betake_adapter_protocol::types::{RenderedPart, RenderedText, SnapshotEntry};
-use betake_firefox::page::{FRAME_READ_LIMIT, FRAME_READY_MS, Host, Page};
+use betake_firefox::page::{
+    FRAME_DEPTH_LIMIT, FRAME_READ_LIMIT, FRAME_READY_MS, Host, LOOK_FRAME_LIMIT, Page,
+};
 use betake_firefox::wire::ids::TabHandle;
 use serde_json::{Value, json};
 
@@ -178,7 +180,85 @@ fn geometry_in_a_frame_whose_parents_loop_has_no_placement() {
     let target = ElementTarget::new("[1, \"doc\", \"1\"]").unwrap();
     let geometry = block_on(page.geometry(&[target], false)).unwrap();
     assert_eq!(vec![None], geometry.placements);
-    assert_eq!(2, origins.get());
+    assert_eq!(0, origins.get());
+}
+
+fn chained_geometry(depth: i64) -> (bool, usize) {
+    let origins = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&origins);
+    let mut host = Replay::answering(move |key, _| {
+        if key["method"] == "page_frames" {
+            let mut frames = vec![json!({"frame": 0, "parent": null})];
+            frames.extend((1..=depth).map(|frame| json!({"frame": frame, "parent": frame - 1})));
+            return Value::Array(frames);
+        }
+        match (script_of(key), frame_of(key)) {
+            ("GEOMETRY_SCRIPT", 0) => json!({"value": [[0, 0], [], [800, 600]]}),
+            ("GEOMETRY_SCRIPT", _) => {
+                json!({"value": [[0, 0], [[1, 2, 3, 4, 5, 6, 7, 8]], [0, 0]]})
+            }
+            ("FRAME_ORIGIN_SOURCE", _) => {
+                counted.set(counted.get() + 1);
+                json!({"value": [10, 10]})
+            }
+            (script, frame) => panic!("{script} in frame {frame}"),
+        }
+    });
+    let mut page = Page::new(&mut host, TabHandle::new("tab"));
+    let target = ElementTarget::new(format!("[{depth}, \"doc\", \"1\"]")).unwrap();
+    let geometry = block_on(page.geometry(&[target], false)).unwrap();
+    (geometry.placements[0].is_some(), origins.get())
+}
+
+#[test]
+fn geometry_follows_a_chain_of_distinct_parents_only_to_the_depth_limit() {
+    let limit = i64::try_from(FRAME_DEPTH_LIMIT).unwrap();
+    assert_eq!((true, FRAME_DEPTH_LIMIT), chained_geometry(limit));
+    assert_eq!((false, 0), chained_geometry(limit + 1));
+}
+
+#[test]
+fn look_places_no_more_frames_than_it_shows() {
+    let holders = i64::try_from(LOOK_FRAME_LIMIT).unwrap() + 4;
+    let placed = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&placed);
+    let mut host = Replay::answering(move |key, _| match key["method"].as_str().unwrap() {
+        "page_frames" => Value::Array(
+            (0..=holders)
+                .map(|frame| json!({"frame": frame, "parent": (frame > 0).then_some(0)}))
+                .collect(),
+        ),
+        "page_image" => json!({"png": "cG5n", "width": 800, "height": 600}),
+        _ => match (script_of(key), frame_of(key)) {
+            ("LOOK_SETTLE_SCRIPT", _) => json!({"value": null}),
+            ("VIEWPORT_SCRIPT", _) => json!({"value": [800, 600]}),
+            ("SCROLL_SCRIPT", _) => json!({"value": [0, 0]}),
+            ("SCALE_SOURCE", _) => json!({"value": 2}),
+            ("CLICKABLES_SOURCE", _) => {
+                json!({"value": {"found": [], "described": {"details": [], "absorbed": []}}})
+            }
+            ("FRAME_BOXES_SOURCE", 0) => json!({
+                "value": (1..=holders).map(|child| json!([child, 0, 0, 10, 10])).collect::<Vec<_>>()
+            }),
+            ("FRAME_BOXES_SOURCE", _) => json!({"value": []}),
+            ("FRAME_ORIGIN_SOURCE", _) => {
+                recorded
+                    .borrow_mut()
+                    .push(key["arg"].as_f64().unwrap() as i64);
+                json!({"value": [0, 0]})
+            }
+            (script, frame) => panic!("{script} in frame {frame}"),
+        },
+    });
+    let mut page = Page::new(&mut host, TabHandle::new("tab"));
+    block_on(page.capture_view(None, &[], &[], None)).unwrap();
+    let mut placed = placed.borrow().clone();
+    placed.sort_unstable();
+    placed.dedup();
+    assert_eq!(
+        (1..=i64::try_from(LOOK_FRAME_LIMIT).unwrap()).collect::<Vec<_>>(),
+        placed
+    );
 }
 
 #[test]

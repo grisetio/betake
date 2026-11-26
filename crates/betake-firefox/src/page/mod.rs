@@ -24,7 +24,7 @@ use crate::wire::command::Command;
 use crate::wire::ids::TabHandle;
 use crate::wire::json::Json;
 
-pub use frames::FRAME_READ_LIMIT;
+pub use frames::{FRAME_DEPTH_LIMIT, FRAME_READ_LIMIT};
 pub use rendered::{PAGE_TEXT_FAILURE_DETAIL, VIEWER_LOADING_DETAIL};
 pub use signals::{
     ABCK_COOKIE, BODY_PREFIX_LIMIT, MAX_PENDING_LOADS_PER_TAB, PROTECTION_COOKIE_PATTERNS,

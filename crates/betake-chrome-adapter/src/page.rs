@@ -26,6 +26,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionRole {
+    Page,
+    Frame,
+}
+
 enum PageControl {
     Barrier(oneshot::Sender<()>),
 }
@@ -807,7 +813,7 @@ fn handle_child_event(
                 }
                 network::Event::ResponseReceived(_) => {}
             }
-            handle_network_domain(owner, network_event);
+            handle_network_domain(owner, SessionRole::Frame, network_event);
         }
         CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
             adopt_child(child, attached, owner);
@@ -956,7 +962,9 @@ async fn refresh_title_from_history(cdp: &CdpPage, owner: &Owner) {
 async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
     match event {
         CdpEvent::Page(page_event) => handle_page_domain(cdp, page_event, owner).await,
-        CdpEvent::Network(network_event) => handle_network_domain(owner, network_event),
+        CdpEvent::Network(network_event) => {
+            handle_network_domain(owner, SessionRole::Page, network_event);
+        }
         CdpEvent::Runtime(runtime_event) => handle_runtime_domain(runtime_event, &owner.state),
         CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
             adopt_child(cdp, attached, owner);
@@ -1051,13 +1059,15 @@ async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
     }
 }
 
-fn handle_network_domain(owner: &Owner, event: network::Event) {
+fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event) {
     let page = owner.page_key;
+    let tracks_documents = role == SessionRole::Page;
     match event {
         network::Event::RequestWillBeSent(sent) => {
             let emit = {
                 let mut guard = lock(&owner.state);
-                if sent.kind == Some(ResourceType::Document)
+                if tracks_documents
+                    && sent.kind == Some(ResourceType::Document)
                     && guard.is_main_document(sent.frame_id.as_ref())
                 {
                     guard.document_requested(&sent.request_id, &sent.loader_id);
@@ -1072,7 +1082,7 @@ fn handle_network_domain(owner: &Owner, event: network::Event) {
             }
         }
         network::Event::ResponseReceived(received) => {
-            if received.kind == ResourceType::Document {
+            if tracks_documents && received.kind == ResourceType::Document {
                 let mut guard = lock(&owner.state);
                 if guard.is_main_document(received.frame_id.as_ref()) {
                     guard.document_answered(
@@ -1099,7 +1109,7 @@ fn handle_network_domain(owner: &Owner, event: network::Event) {
         network::Event::LoadingFailed(failed) => {
             let emit = {
                 let mut guard = lock(&owner.state);
-                if failed.kind == ResourceType::Document {
+                if tracks_documents && failed.kind == ResourceType::Document {
                     guard.document_failed(&failed.request_id, &failed.error_text);
                 } else {
                     guard.pending_documents.remove(&failed.request_id);

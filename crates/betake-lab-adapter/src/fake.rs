@@ -28,6 +28,7 @@ pub const INNER: &str = "https://fake.test/inner";
 pub const TITLE_SCRIPT: &str = "() => document.title";
 pub const ECHO_SCRIPT: &str = "(value) => value";
 pub const THROWING_SCRIPT: &str = "() => { throw new Error('no'); }";
+pub const SLOW_SCRIPT: &str = "() => new Promise(() => {})";
 pub const JPEG: &[u8] = b"\xff\xd8fake frame\xff\xd9";
 
 const TOP: &str = "top";
@@ -37,7 +38,7 @@ const CHILD: &str = "child";
 struct FakePage {
     url: String,
     title: String,
-    installed: HashMap<FrameKey, u32>,
+    installed: HashSet<FrameKey>,
 }
 
 #[derive(Debug, Default)]
@@ -464,17 +465,18 @@ impl Backend for FakeBackend {
     ) -> Result<Value, EvaluateFailure> {
         tokio::task::yield_now().await;
         let installing = evaluation.function == scripts::install();
+        if installing {
+            self.pass("install").await;
+        }
         let installed = {
             let mut state = self.state();
             let shown = state.pages.get_mut(&page).ok_or(Failure::Gone)?;
-            if installing {
-                *shown.installed.entry(frame.clone()).or_default() += 1;
+            let installed = shown.installed.contains(frame);
+            if installing && !installed {
+                shown.installed.insert(frame.clone());
                 state.calls.push(format!("install {}", frame.as_str()));
             }
-            state
-                .pages
-                .get(&page)
-                .and_then(|shown| shown.installed.get(frame).copied())
+            installed
         };
         if installing {
             return Ok(json!({"installed": true}));
@@ -484,20 +486,18 @@ impl Backend for FakeBackend {
                 "the fake page runs only the adapter's calls".to_owned(),
             ));
         };
-        let Some(installs) = installed else {
+        if !installed {
             return Ok(json!({"missing": true}));
-        };
-        let base = if frame.as_str() == CHILD {
+        }
+        if source == SLOW_SCRIPT {
+            self.pass("slow_script").await;
+        }
+        let document = if frame.as_str() == CHILD {
             "inner"
         } else {
             "main"
         };
-        let document = if installs == 1 {
-            base.to_owned()
-        } else {
-            format!("{base}-{installs}")
-        };
-        Ok(self.ran(page, frame, source, &evaluation.argument, &document))
+        Ok(self.ran(page, frame, source, &evaluation.argument, document))
     }
 
     async fn shown_document(&self, page: PageKey) -> Result<ShownDocument, Failure> {

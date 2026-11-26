@@ -15,7 +15,7 @@ use betake_adapter_protocol::{
 };
 use betake_lab_adapter::fake::{
     CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, OPENED_PAGE,
-    OPENS_A_PAGE, REFUSES, THROWING_SCRIPT, TITLE_SCRIPT,
+    OPENS_A_PAGE, REFUSES, SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
 };
 use betake_lab_adapter::{
     Backend, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, NavigateFailure,
@@ -421,6 +421,40 @@ async fn concurrent_first_reads_install_the_page_code_once_and_keep_each_others_
         node(1, "link", Some("More"), Some("0:main:e2"))
     );
     assert!(lab.call(capture(Some("0:main:e2"))).await.1.is_ok());
+    let installs: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("install"))
+        .collect();
+    assert_eq!(installs, ["install top"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_read_waits_for_the_page_code_install_but_not_for_another_reads_script() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let installing = lab.backend.gate("install");
+    let gate = lab.backend.gate("slow_script");
+    let script = |script: &str| ops::RunPageScript {
+        tab_id: tab(),
+        script: script.to_owned(),
+        argument: Json::Null,
+    };
+
+    let slow = lab.send(script(SLOW_SCRIPT), 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let title = lab.send(script(TITLE_SCRIPT), 1_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    installing.open();
+    assert_eq!(
+        lab.finish(&title).await,
+        (Vec::new(), Ok(Json::String(format!("Fake {PAGE}"))))
+    );
+    gate.open();
+    assert_eq!(lab.finish(&slow).await, (Vec::new(), Ok(Json::Null)));
     let installs: Vec<String> = lab
         .backend
         .calls()

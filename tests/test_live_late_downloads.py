@@ -99,7 +99,7 @@ class DelayedDownloadTests(LiveHarness, unittest.TestCase):
     def exports(self) -> Iterator[str]:
         server = SlowDownloads()
         try:
-            with self.running_broker():
+            with self.broker():
                 session = self.session_name()
                 self.session_result(session, "tab", "new", server.url)
                 yield session
@@ -118,7 +118,7 @@ class DelayedDownloadTests(LiveHarness, unittest.TestCase):
         return str(self.session_result(session, "get", "url")["url"])
 
     def stored(self) -> list[Path]:
-        return sorted((self.root / "downloads").glob("*-slow.csv"))
+        return sorted((self.data_dir / "downloads").glob("*-slow.csv"))
 
     def assert_slow_csv(self, download: dict[str, object]) -> None:
         self.assertEqual(

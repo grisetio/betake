@@ -148,7 +148,7 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
     def test_the_stream_takes_composited_frames_when_the_build_carries_them(
         self,
     ) -> None:
-        self.in_process = True
+        self.in_process_driver = True
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, tab_id = self.opened("animating.html", ANIMATING, READY_PREFIX)
             browsing = self.running._driver

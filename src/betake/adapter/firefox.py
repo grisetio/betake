@@ -18,6 +18,7 @@ from ..firefox_private import PrivateFirefoxDriver
 from ..installation import (
     InstallationPaths,
     firefox_driver_config,
+    measures_machine,
     paths_from_adapter_config,
     setup_firefox_installation,
 )
@@ -52,13 +53,13 @@ FIREFOX_TARGETS: Final = TokenBinding(_target_token, _target)
 class FirefoxLaunch:
     paths: InstallationPaths
     config: FirefoxDriverConfig
-    machine: MachineSetup
+    machine: MachineSetup | None
 
     def prepare(self) -> None:
         setup_firefox_installation(self.paths, self.config, self.machine)
 
     def take_reports(self) -> tuple[SetupReport, ...]:
-        return self.machine.take_reports()
+        return () if self.machine is None else self.machine.take_reports()
 
 
 @dataclass(frozen=True)
@@ -92,17 +93,27 @@ class FirefoxAdapter:
         return server
 
 
-def firefox_adapter(paths: InstallationPaths, machine: MachineSetup) -> FirefoxAdapter:
+def firefox_adapter(
+    paths: InstallationPaths, machine: MachineSetup | None
+) -> FirefoxAdapter:
     config = firefox_driver_config(paths)
     tab_numbers = itertools.count(1)
     main = FirefoxDriver(config, tab_numbers=tab_numbers, machine=machine)
     private = PrivateFirefoxDriver(config, tab_numbers=tab_numbers, machine=machine)
     return FirefoxAdapter(
-        PrivateBrowsing(main, private),
+        PrivateBrowsing(
+            main, private, idle_stop_seconds=paths.private_idle_stop_seconds
+        ),
         main,
         private,
         FirefoxLaunch(paths, config, machine),
         EngineDescription(paths.engine.value, config.release.version),
+    )
+
+
+def configured_adapter(paths: InstallationPaths) -> FirefoxAdapter:
+    return firefox_adapter(
+        paths, MachineSetup(paths.data_dir) if measures_machine(paths) else None
     )
 
 
@@ -161,9 +172,7 @@ def main(arguments: list[str] | None = None) -> int:
         arguments,
     )
     paths = paths_from_adapter_config(config.read_text(encoding="utf-8"))
-    return serve_standard_streams(
-        lambda: firefox_adapter(paths, MachineSetup(paths.data_dir))
-    )
+    return serve_standard_streams(lambda: configured_adapter(paths))
 
 
 if __name__ == "__main__":

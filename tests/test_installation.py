@@ -6,17 +6,23 @@ import dataclasses
 import io
 import json
 import os
+import pwd
 import stat
 import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import MappingProxyType
 from typing import cast
 from unittest import mock
 
-from betake.adapter.firefox import firefox_adapter
-from betake.adapter.process import ADAPTER_COMMAND_ENV, ProcessLauncher
+from betake.adapter.firefox import FirefoxAdapter, configured_adapter, firefox_adapter
+from betake.adapter.process import (
+    ADAPTER_COMMAND_ENV,
+    ProcessLauncher,
+    adapter_command_from_environment,
+)
 from betake.adapter.proxy import AdapterProxy
 from betake.broker import Broker
 from betake.firefox_driver import (
@@ -33,9 +39,17 @@ from betake.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
+    BROWSER_OUTPUT_ENV,
     DISABLE_ADDONS_ENV,
+    FIREFOX_APP_COPY_DIR_ENV,
+    FIREFOX_PREFS_ENV,
+    FIREFOX_PROFILE_NAME,
+    ISOLATED_TEST_ROOT_ENV,
     LEFTOVER_CREDENTIAL_FILES,
+    MACHINE_IDENTITY_ENV,
     PHISHING_LIST_ENV,
+    PRIVATE_IDLE_STOP_ENV,
+    REFUSE_NONLOCAL_CONNECTIONS_ENV,
     SERVE_VIEW_ON_LOOPBACK_ENV,
     BrokerEngine,
     InstallationPaths,
@@ -49,7 +63,11 @@ from betake.installation import (
     setup_firefox_installation,
 )
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
-from betake.machine_identity import IdentityField, load_machine_identity
+from betake.machine_identity import (
+    IdentityField,
+    encoded_identity,
+    load_machine_identity,
+)
 from betake.machine_setup import MachineSetup
 from betake.protocol import ProtocolError
 from betake.protocol.clock import (
@@ -59,6 +77,7 @@ from betake.protocol.clock import (
     ReadClock,
 )
 from betake.protocol.errors import IDENTITY_INCOMPATIBLE, SENSITIVE_INPUT
+from betake.protocol.harness import HARNESS_ROLE_REFUSED_DETAIL, HarnessOperation
 from betake.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
 from betake.security_hold import watch_state_path
 from betake.tailnet_node import (
@@ -67,15 +86,19 @@ from betake.tailnet_node import (
     TailnetSettings,
 )
 from betake.tailnet_view import TailnetNotSetUp, TailnetView
-from tests import live_engines
+from tests import live_engines, live_support
 from tests.adapter_loopback import Loopback
+from tests.broker_client import HarnessRefused, tell_harness
 from tests.broker_test_support import (
     ClockRefused,
     FakeDriver,
     RunningBroker,
+    _DriverGate,
     run_cli,
     tell_clock,
 )
+from tests.live_engines import LiveEngine
+from tests.live_support import LiveHarness
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
 
 PATCHED_VERSION = "159.0"
@@ -101,10 +124,22 @@ def make_patched_build(
     return browser_dir
 
 
+def make_signed_build(root: Path) -> Path:
+    browser_dir = make_patched_build(root)
+    (browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).unlink()
+    return browser_dir
+
+
 def write_patch_manifest(browser_dir: Path, manifest: object) -> None:
     (browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).write_text(
         json.dumps(manifest), encoding="utf-8"
     )
+
+
+def written_paths(broker: Broker) -> InstallationPaths:
+    launcher = cast("AdapterProxy", broker._driver)._launcher
+    written = cast("ProcessLauncher", launcher)._write_config()
+    return paths_from_adapter_config(written.read_text(encoding="utf-8"))
 
 
 def make_addon(root: Path, name: str, gecko_id: str | None) -> Path:
@@ -137,6 +172,27 @@ class BrokerServeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(0, await serving)
             self.assertFalse(broker.socket_path.exists())
 
+    async def test_stopping_cancels_a_browser_start_that_never_finishes(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver = FakeDriver("https://example.test/")
+            driver.start_gate = _DriverGate()
+            broker = Broker(Path(directory) / "broker.sock", driver=driver)
+            stop = asyncio.Event()
+            serving = asyncio.create_task(
+                _serve_broker(broker, stop=stop, start_browser=True)
+            )
+            for _attempt in range(100):
+                if driver.start_gate.entered.is_set():
+                    break
+                await asyncio.sleep(0)
+
+            self.assertTrue(driver.start_gate.entered.is_set())
+            stop.set()
+            self.assertEqual(0, await asyncio.wait_for(serving, 5))
+            self.assertFalse(broker.socket_path.exists())
+
 
 class InstallationTests(unittest.TestCase):
     def environment(self, root: Path) -> dict[str, str]:
@@ -156,6 +212,24 @@ class InstallationTests(unittest.TestCase):
                 repository=root / "repository",
             ),
         )
+
+    def test_the_firefox_app_copy_dir_places_the_app_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = {
+                **self.environment(root),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+            }
+            unset = firefox_driver_config(
+                InstallationPaths.from_environment(environment)
+            )
+            environment[FIREFOX_APP_COPY_DIR_ENV] = str(root / "copies" / "firefox")
+            shared = firefox_driver_config(
+                InstallationPaths.from_environment(environment)
+            )
+
+        self.assertIsNone(unset.app_copy_home)
+        self.assertEqual(root / "copies" / "firefox", shared.app_copy_home)
 
     def test_from_environment_parses_addon_disable_setting(self) -> None:
         for value, expected in ((None, False), ("0", False), ("1", True)):
@@ -396,6 +470,11 @@ class InstallationTests(unittest.TestCase):
 
 
 class BrokerEngineEnvironmentTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user"))
+        )
+
     def environment(self, **variables: str) -> dict[str, str]:
         return {
             "BETAKE_DATA_DIR": "/tmp/betake-installation/data",
@@ -422,6 +501,286 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
 
         with self.assertRaisesRegex(
             RuntimeError, "not configured: BETAKE_FIREFOX_PATCHED_BROWSER_DIR$"
+        ):
+            InstallationPaths.from_environment(environment)
+
+    def isolated_environment(self, **variables: str) -> dict[str, str]:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        tmp = Path(temporary.name).resolve()
+        root = tmp / "case"
+        root.mkdir(mode=0o700)
+        return {
+            "TMPDIR": str(tmp),
+            "HOME": "/home/user",
+            ISOLATED_TEST_ROOT_ENV: str(root),
+            "BETAKE_DATA_DIR": str(root / "data"),
+            "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+            BROKER_ENGINE_ENV: "firefox-signed",
+            "BETAKE_FIREFOX_SIGNED_BROWSER_DIR": "/store/firefox-signed",
+            **variables,
+        }
+
+    def test_an_isolated_test_root_admits_the_signed_build(self) -> None:
+        environment = self.isolated_environment(
+            BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox"
+        )
+
+        paths = InstallationPaths.from_environment(environment)
+
+        self.assertIs(BrokerEngine.FIREFOX_SIGNED, paths.engine)
+        self.assertEqual(Path("/store/firefox-signed"), paths.browser_dir)
+
+    def test_an_isolated_test_root_names_every_engine_it_admits(self) -> None:
+        environment = self.isolated_environment(**{BROKER_ENGINE_ENV: "chromium"})
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            f"{BROKER_ENGINE_ENV} must be unset or one of "
+            "'firefox-patched', 'firefox-signed'$",
+        ):
+            InstallationPaths.from_environment(environment)
+
+    def test_the_test_root_must_isolate_the_brokers_state(self) -> None:
+        refused = f"^{ISOLATED_TEST_ROOT_ENV} must name an owner-only directory inside "
+
+        def account_data(environment: dict[str, str]) -> None:
+            environment["BETAKE_DATA_DIR"] = "/home/user/.local/share/betake"
+
+        def runtime_outside(environment: dict[str, str]) -> None:
+            environment["BETAKE_RUNTIME_DIR"] = "/run/betake"
+
+        def data_is_the_root(environment: dict[str, str]) -> None:
+            environment["BETAKE_DATA_DIR"] = environment[ISOLATED_TEST_ROOT_ENV]
+
+        def shared_root(environment: dict[str, str]) -> None:
+            Path(environment[ISOLATED_TEST_ROOT_ENV]).chmod(0o755)
+
+        def missing_root(environment: dict[str, str]) -> None:
+            Path(environment[ISOLATED_TEST_ROOT_ENV]).rmdir()
+
+        def relative_root(environment: dict[str, str]) -> None:
+            environment[ISOLATED_TEST_ROOT_ENV] = "case"
+
+        def linked_root(environment: dict[str, str]) -> None:
+            root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+            link = root.parent / "link"
+            link.symlink_to(root)
+            environment[ISOLATED_TEST_ROOT_ENV] = str(link)
+            for name in ("BETAKE_DATA_DIR", "BETAKE_RUNTIME_DIR"):
+                environment[name] = str(link / Path(environment[name]).name)
+
+        def outside_temporary(environment: dict[str, str]) -> None:
+            elsewhere = Path(environment["TMPDIR"]) / "elsewhere"
+            elsewhere.mkdir()
+            environment["TMPDIR"] = str(elsewhere)
+
+        def temporary_is_the_root(environment: dict[str, str]) -> None:
+            environment["TMPDIR"] = environment[ISOLATED_TEST_ROOT_ENV]
+
+        def home_inside(environment: dict[str, str]) -> None:
+            environment["HOME"] = str(
+                Path(environment[ISOLATED_TEST_ROOT_ENV]) / "home"
+            )
+
+        def data_through_parent(environment: dict[str, str]) -> None:
+            root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+            environment["BETAKE_DATA_DIR"] = f"{root}/missing/../data"
+
+        def runtime_through_link(environment: dict[str, str]) -> None:
+            root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+            (root / "link").symlink_to(root.parent)
+            environment["BETAKE_RUNTIME_DIR"] = str(root / "link" / "runtime")
+
+        def linked_data(environment: dict[str, str]) -> None:
+            root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+            (root / "elsewhere").mkdir()
+            (root / "data").symlink_to(root / "elsewhere")
+
+        for change in (
+            account_data,
+            runtime_outside,
+            data_is_the_root,
+            shared_root,
+            missing_root,
+            relative_root,
+            linked_root,
+            outside_temporary,
+            temporary_is_the_root,
+            home_inside,
+            data_through_parent,
+            runtime_through_link,
+            linked_data,
+        ):
+            for engine in BrokerEngine:
+                with self.subTest(change=change.__name__, engine=engine):
+                    environment = self.isolated_environment(
+                        BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+                        **{BROKER_ENGINE_ENV: engine.value},
+                    )
+                    change(environment)
+                    with (
+                        mock.patch(
+                            "betake.installation.SYSTEM_TEMPORARY_DIR",
+                            self.unrelated_directory(),
+                        ),
+                        self.assertRaisesRegex(RuntimeError, refused),
+                    ):
+                        InstallationPaths.from_environment(environment)
+
+    def unrelated_directory(self) -> str:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        return temporary.name
+
+    def test_a_test_root_inside_the_system_temporary_directory_is_admitted(
+        self,
+    ) -> None:
+        environment = self.isolated_environment()
+        tmp = Path(environment[ISOLATED_TEST_ROOT_ENV]).parent
+        environment["TMPDIR"] = self.unrelated_directory()
+
+        with mock.patch("betake.installation.SYSTEM_TEMPORARY_DIR", str(tmp)):
+            paths = InstallationPaths.from_environment(environment)
+
+        self.assertEqual(Path(environment["BETAKE_DATA_DIR"]), paths.data_dir)
+
+    def test_a_test_root_inside_the_account_home_is_refused(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve() / "home"
+        root = home / ".local" / "share"
+        data_dir = root / "betake"
+        (data_dir / FIREFOX_PROFILE_NAME).mkdir(parents=True)
+        root.chmod(0o700)
+        account = pwd.getpwuid(os.getuid())
+        for name, home_value, account_home in (
+            ("home", str(home), account.pw_dir),
+            ("unset home", None, str(home)),
+            ("faked home", "/home/elsewhere", str(home)),
+            ("temporary is home", str(home), str(home)),
+        ):
+            with self.subTest(name):
+                environment = self.isolated_environment(
+                    TMPDIR=str(
+                        home if name == "temporary is home" else home / ".local"
+                    ),
+                    **{
+                        ISOLATED_TEST_ROOT_ENV: str(root),
+                        "BETAKE_DATA_DIR": str(data_dir),
+                        "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                    },
+                )
+                if home_value is None:
+                    del environment["HOME"]
+                else:
+                    environment["HOME"] = home_value
+                with (
+                    mock.patch(
+                        "betake.installation.pwd.getpwuid",
+                        return_value=mock.Mock(pw_dir=account_home),
+                    ),
+                    self.assertRaisesRegex(RuntimeError, "apart from HOME"),
+                ):
+                    InstallationPaths.from_environment(environment)
+
+    def test_the_signed_broker_keeps_its_socket_inside_the_test_root(self) -> None:
+        environment = self.isolated_environment()
+        root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+        link = root / "link"
+        link.symlink_to(root.parent)
+        for socket_path in (root.parent / "broker.sock", link / "broker.sock"):
+            with (
+                self.subTest(socket=str(socket_path)),
+                mock.patch.dict(
+                    os.environ,
+                    {**environment, "BETAKE_SOCKET_PATH": str(socket_path)},
+                    clear=True,
+                ),
+                mock.patch("betake.installation.create_production_broker") as create,
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
+            ):
+                self.assertEqual(1, serve_installation_from_environment([]))
+                self.assertRegex(
+                    stderr.getvalue(),
+                    "^betake-broker: .* holds .* and BETAKE_SOCKET_PATH "
+                    "without .. or links\n$",
+                )
+                create.assert_not_called()
+
+    def test_a_socket_path_must_not_leave_the_test_root_on_its_way(self) -> None:
+        environment = self.isolated_environment()
+        root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+        outside = Path(self.unrelated_directory()).resolve()
+        missing = outside / "missing"
+        climbing = f"{missing}/{'/'.join(['..'] * len(outside.parts))}{root}"
+        link = outside / "broker.sock"
+        link.symlink_to(root / "broker.sock")
+        for socket_value in (f"{climbing}/broker.sock", str(link)):
+            with (
+                self.subTest(socket=socket_value),
+                mock.patch.dict(
+                    os.environ,
+                    {**environment, "BETAKE_SOCKET_PATH": socket_value},
+                    clear=True,
+                ),
+                mock.patch("betake.installation.create_production_broker") as create,
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
+            ):
+                self.assertEqual(1, serve_installation_from_environment([]))
+            self.assertRegex(
+                stderr.getvalue(), "^betake-broker: .* without .. or links\n$"
+            )
+            create.assert_not_called()
+        self.assertFalse(missing.exists())
+        self.assertTrue(link.is_symlink())
+
+    def test_the_broker_runs_on_the_resolved_paths_it_was_checked_on(self) -> None:
+        environment = self.isolated_environment()
+        root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+        alias = Path(self.unrelated_directory()) / "alias"
+        alias.symlink_to(root.parent)
+        through_alias = {
+            name: str(alias / Path(environment[name]).relative_to(root.parent))
+            for name in (
+                ISOLATED_TEST_ROOT_ENV,
+                "BETAKE_DATA_DIR",
+                "BETAKE_RUNTIME_DIR",
+            )
+        }
+        with (
+            mock.patch.dict(
+                os.environ,
+                {
+                    **environment,
+                    **through_alias,
+                    "BETAKE_SOCKET_PATH": str(alias / "case" / "broker.sock"),
+                },
+                clear=True,
+            ),
+            mock.patch("betake.installation.create_production_broker") as create,
+            mock.patch("betake.installation.firefox_driver_config"),
+            mock.patch(
+                "betake.installation._serve_broker", mock.AsyncMock(return_value=0)
+            ),
+        ):
+            self.assertEqual(0, serve_installation_from_environment([]))
+
+        socket_path, paths = create.call_args.args
+        self.assertEqual(root / "broker.sock", socket_path)
+        self.assertEqual(root / "broker.sock", paths.socket_path)
+        self.assertEqual(root / "data", paths.data_dir)
+        self.assertEqual(root / "runtime", paths.runtime_dir)
+
+    def test_only_the_patched_build_presents_a_machine_identity(self) -> None:
+        environment = self.isolated_environment(
+            BETAKE_MACHINE_IDENTITY="/store/identity.json"
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "BETAKE_MACHINE_IDENTITY applies only to firefox-patched, "
+            "not firefox-signed$",
         ):
             InstallationPaths.from_environment(environment)
 
@@ -501,6 +860,523 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                 self.assertFalse(
                     live_engines.live_suite_enabled({BROKER_ENGINE_ENV: engine.value})
                 )
+
+
+class LiveHarnessLaunchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user"))
+        )
+
+    def test_the_harness_names_the_brokers_isolated_test_root(self) -> None:
+        self.assertEqual(ISOLATED_TEST_ROOT_ENV, live_support.ISOLATED_TEST_ROOT_ENV)
+
+    def test_the_harness_names_the_brokers_harness_operations(self) -> None:
+        self.assertEqual(
+            (HarnessOperation.END_SESSION, HarnessOperation.CHECK_BROWSER),
+            (live_support.END_SESSION_OPERATION, live_support.CHECK_BROWSER_OPERATION),
+        )
+
+    def test_the_harness_leaves_a_build_sandbox_home_for_the_system_tmp(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            tempfile.TemporaryDirectory() as system_directory,
+        ):
+            sandbox = Path(directory).resolve()
+            system_tmp = Path(system_directory).resolve()
+            browser_dir = make_signed_build(sandbox)
+
+            class SignedHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_SIGNED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_SIGNED],
+                )
+
+            with (
+                mock.patch.dict(
+                    os.environ, {"TMPDIR": str(sandbox), "HOME": "/homeless-shelter"}
+                ),
+                mock.patch.object(tempfile, "tempdir", None),
+                mock.patch.object(live_support, "SYSTEM_TEMPORARY_DIR", system_tmp),
+                mock.patch("betake.installation.SYSTEM_TEMPORARY_DIR", str(system_tmp)),
+                mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=str(sandbox))),
+            ):
+                harness = SignedHarness()
+                harness.setUp()
+                self.addCleanup(harness.doCleanups)
+                paths = InstallationPaths.from_environment(harness.launch_environment())
+
+            self.assertEqual(system_tmp, harness.root.parent)
+            self.assertFalse(harness.root.is_relative_to(sandbox))
+            self.assertEqual(harness.data_dir, paths.data_dir)
+            self.assertEqual(harness.socket_path, paths.socket_path)
+
+    def test_the_harness_ignores_temp_and_tmp_without_tmpdir(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            tempfile.TemporaryDirectory() as system_directory,
+        ):
+            other = Path(directory).resolve()
+            system_tmp = Path(system_directory).resolve()
+            browser_dir = make_signed_build(other)
+
+            class SignedHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_SIGNED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_SIGNED],
+                )
+
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "HOME": str(other / "home"),
+                        "TEMP": str(other),
+                        "TMP": str(other),
+                    },
+                ),
+                mock.patch.object(tempfile, "tempdir", None),
+                mock.patch.object(live_support, "SYSTEM_TEMPORARY_DIR", system_tmp),
+                mock.patch("betake.installation.SYSTEM_TEMPORARY_DIR", str(system_tmp)),
+                mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
+            ):
+                os.environ.pop("TMPDIR", None)
+                harness = SignedHarness()
+                harness.setUp()
+                self.addCleanup(harness.doCleanups)
+                paths = InstallationPaths.from_environment(harness.launch_environment())
+
+            self.assertEqual(system_tmp, harness.root.parent)
+            self.assertTrue(
+                harness.root.name.startswith(live_support.HARNESS_TEMPORARY_PREFIX)
+            )
+            self.assertEqual(harness.data_dir, paths.data_dir)
+            self.assertEqual(harness.socket_path, paths.socket_path)
+
+    def test_the_harness_takes_another_root_when_one_lands_on_home(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory).resolve()
+            first = tempfile.TemporaryDirectory(dir=tmp)
+            second = tempfile.TemporaryDirectory(dir=tmp)
+            self.addCleanup(second.cleanup)
+            environ = {"TMPDIR": str(tmp), "HOME": str(Path(first.name) / "home")}
+            with (
+                mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
+                mock.patch.object(
+                    tempfile, "TemporaryDirectory", side_effect=[first, second]
+                ),
+            ):
+                chosen = live_support.harness_temporary_directory(environ)
+
+            self.assertIs(second, chosen)
+            self.assertFalse(Path(first.name).exists())
+
+    def test_the_harness_refuses_when_no_temporary_directory_is_outside_home(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            environ = {"TMPDIR": str(home / "tmp"), "HOME": str(home)}
+            with (
+                mock.patch.object(
+                    live_support, "SYSTEM_TEMPORARY_DIR", home / "system-tmp"
+                ),
+                mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=str(home))),
+                self.assertRaisesRegex(RuntimeError, "outside HOME"),
+            ):
+                live_support.harness_temporary_directory(environ)
+
+    def test_the_harness_keeps_tmpdir_when_home_is_only_inside_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory).resolve()
+            home = tmp / "home"
+            home.mkdir()
+            browser_dir = make_signed_build(tmp)
+
+            class SignedHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_SIGNED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_SIGNED],
+                )
+
+            with (
+                mock.patch.dict(os.environ, {"TMPDIR": str(tmp), "HOME": str(home)}),
+                mock.patch.object(tempfile, "tempdir", None),
+                mock.patch.object(
+                    live_support, "SYSTEM_TEMPORARY_DIR", Path("/nonexistent-tmp")
+                ),
+                mock.patch(
+                    "betake.installation.SYSTEM_TEMPORARY_DIR", "/nonexistent-tmp"
+                ),
+            ):
+                harness = SignedHarness()
+                harness.setUp()
+                self.addCleanup(harness.doCleanups)
+                paths = InstallationPaths.from_environment(harness.launch_environment())
+
+            self.assertEqual(tmp, harness.root.parent)
+            self.assertFalse(harness.root.is_relative_to(home))
+            self.assertEqual(harness.data_dir, paths.data_dir)
+            self.assertEqual(harness.socket_path, paths.socket_path)
+
+    def test_the_spawned_broker_keeps_the_live_gates_shared_app_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            browser_dir = make_patched_build(root)
+            (root / "copies").mkdir()
+
+            class SharedCopyHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_PATCHED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_PATCHED],
+                )
+
+            harness = SharedCopyHarness()
+            harness.setUp()
+            self.addCleanup(harness.doCleanups)
+            with mock.patch.dict(
+                os.environ, {live_engines.APP_COPY_HOME_ENV: str(root / "copies")}
+            ):
+                paths = InstallationPaths.from_environment(harness.launch_environment())
+                expected = live_engines.app_copy_home_for(
+                    live_engines.find_app(browser_dir)
+                )
+            config = firefox_driver_config(paths)
+            broker = create_production_broker(harness.socket_path, paths)
+            private = configured_adapter(written_paths(broker)).private
+            asyncio.run(private._claim_profile())
+            self.addCleanup(private._release_profile_lock)
+
+        self.assertIsNotNone(expected)
+        self.assertEqual(expected, config.app_copy_home)
+        self.assertEqual(expected, private._config.app_copy_home)
+
+    def test_the_spawned_brokers_adapter_runs_firefox_as_the_in_process_engine_does(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            browser_dir = make_patched_build(root)
+            (root / "copies").mkdir()
+
+            class SettingsHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_PATCHED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_PATCHED],
+                )
+                disable_addons = True
+                private_idle_seconds = 7.5
+                firefox_prefs = MappingProxyType(
+                    {"example.count": 3, "example.name": "live"}
+                )
+
+            harness = SettingsHarness()
+            harness.setUp()
+            self.addCleanup(harness.doCleanups)
+            with mock.patch.dict(
+                os.environ, {live_engines.APP_COPY_HOME_ENV: str(root / "copies")}
+            ):
+                environment = harness.launch_environment()
+                expected = live_engines.firefox_config(
+                    FirefoxBuild.PATCHED, browser_dir, harness.browsing_settings()
+                )
+            paths = InstallationPaths.from_environment(environment)
+            adapter = configured_adapter(
+                written_paths(
+                    create_production_broker(
+                        harness.socket_path,
+                        paths,
+                        adapter_command=adapter_command_from_environment(environment),
+                    )
+                )
+            )
+
+        def launched(config: FirefoxDriverConfig) -> tuple[object, ...]:
+            return (
+                config.build,
+                config.release,
+                config.extra_prefs,
+                config.refuse_nonlocal_connections,
+                config.disable_addons,
+                config.browser_output,
+                config.app_copy_home,
+                config.machine_identity,
+            )
+
+        self.assertIsNotNone(expected.app_copy_home)
+        self.assertEqual(launched(expected), launched(adapter.main._config))
+        self.assertEqual(7.5, adapter.browsing._idle_stop_seconds)
+        self.assertIsNone(adapter.main._machine)
+
+    def test_the_broker_accepts_the_signed_builds_launch_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            browser_dir = make_signed_build(Path(directory))
+
+            class SignedHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_SIGNED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_SIGNED],
+                )
+
+            harness = SignedHarness()
+            harness.setUp()
+            self.addCleanup(harness.doCleanups)
+
+            environment = harness.launch_environment()
+            paths = InstallationPaths.from_environment(environment)
+            broker = create_production_broker(harness.socket_path, paths)
+            without_root = dict(environment)
+            del without_root[ISOLATED_TEST_ROOT_ENV]
+            with self.assertRaisesRegex(
+                RuntimeError,
+                f"{BROKER_ENGINE_ENV} must be unset or one of 'firefox-patched'$",
+            ):
+                InstallationPaths.from_environment(without_root)
+            adapter = configured_adapter(written_paths(broker))
+            launch = adapter.launch
+            assert launch is not None
+            launch.prepare()
+
+        main = adapter.main
+        self.assertEqual(str(harness.root), environment[ISOLATED_TEST_ROOT_ENV])
+        self.assertIs(BrokerEngine.FIREFOX_SIGNED, paths.engine)
+        self.assertEqual(browser_dir, paths.browser_dir)
+        self.assertIs(FirefoxBuild.SIGNED, main._config.build)
+        self.assertIsNone(main._config.machine_identity)
+        self.assertIsNone(main._machine)
+        self.assertIsNone(broker._machine_setup)
+        self.assertIsNone(broker._security_hold)
+
+
+class AdapterConfigTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user"))
+        )
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        tmp = Path(temporary.name).resolve()
+        root = tmp / "case"
+        launch = root / "launch"
+        launch.mkdir(mode=0o700, parents=True)
+        root.chmod(0o700)
+        prefs = launch / "firefox-prefs.json"
+        prefs.write_text(
+            json.dumps(
+                {"example.count": 3, "example.name": "live", "example.on": True}
+            ),
+            encoding="utf-8",
+        )
+        identity = launch / "machine-identity.json"
+        identity.write_bytes(encoded_identity(SYNTHETIC_IDENTITY))
+        identity.chmod(0o600)
+        self.signed_dir = tmp / "signed"
+        self.environment = {
+            "TMPDIR": str(tmp),
+            "HOME": "/home/user",
+            ISOLATED_TEST_ROOT_ENV: str(root),
+            "BETAKE_DATA_DIR": str(root / "data"),
+            "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+            "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(tmp)),
+            "BETAKE_FIREFOX_SIGNED_BROWSER_DIR": str(
+                make_signed_build(self.signed_dir)
+            ),
+            FIREFOX_PREFS_ENV: str(prefs),
+            REFUSE_NONLOCAL_CONNECTIONS_ENV: "1",
+            MACHINE_IDENTITY_ENV: str(identity),
+            BROWSER_OUTPUT_ENV: str(tmp / "browser-output.log"),
+            PRIVATE_IDLE_STOP_ENV: "7.5",
+            FIREFOX_APP_COPY_DIR_ENV: str(tmp / "copies"),
+        }
+
+    def signed_environment(self, **variables: str) -> dict[str, str]:
+        environment = {
+            **self.environment,
+            BROKER_ENGINE_ENV: BrokerEngine.FIREFOX_SIGNED.value,
+            **variables,
+        }
+        del environment[MACHINE_IDENTITY_ENV]
+        return environment
+
+    def broker(self, environment: dict[str, str]) -> tuple[InstallationPaths, Broker]:
+        paths = InstallationPaths.from_environment(environment)
+        assert paths.socket_path is not None
+        return paths, create_production_broker(
+            paths.socket_path,
+            paths,
+            adapter_command=adapter_command_from_environment(environment),
+        )
+
+    def adapter(self, broker: Broker) -> FirefoxAdapter:
+        return configured_adapter(written_paths(broker))
+
+    def test_the_adapter_runs_firefox_with_every_setting_the_broker_read(
+        self,
+    ) -> None:
+        paths, broker = self.broker(self.environment)
+        adapter = self.adapter(broker)
+        config = adapter.main._config
+
+        self.assertEqual(firefox_driver_config(paths), config)
+        self.assertEqual(
+            (
+                {"example.count": 3, "example.name": "live", "example.on": True},
+                True,
+                SYNTHETIC_IDENTITY,
+                paths.browser_output,
+                paths.firefox_app_copy_dir,
+            ),
+            (
+                config.extra_prefs,
+                config.refuse_nonlocal_connections,
+                config.machine_identity,
+                config.browser_output,
+                config.app_copy_home,
+            ),
+        )
+        self.assertEqual(config, adapter.private._persistent_config)
+        self.assertEqual(7.5, adapter.browsing._idle_stop_seconds)
+        self.assertIsNone(adapter.main._machine)
+        self.assertIsNone(broker._machine_setup)
+        self.assertIsNotNone(broker._security_hold)
+
+    def test_the_adapter_keeps_the_resolved_paths_the_broker_checked(self) -> None:
+        root = Path(self.environment[ISOLATED_TEST_ROOT_ENV])
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        alias = Path(elsewhere.name) / "alias"
+        alias.symlink_to(root.parent)
+        through_alias = {
+            name: str(alias / Path(self.environment[name]).relative_to(root.parent))
+            for name in (
+                ISOLATED_TEST_ROOT_ENV,
+                "BETAKE_DATA_DIR",
+                "BETAKE_RUNTIME_DIR",
+                "BETAKE_SOCKET_PATH",
+            )
+        }
+        _paths, broker = self.broker({**self.environment, **through_alias})
+
+        written = written_paths(broker)
+
+        self.assertEqual(
+            (root / "data", root / "runtime", True),
+            (written.data_dir, written.runtime_dir, written.isolated),
+        )
+
+    def test_the_adapter_runs_signed_firefox_on_the_release_the_broker_pinned(
+        self,
+    ) -> None:
+        _paths, broker = self.broker(self.signed_environment())
+        written = written_paths(broker)
+        adapter = self.adapter(broker)
+        launch = adapter.launch
+        assert launch is not None
+
+        launch.prepare()
+        make_patched_build(self.signed_dir, build_id="20261201000000")
+        with self.assertRaises(LaunchCheckError) as refused:
+            launch.prepare()
+
+        self.assertIs(BrokerEngine.FIREFOX_SIGNED, written.engine)
+        self.assertEqual(
+            FirefoxRelease(PATCHED_VERSION, PATCHED_BUILD_ID), written.expected_release
+        )
+        self.assertIs(FirefoxBuild.SIGNED, adapter.main._config.build)
+        self.assertIsNone(adapter.main._machine)
+        self.assertEqual((), launch.take_reports())
+        self.assertIsNone(broker._security_hold)
+        self.assertIs(
+            LaunchFailureCause.BROWSER_VERSION_MISMATCH, refused.exception.cause
+        )
+
+    def test_the_adapter_refuses_a_signed_build_outside_an_isolated_test_root(
+        self,
+    ) -> None:
+        _paths, broker = self.broker(self.signed_environment())
+        launcher = cast("AdapterProxy", broker._driver)._launcher
+        written = cast("ProcessLauncher", launcher)._write_config()
+        fields = json.loads(written.read_text(encoding="utf-8"))
+
+        root = Path(fields["isolated_test_root"])
+        outside = root.parent / "outside"
+        outside.mkdir()
+        (root / "link").symlink_to(outside)
+        unrooted = dict(fields)
+        del unrooted["isolated_test_root"]
+        account = "/home/user/.local/share/betake"
+        for name, forged, refused in (
+            ("no root", unrooted, "must be unset or one of 'firefox-patched'$"),
+            (
+                "null root",
+                {**fields, "isolated_test_root": None},
+                "must be unset or one of 'firefox-patched'$",
+            ),
+            (
+                "empty root",
+                {**fields, "isolated_test_root": ""},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            ("empty data", {**fields, "data_dir": ""}, "BETAKE_DATA_DIR"),
+            ("empty runtime", {**fields, "runtime_dir": ""}, "BETAKE_RUNTIME_DIR"),
+            (
+                "account data",
+                {**fields, "data_dir": account},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            (
+                "account runtime",
+                {**fields, "runtime_dir": "/home/user/.cache/betake"},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            (
+                "account root",
+                {
+                    **fields,
+                    "isolated_test_root": "/home/user/.local/share",
+                    "data_dir": account,
+                },
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            (
+                "runtime outside the root",
+                {**fields, "runtime_dir": str(outside)},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            (
+                "data through a link",
+                {**fields, "data_dir": str(root / "link" / "data")},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+        ):
+            with (
+                self.subTest(name),
+                self.assertRaisesRegex(RuntimeError, refused),
+            ):
+                paths_from_adapter_config(json.dumps(forged), self.environment)
+
+    def test_an_adapter_override_runs_the_signed_engine_without_a_pinned_release(
+        self,
+    ) -> None:
+        environment = self.signed_environment(
+            **{ADAPTER_COMMAND_ENV: json.dumps(["betake-other-adapter"])}
+        )
+        del environment["BETAKE_FIREFOX_SIGNED_BROWSER_DIR"]
+        _paths, broker = self.broker(environment)
+
+        written = written_paths(broker)
+
+        self.assertIs(BrokerEngine.FIREFOX_SIGNED, written.engine)
+        self.assertIsNone(written.browser_dir)
+        self.assertIsNone(written.expected_release)
+        self.assertIsNone(broker._security_hold)
 
 
 class FirefoxInstallationTests(unittest.TestCase):
@@ -841,7 +1717,7 @@ class LeftoverCredentialTests(unittest.TestCase):
             kept.write_text("{}", encoding="utf-8")
             present_while_serving: list[str] = []
 
-            async def serve(_broker: Broker) -> int:
+            async def serve(_broker: Broker, **_options: object) -> int:
                 present_while_serving.extend(
                     name
                     for name in LEFTOVER_CREDENTIAL_FILES
@@ -878,7 +1754,7 @@ class LeftoverCredentialTests(unittest.TestCase):
                 "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
             }
 
-            async def serve(_broker: Broker) -> int:
+            async def serve(_broker: Broker, **_options: object) -> int:
                 return 0
 
             with (
@@ -928,7 +1804,7 @@ class ClockRoleLaunchTests(unittest.TestCase):
                 except ClockRefused as refused:
                     return refused
 
-            async def serve(broker: Broker) -> int:
+            async def serve(broker: Broker, **_options: object) -> int:
                 await broker.start()
                 try:
                     with ThreadPoolExecutor(max_workers=1) as client:
@@ -977,6 +1853,74 @@ class ClockRoleLaunchTests(unittest.TestCase):
         self.assertIsInstance(answer, ClockReading)
         assert isinstance(answer, ClockReading)
         self.assertEqual(0, answer.monotonic_us)
+
+
+class HarnessRoleLaunchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(
+            mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user"))
+        )
+
+    def answer(self, isolated: bool) -> dict[str, object] | HarnessRefused:
+        with live_support.harness_temporary_directory(os.environ) as directory:
+            root = Path(directory).resolve()
+            socket_path = root / "broker.sock"
+            answers: list[dict[str, object] | HarnessRefused] = []
+
+            def check() -> dict[str, object] | HarnessRefused:
+                try:
+                    return tell_harness(socket_path, HarnessOperation.CHECK_BROWSER)
+                except HarnessRefused as refused:
+                    return refused
+
+            async def serve(broker: Broker, **_options: object) -> int:
+                await broker.start()
+                try:
+                    with ThreadPoolExecutor(max_workers=1) as client:
+                        answers.append(
+                            await asyncio.get_running_loop().run_in_executor(
+                                client, check
+                            )
+                        )
+                finally:
+                    await broker.close()
+                return 0
+
+            environment = {
+                "TMPDIR": str(root.parent),
+                "BETAKE_DATA_DIR": str(root / "data"),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(socket_path),
+                **({ISOLATED_TEST_ROOT_ENV: str(root)} if isolated else {}),
+            }
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch("betake.installation._serve_broker", side_effect=serve),
+            ):
+                self.assertEqual(0, serve_installation_from_environment(()))
+            return answers[0]
+
+    def test_the_installed_launch_refuses_the_harness_role(self) -> None:
+        answer = self.answer(isolated=False)
+
+        self.assertIsInstance(answer, HarnessRefused)
+        assert isinstance(answer, HarnessRefused)
+        self.assertEqual(
+            {
+                "type": "error",
+                "error": {
+                    "code": "protocol_violation",
+                    "detail": f"invalid_handshake: {HARNESS_ROLE_REFUSED_DETAIL}",
+                },
+            },
+            answer.message,
+        )
+
+    def test_a_launch_in_an_isolated_test_root_answers_the_harness_role(
+        self,
+    ) -> None:
+        self.assertEqual({"healthy": False}, self.answer(isolated=True))
 
 
 if __name__ == "__main__":

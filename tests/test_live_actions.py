@@ -5,7 +5,6 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import (
     LiveHarness,
@@ -27,8 +26,7 @@ class LiveActionTests(LiveHarness, unittest.TestCase):
     @quarantined(573, Platform.LINUX)
     @quarantined(529, Platform.DARWIN)
     def test_public_input_commands_on_the_live_browser(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.actions_url)
             self.session_result(session, "wait", "--text", "actions ready")
@@ -245,7 +243,7 @@ class LiveActionTests(LiveHarness, unittest.TestCase):
             self.assertEqual("stale_ref", stale["code"])
             self.assertNotIn("playwright", str(stale).lower())
 
-            self.stop_browser()
+            self.stop_broker()
 
     def test_concurrent_type_commands_in_two_sessions_keep_their_own_text(
         self,
@@ -254,8 +252,7 @@ class LiveActionTests(LiveHarness, unittest.TestCase):
             "first": ("first-" * 40)[:200],
             "second": ("second-" * 40)[:200],
         }
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             paths = {name: self.session_name(name) for name in texts}
             refs: dict[str, str] = {}
             for name, path in paths.items():
@@ -291,7 +288,7 @@ class LiveActionTests(LiveHarness, unittest.TestCase):
             self.assertLess(first_span[0], second_span[1])
             self.assertLess(second_span[0], first_span[1])
 
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

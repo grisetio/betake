@@ -2,6 +2,7 @@ target	component	fate	state	note
 tests.adapter_loopback	broker-core	dropped	open	runs the broker-free suites through the Python adapter proxy and server in one process; goes with them
 tests.adapter_vectors	broker-core	dropped	open	writes fixtures/adapter/v2 from the Python codec; the checked-in vectors stay as the Rust codec's contract and the generator goes with the Python codec
 tests.artifact_store_steps	broker-core	dropped	open	runs betake.capture_store for crates/betake-artifacts/tests/languages.rs, where Python and Rust stores each read what the other wrote on one directory (#646); goes with betake.capture_store
+tests.broker_client	stays-python	stays	open	serves the live and browser-free suites as a socket and CLI client; needs the frame codec the boundary runner carries (#608); loses betake.protocol
 tests.broker_test_support	broker-core	dropped	open	its fake driver gives way to the scripted fake adapter (#612) and its socket helpers to the frame codec the boundary runner carries (#608); goes with its last user
 tests.browser_process_fakes	firefox-adapter	dropped	open	fakes the process table for the tests ported to Rust units; goes with its last user
 tests.core_browser_recorder	broker-core	dropped	open	records each lifecycle decision of the running Python broker for tests.test_core_browser_vectors; goes with it
@@ -15,12 +16,13 @@ tests.firefox_state_vectors	firefox-adapter	dropped	open	writes fixtures/firefox
 tests.firefox_wire_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/wire from the Python channel and stream checks; the checked-in vectors stay as the contract of the Rust wire and the generator goes with betake.firefox_channel
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
 tests.handoff_machine_stage	broker-core	dropped	open	drives the Python broker through handoffs and records each step for tests.test_handoff_machine_vectors; goes with betake.broker
+tests.in_process_broker	stays-python	dropped	open	runs the broker in the test process for the live cases tests/test_spawned_broker_boundary.py lists; goes with its last user
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
 tests.journal_schema_support	journal	rust-unit	open	its schema helpers move with the journal tests it serves
 tests.journal_scripts	journal	dropped	open	runs the journal scripts through the Python journal for fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
 tests.live_engines	stays-python	stays	open	declares the live engines and starts the patched one as an adapter process; needs the app layout, release and private browsing from the Firefox adapter, and BETAKE_ADAPTER_COMMAND honoured by BETAKE_BROKER_BIN; loses betake.adapter.process, betake.adapter.proxy, betake.browser_processes, betake.driver, betake.firefox_driver, betake.firefox_install, betake.private_browsing
 tests.live_firefox_adapter	stays-python	stays	open	serves the patched Firefox to the live cases with their settings over the adapter protocol; needs the Firefox adapter to read those settings from its --config file; loses betake.adapter.firefox, betake.adapter.server, betake.firefox_driver, betake.firefox_private, betake.machine_identity, betake.private_browsing
-tests.live_support	stays-python	stays	open	serves the live suite; needs BETAKE_BIN and BETAKE_BROKER_BIN (#614) and the journal as its SQLite file; loses betake.broker, betake.journal, betake.registry, betake.security_hold
+tests.live_support	stays-python	stays	open	serves the live suite; spawns BETAKE_BROKER_BIN and reads the journal as its SQLite file; needs BETAKE_BIN; loses betake.protected_fs, betake.registry
 tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test_wording_evidence
 tests.network_fingerprint_fixture	stays-python	stays	open	serves the network fingerprint cases; needs the presented identity from the Firefox adapter; loses betake.firefox_identity, betake.protected_fs
 tests.presented_device_case	stays-python	stays	open	serves the presented device case; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.driver
@@ -223,10 +225,12 @@ tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	covered
 tests.test_help_and_generation.RecoveryContractTests	cli	rust-unit	open	
 tests.test_image_commands	broker-core	broker-boundary	open	
 tests.test_image_measure	broker-core	rust-unit	open	
+tests.test_installation.AdapterConfigTests	install-supervision	broker-boundary	open	needs the adapter config BETAKE_BROKER_BIN writes for the Firefox adapter
 tests.test_installation.BrokerEngineEnvironmentTests	install-supervision	rust-unit	open	covered: the engine, browser directory and release line cases are in fixtures/installation/settings.json, which crates/betake-installation replays; the two cases that tie the engine names to tests/live_engines.py are not, and stay until the live suite stops importing betake.installation
 tests.test_installation.BrokerServeTests	install-supervision	broker-boundary	open	
 tests.test_installation.ClockRoleLaunchTests	install-supervision	broker-boundary	open	
 tests.test_installation.FirefoxInstallationTests	install-supervision	rust-unit	open	
+tests.test_installation.HarnessRoleLaunchTests	install-supervision	broker-boundary	open	
 tests.test_installation.InstallationTests.test_from_environment_extends_the_account_tier_with_registrable_domains	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
 tests.test_installation.InstallationTests.test_from_environment_orders_addon_paths_and_accepts_a_single_path	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
 tests.test_installation.InstallationTests.test_from_environment_parses_addon_disable_setting	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
@@ -236,9 +240,11 @@ tests.test_installation.InstallationTests.test_from_environment_rejects_invalid_
 tests.test_installation.InstallationTests.test_from_environment_serves_the_view_on_loopback_only_when_set	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
 tests.test_installation.InstallationTests.test_production_broker_paces_configured_account_sites_strictly	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_production_broker_refuses_uploads_under_its_own_state	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_the_firefox_app_copy_dir_places_the_app_copy	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_the_production_broker_serves_the_view_on_the_tailnet_after_setup	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_the_retired_camoufox_variables_configure_nothing	install-supervision	dropped	open	pins that variables of the retired Camoufox engine are ignored; the Rust broker never read them
 tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	
+tests.test_installation.LiveHarnessLaunchTests	install-supervision	broker-boundary	open	
 tests.test_installation_vectors	install-supervision	dropped	open	records what the Python installation reads from its environment in fixtures/installation, which crates/betake-installation replays; goes with betake.installation, and the files stay as the record
 tests.test_journal	journal	rust-unit	open	
 tests.test_journal_scripts	journal	dropped	open	records what the Python journal does in fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record

@@ -4,7 +4,6 @@ import shlex
 import threading
 import time
 import unittest
-from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Final, TypedDict, cast
@@ -261,15 +260,14 @@ class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
         super().setUp()
         self.web = type(self)._shared_web
         self.web.reset()
-        self.search_engines = tuple(
-            replace(
-                engine,
-                host="127.0.0.1",
-                url_template=f"{self.web.origin}/engine/{engine.name}?q={{query}}",
-            )
+        self.search_engines = {
+            engine.name: {
+                "host": "127.0.0.1",
+                "url_template": f"{self.web.origin}/engine/{engine.name}?q={{query}}",
+            }
             for engine in SEARCH_ENGINES
-        )
-        self.enterContext(self.running_broker())
+        }
+        self.enterContext(self.broker())
 
     def test_each_engine_is_parsed_with_redirects_decoded(self) -> None:
         session = self.session_name()

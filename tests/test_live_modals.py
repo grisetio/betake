@@ -252,7 +252,7 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
     def open_tab(self, name: str, source: str, ready: str) -> str:
-        self.start_browser()
+        self.start_broker()
         session = self.session_name()
         self.session_result(session, "tab", "new", self.fixture_url(name, source))
         self.session_result(session, "wait", "--text", ready)
@@ -265,7 +265,7 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
     def test_a_consent_dialog_left_half_done_is_refused_and_frees_the_page(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab("consent.html", CONSENT, "Vos données, vos choix")
 
             read = self.session_result(session, "read")
@@ -285,12 +285,12 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             listed = self.listed(self.session_result(session, "look"))
             self.session_result(session, "click", listed["Prendre rendez-vous"])
             self.session_result(session, "wait", "--text", "booking opened")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_consent_dialog_is_left_alone_while_the_consent_handler_works(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab(
                 "handled.html", HANDLED_CONSENT, "Vos données, vos choix"
             )
@@ -302,12 +302,12 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             self.assertEqual("refused", dismissed["consent"])
             self.assertIn("consent refused", content)
             self.assertIn("no race", content)
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_delayed_promotion_is_dismissed_before_the_look_and_reported(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab(
                 "promo.html", editor(PROMO, 600), "Fastfolio has a Discord"
             )
@@ -328,12 +328,12 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             plain = self.cli(session, "look")
             self.assertEqual(0, plain.returncode, plain.stderr)
             self.assertNotIn("dismissed", plain.stdout)
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_promotion_that_opens_while_the_look_settles_is_dismissed(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab(
                 "late.html", editor(TICKING + PROMO, 1500), "editor ready"
             )
@@ -349,10 +349,10 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             for name in COVERED:
                 self.assertIn(name, listed)
             self.assertNotIn("Join Discord", listed)
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_form_modal_is_reported_with_its_refs_and_left_open(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab(
                 "waitlist.html", editor(WAITLIST, 300), "Join the waitlist"
             )
@@ -396,7 +396,7 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             listed = self.listed(self.session_result(session, "look"))
             for name in COVERED:
                 self.assertIn(name, listed)
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_dialog_holding_a_vendor_challenge_frame_stays_open(self) -> None:
         frame_url = self.fixture_url(
@@ -416,7 +416,7 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             after_ms=1500,
             reveal=False,
         )
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab("puzzle.html", puzzle, "editor ready")
             listed = self.listed(self.session_result(session, "look"))
             self.session_result(session, "click", listed["Invite"])
@@ -437,12 +437,12 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             self.assertEqual(
                 f"@{snapshot_ref(content, 'button "Close"')}", snapshot_modal["close"]
             )
-            self.stop_browser()
+            self.stop_broker()
 
     def test_the_look_after_a_modal_closes_waits_for_the_page_behind_it(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab(
                 "saving.html", editor(SAVING, 300), "Saving your portfolio"
             )
@@ -464,12 +464,12 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             listed = self.listed(look)
             for name in COVERED:
                 self.assertIn(name, listed)
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_native_modal_is_named_by_a_timed_out_wait_and_a_covered_click(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab("native.html", NATIVE, "Add Widget")
             add = f"@{snapshot_ref(cast('str', self.session_result(session, 'snapshot', '-i')['content']), 'Add Widget')}"
             self.session_result(session, "wait", "--text", "Sign up")
@@ -487,7 +487,7 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
                 "1 control behind it is inert; it has no close control",
                 covered["detail"],
             )
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_click_behind_a_kept_modal_fails_at_once_and_leaves_it_open(
         self,
@@ -497,7 +497,7 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             ("inert.html", invite("shell.inert=true;"), "Join our community"),
             ("overlay.html", invite(""), "Join our community"),
         )
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab("blank.html", "<p>ready</p>", "ready")
             for name, source, title in pages:
                 with self.subTest(page=name):
@@ -531,13 +531,13 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
                     self.assertNotIn(
                         "widget added", str(self.session_result(session, "read"))
                     )
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_click_behind_a_sheet_without_a_close_control_fails_at_once(
         self,
     ) -> None:
         sheet = invite("shell.inert=true;", title="Experience", controls=SHEET_BUTTONS)
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab("sheet.html", sheet, "editor ready")
             listed = self.listed(self.session_result(session, "look"))
             opened = self.session_result(session, "click", listed["Invite"])
@@ -565,12 +565,12 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
                 "Experience", cast("dict[str, object]", look["modal"])["name"]
             )
             self.assertNotIn("widget added", str(self.session_result(session, "read")))
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_declared_modal_without_a_backdrop_lets_a_visible_click_through(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab(
                 "corner.html", invite("", backdrop=False), "editor ready"
             )
@@ -584,12 +584,12 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             self.session_result(session, "click", listed["Add Widget"])
 
             self.session_result(session, "wait", "--text", "widget added")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_drag_a_timed_modal_interrupts_reports_that_it_moved_nothing(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab("timed.html", TIMED, "about,projects,contact")
             listed = self.listed(self.session_result(session, "look"))
 
@@ -614,10 +614,10 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             self.assertIn("moved", moved)
             self.assertNotIn("no_effect", moved)
             self.session_result(session, "wait", "--text", "contact,about,projects")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_the_close_a_drag_report_prints_closes_the_promotion(self) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab("timed.html", TIMED, "about,projects,contact")
             listed = self.listed(self.session_result(session, "look"))
             interrupted = self.session_result(
@@ -642,12 +642,12 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             )
             self.assertIn("moved", moved)
             self.session_result(session, "wait", "--text", "contact,about,projects")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_ref_inside_a_dismissed_promotion_fails_at_once_and_names_it(
         self,
     ) -> None:
-        with self.running_broker():
+        with self.broker():
             session = self.open_tab("timed.html", TIMED, "about,projects,contact")
             listed = self.listed(self.session_result(session, "look"))
             interrupted = self.session_result(
@@ -672,7 +672,7 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
                 "which held it",
                 error["detail"],
             )
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

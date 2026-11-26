@@ -746,6 +746,32 @@ class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(driver.stop_calls, [])
         self.assertIsNone(wire.results()[4].error)
 
+    async def test_a_recover_sent_after_a_cancelled_stop_waits_for_its_stream_cleanup(
+        self,
+    ) -> None:
+        driver = _GatedStream("https://example.test/")
+        wire = self.wire(driver)
+        wire.server.feed(wire.request(1, "start", {}))
+        wire.server.feed(wire.request(2, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+        driver.cleaned.clear()
+
+        wire.server.feed(wire.request(3, "stop", {}))
+        await _ticks()
+        wire.server.feed(wire.cancel(3))
+        await _ticks()
+        wire.server.feed(wire.request(4, "recover", {}))
+        await _ticks()
+        recovered_early = list(driver.recover_calls)
+        driver.cleaned.set()
+        await _ticks()
+
+        self.assertEqual(recovered_early, [])
+        self.assertIsInstance(wire.results()[3].error, asyncio.CancelledError)
+        self.assertEqual(driver.stream_events, [("start", "tab-1"), ("stop", "tab-1")])
+        self.assertEqual((driver.stop_calls, driver.recover_calls), ([], [None]))
+        self.assertIsNone(wire.results()[4].error)
+
     async def test_a_stop_cancelled_while_the_driver_stops_still_stops_the_engine(
         self,
     ) -> None:

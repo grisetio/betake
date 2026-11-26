@@ -511,26 +511,34 @@ class AdapterServer:
         await self._lifecycle.acquire()
         stopped = self._stopped
         self._stopped = True
+        step = self._close_later(self._end_streams("engine_stopped"))
         try:
-            await self._close_streams(self._end_streams("engine_stopped"))
+            if step is not None:
+                await asyncio.shield(step)
         except BaseException:
-            self._stopped = stopped
-            self._lifecycle.release()
+            self._release_lifecycle_after(step, stopped)
             raise
         self._tabs.clear()
-        stopping = self._track(self._stop_driver())
+        step = self._track(self._stop_driver())
         try:
-            await asyncio.shield(stopping)
+            await asyncio.shield(step)
         finally:
-            if stopping.done():
-                self._lifecycle.release()
-            else:
-                stopping.add_done_callback(self._stopped_unawaited)
+            self._release_lifecycle_after(step)
 
-    def _stopped_unawaited(self, stopping: asyncio.Task[None]) -> None:
-        if not stopping.cancelled():
-            stopping.exception()
-        self._lifecycle.release()
+    def _release_lifecycle_after(
+        self, step: asyncio.Task[None] | None, stopped: bool | None = None
+    ) -> None:
+        def release(_: object = None) -> None:
+            if step is not None and not step.cancelled():
+                step.exception()
+            if stopped is not None:
+                self._stopped = stopped
+            self._lifecycle.release()
+
+        if step is None or step.done():
+            release()
+        else:
+            step.add_done_callback(release)
 
     async def _stop_driver(self) -> None:
         await self._driver.stop()

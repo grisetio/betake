@@ -8,9 +8,7 @@ use betake_adapter_protocol::types::{
 };
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType, Response};
 use betake_cdp::protocol::page::{self, FrameId, NavigationType};
-use betake_cdp::protocol::runtime::{
-    self, CallArgument, ExecutionContextId, ObjectGroup, ReleaseObjectGroup,
-};
+use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId, ObjectGroup};
 use betake_cdp::protocol::target::{
     self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
 };
@@ -25,7 +23,7 @@ use tokio::task::{JoinHandle, JoinSet};
 
 use crate::document::{self, MainResponse, Shown};
 use crate::error::{is_context_gone, map_failure, navigation_reason};
-use crate::frames::{Listing, Sessions, World, Worlds, owner_objects};
+use crate::frames::{Listing, OwnerGroup, Sessions, World, Worlds, owner_objects};
 
 const ISOLATED_WORLD_NAME: &str = "betake";
 const OWNER_GROUP: &str = "betake-owners";
@@ -769,17 +767,26 @@ impl ChromePage {
         context: ExecutionContextId,
         evaluation: &Evaluation,
     ) -> Result<Called, EvaluateFailure> {
-        let group = ObjectGroup::new(format!(
-            "{OWNER_GROUP}-{}",
-            self.groups.fetch_add(1, Ordering::Relaxed)
-        ));
-        let owners = owner_objects(session, &evaluation.owners, context, &group).await;
-        let grouped = owners.iter().any(Option::is_some);
-        let mut arguments = Vec::with_capacity(1 + owners.len());
-        arguments.push(CallArgument::value(evaluation.argument.clone()));
-        arguments.extend(owners.into_iter().map(|owner| {
-            owner.map_or_else(|| CallArgument::value(Value::Null), CallArgument::object)
-        }));
+        let mut arguments = vec![CallArgument::value(evaluation.argument.clone())];
+        let mut held = None;
+        if !evaluation.owners.is_empty() {
+            let group = OwnerGroup::new(
+                Arc::clone(session),
+                ObjectGroup::new(format!(
+                    "{OWNER_GROUP}-{}",
+                    self.groups.fetch_add(1, Ordering::Relaxed)
+                )),
+            );
+            let owners = owner_objects(session, &evaluation.owners, context, group.group()).await;
+            if owners.iter().any(Option::is_some) {
+                held = Some(group);
+            } else {
+                group.disarm();
+            }
+            arguments.extend(owners.into_iter().map(|owner| {
+                owner.map_or_else(|| CallArgument::value(Value::Null), CallArgument::object)
+            }));
+        }
         let outcome = session
             .call(runtime::CallFunctionOn {
                 function_declaration: evaluation.function.clone(),
@@ -790,14 +797,8 @@ impl ChromePage {
                 silent: Some(false),
             })
             .await;
-        if grouped {
-            drop(
-                session
-                    .call(ReleaseObjectGroup {
-                        object_group: group,
-                    })
-                    .await,
-            );
+        if let Some(group) = held {
+            group.release().await;
         }
         let reply = match outcome {
             Ok(reply) => reply,

@@ -186,8 +186,9 @@ impl Scripted {
     }
 
     fn logged(&self, method: &str) -> Vec<serde_json::Value> {
-        std::fs::read_to_string(self.fake.root.join("log"))
-            .unwrap_or_default()
+        let log = std::fs::read_to_string(self.fake.root.join("log")).unwrap_or_default();
+        let written = log.rsplit_once('\n').map_or("", |(written, _)| written);
+        written
             .lines()
             .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
             .filter(|logged| logged["method"] == method)
@@ -636,4 +637,58 @@ async fn each_frame_is_read_in_its_own_session_and_joined_under_its_owner_and_a_
         joined,
         outline(&again.unwrap().document.entries.into_entries())
     );
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_read_abandoned_while_its_frame_owners_are_held_still_lets_them_go() {
+    let scripted = Scripted::new("frames-stall");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "framed").await;
+
+    let capture = adapter.send(
+        ops::Capture {
+            tab_id: tab.clone(),
+            target: None,
+        },
+        1_000,
+    );
+    let (_, abandoned) = adapter.finish(&capture).await;
+    assert_eq!(Err(AdapterError::DeadlineExpired), abandoned.map(|_| ()));
+    let stalled = scripted
+        .logged("Runtime.callFunctionOn")
+        .into_iter()
+        .filter(|call| {
+            call["params"]["arguments"]
+                .as_array()
+                .is_some_and(|arguments| {
+                    arguments
+                        .iter()
+                        .any(|argument| argument.get("objectId").is_some())
+                })
+        })
+        .count();
+    assert!(stalled > 0, "the read never reached its frame owners");
+
+    let groups = |method: &str| -> std::collections::BTreeSet<String> {
+        scripted
+            .sent(method)
+            .into_iter()
+            .filter_map(|params| params["objectGroup"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let held = groups("DOM.resolveNode");
+    assert!(held.len() > 1, "{held:?}");
+    let released = tokio::time::timeout(Duration::from_secs(5), async {
+        while !groups("Runtime.releaseObjectGroup").is_superset(&held) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(
+        released.is_ok(),
+        "the abandoned read kept its frame owners' object group: held {held:?}, released {:?}",
+        groups("Runtime.releaseObjectGroup")
+    );
+    assert!(adapter.wait_exit().await.success());
 }

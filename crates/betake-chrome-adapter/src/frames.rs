@@ -4,7 +4,9 @@ use std::sync::Arc;
 use betake_cdp::Page as CdpPage;
 use betake_cdp::protocol::dom::{GetFrameOwner, ResolveNode};
 use betake_cdp::protocol::page::{FrameId, FrameTree};
-use betake_cdp::protocol::runtime::{ExecutionContextId, ObjectGroup, RemoteObjectId};
+use betake_cdp::protocol::runtime::{
+    ExecutionContextId, ObjectGroup, ReleaseObjectGroup, RemoteObjectId,
+};
 use betake_cdp::protocol::target::SessionId;
 use betake_lab_adapter::{FrameInfo, FrameKey};
 use tokio::task::JoinSet;
@@ -116,6 +118,56 @@ impl Sessions {
             .iter()
             .find(|known| known.session() == session)
             .map(Arc::clone)
+    }
+}
+
+pub(crate) struct OwnerGroup {
+    session: Arc<CdpPage>,
+    group: ObjectGroup,
+    armed: bool,
+}
+
+impl OwnerGroup {
+    pub(crate) fn new(session: Arc<CdpPage>, group: ObjectGroup) -> Self {
+        Self {
+            session,
+            group,
+            armed: true,
+        }
+    }
+
+    pub(crate) fn group(&self) -> &ObjectGroup {
+        &self.group
+    }
+
+    pub(crate) fn disarm(mut self) {
+        self.armed = false;
+    }
+
+    pub(crate) async fn release(mut self) {
+        drop(
+            self.session
+                .call(ReleaseObjectGroup {
+                    object_group: self.group.clone(),
+                })
+                .await,
+        );
+        self.armed = false;
+    }
+}
+
+impl Drop for OwnerGroup {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let session = Arc::clone(&self.session);
+            let object_group = self.group.clone();
+            handle.spawn(async move {
+                drop(session.call(ReleaseObjectGroup { object_group }).await);
+            });
+        }
     }
 }
 

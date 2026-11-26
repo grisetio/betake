@@ -27,6 +27,7 @@ enum Scenario {
     FrameRequest,
     PopupSetupStalls,
     Frames,
+    FramesStall,
 }
 
 impl Scenario {
@@ -42,8 +43,13 @@ impl Scenario {
             "frame-request" => Self::FrameRequest,
             "popup-setup-stalls" => Self::PopupSetupStalls,
             "frames" => Self::Frames,
+            "frames-stall" => Self::FramesStall,
             _ => return None,
         })
+    }
+
+    fn framed(self) -> bool {
+        matches!(self, Self::Frames | Self::FramesStall)
     }
 }
 
@@ -211,7 +217,7 @@ impl Chrome {
         if !self.enabled.contains(&session) {
             return;
         }
-        if self.scenario == Scenario::Frames {
+        if self.scenario.framed() {
             self.emit(
                 "Runtime.executionContextsCleared",
                 json!({}),
@@ -519,6 +525,11 @@ impl Chrome {
                 json!({"stale": true})
             } else if function.contains("betakePage.observe(spec)") {
                 let owners = arguments.get(1..).unwrap_or_default();
+                if self.scenario == Scenario::FramesStall
+                    && owners.iter().any(|owner| owner.get("objectId").is_some())
+                {
+                    return;
+                }
                 json!({"value": Self::observed(&world.frame, &document, &argument["frames"], owners)})
             } else if function.contains("element.isConnected") {
                 json!({"value": true})
@@ -555,7 +566,7 @@ impl Chrome {
 
     fn frame_command(&mut self, message: &Value, method: &str) {
         let session = message["sessionId"].as_str().unwrap_or_default().to_owned();
-        if self.scenario == Scenario::Frames && self.frames_command(message, method, &session) {
+        if self.scenario.framed() && self.frames_command(message, method, &session) {
             return;
         }
         if method == "Network.enable" && self.scenario == Scenario::FrameRequest {
@@ -608,7 +619,7 @@ impl Chrome {
                     self.create(context, Some(target_id));
                 }
             }
-            "Page.getFrameTree" if self.scenario == Scenario::Frames => {
+            "Page.getFrameTree" if self.scenario.framed() => {
                 let same = json!({"frame": {"id": SAME_FRAME, "parentId": top, "loaderId": "LS", "url": "http://same.test/"}});
                 self.answer(
                     message,
@@ -616,19 +627,19 @@ impl Chrome {
                 );
             }
             "Page.getFrameTree" => self.answer(message, json!({"frameTree": {"frame": frame}})),
-            "Target.setAutoAttach" if self.scenario == Scenario::Frames => {
+            "Target.setAutoAttach" if self.scenario.framed() => {
                 self.answer(message, json!({}));
                 self.attach_remote(session, &target_id);
             }
-            "Page.createIsolatedWorld" if self.scenario == Scenario::Frames => {
+            "Page.createIsolatedWorld" if self.scenario.framed() => {
                 self.create_world(message, session, &[&top, SAME_FRAME]);
             }
-            "DOM.getFrameOwner" if self.scenario == Scenario::Frames => {
+            "DOM.getFrameOwner" if self.scenario.framed() => {
                 let remote = format!("{session}-remote");
                 self.frame_owner(message, &remote);
             }
-            "DOM.resolveNode" if self.scenario == Scenario::Frames => self.resolve_node(message),
-            "Runtime.callFunctionOn" if self.scenario == Scenario::Frames => {
+            "DOM.resolveNode" if self.scenario.framed() => self.resolve_node(message),
+            "Runtime.callFunctionOn" if self.scenario.framed() => {
                 let session = session.to_owned();
                 self.call_function(message, &session);
             }

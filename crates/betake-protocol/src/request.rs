@@ -58,7 +58,7 @@ pub enum RequestError {
     #[error("debug is not available for this operation")]
     DebugUnavailable,
     #[error("{0}")]
-    Arguments(String),
+    Arguments(JsonString),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

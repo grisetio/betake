@@ -11,7 +11,7 @@ tests.firefox_build_support	stays-python	stays	open	serves the engine/ and live 
 tests.firefox_embedded	firefox-adapter	dropped	open	writes fixtures/firefox/scripts and fixtures/firefox/extension from the Python adapter and compares the Rust adapter's extension archive with Python's; the files stay as what the Rust adapter embeds and the generator goes with the Python adapter
 tests.firefox_eme	stays-python	stays	open	serves the EME tests; needs the driver prefs from the Firefox adapter; loses betake.firefox_driver
 tests.firefox_launch_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/launch from the Python launch plan; the checked-in vectors stay as the Rust launch plan's contract and the generator goes with betake.firefox_driver
-tests.firefox_lines	stays-python	stays	open	serves the release line comparison; needs the patch gates from the Firefox adapter; loses betake.browser_processes, betake.firefox_driver
+tests.firefox_lines	stays-python	stays	open	serves the release line comparison; needs the patch gates from the Firefox adapter; loses betake.firefox_driver
 tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cases; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.firefox_driver, betake.launch_failures
 tests.firefox_page_record	firefox-adapter	dropped	open	records the extension replies in fixtures/firefox/page/recorded from the patched Firefox; the recorded files stay as the contract of the Rust page values and the recorder goes with betake.firefox_page
 tests.firefox_page_replay	firefox-adapter	dropped	open	replays recorded extension replies through the Python page reads for the page vectors; goes with betake.firefox_page
@@ -28,11 +28,14 @@ tests.journal_scripts	journal	dropped	open	runs the journal scripts through the 
 tests.live_engines	stays-python	stays	open	declares the live engines and starts the patched one as an adapter process; needs the app layout, release and private browsing from the Firefox adapter, and BETAKE_ADAPTER_COMMAND honoured by BETAKE_BROKER_BIN; loses betake.adapter.process, betake.adapter.proxy, betake.browser_processes, betake.driver, betake.firefox_driver, betake.firefox_install, betake.private_browsing
 tests.live_firefox_adapter	stays-python	stays	open	serves the patched Firefox to the live cases with their settings over the adapter protocol; needs the Firefox adapter to read those settings from its --config file; loses betake.adapter.firefox, betake.adapter.server, betake.firefox_driver, betake.firefox_private, betake.machine_identity, betake.private_browsing
 tests.live_support	stays-python	stays	open	serves the live suite; spawns BETAKE_BROKER_BIN and reads the journal as its SQLite file; needs BETAKE_BIN; loses betake.protected_fs, betake.registry
+tests.machine_identity_fixtures	stays-python	stays	open	builds the synthetic identity for the identity, live and benchmark suites; needs the identity record format the broker reads from BETAKE_MACHINE_IDENTITY; loses betake.machine_identity, betake.machine_measure
 tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test_wording_evidence
 tests.navigation_oracle	broker-core	dropped	open	drives the Python broker on a controllable clock and records what each navigation asks, answers and journals, for tests.test_navigation_vectors; goes with betake.broker
 tests.network_fingerprint_fixture	stays-python	stays	open	serves the network fingerprint cases; needs the presented identity from the Firefox adapter; loses betake.firefox_identity, betake.protected_fs
 tests.presented_device_case	stays-python	stays	open	serves the presented device case; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.driver
 tests.protocol_vectors	cli	dropped	open	writes fixtures/protocol/v1/v1.0/reserialized from the Python protocol package; the checked-in vectors stay as the Rust messages' contract and the generator goes with the Python package
+tests.site_lock	stays-python	stays	open	locks an in-process broker to one site and writes its load file; was benchmark/broker_main.py, which no harness ran (#621); needs the site lock and load file as launch configuration of BETAKE_BROKER_BIN; loses betake.broker, betake.firefox_driver, betake.firefox_signals, betake.journal, betake.page_classifier, betake.protocol
+tests.site_urls	stays-python	stays	open	names the site of a URL for tests.site_lock; needs the registrable site rule from the broker; loses betake.page_classifier
 tests.tailnet_helper_support	broker-core	broker-boundary	open	becomes the scripted fake tailnet helper the broker boundary needs
 tests.test_action_changes.DescribePageTests	broker-core	rust-unit	open	covered by fixtures/core/action-changes.json, which betake-core replays against betake-observation
 tests.test_action_changes.DiffTests	broker-core	rust-unit	open	covered by fixtures/core/action-changes.json, which betake-core replays
@@ -55,13 +58,14 @@ tests.test_adapter_protocol	broker-core	rust-unit	open
 tests.test_adapter_seam	broker-core	dropped	open	pins the Python SemanticDriver to schema/adapter.json and goes with it; the Rust adapter client is checked against the same schema
 tests.test_addon_support	stays-python	stays	open	tests the offline uBlock Origin copy in tests.addon_support; needs nothing from the binaries; loses betake.ublock_policy
 tests.test_artifact_store_languages	broker-core	dropped	done	moved to crates/betake-artifacts/tests/languages.rs, which runs Python through tests.artifact_store_steps; its symlink swap case moved to tests.test_capture_store
-tests.test_benchmark_broker_main	benchmarks	stays	open	moves to the boundary with #621; needs the site lock, load file, handoff notice and pinned identity as launch configuration of BETAKE_BROKER_BIN; loses betake.broker, betake.firefox_driver, betake.firefox_signals, betake.handoff, betake.installation, betake.journal, betake.machine_identity, betake.machine_measure, betake.page_classifier, betake.protocol
-tests.test_benchmark_efficiency	benchmarks	stays	open	moves to the boundary with #621; needs nothing from the binaries; loses betake.browser_processes
-tests.test_benchmark_engine	benchmarks	stays	open	moves to the boundary with #621; needs the patch manifest location in the app and the stream frame format from the adapter protocol (#612); loses betake.driver, betake.firefox_driver
-tests.test_benchmark_isolation	benchmarks	stays	open	moves to the boundary with #621; needs the environment variables and identity file BETAKE_BROKER_BIN reads; loses betake.installation, betake.machine_identity
+tests.test_benchmark_boundary	benchmarks	stays	open	pins that benchmark/ reaches betake through BETAKE_BIN and BETAKE_BROKER_BIN alone, and that the names, identity, build layout and launch it holds as data are the Python broker's and driver's; needs the same values from the Rust components; loses betake.diagnostics, betake.firefox_driver, betake.firefox_identity, betake.firefox_releases, betake.installation, betake.registry, betake.session
+tests.test_benchmark_broker_main	benchmarks	stays	done	moved to tests.test_site_lock with #621, without the handoff notice and pinned identity, which the benchmark now gets from the agent's stream and BETAKE_MACHINE_IDENTITY
+tests.test_benchmark_efficiency	benchmarks	stays	done	moved to the boundary with #621; runs the command harness on fake binaries and the command lines on BETAKE_BIN
+tests.test_benchmark_engine	benchmarks	stays	done	moved to the boundary with #621; runs the driven metrics on fake binaries, the stream through a scripted handoff view
+tests.test_benchmark_isolation	benchmarks	stays	open	moved to the boundary with #621; still pins the launch settings the benchmark writes against what the Python broker reads; needs the same reading from BETAKE_BROKER_BIN; loses betake.installation
 tests.test_benchmark_person	benchmarks	stays	open	moves to the boundary with #621; needs BETAKE_BROKER_BIN against the scripted fake adapter (#612); loses betake.broker, betake.driver, betake.journal
-tests.test_benchmark_report	benchmarks	stays	open	moves to the boundary with #621; needs the generated skill text from BETAKE_BIN; loses betake.skill
-tests.test_benchmark_runner	benchmarks	stays	open	moves to the boundary with #621; needs the environment variables BETAKE_BROKER_BIN reads; loses betake.installation
+tests.test_benchmark_report	benchmarks	stays	done	moved to the boundary with #621; the default skill is the checked-in boundary/cli/skill.md
+tests.test_benchmark_runner	benchmarks	stays	open	moved to the boundary with #621; still names the launch variables by the Python broker's constants; needs the environment variables BETAKE_BROKER_BIN reads; loses betake.installation
 tests.test_boundary_expectations	cli	dropped	open	keeps the help cases and skill under boundary/cli/ equal to what the Python registry generates, and a case for every registry command; goes with the Python registry, after which those files are the source
 tests.test_broker_boundary_expectations	broker-core	dropped	open	keeps the launch environment, stub browser, journal queries and browser-free operations under boundary/broker/ in step with the Python broker; goes with the Python broker, after which the cases are the source
 tests.test_broker_journal	journal	broker-boundary	open	
@@ -72,7 +76,21 @@ tests.test_broker_socket	broker-core	broker-boundary	open
 tests.test_broker_usage	journal	broker-boundary	open	
 tests.test_browser_lifecycle	broker-core	broker-boundary	open	
 tests.test_browser_on_demand	install-supervision	broker-boundary	open	
-tests.test_browser_processes	firefox-adapter	rust-unit	open	
+tests.test_browser_processes.BrowserExitTests.test_a_defunct_process_counts_as_exited	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_a_later_close_finishes_the_job_for_the_tracked_survivor	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_an_unavailable_process_table_cannot_confirm_exit	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_graceful_close_that_exits_the_tree_sends_no_signal	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_hung_close_escalates_to_terminate_and_is_not_awaited_forever	firefox-adapter	rust-unit	open	the escalation is a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays; bounding and cancelling the hung shutdown, which the adapter runs between begin_close and finish_close, is the adapter's
+tests.test_browser_processes.BrowserExitTests.test_shutdown_error_within_the_graceful_window_is_reported	firefox-adapter	rust-unit	open	the adapter runs the shutdown between begin_close and finish_close and reports its error beside the CloseOutcome, which carries only the exit and its proof
+tests.test_browser_processes.BrowserExitTests.test_slow_exit_after_a_completed_close_is_awaited_not_signalled	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_survivor_of_kill_is_reported_as_not_exited	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserExitTests.test_terminate_ignored_escalates_to_kill	install-supervision	rust-unit	open	a scenario in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.BrowserIdentificationTests	install-supervision	rust-unit	open	surveys and scenarios in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.LeftoverBrowserTests	install-supervision	rust-unit	open	reaping scenarios in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.ProcessTableParsingTests	install-supervision	rust-unit	open	parsed listings in fixtures/profile-guard/processes.json that crates/betake-profile-guard replays
+tests.test_browser_processes.RealLeftoverTests	install-supervision	rust-unit	open	its refusals are reaping scenarios in fixtures/profile-guard/processes.json; reaping a real orphan is not yet a Rust test
+tests.test_browser_processes.RealProcessTests	install-supervision	rust-unit	open	runs against real children in crates/betake-profile-guard: the escalation, a reused pid, a missing ps, a French locale and a profile outside ASCII
+tests.test_browser_processes.ShutdownPolicyTests	install-supervision	rust-unit	open	ShutdownPolicy refuses a zero poll interval, and a Duration cannot be negative or infinite
 tests.test_browser_supervision.BackoffTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.FailFastTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.HealthGatedRecoveryTests	install-supervision	broker-boundary	open	
@@ -116,8 +134,8 @@ tests.test_download_broker	broker-core	broker-boundary	open
 tests.test_downloads.DownloadLimitTests	broker-core	dropped	open	pins that two limits are equal; the download limit an agent meets is pinned by tests.test_download_broker
 tests.test_downloads.DownloadNameTests	broker-core	rust-unit	open	covered by fixtures/core/wording/downloads.json, which betake-core replays
 tests.test_downloads.DownloadTypeTests	broker-core	rust-unit	open	covered by fixtures/core/wording/downloads.json, which betake-core replays
-tests.test_driver_exit_confirmation.ExitConfirmationTests	firefox-adapter	rust-unit	open	
-tests.test_driver_exit_confirmation.LeftoverBrowserStartTests	firefox-adapter	rust-unit	open	
+tests.test_driver_exit_confirmation.ExitConfirmationTests	firefox-adapter	rust-unit	open	each scenario is a test in crates/betake-firefox/tests/lifecycle.rs, which closes through betake-profile-guard against its RecordedTable with a manual clock and a scripted extension; goes with betake.firefox_driver
+tests.test_driver_exit_confirmation.LeftoverBrowserStartTests	firefox-adapter	rust-unit	open	each scenario is a test in crates/betake-firefox/tests/lifecycle.rs, which claims and reaps through betake-profile-guard against its RecordedTable with a manual clock; goes with betake.firefox_driver
 tests.test_driver_exit_confirmation.SupervisedRecoveryTests	install-supervision	broker-boundary	open	
 tests.test_element_actions	broker-core	broker-boundary	open	
 tests.test_encoded_stream.EncodedStreamTests	firefox-adapter	rust-unit	open	the stream bookkeeping of the handoff, which waits for the streams slice of #619; its stream_start and stream_control requests are in fixtures/firefox/wire/requests.json
@@ -192,7 +210,7 @@ tests.test_firefox_launch.LinuxLaunchPlanTests.test_web_serial_is_guarded_by_pol
 tests.test_firefox_launch.StartupReportTests	firefox-adapter	dropped	open	duplicates the startup-reports vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_firefox_launch.TermsOfUsePrefTests	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_firefox_launch_vectors	firefox-adapter	dropped	open	records what the Python launch plan does in fixtures/firefox/launch, which the Rust launch plan replays; goes with betake.firefox_driver, and the files stay as the record
-tests.test_firefox_lines	stays-python	stays	open	tests the release line comparison in tests.firefox_lines; needs nothing from the binaries; loses betake.browser_processes
+tests.test_firefox_lines	stays-python	stays	done	tests the release line comparison in tests.firefox_lines; imports nothing from betake since #621
 tests.test_firefox_machine.MachineDriverTests.test_a_browser_that_cannot_answer_leaves_the_renderer_alone	firefox-adapter	rust-unit	open	waits for the driver lifecycle, which measures the machine before each launch and asks the browser for its renderer
 tests.test_firefox_machine.MachineDriverTests.test_each_launch_presents_the_machine_as_measured_then	firefox-adapter	rust-unit	open	waits for the driver lifecycle, which measures the machine before each launch and asks the browser for its renderer
 tests.test_firefox_machine.MachineDriverTests.test_only_plain_text_names_a_renderer	firefox-adapter	dropped	open	duplicates the graphics vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
@@ -401,7 +419,9 @@ tests.test_private_browsing.PrivateBrowsingRouterTests	firefox-adapter	rust-unit
 tests.test_private_browsing.PrivateTabStateTests	firefox-adapter	rust-unit	open	
 tests.test_private_firefox_driver	firefox-adapter	rust-unit	open	
 tests.test_private_fs_vectors	install-supervision	dropped	open	records what betake.protected_fs does in fixtures/private-fs/checks.json, which crates/betake-private-fs replays; goes with betake.protected_fs, and the file stays as the record
-tests.test_profile_lock	install-supervision	rust-unit	open	
+tests.test_process_survey_vectors	install-supervision	dropped	open	records what betake.browser_processes does in fixtures/profile-guard/processes.json, which crates/betake-profile-guard replays; goes with betake.browser_processes, and the file stays as the record
+tests.test_profile_guard_vectors	install-supervision	dropped	open	records what betake.profile_lock does in fixtures/profile-guard/authority.json, which crates/betake-profile-guard replays; goes with betake.profile_lock, and the file stays as the record
+tests.test_profile_lock	install-supervision	rust-unit	open	landed as crates/betake-profile-guard: its refusals and takeovers are vectors in fixtures/profile-guard/authority.json, the live and killed holder cases run against Python in both directions, and the two races are Rust tests; the module goes with betake.profile_lock
 tests.test_protected_fs	install-supervision	rust-unit	open	landed as crates/betake-private-fs: its cases are vectors in fixtures/private-fs/checks.json and the creation race is a Rust test; the module goes with betake.protected_fs
 tests.test_protocol_compatibility.CompatibilityTests.test_deferred_v1_operations_are_unsupported	cli	dropped	open	duplicates the operations/deferred-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
 tests.test_protocol_compatibility.CompatibilityTests.test_operation_available_at_its_introduced_minor	cli	rust-unit	open	
@@ -483,6 +503,7 @@ tests.test_shown_documents.DocumentFileTests	broker-core	rust-unit	open	covered 
 tests.test_shown_documents.ShownDocumentReplyTests	firefox-adapter	rust-unit	open	covered by fixtures/firefox/page, which crates/betake-firefox/tests/page replays
 tests.test_shown_documents.ShownFileTests	broker-core	rust-unit	open	covered by fixtures/core/wording/shown-documents.json, which betake-core replays
 tests.test_shown_file_broker	broker-core	broker-boundary	open	
+tests.test_site_lock	stays-python	stays	open	tests the site lock and load file in tests.site_lock; needs the site lock and load file as launch configuration of BETAKE_BROKER_BIN; loses betake.broker, betake.firefox_driver, betake.firefox_signals, betake.journal, betake.page_classifier, betake.protocol
 tests.test_site_pacing	broker-core	rust-unit	open	covered: every case is a script in fixtures/core/site-pacing that crates/betake-core replays; goes with betake.site_pacing
 tests.test_site_pacing_broker	broker-core	broker-boundary	open	
 tests.test_site_pacing_vectors	broker-core	dropped	open	records what the Python pacer does in fixtures/core/site-pacing, which the Rust site pacing replays; goes with betake.site_pacing, and the files stay as the record

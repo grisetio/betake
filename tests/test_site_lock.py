@@ -2,29 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
-import stat
 import tempfile
 import unittest
 from collections.abc import AsyncIterator
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from benchmark.broker_main import (
-    BLANK_PAGE,
-    NO_SITE,
-    LoadFile,
-    SiteLock,
-    broker_command,
-    committed_loads,
-    every,
-    notify_by_file,
-    on_commits,
-    pin_machine,
-)
-from betake import installation
 from betake.broker import Broker
 from betake.firefox_driver import (
     TAB_NAVIGATED_EVENT,
@@ -32,14 +17,18 @@ from betake.firefox_driver import (
     FirefoxDriver,
 )
 from betake.firefox_signals import FirefoxPageLoads
-from betake.handoff import Handoff, HandoffServer
 from betake.journal import JournalEvent, PageLoadEvent
-from betake.machine_identity import DATA_DIR_ENV, encoded_identity, identity_path
-from betake.machine_measure import measure_machine
 from betake.page_classifier import LOOPBACK_SITE
 from betake.protocol import ProtocolError
-from tests.broker_test_support import FakeDriver
-from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
+from tests.site_lock import (
+    BLANK_PAGE,
+    NO_SITE,
+    LoadFile,
+    SiteLock,
+    committed_loads,
+    every,
+    on_commits,
+)
 
 SITE = "shop.example"
 PAGE = "https://www.shop.example/item"
@@ -217,59 +206,6 @@ class SiteLockTests(unittest.TestCase):
         self.assertTrue(lock.allows("http://127.0.0.1:4000/page"))
         self.assertTrue(lock.allows("http://localhost:4000/"))
         self.assertFalse(lock.allows("https://example.com/"))
-
-
-class HandoffNoticeTests(unittest.TestCase):
-    def test_records_each_admitted_handoff_in_a_private_file(self) -> None:
-        admit = HandoffServer.admit
-        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
-            path = Path(directory) / "notice" / "handoff.json"
-            viewer = Path(directory) / "viewer" / "handoff-url.json"
-            path.parent.mkdir()
-            viewer.parent.mkdir()
-            notify_by_file(stack, path, viewer)
-            server = HandoffServer(FakeDriver())
-
-            async def admitted() -> str:
-                try:
-                    return await server.admit(Handoff("tab-1", "example.test", "r"))
-                finally:
-                    await server.close()
-
-            url = asyncio.run(admitted())
-
-            self.assertEqual(
-                {"count": 1, "site": "example.test"}, json.loads(path.read_text())
-            )
-            self.assertEqual({"url": url}, json.loads(viewer.read_text()))
-            self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
-        self.assertIs(admit, HandoffServer.admit)
-
-    def test_the_command_carries_only_the_requested_files(self) -> None:
-        self.assertEqual(["-m", "benchmark.broker_main"], broker_command()[1:])
-        self.assertEqual(
-            ["--handoff-file", "/h", "--handoff-viewer-file", "/v"],
-            broker_command(Path("/h"), Path("/v"))[3:],
-        )
-
-
-class PinnedMachineTests(unittest.TestCase):
-    def test_the_broker_keeps_presenting_the_imported_identity(self) -> None:
-        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
-            data_dir = Path(directory)
-            environ = {DATA_DIR_ENV: directory}
-            pin_machine(stack, environ)
-            self.assertIs(measure_machine, installation.measure_machine)
-            stored = identity_path(data_dir)
-            stored.parent.mkdir(mode=0o700)
-            stored.write_bytes(encoded_identity(SYNTHETIC_IDENTITY))
-            stored.chmod(0o600)
-            pin_machine(stack, environ)
-
-            self.assertEqual(
-                SYNTHETIC_IDENTITY,
-                installation.measure_machine().identity(SYNTHETIC_IDENTITY.graphics),
-            )
 
 
 if __name__ == "__main__":

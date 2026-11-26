@@ -4,6 +4,7 @@ pub mod clock;
 pub mod extension;
 pub mod keys;
 pub mod launch;
+pub mod lifecycle;
 pub mod page;
 pub mod plan;
 pub mod preparation;

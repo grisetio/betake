@@ -5,11 +5,14 @@ use rustix::io::Errno;
 
 use crate::launch::{LaunchError, Platform};
 
-fn is_file(path: &Path) -> io::Result<bool> {
+fn is_file(path: &Path) -> Result<bool, LaunchError> {
     match std::fs::metadata(path) {
         Ok(metadata) => Ok(metadata.is_file()),
         Err(error) if is_absent(&error) => Ok(false),
-        Err(error) => Err(error),
+        Err(source) => Err(LaunchError::OsAt {
+            path: path.to_path_buf(),
+            source,
+        }),
     }
 }
 
@@ -48,23 +51,34 @@ pub fn find_app(browser_dir: &Path, platform: Platform) -> Result<PathBuf, Launc
 #[cfg(test)]
 mod tests {
     use super::find_app;
-    use crate::launch::{LaunchFailureCause, Platform, classify_launch_failure};
+    use crate::launch::{LaunchError, LaunchFailureCause, Platform, classify_launch_failure};
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn a_browser_directory_without_search_permission_is_denied() {
+    fn a_browser_directory_without_search_permission_is_denied_at_its_executable() {
         let root = std::env::temp_dir().join(format!("betake-app-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
         let browser_dir = root.join("browser");
         std::fs::create_dir_all(&browser_dir).unwrap();
+        std::fs::write(browser_dir.join("firefox"), b"").unwrap();
         std::fs::set_permissions(&browser_dir, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        let reachable = std::fs::metadata(browser_dir.join("firefox")).is_ok();
 
         let found = find_app(&browser_dir, Platform::Linux);
 
         std::fs::set_permissions(&browser_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
+        if reachable {
+            return;
+        }
+        let refused = found.unwrap_err();
         assert_eq!(
             LaunchFailureCause::PermissionDenied,
-            classify_launch_failure(&found.unwrap_err())
+            classify_launch_failure(&refused)
+        );
+        assert!(
+            matches!(&refused, LaunchError::OsAt { path, .. } if *path == browser_dir.join("firefox"))
         );
     }
 }

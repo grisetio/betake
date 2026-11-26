@@ -49,7 +49,9 @@ impl LifecycleError {
                 LaunchError::Check { .. }
                 | LaunchError::TimedOut
                 | LaunchError::Os(_)
-                | LaunchError::Failed { .. },
+                | LaunchError::OsAt { .. }
+                | LaunchError::Failed { .. }
+                | LaunchError::MissingAttribute { .. },
             ) => StableErrorCode::BrowserCrashed,
         }
     }

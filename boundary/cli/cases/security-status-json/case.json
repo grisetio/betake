@@ -61,8 +61,8 @@
               "behind_since": null,
               "hours_behind": null,
               "tolerance_hours_left": null,
-              "paused": false,
-              "pause_reason": null,
+              "warning": false,
+              "warning_reason": null,
               "exploited": [],
               "unknown": [
                 "watch_state"

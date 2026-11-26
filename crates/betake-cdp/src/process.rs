@@ -28,6 +28,8 @@ const EXECUTABLE_IN_DIRECTORY: &str = "chrome";
 pub const LAUNCH_FLAGS: &[&str] = &[
     "--headless",
     "--remote-debugging-pipe",
+    #[cfg(target_os = "macos")]
+    "--disable-frame-rate-limit",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-sync",
@@ -308,6 +310,18 @@ mod tests {
             .filter_map(|rule| rule.strip_prefix("EXCLUDE "))
             .collect();
         assert_eq!(vec!["localhost", "127.0.0.1", "::1"], excluded);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_launch_flags_include_disable_frame_rate_limit() {
+        assert!(LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn non_macos_launch_flags_omit_disable_frame_rate_limit() {
+        assert!(!LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
     }
 
     #[test]

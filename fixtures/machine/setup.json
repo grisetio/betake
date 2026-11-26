@@ -1,0 +1,2323 @@
+{
+ "root": "{root}",
+ "scenarios": [
+  {
+   "name": "first-launch-sets-up-the-identity",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "pending",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": [
+       {
+        "previous": null,
+        "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "built_in_display": true,
+        "set_up": true,
+        "changes": [
+         {
+          "field": "screen",
+          "old": null,
+          "new": "1920x1080"
+         },
+         {
+          "field": "available",
+          "old": null,
+          "new": "0,0 1920x1080"
+         },
+         {
+          "field": "pixel_ratio",
+          "old": null,
+          "new": "1"
+         },
+         {
+          "field": "colour_depth",
+          "old": null,
+          "new": "24"
+         },
+         {
+          "field": "hdr",
+          "old": null,
+          "new": "off"
+         },
+         {
+          "field": "refresh_rate",
+          "old": null,
+          "new": "60"
+         },
+         {
+          "field": "graphics",
+          "old": null,
+          "new": "none"
+         },
+         {
+          "field": "fonts",
+          "old": null,
+          "new": "2 fonts"
+         },
+         {
+          "field": "logical_cores",
+          "old": null,
+          "new": "4"
+         },
+         {
+          "field": "time_zone",
+          "old": null,
+          "new": "UTC"
+         },
+         {
+          "field": "languages",
+          "old": null,
+          "new": "en-US"
+         }
+        ],
+        "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+        "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+        "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+       }
+      ]
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": []
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "unchanged-machine-keeps-the-file",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "DejaVu Sans",
+       "Noto Serif"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": false,
+       "changes": [],
+       "notice": null,
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nthis machine is unchanged",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nthis machine is unchanged"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": []
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "changed-machine-lists-the-changes",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans",
+       "Inter"
+      ],
+      "logical_cores": 4,
+      "time_zone": "Europe/Paris",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "pending",
+     "result": {
+      "report": {
+       "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Inter\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"Europe/Paris\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": false,
+       "changes": [
+        {
+         "field": "fonts",
+         "old": "2 fonts",
+         "new": "3 fonts; added Inter"
+        },
+        {
+         "field": "time_zone",
+         "old": "UTC",
+         "new": "Europe/Paris"
+        }
+       ],
+       "notice": "this machine changed, so the browser now presents it: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, Europe/Paris, en-US, 3 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, Europe/Paris, en-US, 3 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Inter\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"Europe/Paris\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": false,
+       "changes": [
+        {
+         "field": "fonts",
+         "old": "2 fonts",
+         "new": "3 fonts; added Inter"
+        },
+        {
+         "field": "time_zone",
+         "old": "UTC",
+         "new": "Europe/Paris"
+        }
+       ],
+       "notice": "this machine changed, so the browser now presents it: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, Europe/Paris, en-US, 3 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, Europe/Paris, en-US, 3 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Inter\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"Europe/Paris\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": [
+       {
+        "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Inter\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"Europe/Paris\",\n  \"version\": 4\n}\n",
+        "built_in_display": true,
+        "set_up": false,
+        "changes": [
+         {
+          "field": "fonts",
+          "old": "2 fonts",
+          "new": "3 fonts; added Inter"
+         },
+         {
+          "field": "time_zone",
+          "old": "UTC",
+          "new": "Europe/Paris"
+         }
+        ],
+        "notice": "this machine changed, so the browser now presents it: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris; betake machine identity shows it",
+        "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, Europe/Paris, en-US, 3 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris\napplied; the browser presents it from its next start",
+        "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, Europe/Paris, en-US, 3 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: fonts 2 fonts -> 3 fonts; added Inter; time zone UTC -> Europe/Paris\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+       }
+      ]
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Inter\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"Europe/Paris\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "many-fonts-come-and-go",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "Added 00",
+       "Added 01",
+       "Added 02",
+       "Added 03",
+       "Added 04",
+       "Added 05",
+       "Added 06",
+       "Added 07",
+       "Added 08",
+       "Added 09",
+       "Added 10",
+       "Added 11"
+      ],
+      "logical_cores": 8,
+      "time_zone": "UTC",
+      "languages": [
+       "fr-FR",
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"Added 00\",\n    \"Added 01\",\n    \"Added 02\",\n    \"Added 03\",\n    \"Added 04\",\n    \"Added 05\",\n    \"Added 06\",\n    \"Added 07\",\n    \"Added 08\",\n    \"Added 09\",\n    \"Added 10\",\n    \"Added 11\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"fr-FR\",\n    \"en-US\"\n  ],\n  \"logical_cores\": 8,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": false,
+       "changes": [
+        {
+         "field": "fonts",
+         "old": "2 fonts",
+         "new": "13 fonts; added Added 00, Added 01, Added 02, Added 03, Added 04, Added 05, Added 06, Added 07 and 4 more; removed DejaVu Sans"
+        },
+        {
+         "field": "logical_cores",
+         "old": "4",
+         "new": "8"
+        },
+        {
+         "field": "languages",
+         "old": "en-US",
+         "new": "fr-FR, en-US"
+        }
+       ],
+       "notice": "this machine changed, so the browser now presents it: fonts 2 fonts -> 13 fonts; added Added 00, Added 01, Added 02, Added 03, Added 04, Added 05, Added 06, Added 07 and 4 more; removed DejaVu Sans; logical cores 4 -> 8; languages en-US -> fr-FR, en-US; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 8 cores, UTC, fr-FR, en-US, 13 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: fonts 2 fonts -> 13 fonts; added Added 00, Added 01, Added 02, Added 03, Added 04, Added 05, Added 06, Added 07 and 4 more; removed DejaVu Sans; logical cores 4 -> 8; languages en-US -> fr-FR, en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 8 cores, UTC, fr-FR, en-US, 13 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: fonts 2 fonts -> 13 fonts; added Added 00, Added 01, Added 02, Added 03, Added 04, Added 05, Added 06, Added 07 and 4 more; removed DejaVu Sans; logical cores 4 -> 8; languages en-US -> fr-FR, en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"Added 00\",\n    \"Added 01\",\n    \"Added 02\",\n    \"Added 03\",\n    \"Added 04\",\n    \"Added 05\",\n    \"Added 06\",\n    \"Added 07\",\n    \"Added 08\",\n    \"Added 09\",\n    \"Added 10\",\n    \"Added 11\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"fr-FR\",\n    \"en-US\"\n  ],\n  \"logical_cores\": 8,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    }
+   ]
+  },
+  {
+   "name": "renderer-joins-the-set-up-then-counts-as-a-change",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "observe_graphics",
+     "graphics": {
+      "vendor": "Mesa",
+      "renderer": "llvmpipe"
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "observe_graphics",
+     "graphics": {
+      "vendor": "Mesa",
+      "renderer": "llvmpipe"
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "observe_graphics",
+     "graphics": {
+      "vendor": "Mesa",
+      "renderer": "llvmpipe"
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": [
+       {
+        "previous": null,
+        "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "built_in_display": true,
+        "set_up": true,
+        "changes": [
+         {
+          "field": "screen",
+          "old": null,
+          "new": "1920x1080"
+         },
+         {
+          "field": "available",
+          "old": null,
+          "new": "0,0 1920x1080"
+         },
+         {
+          "field": "pixel_ratio",
+          "old": null,
+          "new": "1"
+         },
+         {
+          "field": "colour_depth",
+          "old": null,
+          "new": "24"
+         },
+         {
+          "field": "hdr",
+          "old": null,
+          "new": "off"
+         },
+         {
+          "field": "refresh_rate",
+          "old": null,
+          "new": "60"
+         },
+         {
+          "field": "graphics",
+          "old": null,
+          "new": "Mesa / llvmpipe"
+         },
+         {
+          "field": "fonts",
+          "old": null,
+          "new": "2 fonts"
+         },
+         {
+          "field": "logical_cores",
+          "old": null,
+          "new": "4"
+         },
+         {
+          "field": "time_zone",
+          "old": null,
+          "new": "UTC"
+         },
+         {
+          "field": "languages",
+          "old": null,
+          "new": "en-US"
+         }
+        ],
+        "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+        "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Mesa / llvmpipe\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics Mesa / llvmpipe; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+        "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Mesa / llvmpipe\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics Mesa / llvmpipe; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+       }
+      ]
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": false,
+       "changes": [],
+       "notice": null,
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Mesa / llvmpipe\nthis machine is unchanged",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Mesa / llvmpipe\nthis machine is unchanged"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "current",
+     "result": {
+      "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n"
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "observe_graphics",
+     "graphics": {
+      "vendor": "Apple",
+      "renderer": "Apple M2"
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Apple M2\",\n    \"vendor\": \"Apple\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": [
+       {
+        "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Apple M2\",\n    \"vendor\": \"Apple\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "built_in_display": true,
+        "set_up": false,
+        "changes": [
+         {
+          "field": "graphics",
+          "old": "Mesa / llvmpipe",
+          "new": "Apple / Apple M2"
+         }
+        ],
+        "notice": "this machine changed, so the browser now presents it: graphics Mesa / llvmpipe -> Apple / Apple M2; betake machine identity shows it",
+        "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Apple / Apple M2\nchanged: graphics Mesa / llvmpipe -> Apple / Apple M2\napplied; the browser presents it from its next start",
+        "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Apple / Apple M2\nchanged: graphics Mesa / llvmpipe -> Apple / Apple M2\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+       }
+      ]
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Apple M2\",\n    \"vendor\": \"Apple\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "observe_graphics",
+     "graphics": null,
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": [
+       {
+        "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Apple M2\",\n    \"vendor\": \"Apple\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "built_in_display": true,
+        "set_up": false,
+        "changes": [
+         {
+          "field": "graphics",
+          "old": "Apple / Apple M2",
+          "new": "none"
+         }
+        ],
+        "notice": "this machine changed, so the browser now presents it: graphics Apple / Apple M2 -> none; betake machine identity shows it",
+        "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: graphics Apple / Apple M2 -> none\napplied; the browser presents it from its next start",
+        "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: graphics Apple / Apple M2 -> none\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+       }
+      ]
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "renderer-after-the-reports-were-taken",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "current",
+     "result": {
+      "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n"
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": [
+       {
+        "previous": null,
+        "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "built_in_display": true,
+        "set_up": true,
+        "changes": [
+         {
+          "field": "screen",
+          "old": null,
+          "new": "1920x1080"
+         },
+         {
+          "field": "available",
+          "old": null,
+          "new": "0,0 1920x1080"
+         },
+         {
+          "field": "pixel_ratio",
+          "old": null,
+          "new": "1"
+         },
+         {
+          "field": "colour_depth",
+          "old": null,
+          "new": "24"
+         },
+         {
+          "field": "hdr",
+          "old": null,
+          "new": "off"
+         },
+         {
+          "field": "refresh_rate",
+          "old": null,
+          "new": "60"
+         },
+         {
+          "field": "graphics",
+          "old": null,
+          "new": "none"
+         },
+         {
+          "field": "fonts",
+          "old": null,
+          "new": "2 fonts"
+         },
+         {
+          "field": "logical_cores",
+          "old": null,
+          "new": "4"
+         },
+         {
+          "field": "time_zone",
+          "old": null,
+          "new": "UTC"
+         },
+         {
+          "field": "languages",
+          "old": null,
+          "new": "en-US"
+         }
+        ],
+        "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+        "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+        "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+       }
+      ]
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "observe_graphics",
+     "graphics": {
+      "vendor": "Mesa",
+      "renderer": "llvmpipe"
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "take_reports",
+     "result": {
+      "reports": [
+       {
+        "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+        "built_in_display": true,
+        "set_up": false,
+        "changes": [
+         {
+          "field": "graphics",
+          "old": "none",
+          "new": "Mesa / llvmpipe"
+         }
+        ],
+        "notice": "this machine changed, so the browser now presents it: graphics none -> Mesa / llvmpipe; betake machine identity shows it",
+        "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Mesa / llvmpipe\nchanged: graphics none -> Mesa / llvmpipe\napplied; the browser presents it from its next start",
+        "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Mesa / llvmpipe\nchanged: graphics none -> Mesa / llvmpipe\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+       }
+      ]
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"llvmpipe\",\n    \"vendor\": \"Mesa\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "connected-display-replaces-the-built-in-one",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "measure",
+     "machine": {
+      "display": {
+       "screen": {
+        "width": 1512,
+        "height": 982
+       },
+       "available": {
+        "left": 0,
+        "top": 32,
+        "width": 1512,
+        "height": 950
+       },
+       "pixel_ratio": 2,
+       "colour_depth": 30,
+       "hdr": true,
+       "refresh_rate": 120
+      },
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "identity": "{\n  \"available\": {\n    \"height\": 950,\n    \"left\": 0,\n    \"top\": 32,\n    \"width\": 1512\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 120,\n  \"screen\": {\n    \"height\": 982,\n    \"width\": 1512\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": false,
+       "set_up": false,
+       "changes": [
+        {
+         "field": "screen",
+         "old": "1920x1080",
+         "new": "1512x982"
+        },
+        {
+         "field": "available",
+         "old": "0,0 1920x1080",
+         "new": "0,32 1512x950"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": "1",
+         "new": "2"
+        },
+        {
+         "field": "colour_depth",
+         "old": "24",
+         "new": "30"
+        },
+        {
+         "field": "hdr",
+         "old": "off",
+         "new": "on"
+        },
+        {
+         "field": "refresh_rate",
+         "old": "60",
+         "new": "120"
+        }
+       ],
+       "notice": "this machine changed, so the browser now presents it: screen 1920x1080 -> 1512x982; available 0,0 1920x1080 -> 0,32 1512x950; pixel ratio 1 -> 2; colour depth 24 -> 30; hdr off -> on; refresh rate 60 -> 120; betake machine identity shows it",
+       "text_applied": "screen 1512x982 at pixel ratio 2, colour depth 30 with HDR, 120 Hz, 4 cores, UTC, en-US, 2 fonts\ngraphics: measured when the browser starts\nchanged: screen 1920x1080 -> 1512x982; available 0,0 1920x1080 -> 0,32 1512x950; pixel ratio 1 -> 2; colour depth 24 -> 30; hdr off -> on; refresh rate 60 -> 120\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1512x982 at pixel ratio 2, colour depth 30 with HDR, 120 Hz, 4 cores, UTC, en-US, 2 fonts\ngraphics: measured when the browser starts\nchanged: screen 1920x1080 -> 1512x982; available 0,0 1920x1080 -> 0,32 1512x950; pixel ratio 1 -> 2; colour depth 24 -> 30; hdr off -> on; refresh rate 60 -> 120\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 950,\n    \"left\": 0,\n    \"top\": 32,\n    \"width\": 1512\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 120,\n  \"screen\": {\n    \"height\": 982,\n    \"width\": 1512\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 950,\n    \"left\": 0,\n    \"top\": 32,\n    \"width\": 1512\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 120,\n  \"screen\": {\n    \"height\": 982,\n    \"width\": 1512\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 950,\n    \"left\": 0,\n    \"top\": 32,\n    \"width\": 1512\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 120,\n  \"screen\": {\n    \"height\": 982,\n    \"width\": 1512\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": "{\n  \"available\": {\n    \"height\": 950,\n    \"left\": 0,\n    \"top\": 32,\n    \"width\": 1512\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 120,\n  \"screen\": {\n    \"height\": 982,\n    \"width\": 1512\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": false,
+       "changes": [
+        {
+         "field": "screen",
+         "old": "1512x982",
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": "0,32 1512x950",
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": "2",
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": "30",
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": "on",
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": "120",
+         "new": "60"
+        }
+       ],
+       "notice": "this machine changed, so the browser now presents it: screen 1512x982 -> 1920x1080; available 0,32 1512x950 -> 0,0 1920x1080; pixel ratio 2 -> 1; colour depth 30 -> 24; hdr on -> off; refresh rate 120 -> 60; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1512x982 -> 1920x1080; available 0,32 1512x950 -> 0,0 1920x1080; pixel ratio 2 -> 1; colour depth 30 -> 24; hdr on -> off; refresh rate 120 -> 60\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1512x982 -> 1920x1080; available 0,32 1512x950 -> 0,0 1920x1080; pixel ratio 2 -> 1; colour depth 30 -> 24; hdr on -> off; refresh rate 120 -> 60\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    }
+   ]
+  },
+  {
+   "name": "unusable-stored-identity",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "write",
+     "path": "data/profile/machine-identity.json",
+     "text": "{}",
+     "result": "done",
+     "stored": "{}",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{}",
+     "replaced": false
+    },
+    {
+     "do": "pending",
+     "result": {
+      "error": "the identity stored at {root}/data/profile/machine-identity.json cannot be used: the stored identity has another version; remove that file, then run betake machine identity to measure this machine again"
+     },
+     "stored": "{}",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "error": "the identity stored at {root}/data/profile/machine-identity.json cannot be used: the stored identity has another version; remove that file, then run betake machine identity to measure this machine again"
+     },
+     "stored": "{}",
+     "replaced": false
+    },
+    {
+     "do": "current",
+     "result": {
+      "error": "the identity stored at {root}/data/profile/machine-identity.json cannot be used: the stored identity has another version; remove that file, then run betake machine identity to measure this machine again"
+     },
+     "stored": "{}",
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "stored-identity-others-can-read",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    },
+    {
+     "do": "chmod",
+     "path": "data/profile/machine-identity.json",
+     "mode": "0644",
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "error": "the identity stored at {root}/data/profile/machine-identity.json cannot be used: the stored identity cannot be read safely; remove that file, then run betake machine identity to measure this machine again"
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "data-directory-inside-the-repository",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": "data",
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "pending",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "error": "the data directory lies inside the betake repository, so the identity could enter version control; set BETAKE_DATA_DIR elsewhere, then run betake machine identity"
+     },
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "current",
+     "result": {
+      "error": "the data directory lies inside the betake repository, so the identity could enter version control; set BETAKE_DATA_DIR elsewhere, then run betake machine identity"
+     },
+     "stored": null,
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "repository-beside-the-data-directory",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": "data-elsewhere",
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    }
+   ]
+  },
+  {
+   "name": "data-directory-is-a-file",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "write",
+     "path": "data",
+     "text": "",
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "error": "the identity cannot be stored safely at {root}/data/profile/machine-identity.json: [Errno 17] File exists: '{root}/data'; make its directory owner-only, then run betake machine identity"
+     },
+     "stored": null,
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "measured-time-zone-is-unknown",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "Synthetic/Nowhere",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "error": "the time zone is not a known zone"
+     },
+     "stored": null,
+     "replaced": false
+    }
+   ]
+  },
+  {
+   "name": "measured-time-zone-counts-leap-seconds",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "right/UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"right/UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "right/UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, right/UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, right/UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone right/UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, right/UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone right/UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"right/UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    }
+   ]
+  },
+  {
+   "name": "stored-fractions-show-in-a-change",
+   "steps": [
+    {
+     "do": "write",
+     "path": "data/profile/machine-identity.json",
+     "text": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30.0, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2.0, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+     "result": "done",
+     "stored": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30.0, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2.0, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+     "replaced": true
+    },
+    {
+     "do": "chmod",
+     "path": "data/profile/machine-identity.json",
+     "mode": "0600",
+     "result": "done",
+     "stored": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30.0, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2.0, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+     "replaced": false
+    },
+    {
+     "do": "chmod",
+     "path": "data/profile",
+     "mode": "0700",
+     "result": "done",
+     "stored": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30.0, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2.0, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+     "replaced": false
+    },
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30.0, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2.0, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30.0, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2.0, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30.0,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2.0,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n",
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": false,
+       "changes": [
+        {
+         "field": "screen",
+         "old": "1440x900",
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": "0,25 1440x824",
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": "2.0",
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": "30.0",
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": "on",
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": "100",
+         "new": "60"
+        },
+        {
+         "field": "fonts",
+         "old": "2 fonts",
+         "new": "2 fonts; added DejaVu Sans, Noto Serif; removed Synthetic Mono, Synthetic Sans"
+        },
+        {
+         "field": "logical_cores",
+         "old": "10",
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": "Pacific/Chatham",
+         "new": "UTC"
+        },
+        {
+         "field": "languages",
+         "old": "en-NZ, mi",
+         "new": "en-US"
+        }
+       ],
+       "notice": "this machine changed, so the browser now presents it: screen 1440x900 -> 1920x1080; available 0,25 1440x824 -> 0,0 1920x1080; pixel ratio 2.0 -> 1; colour depth 30.0 -> 24; hdr on -> off; refresh rate 100 -> 60; fonts 2 fonts -> 2 fonts; added DejaVu Sans, Noto Serif; removed Synthetic Mono, Synthetic Sans; logical cores 10 -> 4; time zone Pacific/Chatham -> UTC; languages en-NZ, mi -> en-US; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Synthetic Graphics Vendor / Synthetic Renderer 0\nchanged: screen 1440x900 -> 1920x1080; available 0,25 1440x824 -> 0,0 1920x1080; pixel ratio 2.0 -> 1; colour depth 30.0 -> 24; hdr on -> off; refresh rate 100 -> 60; fonts 2 fonts -> 2 fonts; added DejaVu Sans, Noto Serif; removed Synthetic Mono, Synthetic Sans; logical cores 10 -> 4; time zone Pacific/Chatham -> UTC; languages en-NZ, mi -> en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: Synthetic Graphics Vendor / Synthetic Renderer 0\nchanged: screen 1440x900 -> 1920x1080; available 0,25 1440x824 -> 0,0 1920x1080; pixel ratio 2.0 -> 1; colour depth 30.0 -> 24; hdr on -> off; refresh rate 100 -> 60; fonts 2 fonts -> 2 fonts; added DejaVu Sans, Noto Serif; removed Synthetic Mono, Synthetic Sans; logical cores 10 -> 4; time zone Pacific/Chatham -> UTC; languages en-NZ, mi -> en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    }
+   ]
+  }
+ ]
+}

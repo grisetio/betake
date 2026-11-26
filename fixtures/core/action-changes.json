@@ -1,0 +1,921 @@
+{
+  "diffs": [
+    {
+      "name": "appeared-and-disappeared-by-role-and-name",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_appeared_and_disappeared_are_matched_by_role_and_name"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        },
+        {
+          "role": "link",
+          "name": "Next",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "next"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        },
+        {
+          "role": "button",
+          "name": "Undo",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "undo"
+        }
+      ],
+      "same": [],
+      "appeared": [
+        {
+          "index": 1,
+          "among": 1,
+          "restored": false
+        }
+      ],
+      "disappeared": [
+        {
+          "index": 1,
+          "among": 1,
+          "restored": false
+        }
+      ]
+    },
+    {
+      "name": "an-inserted-same-named-element-by-identity",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_an_inserted_same_named_element_is_told_apart_by_identity"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "edit-1"
+        },
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "edit-2"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "edit-new"
+        },
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "edit-1"
+        },
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "edit-2"
+        }
+      ],
+      "same": [
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "appeared": [
+        {
+          "index": 0,
+          "among": 1,
+          "restored": false
+        }
+      ],
+      "disappeared": []
+    },
+    {
+      "name": "a-removed-same-named-element-by-identity",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_a_removed_same_named_element_is_told_apart_by_identity"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-1"
+        },
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-2"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-2"
+        }
+      ],
+      "same": [
+        [
+          0,
+          1
+        ]
+      ],
+      "appeared": [],
+      "disappeared": [
+        {
+          "index": 0,
+          "among": 1,
+          "restored": false
+        }
+      ]
+    },
+    {
+      "name": "same-named-elements-without-identity-appear-among-many",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_same_named_elements_without_identity_say_how_many_it_could_be"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-1"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-x"
+        },
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-y"
+        }
+      ],
+      "same": [],
+      "appeared": [
+        {
+          "index": 1,
+          "among": 2,
+          "restored": false
+        }
+      ],
+      "disappeared": []
+    },
+    {
+      "name": "same-named-elements-without-identity-disappear-among-many",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_same_named_elements_without_identity_say_how_many_it_could_be"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-1"
+        },
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-2"
+        },
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-3"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Add",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "add-x"
+        }
+      ],
+      "same": [],
+      "appeared": [],
+      "disappeared": [
+        {
+          "index": 1,
+          "among": 3,
+          "restored": false
+        },
+        {
+          "index": 2,
+          "among": 3,
+          "restored": false
+        }
+      ]
+    },
+    {
+      "name": "an-element-that-loses-its-name-is-still-itself",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_an_element_that_loses_or_regains_its_name_is_still_itself"
+      ],
+      "before": [
+        {
+          "role": "textbox",
+          "name": "Title",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "title"
+        }
+      ],
+      "after": [
+        {
+          "role": "textbox",
+          "name": null,
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "title"
+        }
+      ],
+      "same": [
+        [
+          0,
+          0
+        ]
+      ],
+      "appeared": [],
+      "disappeared": []
+    },
+    {
+      "name": "an-element-that-regains-its-name-is-restored",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_an_element_that_loses_or_regains_its_name_is_still_itself"
+      ],
+      "before": [
+        {
+          "role": "textbox",
+          "name": null,
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "title"
+        }
+      ],
+      "after": [
+        {
+          "role": "textbox",
+          "name": "Title",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "title"
+        }
+      ],
+      "same": [
+        [
+          0,
+          0
+        ]
+      ],
+      "appeared": [
+        {
+          "index": 0,
+          "among": 1,
+          "restored": true
+        }
+      ],
+      "disappeared": []
+    },
+    {
+      "name": "a-quiet-element-that-regains-its-name-is-not-restored",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_an_element_that_loses_or_regains_its_name_is_still_itself"
+      ],
+      "before": [
+        {
+          "role": "textbox",
+          "name": null,
+          "path": [],
+          "unique": true,
+          "reportable": false,
+          "states": [],
+          "target": "title"
+        }
+      ],
+      "after": [
+        {
+          "role": "textbox",
+          "name": "Title",
+          "path": [],
+          "unique": true,
+          "reportable": false,
+          "states": [],
+          "target": "title"
+        }
+      ],
+      "same": [
+        [
+          0,
+          0
+        ]
+      ],
+      "appeared": [],
+      "disappeared": []
+    },
+    {
+      "name": "an-identity-across-roles-does-not-continue",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_a_removed_same_named_element_is_told_apart_by_identity"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Go",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "go"
+        }
+      ],
+      "after": [
+        {
+          "role": "link",
+          "name": "Go",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "go"
+        }
+      ],
+      "same": [
+        [
+          0,
+          0
+        ]
+      ],
+      "appeared": [
+        {
+          "index": 0,
+          "among": 1,
+          "restored": false
+        }
+      ],
+      "disappeared": [
+        {
+          "index": 0,
+          "among": 1,
+          "restored": false
+        }
+      ]
+    },
+    {
+      "name": "a-renamed-element-does-not-continue",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_an_element_that_loses_or_regains_its_name_is_still_itself"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Go",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "go"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Stop",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "go"
+        }
+      ],
+      "same": [
+        [
+          0,
+          0
+        ]
+      ],
+      "appeared": [
+        {
+          "index": 0,
+          "among": 1,
+          "restored": false
+        }
+      ],
+      "disappeared": [
+        {
+          "index": 0,
+          "among": 1,
+          "restored": false
+        }
+      ]
+    },
+    {
+      "name": "identical-targetless-elements-by-position",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_identical_elements_are_told_apart_by_position"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": null
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": null
+        },
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": null
+        }
+      ],
+      "same": [
+        [
+          0,
+          0
+        ]
+      ],
+      "appeared": [
+        {
+          "index": 1,
+          "among": 1,
+          "restored": false
+        }
+      ],
+      "disappeared": []
+    },
+    {
+      "name": "a-pair-past-the-elements-after",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_a_pair_outside_either_list_is_an_error"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "same": [
+        [
+          1,
+          0
+        ]
+      ],
+      "raises": "IndexError"
+    },
+    {
+      "name": "a-pair-past-the-elements-before",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_a_pair_outside_either_list_is_an_error"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "same": [
+        [
+          0,
+          1
+        ]
+      ],
+      "raises": "IndexError"
+    },
+    {
+      "name": "unreportable-elements-never-appear",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_unreportable_elements_never_appear_in_a_diff"
+      ],
+      "before": [],
+      "after": [
+        {
+          "role": "heading",
+          "name": "Title",
+          "path": [],
+          "unique": true,
+          "reportable": false,
+          "states": [],
+          "target": "title"
+        }
+      ],
+      "same": [],
+      "appeared": [],
+      "disappeared": []
+    },
+    {
+      "name": "unchanged-counts-report-nothing",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_appeared_and_disappeared_are_matched_by_role_and_name"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        },
+        {
+          "role": "link",
+          "name": "Next",
+          "path": null,
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "next"
+        }
+      ],
+      "after": [
+        {
+          "role": "link",
+          "name": "Next",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "next-2"
+        },
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "same": [],
+      "appeared": [],
+      "disappeared": []
+    }
+  ],
+  "described": [
+    {
+      "name": "identical-siblings-under-a-named-ancestor",
+      "covers": [
+        "tests.test_action_changes.DescribePageTests.test_identical_siblings_are_not_unique_and_paths_follow_named_ancestors"
+      ],
+      "page": {
+        "url": "https://a.test/",
+        "document": {
+          "entries": [
+            {
+              "kind": "node",
+              "depth": 0,
+              "role": "document",
+              "name": null,
+              "states": [],
+              "target": null,
+              "interactive": false
+            },
+            {
+              "kind": "node",
+              "depth": 1,
+              "role": "region",
+              "name": "Cart",
+              "states": [],
+              "target": "cart",
+              "interactive": false
+            },
+            {
+              "kind": "node",
+              "depth": 2,
+              "role": "button",
+              "name": "Remove",
+              "states": [],
+              "target": "remove-1",
+              "interactive": true
+            },
+            {
+              "kind": "node",
+              "depth": 2,
+              "role": "button",
+              "name": "Remove",
+              "states": [],
+              "target": "remove-2",
+              "interactive": true
+            },
+            {
+              "kind": "node",
+              "depth": 1,
+              "role": "button",
+              "name": "Checkout",
+              "states": [],
+              "target": "checkout",
+              "interactive": true
+            }
+          ]
+        }
+      },
+      "whole": true,
+      "elements": [
+        {
+          "role": "region",
+          "name": "Cart",
+          "path": [],
+          "unique": true,
+          "reportable": false,
+          "states": [],
+          "target": "cart"
+        },
+        {
+          "role": "button",
+          "name": "Remove",
+          "path": [
+            [
+              "region",
+              "Cart"
+            ]
+          ],
+          "unique": false,
+          "reportable": true,
+          "states": [],
+          "target": "remove-1"
+        },
+        {
+          "role": "button",
+          "name": "Remove",
+          "path": [
+            [
+              "region",
+              "Cart"
+            ]
+          ],
+          "unique": false,
+          "reportable": true,
+          "states": [],
+          "target": "remove-2"
+        },
+        {
+          "role": "button",
+          "name": "Checkout",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "checkout"
+        }
+      ]
+    },
+    {
+      "name": "frames-are-part-of-the-path",
+      "covers": [
+        "tests.test_action_changes.DescribePageTests.test_frames_are_part_of_the_path"
+      ],
+      "page": {
+        "url": "https://a.test/",
+        "document": {
+          "entries": [
+            {
+              "kind": "node",
+              "depth": 0,
+              "role": "document",
+              "name": null,
+              "states": [],
+              "target": null,
+              "interactive": false
+            },
+            {
+              "kind": "node",
+              "depth": 1,
+              "role": "button",
+              "name": "Top",
+              "states": [],
+              "target": "top-1",
+              "interactive": true
+            },
+            {
+              "kind": "frame",
+              "depth": 1,
+              "loaded": true,
+              "target": "frame",
+              "url": null
+            },
+            {
+              "kind": "node",
+              "depth": 2,
+              "role": "button",
+              "name": "Top",
+              "states": [],
+              "target": "top-2",
+              "interactive": true
+            }
+          ]
+        }
+      },
+      "whole": true,
+      "elements": [
+        {
+          "role": "button",
+          "name": "Top",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "top-1"
+        },
+        {
+          "role": "button",
+          "name": "Top",
+          "path": [
+            [
+              "iframe",
+              "0"
+            ]
+          ],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "top-2"
+        }
+      ]
+    },
+    {
+      "name": "scoped-pages-never-claim-uniqueness",
+      "covers": [
+        "tests.test_action_changes.DescribePageTests.test_scoped_pages_never_claim_uniqueness"
+      ],
+      "page": {
+        "url": "https://a.test/",
+        "document": {
+          "entries": [
+            {
+              "kind": "node",
+              "depth": 0,
+              "role": "document",
+              "name": null,
+              "states": [],
+              "target": null,
+              "interactive": false
+            },
+            {
+              "kind": "node",
+              "depth": 1,
+              "role": "button",
+              "name": "Only",
+              "states": [],
+              "target": "only",
+              "interactive": true
+            }
+          ]
+        }
+      },
+      "whole": false,
+      "elements": [
+        {
+          "role": "button",
+          "name": "Only",
+          "path": [],
+          "unique": false,
+          "reportable": true,
+          "states": [],
+          "target": "only"
+        }
+      ]
+    }
+  ]
+}

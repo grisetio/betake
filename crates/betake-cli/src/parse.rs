@@ -1,0 +1,450 @@
+use std::path::Path;
+
+use betake_protocol::{Integer, JsonString, Object, Value};
+use betake_registry::{
+    Argument, ArgumentName, Command, CommonOption, DataPathSyntax, Need, Refusal, Shape, ValueType,
+    commands, python_text,
+};
+use betake_values::{DataPath, Upload, UploadError};
+
+use crate::values::{self, Problem, ValueRefusal};
+
+const SEPARATOR: &str = "--";
+const OPTION_PREFIX: char = '-';
+const LONE_DASH: &str = "-";
+
+#[derive(Debug, thiserror::Error)]
+pub enum UsageError {
+    #[error("argument {0} must be valid UTF-8")]
+    UndecodableArgument(usize),
+    #[error("unknown help topic: {0}")]
+    UnknownHelpTopic(String),
+    #[error("a command is required")]
+    NoCommand,
+    #[error("unknown command: {0}")]
+    UnknownCommand(String),
+    #[error("arguments match more than one command form")]
+    SeveralForms,
+    #[error("arguments do not match {0}")]
+    NoForm(String),
+    #[error("unrecognized option: {0}")]
+    UnrecognizedOption(String),
+    #[error("option used more than once: {0}")]
+    RepeatedOption(String),
+    #[error("option requires a value: {0}")]
+    OptionWithoutValue(String),
+    #[error("required option missing: {0}")]
+    RequiredOptionMissing(&'static str),
+    #[error("positional arguments do not match the command syntax")]
+    Positionals,
+    #[error(transparent)]
+    Value(#[from] ValueRefusal),
+    #[error(transparent)]
+    Upload(#[from] UploadError),
+    #[error("{} must be valid UTF-8", .0.name())]
+    UndecodableValue(ArgumentName),
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedCommand {
+    pub command: &'static Command,
+    pub arguments: Object,
+    pub json: bool,
+    pub debug: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Given(Vec<(ArgumentName, Value)>);
+
+impl Given {
+    fn get(&self, name: ArgumentName) -> Option<&Value> {
+        self.0
+            .iter()
+            .find_map(|(given, value)| (*given == name).then_some(value))
+    }
+
+    fn has(&self, name: ArgumentName) -> bool {
+        self.get(name).is_some()
+    }
+
+    fn set(&mut self, name: ArgumentName, value: Value) {
+        self.remove(name);
+        self.0.push((name, value));
+    }
+
+    fn remove(&mut self, name: ArgumentName) -> Option<Value> {
+        let index = self.0.iter().position(|(given, _)| *given == name)?;
+        Some(self.0.remove(index).1)
+    }
+
+    fn object(&self) -> Object {
+        let mut object = Object::new();
+        for (name, value) in &self.0 {
+            object.insert(name.name(), value.clone());
+        }
+        object
+    }
+}
+
+struct PathSyntax;
+
+impl DataPathSyntax for PathSyntax {
+    fn check(&self, path: &JsonString) -> Result<(), String> {
+        DataPath::parse(&path.to_string())
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Raw<'a> {
+    Switch,
+    Text(&'a str),
+}
+
+struct Scanned<'a> {
+    options: Vec<(ArgumentName, Raw<'a>)>,
+    positionals: Vec<&'a str>,
+}
+
+fn takes_a_dashed_value(argument: &Argument) -> bool {
+    values::value_type(argument).is_some_and(|(_, value)| value == ValueType::Offset)
+}
+
+fn scan<'a>(
+    declared: &[&'static Argument],
+    tokens: &'a [String],
+) -> Result<Scanned<'a>, UsageError> {
+    let mut scanned = Scanned {
+        options: Vec::new(),
+        positionals: Vec::new(),
+    };
+    let mut options_enabled = true;
+    let mut rest = tokens.iter().map(String::as_str);
+    while let Some(token) = rest.next() {
+        if options_enabled && token == SEPARATOR {
+            options_enabled = false;
+            continue;
+        }
+        if !options_enabled || !token.starts_with(OPTION_PREFIX) {
+            scanned.positionals.push(token);
+            continue;
+        }
+        let argument = declared
+            .iter()
+            .find(|argument| argument.flag() == Some(token))
+            .ok_or_else(|| UsageError::UnrecognizedOption(token.to_owned()))?;
+        if scanned
+            .options
+            .iter()
+            .any(|(name, _)| *name == argument.name)
+        {
+            return Err(UsageError::RepeatedOption(token.to_owned()));
+        }
+        if values::value_type(argument).is_none() {
+            scanned.options.push((argument.name, Raw::Switch));
+            continue;
+        }
+        let missing = || UsageError::OptionWithoutValue(token.to_owned());
+        let mut value = rest.next().ok_or_else(missing)?;
+        if value == SEPARATOR {
+            value = rest.next().ok_or_else(missing)?;
+            options_enabled = false;
+        } else if value.starts_with(OPTION_PREFIX)
+            && value != LONE_DASH
+            && !takes_a_dashed_value(argument)
+        {
+            return Err(missing());
+        }
+        scanned.options.push((argument.name, Raw::Text(value)));
+    }
+    Ok(scanned)
+}
+
+struct Search<'a> {
+    arguments: &'a [&'static Argument],
+    raw: &'a [&'a str],
+    assigned: Vec<(ArgumentName, Value)>,
+    found: Option<Given>,
+    refused_url: Option<ValueRefusal>,
+}
+
+impl Search<'_> {
+    fn visit(&mut self, argument_index: usize, value_index: usize) {
+        if self.found.is_some() {
+            return;
+        }
+        let Some(argument) = self.arguments.get(argument_index) else {
+            if value_index == self.raw.len() {
+                self.found = Some(Given(self.assigned.clone()));
+            }
+            return;
+        };
+        if let Some(raw) = self.raw.get(value_index) {
+            match values::parse(argument, raw) {
+                Ok(value) => {
+                    self.assigned.push((argument.name, value));
+                    self.visit(argument_index + 1, value_index + 1);
+                    self.assigned.pop();
+                }
+                Err(refusal) => {
+                    if matches!(refusal.problem, Problem::Url(_)) && self.refused_url.is_none() {
+                        self.refused_url = Some(refusal);
+                    }
+                }
+            }
+        }
+        if argument.need() == Need::Optional {
+            self.visit(argument_index + 1, value_index);
+        }
+    }
+}
+
+fn assign(arguments: &[&'static Argument], raw: &[&str]) -> Result<Given, UsageError> {
+    let mut search = Search {
+        arguments,
+        raw,
+        assigned: Vec::new(),
+        found: None,
+        refused_url: None,
+    };
+    search.visit(0, 0);
+    match (search.found, search.refused_url) {
+        (Some(found), _) => Ok(found),
+        (None, Some(refusal)) => Err(refusal.into()),
+        (None, None) => Err(UsageError::Positionals),
+    }
+}
+
+fn repeated(positionals: &[&'static Argument]) -> Option<(&'static Argument, u64)> {
+    positionals
+        .iter()
+        .find_map(|argument| match argument.shape {
+            Shape::Repeated { max_items, .. } => Some((*argument, max_items.get())),
+            Shape::Positional { .. } | Shape::Named { .. } | Shape::Switch { .. } => None,
+        })
+}
+
+fn positional_values(
+    command: &Command,
+    positionals: &[&'static Argument],
+    raw: &[&str],
+) -> Result<Given, UsageError> {
+    let no_form = || UsageError::NoForm(command.syntax());
+    if let Some((variadic, max_items)) = repeated(positionals) {
+        if !u64::try_from(raw.len()).is_ok_and(|count| (1..=max_items).contains(&count)) {
+            return Err(no_form());
+        }
+        let items = raw
+            .iter()
+            .map(|item| values::parse(variadic, item))
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(Given(vec![(variadic.name, Value::Array(items))]));
+    }
+    let required = positionals
+        .iter()
+        .filter(|argument| argument.need() == Need::Required)
+        .count();
+    if raw.len() < required || raw.len() > positionals.len() {
+        return Err(no_form());
+    }
+    assign(positionals, raw)
+}
+
+fn text(text: &str) -> Value {
+    Value::String(JsonString::from(text))
+}
+
+fn upload(name: ArgumentName, path: &str) -> Result<Value, UsageError> {
+    let read = Upload::read(Path::new(path))?;
+    let undecodable = || UsageError::UndecodableValue(name);
+    let mut file = Object::new();
+    file.insert("name", text(read.name().to_str().ok_or_else(undecodable)?));
+    file.insert("path", text(read.path().to_str().ok_or_else(undecodable)?));
+    file.insert("content", text(&read.content_base64()));
+    Ok(Value::Object(file))
+}
+
+fn read_files(positionals: &[&'static Argument], given: &mut Given) -> Result<(), UsageError> {
+    for argument in positionals {
+        let is_file =
+            values::value_type(argument).is_some_and(|(_, value)| value == ValueType::File);
+        if let Some(Value::String(path)) = given.get(argument.name)
+            && is_file
+        {
+            let read = upload(argument.name, &path.to_string())?;
+            given.set(argument.name, read);
+        }
+    }
+    Ok(())
+}
+
+fn integer(number: u64) -> Value {
+    Value::Integer(Integer::from(number))
+}
+
+fn default_of(argument: &Argument) -> Option<Value> {
+    match argument.shape {
+        Shape::Switch { need, .. } => match need {
+            Need::Optional => Some(Value::Bool(false)),
+            Need::Required => None,
+        },
+        Shape::Positional { value, .. }
+        | Shape::Repeated { value, .. }
+        | Shape::Named { value, .. } => match value {
+            ValueType::PositiveInteger { default, .. } => default.map(|count| integer(count.get())),
+            ValueType::Duration { default, .. } => {
+                default.map(|milliseconds| integer(milliseconds.get()))
+            }
+            ValueType::Choice { default, .. } => default.map(text),
+            ValueType::Text
+            | ValueType::Ref
+            | ValueType::Url
+            | ValueType::Identifier
+            | ValueType::Point
+            | ValueType::Offset
+            | ValueType::Box
+            | ValueType::File => None,
+        },
+    }
+}
+
+fn default_timeout(command: &Command, given: &Given) -> Option<u64> {
+    let timeout = command.timeout?;
+    let characters = match given.get(ArgumentName::Text) {
+        Some(Value::String(text)) => python_text::code_points(text).count(),
+        Some(
+            Value::Null
+            | Value::Bool(_)
+            | Value::Integer(_)
+            | Value::Float(_)
+            | Value::Array(_)
+            | Value::Object(_),
+        )
+        | None => 0,
+    };
+    let per_character = timeout
+        .per_text_character
+        .map_or(0, |milliseconds| milliseconds.get());
+    Some(timeout.default.get().saturating_add(
+        per_character.saturating_mul(u64::try_from(characters).unwrap_or(u64::MAX)),
+    ))
+}
+
+fn with_defaults(command: &Command, given: &Given) -> Object {
+    let mut defaulted = given.clone();
+    for argument in command.request_arguments() {
+        if let Some(default) = default_of(argument)
+            && !defaulted.has(argument.name)
+        {
+            defaulted.set(argument.name, default);
+        }
+    }
+    if let Some(timeout) = default_timeout(command, given)
+        && !defaulted.has(ArgumentName::TimeoutMs)
+    {
+        defaulted.set(ArgumentName::TimeoutMs, integer(timeout));
+    }
+    for group in command.exclusive {
+        if group
+            .iter()
+            .any(|name| defaulted.get(*name) == Some(&Value::Bool(true)))
+        {
+            for name in *group {
+                if !given.has(*name) {
+                    defaulted.remove(*name);
+                }
+            }
+        }
+    }
+    let mut arguments = Object::new();
+    for argument in command.request_arguments() {
+        if let Some(value) = defaulted.remove(argument.name) {
+            arguments.insert(argument.name.name(), value);
+        }
+    }
+    arguments
+}
+
+fn parse_form(command: &'static Command, tokens: &[String]) -> Result<ParsedCommand, UsageError> {
+    let (options, positionals): (Vec<&'static Argument>, Vec<&'static Argument>) = command
+        .arguments
+        .iter()
+        .partition(|argument| argument.flag().is_some());
+    let options: Vec<&'static Argument> = options
+        .into_iter()
+        .chain(
+            command
+                .accepted_common_options()
+                .map(CommonOption::argument),
+        )
+        .collect();
+    let scanned = scan(&options, tokens)?;
+    let mut given = positional_values(command, &positionals, &scanned.positionals)?;
+    for option in &options {
+        match scanned
+            .options
+            .iter()
+            .find(|(name, _)| *name == option.name)
+        {
+            Some((_, Raw::Switch)) => given.set(option.name, Value::Bool(true)),
+            Some((_, Raw::Text(raw))) => given.set(option.name, values::parse(option, raw)?),
+            None => {
+                if let (Need::Required, Some(flag)) = (option.need(), option.flag()) {
+                    return Err(UsageError::RequiredOptionMissing(flag));
+                }
+            }
+        }
+    }
+    let json = given.remove(ArgumentName::Json) == Some(Value::Bool(true));
+    let debug = given.remove(ArgumentName::Debug) == Some(Value::Bool(true));
+    read_files(&positionals, &mut given)?;
+    command.check(&given.object(), &PathSyntax)?;
+    Ok(ParsedCommand {
+        command,
+        arguments: with_defaults(command, &given),
+        json,
+        debug,
+    })
+}
+
+pub(crate) fn starts(tokens: &[String], path: &[&str]) -> bool {
+    tokens.len() >= path.len() && path.iter().zip(tokens).all(|(word, token)| word == token)
+}
+
+pub fn parse_command(tokens: &[String]) -> Result<ParsedCommand, UsageError> {
+    if tokens.is_empty() {
+        return Err(UsageError::NoCommand);
+    }
+    let named = || commands().filter(|command| starts(tokens, command.path));
+    let longest = named()
+        .map(|command| command.path.len())
+        .max()
+        .ok_or_else(|| UsageError::UnknownCommand(tokens.join(" ")))?;
+    let forms: Vec<&'static Command> = named()
+        .filter(|command| command.path.len() == longest)
+        .collect();
+    let rest = tokens.get(longest..).unwrap_or_default();
+    let mut successes = Vec::new();
+    let mut failures = Vec::new();
+    for command in &forms {
+        match parse_form(command, rest) {
+            Ok(parsed) => successes.push(parsed),
+            Err(error) => failures.push(error),
+        }
+    }
+    match (successes.pop(), failures.pop()) {
+        (Some(parsed), _) if successes.is_empty() => Ok(parsed),
+        (Some(_), _) => Err(UsageError::SeveralForms),
+        (None, Some(error)) if failures.is_empty() => Err(error),
+        (None, Some(_) | None) => Err(UsageError::NoForm(
+            forms
+                .iter()
+                .map(|command| command.syntax())
+                .collect::<Vec<_>>()
+                .join(" or "),
+        )),
+    }
+}

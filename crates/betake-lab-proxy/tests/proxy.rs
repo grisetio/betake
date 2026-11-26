@@ -7,11 +7,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use betake_lab_proxy::{Listener, Proxy, Resolve};
+use betake_lab_proxy::{Listener, Proxy, Resolve, block_on};
 use betake_lab_targets::TargetSet;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
 use tokio::runtime::Builder;
+use tokio::sync::Notify;
 
 const ESTABLISHED: &str = "HTTP/1.1 200 Connection Established\r\n\r\n";
 const REPLY: &str = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst";
@@ -668,6 +669,63 @@ fn a_record_sink_that_fails_stops_the_proxy_and_every_connection_it_holds() {
         assert!(TcpStream::connect(proxy).await.is_err());
     })
     .unwrap();
+}
+
+#[derive(Clone, Default)]
+struct Stuck(Arc<Notify>);
+
+impl Resolve for Stuck {
+    async fn lookup(&self, _: &str, _: u16) -> io::Result<Vec<SocketAddr>> {
+        let started = Arc::clone(&self.0);
+        tokio::task::spawn_blocking(move || -> Vec<SocketAddr> {
+            started.notify_one();
+            loop {
+                std::thread::park();
+            }
+        })
+        .await
+        .map_err(io::Error::other)
+    }
+}
+
+#[test]
+fn a_record_failure_stops_the_proxy_while_a_name_lookup_never_returns() {
+    let stuck = Stuck::default();
+    let started = Arc::clone(&stuck.0);
+    let (stopped, outcome) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let ran = block_on(async move {
+            let listener = Listener::on_loopback().await.unwrap();
+            let proxy: SocketAddr = listener.endpoint().unwrap().parse().unwrap();
+            let targets = TargetSet::from_configuration(Some("http://stuck.test:*")).unwrap();
+            let running = Proxy::run(listener, targets, stuck, Box::new(Broken), || 7);
+            let clients = async {
+                let mut waiting = TcpStream::connect(proxy).await.unwrap();
+                waiting
+                    .write_all(b"GET http://stuck.test/ HTTP/1.1\r\nHost: stuck.test\r\n\r\n")
+                    .await
+                    .unwrap();
+                started.notified().await;
+                let _ = exchange(proxy, "CONNECT blocked.test:443 HTTP/1.1\r\n\r\n").await;
+                std::future::pending::<()>().await;
+                drop(waiting);
+            };
+            tokio::select! {
+                stopped = running => stopped.map(|_| ()),
+                () = clients => Ok(()),
+            }
+        });
+        let _ = stopped.send(ran.map(|ran| ran.map_err(|stopped| stopped.to_string())));
+    });
+    assert_eq!(
+        "cannot record refusals: broken pipe",
+        outcome
+            .recv_timeout(PATIENCE)
+            .unwrap()
+            .unwrap()
+            .unwrap_err()
+            .to_lowercase()
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use betake_lab_proxy::{Listener, Proxy, Stopped, SystemResolver, unix_milliseconds};
+use betake_lab_proxy::{Listener, Proxy, Stopped, SystemResolver, block_on, unix_milliseconds};
 use betake_lab_targets::{MalformedEntry, TargetSet};
 
 const UNIX_SOCKET: &str = "--unix";
@@ -40,11 +40,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Failure> {
     let arguments = arguments(std::env::args().skip(1).collect())?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(Failure::Serve)?;
-    runtime.block_on(async {
+    block_on(async {
         let listener = match &arguments.socket {
             Some(path) => Listener::on_unix_socket(path),
             None => Listener::on_loopback().await,
@@ -66,6 +62,7 @@ fn run() -> Result<(), Failure> {
         }
         stopped.map(|_| ()).map_err(Failure::Stopped)
     })
+    .map_err(Failure::Serve)?
 }
 
 fn arguments(mut words: Vec<String>) -> Result<Arguments, Failure> {

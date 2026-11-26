@@ -9,6 +9,7 @@ mod record;
 mod request;
 mod resolve;
 mod response;
+mod runtime;
 mod tls;
 mod websocket;
 
@@ -17,3 +18,4 @@ pub use connection::{Proxy, Stopped};
 pub use listener::Listener;
 pub use record::Unrecorded;
 pub use resolve::{Resolve, SystemResolver};
+pub use runtime::block_on;

@@ -118,7 +118,9 @@ def main(arguments: Sequence[str]) -> int:
     if unknown:
         print(f"no such cases: {', '.join(unknown)}", file=sys.stderr)
         return 2
+    ran = 0
     rewritten = 0
+    waiting = 0
     failed = 0
     for name in names:
         try:
@@ -129,12 +131,22 @@ def main(arguments: Sequence[str]) -> int:
             continue
         if isinstance(changed, date):
             print(f"{name}: runs from {changed.isoformat()}, so it was not recorded")
+            waiting += 1
             continue
+        ran += 1
         if changed:
             rewritten += 1
             print(f"{name}: rewrote {', '.join(changed)}")
     print(
-        f"recorded {len(names)} cases from {executable}; {rewritten} changed; review with git diff"
+        "; ".join(
+            [
+                f"recorded {ran} cases from {executable}",
+                f"{rewritten} changed",
+                *([f"{waiting} not yet due"] if waiting else []),
+                *([f"{failed} failed"] if failed else []),
+                "review with git diff",
+            ]
+        )
     )
     return 1 if failed else 0
 

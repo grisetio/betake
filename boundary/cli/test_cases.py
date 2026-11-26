@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -12,6 +14,7 @@ from pathlib import Path
 from typing import ClassVar, Final
 from unittest import mock
 
+from . import record
 from .cases import (
     CASE_FILE,
     CASES_DIRECTORY,
@@ -20,8 +23,8 @@ from .cases import (
     canonical,
     case_names,
     load,
-    today_in_dated_zone,
     relative,
+    today_in_dated_zone,
 )
 from .run import (
     SOCKET_VARIABLE,
@@ -183,6 +186,37 @@ class CaseFileTests(unittest.TestCase):
             f"```text\n{index}```\n",
             SKILL_PATH.read_text(encoding="utf-8"),
             f"{relative(SKILL_PATH)} does not embed the stdout of case {HELP_CASE}",
+        )
+
+
+class RecordTests(unittest.TestCase):
+    def test_the_summary_counts_only_the_cases_it_recorded(self) -> None:
+        outcomes: dict[str, list[str] | date | CaseError] = {
+            "success-json": ["stdout"],
+            "help": [],
+            "name-live-web-after-cutoff": date(2026, 11, 25),
+            "success-security-status": CaseError("unreadable"),
+        }
+
+        def recorded(name: str, executable: Path) -> list[str] | date:
+            outcome = outcomes[name]
+            if isinstance(outcome, CaseError):
+                raise outcome
+            return outcome
+
+        printed = io.StringIO()
+        with (
+            mock.patch.object(record, "binary", return_value=Path("betake")),
+            mock.patch.object(record, "record", side_effect=recorded),
+            contextlib.redirect_stdout(printed),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            status = record.main(list(outcomes))
+        self.assertEqual(1, status)
+        self.assertEqual(
+            "recorded 2 cases from betake; 1 changed; 1 not yet due; 1 failed; "
+            "review with git diff",
+            printed.getvalue().splitlines()[-1],
         )
 
 

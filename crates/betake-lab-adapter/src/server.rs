@@ -387,7 +387,7 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    fn timeline(&mut self, item: Timeline) -> Result<(), ServeError> {
+    fn timeline(&mut self, item: Timeline) {
         match item {
             Timeline::Emit(event) => self.queue(Out::Event(event)),
             Timeline::Dismiss(page) => {
@@ -424,7 +424,6 @@ impl<B: Backend> Server<B> {
             }
         }
         while self.requests.try_join_next().is_some() {}
-        Ok(())
     }
 
     fn blocks(&self, out: &Out) -> bool {
@@ -608,10 +607,10 @@ impl<B: Backend> Server<B> {
                 }
                 item = items.recv() => {
                     if let Some(item) = item {
-                        self.timeline(item)?;
+                        self.timeline(item);
                     }
                     while let Ok(item) = items.try_recv() {
-                        self.timeline(item)?;
+                        self.timeline(item);
                     }
                 }
             }

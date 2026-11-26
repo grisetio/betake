@@ -511,16 +511,18 @@ class AdapterServer:
         await self._lifecycle.acquire()
         stopped = self._stopped
         self._stopped = True
-        step = self._close_later(self._end_streams("engine_stopped"))
+        step: asyncio.Task[None] | None = None
         try:
+            step = self._close_later(self._end_streams("engine_stopped"))
             if step is not None:
                 await asyncio.shield(step)
         except BaseException:
             self._release_lifecycle_after(step, stopped)
             raise
-        self._tabs.clear()
-        step = self._track(self._stop_driver())
+        step = None
         try:
+            self._tabs.clear()
+            step = self._track(self._stop_driver())
             await asyncio.shield(step)
         finally:
             self._release_lifecycle_after(step)
@@ -546,9 +548,10 @@ class AdapterServer:
 
     async def _launch_engine(self, operation: str) -> None:
         await self._lifecycle.acquire()
-        self._tabs.clear()
-        step = self._close_later(self._end_streams("engine_stopped"))
+        step: asyncio.Task[None] | None = None
         try:
+            self._tabs.clear()
+            step = self._close_later(self._end_streams("engine_stopped"))
             if step is not None:
                 await asyncio.shield(step)
             try:

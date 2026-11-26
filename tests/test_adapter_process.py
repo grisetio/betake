@@ -817,6 +817,53 @@ class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
                     (driver.start_calls, driver.recover_calls), ([], [None])
                 )
 
+    async def test_a_synchronous_stream_ended_error_releases_the_lifecycle_lock(
+        self,
+    ) -> None:
+        for operation in ("stop", "start", "recover"):
+            with self.subTest(operation):
+                driver = _GatedStream("https://example.test/")
+                wire = self.wire(driver)
+                wire.server.feed(wire.request(1, "start", {}))
+                wire.server.feed(
+                    wire.request(2, "stream_frames_open", {"tab_id": "tab-1"})
+                )
+                await _ticks()
+
+                original_send = wire.server._send
+                raised = False
+
+                def fail_once(
+                    message: Any,
+                    send: Callable[[Any], None] = original_send,
+                ) -> None:
+                    nonlocal raised
+                    if (
+                        not raised
+                        and isinstance(message, Event)
+                        and message.name == "stream_ended"
+                    ):
+                        raised = True
+                        raise BlockingIOError("sink busy")
+                    send(message)
+
+                with mock.patch.object(wire.server, "_send", side_effect=fail_once):
+                    wire.server.feed(wire.request(3, operation, {}))
+                    await _ticks()
+                self.assertTrue(raised)
+
+                if operation == "stop":
+                    wire.server.feed(
+                        wire.request(4, "stream_frames_open", {"tab_id": "tab-2"})
+                    )
+                    await _ticks()
+                    self.assertIsNone(wire.results()[4].error)
+
+                wire.server.feed(wire.request(5, "recover", {}))
+                await _ticks()
+                self.assertIn(5, wire.results())
+                self.assertIsNone(wire.results()[5].error)
+
     async def test_a_stop_cancelled_while_the_driver_stops_still_stops_the_engine(
         self,
     ) -> None:

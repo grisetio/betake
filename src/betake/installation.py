@@ -292,7 +292,10 @@ def _check_isolated_test_root(environ: Mapping[str, str]) -> dict[str, Path]:
             + ", ".join(_ISOLATED_PATHS[:-1])
             + f" and {_ISOLATED_PATHS[-1]} without .. or links"
         )
-    return {name: path for name, path in held.items() if path is not None}
+    return {
+        ISOLATED_TEST_ROOT_ENV: resolved,
+        **{name: path for name, path in held.items() if path is not None},
+    }
 
 
 def _parse_release_line(environ: Mapping[str, str]) -> ReleaseLine:
@@ -337,7 +340,7 @@ class InstallationPaths:
     start_browser: bool = False
     search_engines: tuple[SearchEngine, ...] = SEARCH_ENGINES
     firefox_app_copy_dir: Path | None = None
-    isolated: bool = False
+    isolated_test_root: Path | None = None
     expected_release: FirefoxRelease | None = None
 
     @classmethod
@@ -412,8 +415,12 @@ class InstallationPaths:
                 SEARCH_ENGINES_ENV, environ.get(SEARCH_ENGINES_ENV)
             ),
             firefox_app_copy_dir=_optional_path(environ, FIREFOX_APP_COPY_DIR_ENV),
-            isolated=isolated,
+            isolated_test_root=held.get(ISOLATED_TEST_ROOT_ENV),
         )
+
+    @property
+    def isolated(self) -> bool:
+        return self.isolated_test_root is not None
 
     @property
     def journal_dir(self) -> Path:
@@ -620,7 +627,7 @@ def adapter_config(paths: InstallationPaths) -> bytes:
                 "browser_output": _path_text(paths.browser_output),
                 "private_idle_stop_seconds": paths.private_idle_stop_seconds,
                 "firefox_app_copy_dir": _path_text(paths.firefox_app_copy_dir),
-                "isolated": paths.isolated,
+                "isolated_test_root": _path_text(paths.isolated_test_root),
             },
             indent=2,
         )
@@ -628,19 +635,37 @@ def adapter_config(paths: InstallationPaths) -> bytes:
     ).encode()
 
 
-def paths_from_adapter_config(text: str) -> InstallationPaths:
+def paths_from_adapter_config(
+    text: str, environ: Mapping[str, str] = os.environ
+) -> InstallationPaths:
     fields = json.loads(text)
     expected_release = fields["expected_release"]
     identity = fields["machine_identity"]
-    isolated = fields["isolated"] is True
+    root = fields.get("isolated_test_root")
+    held = (
+        {}
+        if root is None
+        else _check_isolated_test_root(
+            {
+                **{
+                    name: environ[name]
+                    for name in ("TMPDIR", "HOME")
+                    if name in environ
+                },
+                ISOLATED_TEST_ROOT_ENV: str(root),
+                "BETAKE_DATA_DIR": str(fields["data_dir"]),
+                "BETAKE_RUNTIME_DIR": str(fields["runtime_dir"]),
+            }
+        )
+    )
     return InstallationPaths(
-        data_dir=Path(fields["data_dir"]),
-        runtime_dir=Path(fields["runtime_dir"]),
+        data_dir=held.get("BETAKE_DATA_DIR", Path(fields["data_dir"])),
+        runtime_dir=held.get("BETAKE_RUNTIME_DIR", Path(fields["runtime_dir"])),
         browser_dir=_text_path(fields["browser_dir"]),
         addon_paths=tuple(Path(path) for path in fields["addon_paths"]),
         disable_addons=bool(fields["disable_addons"]),
         phishing_list=_text_path(fields["phishing_list"]),
-        engine=_parse_engine(fields["engine"], isolated=isolated),
+        engine=_parse_engine(fields["engine"], isolated=bool(held)),
         release_line=ReleaseLine(fields["release_line"]),
         expected_release=None
         if expected_release is None
@@ -653,7 +678,7 @@ def paths_from_adapter_config(text: str) -> InstallationPaths:
         browser_output=_text_path(fields["browser_output"]),
         private_idle_stop_seconds=float(fields["private_idle_stop_seconds"]),
         firefox_app_copy_dir=_text_path(fields["firefox_app_copy_dir"]),
-        isolated=isolated,
+        isolated_test_root=held.get(ISOLATED_TEST_ROOT_ENV),
     )
 
 

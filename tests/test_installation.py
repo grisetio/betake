@@ -1229,11 +1229,55 @@ class AdapterConfigTests(unittest.TestCase):
         written = cast("ProcessLauncher", launcher)._write_config()
         fields = json.loads(written.read_text(encoding="utf-8"))
 
-        with self.assertRaisesRegex(
-            RuntimeError,
-            f"{BROKER_ENGINE_ENV} must be unset or one of 'firefox-patched'$",
+        root = Path(fields["isolated_test_root"])
+        outside = root.parent / "outside"
+        outside.mkdir()
+        (root / "link").symlink_to(outside)
+        unrooted = dict(fields)
+        del unrooted["isolated_test_root"]
+        account = "/home/user/.local/share/betake"
+        for name, forged, refused in (
+            ("no root", unrooted, "must be unset or one of 'firefox-patched'$"),
+            (
+                "null root",
+                {**fields, "isolated_test_root": None},
+                "must be unset or one of 'firefox-patched'$",
+            ),
+            (
+                "account data",
+                {**fields, "data_dir": account},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            (
+                "account runtime",
+                {**fields, "runtime_dir": "/home/user/.cache/betake"},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            (
+                "account root",
+                {
+                    **fields,
+                    "isolated_test_root": "/home/user/.local/share",
+                    "data_dir": account,
+                },
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            (
+                "runtime outside the root",
+                {**fields, "runtime_dir": str(outside)},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
+            (
+                "data through a link",
+                {**fields, "data_dir": str(root / "link" / "data")},
+                ISOLATED_TEST_ROOT_ENV,
+            ),
         ):
-            paths_from_adapter_config(json.dumps({**fields, "isolated": False}))
+            with (
+                self.subTest(name),
+                self.assertRaisesRegex(RuntimeError, refused),
+            ):
+                paths_from_adapter_config(json.dumps(forged), self.environment)
 
     def test_an_adapter_override_runs_the_signed_engine_without_a_pinned_release(
         self,

@@ -1,8 +1,9 @@
 use std::io;
 use std::path::PathBuf;
 
-use rustix::fs::{AtFlags, CWD, Mode, OFlags, openat, unlinkat};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, fstat, openat, unlinkat};
 use rustix::io::Errno;
+use rustix::process::geteuid;
 
 use crate::environment::Variable;
 use crate::settings::DataDir;
@@ -39,6 +40,9 @@ pub fn remove_leftover_credentials(data_dir: &DataDir) -> Result<(), LeftoverErr
         Err(Errno::NOENT) => return Ok(()),
         Err(errno) => return Err(refused(errno)),
     };
+    if fstat(&directory).map_err(refused)?.st_uid != geteuid().as_raw() {
+        return Err(refused(Errno::PERM));
+    }
     for name in LEFTOVER_CREDENTIAL_FILES {
         match unlinkat(&directory, name, AtFlags::empty()) {
             Ok(()) | Err(Errno::NOENT) => {}
@@ -55,6 +59,7 @@ mod tests {
 
     use super::{LEFTOVER_CREDENTIAL_FILES, remove_leftover_credentials};
     use crate::prepare::tests::settings_under;
+    use crate::{Environment, FirefoxSettings, Sources};
 
     #[test]
     fn a_data_directory_the_broker_cannot_write_is_refused_in_one_line() {
@@ -119,5 +124,36 @@ mod tests {
             removed.unwrap_err().to_string()
         );
         assert_eq!(vec![true, true], left);
+    }
+
+    #[test]
+    fn a_data_directory_another_user_owns_is_refused_before_anything_in_it_is_removed() {
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let environment: Environment = [
+            ("BETAKE_DATA_DIR", "/"),
+            ("BETAKE_RUNTIME_DIR", "/nonexistent/betake/runtime"),
+            (
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+                "/nonexistent/betake/browser",
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let sources = Sources::<()> {
+            registrable_site: &|_| None,
+            read_file: &|path| fs::read(path),
+            load_identity: &|_| Err(String::new()),
+            search_engines: &[],
+        };
+        let settings = FirefoxSettings::from_env(&environment, &sources).unwrap();
+
+        assert_eq!(
+            "BETAKE_DATA_DIR must hold a directory the broker can write: /",
+            remove_leftover_credentials(&settings.data_dir)
+                .unwrap_err()
+                .to_string()
+        );
     }
 }

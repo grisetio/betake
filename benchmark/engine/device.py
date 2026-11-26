@@ -44,7 +44,10 @@ PRESSING_REPORT: Final = "device-pressing"
 DUMP_STEP: Final = "device-dump"
 DEVICE_REPORT: Final = "device"
 STEP_POLL_MS: Final = 100
-FRAMES_CHECK: Final = "frames keep the claimed rate with the display asleep"
+FRAMES_CHECKS: Final = {
+    True: "frames keep the claimed rate with the display asleep",
+    False: "frames keep the claimed rate with the display awake",
+}
 
 
 @dataclass(frozen=True)
@@ -157,9 +160,9 @@ def identity_failures(sample: DeviceSample, refresh_rate: int) -> list[str]:
             report, SYNTHETIC_CAPTURE
         ),
     }
-    if sample.displays_asleep:
+    if sample.displays_asleep is not None:
         intervals = idle_intervals(report, sample.idle_until)
-        checks[FRAMES_CHECK] = frame_problems(
+        checks[FRAMES_CHECKS[sample.displays_asleep]] = frame_problems(
             intervals[-int(IDLE_SECONDS * refresh_rate) :], refresh_rate
         )
     return [

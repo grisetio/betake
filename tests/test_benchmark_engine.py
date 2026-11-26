@@ -60,7 +60,7 @@ from benchmark.engine.device import (
     DEVICE_REASON,
     DEVICE_REPORT,
     DUMP_STEP,
-    FRAMES_CHECK,
+    FRAMES_CHECKS,
     IDENTITY_RECORD,
     IDENTITY_REFRESH_RATE,
     IDLE_REPORT,
@@ -1043,16 +1043,19 @@ def presented_sample(asleep: bool | None, **changes: Any) -> DeviceSample:
 
 class DeviceTests(unittest.TestCase):
     def test_a_device_that_presents_the_identity_has_no_failures(self) -> None:
-        self.assertEqual(
-            [], identity_failures(presented_sample(True), IDENTITY_REFRESH_RATE)
-        )
+        for asleep in (True, False):
+            with self.subTest(asleep=asleep):
+                self.assertEqual(
+                    [],
+                    identity_failures(presented_sample(asleep), IDENTITY_REFRESH_RATE),
+                )
 
-    def test_frames_are_judged_only_while_the_display_sleeps_throughout(
+    def test_frames_are_judged_whenever_the_display_holds_its_state(
         self,
     ) -> None:
         for asleep, expected in (
-            (True, [f"{FRAMES_CHECK}: 0 idle rAF intervals"]),
-            (False, []),
+            (True, [f"{FRAMES_CHECKS[True]}: 0 idle rAF intervals"]),
+            (False, [f"{FRAMES_CHECKS[False]}: 0 idle rAF intervals"]),
             (None, []),
         ):
             with self.subTest(asleep=asleep):

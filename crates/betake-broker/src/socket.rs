@@ -712,6 +712,12 @@ mod tests {
             .enable_io()
             .build()
             .expect("runtime");
+        runtime.block_on(async {
+            let (staging, listener) = Staging::bind(&path).expect("staged through resolved target");
+            assert_eq!(Some(target.as_path()), staging.directory.parent());
+            drop(staging);
+            drop(listener);
+        });
         let listening = runtime
             .block_on(async {
                 claim(&path)?;

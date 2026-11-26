@@ -19,6 +19,26 @@ named! {
     }
 }
 
+const FIREFOX_PATCHED_CAPABILITIES: &[Capability] = &[
+    Capability::Core,
+    Capability::Observe,
+    Capability::PageScript,
+    Capability::PageData,
+    Capability::PageSignals,
+    Capability::PageActivity,
+    Capability::View,
+    Capability::Input,
+    Capability::Uploads,
+    Capability::Dialogs,
+    Capability::Downloads,
+    Capability::FrameStream,
+    Capability::EncodedStream,
+    Capability::HandoffInput,
+    Capability::Window,
+    Capability::PrivateJars,
+    Capability::SerialInput,
+];
+
 const CHROME_FOR_TESTING_CAPABILITIES: &[Capability] = &[
     Capability::Core,
     Capability::Observe,
@@ -56,7 +76,7 @@ impl Engine {
 
     pub const fn capabilities(self) -> &'static [Capability] {
         match self {
-            Self::FirefoxPatched => Capability::ALL,
+            Self::FirefoxPatched => FIREFOX_PATCHED_CAPABILITIES,
             Self::ChromeForTesting => CHROME_FOR_TESTING_CAPABILITIES,
             Self::WebKit => WEBKIT_CAPABILITIES,
         }

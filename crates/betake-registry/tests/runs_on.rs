@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 
 use betake_registry::{
-    Capability, Component, Engine, Installed, Missing, Operation, TabKind, TabUse, commands, dump,
+    Component, Engine, Installed, Missing, Operation, TabKind, TabUse, commands, dump,
 };
 
 const CHROME_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
@@ -184,10 +184,25 @@ fn each_engine_has_its_kind_and_its_static_capabilities() {
     assert_eq!(TabKind::Lab, Engine::ChromeForTesting.kind());
     assert_eq!(TabKind::Lab, Engine::WebKit.kind());
     assert_eq!(
-        Capability::ALL
-            .iter()
-            .map(|capability| capability.as_str())
-            .collect::<Vec<_>>(),
+        vec![
+            "core",
+            "observe",
+            "page_script",
+            "page_data",
+            "page_signals",
+            "page_activity",
+            "view",
+            "input",
+            "uploads",
+            "dialogs",
+            "downloads",
+            "frame_stream",
+            "encoded_stream",
+            "handoff_input",
+            "window",
+            "private_jars",
+            "serial_input"
+        ],
         capabilities(Engine::FirefoxPatched)
     );
     assert_eq!(

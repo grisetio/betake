@@ -181,7 +181,7 @@ pub fn quiet_ms(measured: &Value) -> Option<Integer> {
         return None;
     }
     if is_true(measured, "changed") || is_true(measured, "loading") {
-        return Some(Integer::from(0));
+        return Some(Integer::from(0_u64));
     }
     integer(measured, "loadedMs")
         .filter(|loaded| !is_negative(loaded))

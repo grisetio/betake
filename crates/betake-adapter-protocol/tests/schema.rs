@@ -232,7 +232,10 @@ fn the_capabilities_handshake_and_envelopes_are_the_schema_ones() {
         .collect();
     assert_eq!(list(get(version, "minors")), minors.as_slice());
     let frame = object(get(&schema, "frame"));
-    assert_eq!(get(frame, "length_prefix_bytes"), &Value::Integer(4.into()));
+    assert_eq!(
+        get(frame, "length_prefix_bytes"),
+        &Value::Integer(4_u64.into())
+    );
     assert_eq!(
         get(frame, "max_frame_bytes"),
         &Value::Integer(i64::try_from(MAX_FRAME_BYTES).unwrap().into())

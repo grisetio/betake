@@ -24,7 +24,7 @@ pub use plan::{
     Build, CHANNEL_ENV, EARLY_FRAMES_GATE, EXTENSION_ID, FRAME_CAPTURE_GATE, Launch, LaunchConfig,
     NONLOCAL_CONNECTIONS_ENV, NotAPatchGate, PATCH_GATE_PREFIX, PatchGates, PatchedBuild,
     SERIAL_BLOCKED_GATE, browser_home_beside, launch_environment, launch_install, launch_prefs,
-    plan_launch, read_patch_manifest, serial_blocked,
+    plan_launch, read_patch_manifest, serial_blocked, stream_source,
 };
 pub use platform::Platform;
 pub use policies::{PolicyArgument, PolicyError, policies_document};

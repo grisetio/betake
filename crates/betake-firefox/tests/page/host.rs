@@ -67,10 +67,12 @@ pub fn call_key(command: &Command) -> Value {
 }
 
 type Respond = Box<dyn FnMut(&Value, u64) -> Value>;
+type Took = Box<dyn FnMut(&Value, u64) -> u64>;
 
 pub struct Replay {
     replies: Vec<(Value, VecDeque<Value>)>,
     respond: Option<Respond>,
+    took: Option<Took>,
     now_ms: u64,
     holding_until_ms: u64,
     pub asked: Vec<Value>,
@@ -91,6 +93,7 @@ impl Replay {
         Self {
             replies,
             respond: None,
+            took: None,
             now_ms: 0,
             holding_until_ms: 0,
             asked: Vec::new(),
@@ -102,6 +105,11 @@ impl Replay {
             respond: Some(Box::new(respond)),
             ..Self::new(&[])
         }
+    }
+
+    pub fn calls_taking(mut self, took: impl FnMut(&Value, u64) -> u64 + 'static) -> Self {
+        self.took = Some(Box::new(took));
+        self
     }
 
     pub fn holding_until(mut self, ms: u64) -> Self {
@@ -131,6 +139,9 @@ impl Host for Replay {
                 .and_then(|(_, queued)| queued.pop_front())
                 .unwrap_or_else(|| panic!("no recorded reply for {key}")),
         };
+        if let Some(took) = &mut self.took {
+            self.now_ms += took(&key, self.now_ms);
+        }
         ready(Ok(Json::parse(&reply.to_string()).unwrap()))
     }
 

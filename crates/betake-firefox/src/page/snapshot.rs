@@ -413,10 +413,14 @@ impl<H: Host> Page<'_, H> {
         let deadline = self.host.now_ms().saturating_add(wait_ms);
         let mut observed: Vec<Option<Step<FrameSnapshot>>> = Vec::with_capacity(frames.len());
         observed.resize_with(frames.len(), || None);
+        let mut retrying = false;
         loop {
             for (slot, frame) in observed.iter_mut().zip(frames) {
                 if slot.is_some() {
                     continue;
+                }
+                if retrying && self.host.now_ms() >= deadline {
+                    break;
                 }
                 match self.observe_once(tree, *frame, lookup).await {
                     Ok(Some(snapshot)) => *slot = Some(Ok(snapshot)),
@@ -428,10 +432,12 @@ impl<H: Host> Page<'_, H> {
             if observed.iter().all(Option::is_some) {
                 break;
             }
-            if self.host.now_ms() >= deadline {
+            let left_ms = deadline.saturating_sub(self.host.now_ms());
+            if left_ms == 0 {
                 break;
             }
-            self.host.pause(POLL_MS).await;
+            self.host.pause(POLL_MS.min(left_ms)).await;
+            retrying = true;
         }
         Ok(observed
             .into_iter()

@@ -4,7 +4,7 @@ use std::rc::Rc;
 use betake_adapter_protocol::ElementTarget;
 use betake_adapter_protocol::types::{RenderedPart, RenderedText, SnapshotEntry};
 use betake_firefox::page::{
-    FRAME_DEPTH_LIMIT, FRAME_READ_LIMIT, FRAME_READY_MS, Host, LOOK_FRAME_LIMIT, Page,
+    FRAME_DEPTH_LIMIT, FRAME_READ_LIMIT, FRAME_READY_MS, Host, LOOK_FRAME_LIMIT, Page, WAIT_POLL_MS,
 };
 use betake_firefox::wire::ids::TabHandle;
 use serde_json::{Value, json};
@@ -15,6 +15,10 @@ const URL: &str = "https://example.test/";
 
 fn frame_of(key: &Value) -> i64 {
     key["frame"].as_f64().map(|frame| frame as i64).unwrap()
+}
+
+fn run_in(key: &Value) -> Option<i64> {
+    key["frame"].as_f64().map(|frame| frame as i64)
 }
 
 fn script_of(key: &Value) -> &str {
@@ -289,4 +293,57 @@ fn sibling_frames_are_read_together_and_wait_for_readiness_side_by_side() {
         .collect();
     assert_eq!(vec![(1, 0), (2, 0), (3, 0)], first_reads);
     assert!(host.now_ms() < FRAME_READY_MS, "{}", host.now_ms());
+}
+
+fn unready_siblings(took: impl FnMut(&Value, u64) -> u64 + 'static) -> (Replay, Vec<(i64, u64)>) {
+    const SIBLINGS: i64 = 3;
+    let reads = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&reads);
+    let mut host = Replay::answering(move |key, now_ms| match key["method"].as_str().unwrap() {
+        "describe_tab" => json!({"url": URL, "title": "siblings"}),
+        "page_frames" => json!([]),
+        _ => match frame_of(key) {
+            0 => holding(&(1..=SIBLINGS).collect::<Vec<_>>()),
+            frame => {
+                recorded.borrow_mut().push((frame, now_ms));
+                json!({"value": {"ready": false}})
+            }
+        },
+    })
+    .calls_taking(took);
+    loaded_frames(&mut host);
+    let reads = reads.borrow().clone();
+    (host, reads)
+}
+
+#[test]
+fn no_sibling_frame_is_read_once_the_shared_wait_ends_inside_a_browser_call() {
+    let (_, reads) = unready_siblings(|key, now_ms| {
+        if run_in(key).is_some_and(|frame| frame > 0) && now_ms > 0 {
+            FRAME_READY_MS
+        } else {
+            0
+        }
+    });
+    let retried: Vec<u64> = reads
+        .iter()
+        .map(|(_, read_ms)| *read_ms)
+        .filter(|read_ms| *read_ms > 0)
+        .collect();
+    assert_eq!(vec![WAIT_POLL_MS], retried, "{reads:?}");
+    assert_eq!(3, reads.len() - retried.len());
+}
+
+#[test]
+fn the_last_pause_for_sibling_frames_ends_at_the_shared_deadline() {
+    const CALL_MS: u64 = 35;
+    let (host, reads) = unready_siblings(|key, _| match run_in(key) {
+        Some(0) | None => 0,
+        Some(_) => CALL_MS,
+    });
+    assert!(
+        reads.iter().all(|(_, read_ms)| *read_ms < FRAME_READY_MS),
+        "{reads:?}"
+    );
+    assert_eq!(FRAME_READY_MS, host.now_ms());
 }

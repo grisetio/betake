@@ -123,8 +123,10 @@ impl Out {
             ) => Some(*stream),
             Self::Event(
                 Event::LaunchConfiguration { .. }
+                | Event::MachineReport { .. }
                 | Event::PageOpened { .. }
                 | Event::TabNavigated { .. }
+                | Event::DocumentChanged { .. }
                 | Event::PageClosed { .. }
                 | Event::PageLoaded { .. }
                 | Event::NetworkRequestStarted { .. }
@@ -144,9 +146,12 @@ impl Out {
 }
 
 async fn within<T>(
-    deadline: Instant,
+    deadline: Option<Instant>,
     work: impl Future<Output = Result<T, Refusal>>,
 ) -> Result<T, AdapterError> {
+    let Some(deadline) = deadline else {
+        return work.await.map_err(AdapterError::from);
+    };
     if Instant::now() >= deadline {
         return Err(AdapterError::DeadlineExpired);
     }
@@ -174,8 +179,9 @@ impl<B: Backend> Server<B> {
         let (cancel, cancelled) = oneshot::channel();
         self.cancels.insert(id, cancel);
         let opens_stream = C::OPERATION == Operation::StreamFramesOpen;
-        let deadline = Instant::now()
-            + Duration::from_millis(u64::try_from(responder.deadline().get()).unwrap_or(0));
+        let deadline = responder.deadline().map(|deadline| {
+            Instant::now() + Duration::from_millis(u64::try_from(deadline.get()).unwrap_or(0))
+        });
         let mirror = Arc::clone(&self.core.mirror);
         let work = work(Arc::clone(&self.core), call);
         self.requests.spawn(async move {

@@ -121,7 +121,7 @@ impl Lab {
 
     fn send<C: Call>(&mut self, call: C, deadline_ms: i64) -> Ticket<C> {
         self.session
-            .send(call, DeadlineMs::new(deadline_ms).unwrap())
+            .send(call, Some(DeadlineMs::new(deadline_ms).unwrap()))
             .unwrap()
     }
 
@@ -935,7 +935,7 @@ async fn an_undeclared_capability_gets_unsupported_operation_and_invalid_sets_ar
     let request_id = RequestId::new(1).unwrap();
     let encoded = BrokerMessage::Request(Request {
         id: request_id,
-        deadline: DeadlineMs::new(30_000).unwrap(),
+        deadline: Some(DeadlineMs::new(30_000).unwrap()),
         call: AnyCall::Capture(ops::Capture {
             tab_id: tab(),
             target: None,

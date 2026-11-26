@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    HistoryDirection, NavigationFailureReason, ShownDocument, ShownFile,
+    HistoryDirection, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
 };
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType, Response};
 use betake_cdp::protocol::page::{self, FrameId, NavigationType};
@@ -21,8 +21,8 @@ use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::document::{self, MainResponse, Shown};
-use crate::error::{is_context_gone, map_failure, navigation_reason};
+use crate::document::{self, Body, MainResponse, Shown};
+use crate::error::{is_context_gone, is_refusal, map_failure, navigation_reason};
 use crate::frames::{Listing, OwnerGroup, Sessions, World, Worlds, owner_objects};
 
 const ISOLATED_WORLD_NAME: &str = "betake";
@@ -98,6 +98,7 @@ struct LoaderRecord {
     dom_content_loaded: bool,
     failed: Option<NavigationFailureReason>,
     load_emitted: bool,
+    document: Option<MainResponse>,
 }
 
 #[derive(Default)]
@@ -134,6 +135,13 @@ impl Loaders {
         self.records.entry(loader_id.clone()).or_default()
     }
 
+    fn document(&mut self, request_id: &RequestId) -> Option<&mut MainResponse> {
+        self.records
+            .values_mut()
+            .filter_map(|record| record.document.as_mut())
+            .find(|document| document.request == *request_id)
+    }
+
     fn mark(&self) -> u64 {
         self.next_seen
     }
@@ -147,7 +155,6 @@ struct PageState {
     loaders: Loaders,
     in_flight: HashSet<RequestId>,
     pending_documents: HashMap<RequestId, LoaderId>,
-    document: Option<MainResponse>,
     isolated_worlds: Worlds,
     hosts: HashMap<FrameId, SessionId>,
     waiter: Option<NavigationWaiter>,
@@ -173,7 +180,6 @@ impl PageState {
             loaders: Loaders::default(),
             in_flight: HashSet::new(),
             pending_documents: HashMap::new(),
-            document: None,
             isolated_worlds: Worlds::default(),
             hosts: HashMap::new(),
             waiter: None,
@@ -293,28 +299,28 @@ impl PageState {
         if let Some(loader_id) =
             loader_id.or_else(|| self.pending_documents.get(request_id).cloned())
         {
-            self.loaders.record(&loader_id).status = Some(i64::from(response.status));
-            self.document = Some(MainResponse::new(request_id.clone(), loader_id, response));
+            let document = MainResponse::new(request_id.clone(), response);
+            let record = self.loaders.record(&loader_id);
+            record.status = Some(i64::from(response.status));
+            record.document = Some(document);
         }
     }
 
-    fn document_finished(&mut self, request_id: &RequestId) {
-        if let Some(document) = self
-            .document
-            .as_mut()
-            .filter(|document| document.request == *request_id)
-        {
-            document.finished = true;
+    fn document_body(&mut self, request_id: &RequestId, body: Body) {
+        if let Some(document) = self.loaders.document(request_id) {
+            document.body = body;
         }
     }
 
     fn shown(&self) -> Option<&MainResponse> {
-        self.document
+        self.loaders
+            .get(self.loader_id.as_ref()?)?
+            .document
             .as_ref()
-            .filter(|document| self.loader_id.as_ref() == Some(&document.loader))
     }
 
     fn document_failed(&mut self, request_id: &RequestId, error_text: &str) {
+        self.document_body(request_id, Body::Failed);
         if let Some(loader_id) = self.pending_documents.remove(request_id) {
             let reason = navigation_reason(error_text);
             self.loaders.record(&loader_id).failed = Some(reason);
@@ -855,22 +861,23 @@ impl ChromePage {
         Ok(created.execution_context_id)
     }
 
+    async fn shown_now(&self) -> Result<(String, Option<MainResponse>), Failure> {
+        self.sync_events().await;
+        let state = lock(&self.state);
+        if state.closed {
+            return Err(Failure::Gone);
+        }
+        Ok((state.url.clone(), state.shown().cloned()))
+    }
+
     async fn shown_response(&self) -> Result<(String, Option<MainResponse>), Failure> {
         self.until_set_up().await?;
         let waited = tokio::time::Instant::now();
         loop {
-            self.sync_events().await;
-            let (url, shown) = {
-                let state = lock(&self.state);
-                if state.closed {
-                    return Err(Failure::Gone);
-                }
-                (state.url.clone(), state.shown().cloned())
-            };
-            let loading = shown
-                .as_ref()
-                .is_some_and(|shown| !shown.page() && !shown.finished);
-            if !loading || waited.elapsed() >= SHOWN_BODY_WAIT {
+            let (url, shown) = self.shown_now().await?;
+            if document::shown(shown.as_ref()) != Shown::Answered(ShownDocumentState::Loading)
+                || waited.elapsed() >= SHOWN_BODY_WAIT
+            {
                 return Ok((url, shown));
             }
             tokio::time::sleep(SHOWN_BODY_POLL).await;
@@ -879,24 +886,27 @@ impl ChromePage {
 
     pub(crate) async fn shown_document(&self) -> Result<ShownDocument, Failure> {
         let (url, shown) = self.shown_response().await?;
-        let request = match document::shown(shown.as_ref()) {
+        let response = match document::shown(shown.as_ref()) {
             Shown::Answered(state) => return Ok(document::answered(url, state)),
-            Shown::Read(request) => request,
+            Shown::Read(response) => response,
         };
-        let body = self
+        let body = match self
             .cdp
             .call(network::GetResponseBody {
-                request_id: request,
+                request_id: response.request.clone(),
             })
             .await
-            .ok()
-            .and_then(network::ResponseBody::bytes);
-        let media_type = shown.map(|shown| shown.media_type).unwrap_or_default();
-        Ok(document::read(url, &media_type, body))
+        {
+            Ok(body) => body.bytes(),
+            Err(error) if is_refusal(&error) => None,
+            Err(error) => return Err(map_failure(error)),
+        };
+        Ok(document::read(url, response, body))
     }
 
     pub(crate) async fn shown_file(&self) -> Result<Option<ShownFile>, Failure> {
-        let (url, shown) = self.shown_response().await?;
+        self.until_set_up().await?;
+        let (url, shown) = self.shown_now().await?;
         Ok(document::file(url, shown.as_ref()))
     }
 }
@@ -1244,7 +1254,7 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
             let emit = {
                 let mut guard = lock(&owner.state);
                 if tracks_documents {
-                    guard.document_finished(&finished.request_id);
+                    guard.document_body(&finished.request_id, Body::Finished);
                 }
                 guard.pending_documents.remove(&finished.request_id);
                 guard.in_flight.remove(&finished.request_id)
@@ -1292,10 +1302,12 @@ fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>, sessio
 
 #[cfg(test)]
 mod tests {
-    use betake_cdp::protocol::network::{LoaderId, RequestId};
+    use betake_adapter_protocol::types::ShownDocumentState;
+    use betake_cdp::protocol::network::{LoaderId, RequestId, Response};
     use betake_cdp::protocol::page::FrameId;
 
-    use super::{LOADER_RECORDS, PageState};
+    use super::{Body, LOADER_RECORDS, PageState};
+    use crate::document::{self, Shown};
 
     fn loader(index: usize) -> LoaderId {
         serde_json::from_value(serde_json::json!(format!("L{index}"))).unwrap()
@@ -1305,15 +1317,22 @@ mod tests {
         serde_json::from_value(serde_json::json!(format!("R{index}"))).unwrap()
     }
 
-    fn navigated(state: &mut PageState, index: usize) {
-        state.document_requested(&request(index), &loader(index));
-        let response = serde_json::from_value(serde_json::json!({
+    fn response(mime_type: &str) -> Response {
+        serde_json::from_value(serde_json::json!({
             "url": "http://lab/",
             "status": 200,
-            "mimeType": "text/html",
+            "mimeType": mime_type,
         }))
-        .unwrap();
-        state.document_answered(&request(index), Some(loader(index)), &response);
+        .unwrap()
+    }
+
+    fn answered(state: &mut PageState, index: usize, mime_type: &str) {
+        state.document_requested(&request(index), &loader(index));
+        state.document_answered(&request(index), Some(loader(index)), &response(mime_type));
+    }
+
+    fn navigated(state: &mut PageState, index: usize) {
+        answered(state, index, "text/html");
         state.main_frame_navigated(FrameId::new("main"), loader(index), "http://lab/");
         state.content_loaded(&loader(index));
         state.take_load(&loader(index));
@@ -1359,5 +1378,39 @@ mod tests {
         state.document_requested(&request(1), &loader(1));
         state.content_loaded(&loader(1));
         assert_eq!(Ok(Ok(())), second.try_recv());
+    }
+
+    #[test]
+    fn a_response_that_never_commits_leaves_the_shown_document_in_place() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        answered(&mut state, 1, "application/pdf");
+        state.main_frame_navigated(FrameId::new("main"), loader(1), "http://lab/a.pdf");
+        state.document_body(&request(1), Body::Finished);
+
+        answered(&mut state, 2, "application/zip");
+        state.document_body(&request(2), Body::Failed);
+
+        let shown = state.shown().unwrap();
+        assert_eq!(request(1), shown.request);
+        assert_eq!("application/pdf", shown.media_type);
+        assert_eq!(Shown::Read(shown), document::shown(Some(shown)));
+    }
+
+    #[test]
+    fn a_main_document_whose_body_fails_is_shown_unkept() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        answered(&mut state, 1, "application/json");
+        state.main_frame_navigated(FrameId::new("main"), loader(1), "http://lab/data.json");
+        assert_eq!(
+            Shown::Answered(ShownDocumentState::Loading),
+            document::shown(state.shown())
+        );
+
+        state.document_failed(&request(1), "net::ERR_CONNECTION_RESET");
+
+        assert_eq!(
+            Shown::Answered(ShownDocumentState::Unkept),
+            document::shown(state.shown())
+        );
     }
 }

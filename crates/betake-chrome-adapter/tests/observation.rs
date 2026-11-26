@@ -20,6 +20,8 @@ use tokio::net::TcpListener;
 use crate::support::{AdapterProcess, assert_no_browser_running};
 
 const DATA: &str = "{\"lab\": true}";
+const REPORT: &str = "lab report";
+const REPORT_NAME: &str = "lab report.txt";
 const CROSS_ORIGIN: &str = "{cross}";
 const SETTLE_QUIET_MS: i64 = 300;
 const SETTLE_TIMEOUT_MS: i64 = 5_000;
@@ -33,9 +35,17 @@ struct PageServer {
     cross: String,
 }
 
-fn page_body(path: &str, cross: &str) -> Option<(&'static str, String)> {
+fn page_body(path: &str, cross: &str) -> Option<(String, String)> {
     if path == "/data.json" {
-        return Some(("application/json", DATA.to_owned()));
+        return Some(("Content-Type: application/json".to_owned(), DATA.to_owned()));
+    }
+    if path == "/report" {
+        return Some((
+            format!(
+                "Content-Type: text/plain; charset=utf-8\r\nContent-Disposition: inline; filename=\"{REPORT_NAME}\""
+            ),
+            REPORT.to_owned(),
+        ));
     }
     let name = path.strip_prefix('/')?;
     if name.contains('/') || !name.ends_with(".html") {
@@ -43,7 +53,7 @@ fn page_body(path: &str, cross: &str) -> Option<(&'static str, String)> {
     }
     let page = std::fs::read_to_string(lab_fixtures().join("pages").join(name)).ok()?;
     Some((
-        "text/html; charset=utf-8",
+        "Content-Type: text/html; charset=utf-8".to_owned(),
         page.replace(CROSS_ORIGIN, cross),
     ))
 }
@@ -74,12 +84,16 @@ impl PageServer {
                         .and_then(|target| target.split('?').next())
                         .unwrap_or("/")
                         .to_owned();
-                    let (status, content_type, body) = match page_body(&path, &cross) {
-                        Some((content_type, body)) => ("200 OK", content_type, body),
-                        None => ("404 Not Found", "text/plain", "not found".to_owned()),
+                    let (status, headers, body) = match page_body(&path, &cross) {
+                        Some((headers, body)) => ("200 OK", headers, body),
+                        None => (
+                            "404 Not Found",
+                            "Content-Type: text/plain".to_owned(),
+                            "not found".to_owned(),
+                        ),
                     };
                     let response = format!(
-                        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status}\r\n{headers}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     );
                     drop(stream.write_all(response.as_bytes()).await);
@@ -655,5 +669,30 @@ async fn a_file_shown_in_the_tab_is_kept_and_a_page_is_not() {
     assert_eq!("application/json", file.media_type);
     assert_eq!(Some(i64::try_from(DATA.len()).unwrap()), file.size);
     assert_eq!(lab.site.url("data.json"), file.url);
+    assert_eq!("", file.file_name);
+
+    lab.visit("report").await;
+    let (_, shown) = lab
+        .adapter
+        .call(ops::ShownDocument {
+            tab_id: lab.tab.clone(),
+        })
+        .await;
+    let shown = shown.unwrap();
+    assert_eq!(ShownDocumentState::Kept, shown.state, "{shown:?}");
+    assert_eq!(REPORT_NAME, shown.file_name);
+    assert_eq!(
+        Some("text/plain"),
+        shown.body.unwrap().declared_type.as_deref()
+    );
+    let (_, file) = lab
+        .adapter
+        .call(ops::ShownFile {
+            tab_id: lab.tab.clone(),
+        })
+        .await;
+    let file = file.unwrap().unwrap();
+    assert_eq!(REPORT_NAME, file.file_name);
+    assert_eq!("text/plain", file.media_type);
     lab.close().await;
 }

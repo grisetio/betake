@@ -238,7 +238,9 @@ async fn chrome_adapter_drives_two_tabs_navigation_history_reload_settle_popup_a
         Capabilities::new([
             Capability::Core,
             Capability::Observe,
-            Capability::PageScript
+            Capability::PageScript,
+            Capability::View,
+            Capability::Input,
         ])
     );
     assert_eq!(

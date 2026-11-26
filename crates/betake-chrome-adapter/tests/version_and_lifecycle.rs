@@ -76,7 +76,9 @@ exec sleep 1000
         Capabilities::new([
             Capability::Core,
             Capability::Observe,
-            Capability::PageScript
+            Capability::PageScript,
+            Capability::View,
+            Capability::Input,
         ])
     );
     assert_eq!(

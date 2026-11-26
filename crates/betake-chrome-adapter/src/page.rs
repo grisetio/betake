@@ -3,19 +3,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     HistoryDirection, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
 };
+use betake_cdp::protocol::input::{self, KeyEventType, MouseEventType};
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType, Response};
-use betake_cdp::protocol::page::{self, FrameId, NavigationType};
+use betake_cdp::protocol::page::{self, FrameId, ImageFormat, NavigationType, Viewport};
 use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId, ObjectGroup};
 use betake_cdp::protocol::target::{
     self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
 };
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_lab_adapter::{
-    BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    NavigateFailure, PageKey,
+    BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent,
+    KeyEventKind, MouseButton, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
@@ -908,6 +910,190 @@ impl ChromePage {
         self.until_set_up().await?;
         let (url, shown) = self.shown_now().await?;
         Ok(document::file(url, shown.as_ref()))
+    }
+
+    pub(crate) async fn capture_screenshot(&self, clip: ScreenshotClip) -> Result<Bytes, Failure> {
+        self.until_set_up().await?;
+        let metrics = self
+            .cdp
+            .call(page::GetLayoutMetrics {})
+            .await
+            .map_err(map_failure)?;
+        let (page_x, page_y) = metrics.css_visual_viewport.map_or_else(
+            || {
+                (
+                    metrics.css_layout_viewport.page_x as f64,
+                    metrics.css_layout_viewport.page_y as f64,
+                )
+            },
+            |viewport| (viewport.page_x, viewport.page_y),
+        );
+        let screenshot = self
+            .cdp
+            .call(page::CaptureScreenshot {
+                format: ImageFormat::Png,
+                clip: Some(Viewport {
+                    x: page_x + clip.x,
+                    y: page_y + clip.y,
+                    width: clip.width,
+                    height: clip.height,
+                    scale: clip.scale,
+                }),
+            })
+            .await
+            .map_err(map_failure)?;
+        Ok(Bytes::from(screenshot.data))
+    }
+
+    pub(crate) async fn dispatch_mouse(&self, events: Vec<MouseEvent>) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        let mut pending_moves = Vec::new();
+        for event in events {
+            let command = cdp_mouse_event(event);
+            if matches!(event, MouseEvent::Move { .. }) {
+                pending_moves.push(self.cdp.send(&command).map_err(map_failure)?);
+            } else {
+                for pending in pending_moves.drain(..) {
+                    pending.wait().await.map_err(map_failure)?;
+                }
+                self.cdp.call(command).await.map_err(map_failure)?;
+            }
+        }
+        for pending in pending_moves {
+            pending.wait().await.map_err(map_failure)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn dispatch_key(&self, event: KeyEvent) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        let vk = u32::from(chromium_vk(&event.code, event.key_code));
+        let kind = match event.kind {
+            KeyEventKind::Down => KeyEventType::Down,
+            KeyEventKind::RawDown => KeyEventType::RawDown,
+            KeyEventKind::Up => KeyEventType::Up,
+        };
+        self.cdp
+            .call(input::DispatchKeyEvent {
+                kind,
+                modifiers: (event.modifiers != 0).then_some(event.modifiers),
+                text: event.text,
+                unmodified_text: event.unmodified_text,
+                key: event.key,
+                code: Some(event.code),
+                windows_virtual_key_code: Some(vk),
+                native_virtual_key_code: Some(vk),
+                location: (event.location != 0).then_some(u32::from(event.location)),
+                commands: (!event.commands.is_empty()).then_some(event.commands),
+            })
+            .await
+            .map_err(map_failure)?;
+        Ok(())
+    }
+
+    pub(crate) async fn insert_text(&self, text: &str) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        self.cdp
+            .call(input::InsertText {
+                text: text.to_owned(),
+            })
+            .await
+            .map_err(map_failure)?;
+        Ok(())
+    }
+}
+
+fn cdp_mouse_button(button: MouseButton) -> input::MouseButton {
+    match button {
+        MouseButton::None => input::MouseButton::None,
+        MouseButton::Left => input::MouseButton::Left,
+        MouseButton::Middle => input::MouseButton::Middle,
+        MouseButton::Right => input::MouseButton::Right,
+    }
+}
+
+fn cdp_mouse_event(event: MouseEvent) -> input::DispatchMouseEvent {
+    match event {
+        MouseEvent::Move {
+            x,
+            y,
+            buttons,
+            modifiers,
+        } => input::DispatchMouseEvent {
+            kind: MouseEventType::Moved,
+            at: input::Point { x, y },
+            button: input::MouseButton::None,
+            buttons: Some(buttons),
+            modifiers: (modifiers != 0).then_some(modifiers),
+            force: (buttons != 0).then_some(0.5),
+            click_count: 0,
+            delta_x: None,
+            delta_y: None,
+        },
+        MouseEvent::Press {
+            x,
+            y,
+            button,
+            buttons,
+            click_count,
+            modifiers,
+        } => input::DispatchMouseEvent {
+            kind: MouseEventType::Pressed,
+            at: input::Point { x, y },
+            button: cdp_mouse_button(button),
+            buttons: Some(buttons),
+            modifiers: (modifiers != 0).then_some(modifiers),
+            force: (buttons != 0).then_some(0.5),
+            click_count: u32::try_from(click_count).unwrap_or(1),
+            delta_x: None,
+            delta_y: None,
+        },
+        MouseEvent::Release {
+            x,
+            y,
+            button,
+            buttons,
+            click_count,
+            modifiers,
+        } => input::DispatchMouseEvent {
+            kind: MouseEventType::Released,
+            at: input::Point { x, y },
+            button: cdp_mouse_button(button),
+            buttons: Some(buttons),
+            modifiers: (modifiers != 0).then_some(modifiers),
+            force: None,
+            click_count: u32::try_from(click_count).unwrap_or(1),
+            delta_x: None,
+            delta_y: None,
+        },
+        MouseEvent::Wheel {
+            x,
+            y,
+            delta_x,
+            delta_y,
+            modifiers,
+        } => input::DispatchMouseEvent {
+            kind: MouseEventType::Wheel,
+            at: input::Point { x, y },
+            button: input::MouseButton::None,
+            buttons: None,
+            modifiers: (modifiers != 0).then_some(modifiers),
+            force: None,
+            click_count: 0,
+            delta_x: Some(delta_x),
+            delta_y: Some(delta_y),
+        },
+    }
+}
+
+fn chromium_vk(code: &str, key_code: u16) -> u16 {
+    match code {
+        "MetaLeft" => 91,
+        "MetaRight" => 92,
+        "Minus" => 189,
+        "Equal" => 187,
+        "Semicolon" => 186,
+        _ => key_code,
     }
 }
 

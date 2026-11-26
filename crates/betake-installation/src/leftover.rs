@@ -1,8 +1,10 @@
 use std::io;
 use std::path::PathBuf;
 
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, openat, unlinkat};
+use rustix::io::Errno;
+
 use crate::environment::Variable;
-use crate::python;
 use crate::settings::DataDir;
 
 pub const LEFTOVER_CREDENTIAL_FILES: [&str; 2] =
@@ -23,16 +25,24 @@ pub enum LeftoverError {
 }
 
 pub fn remove_leftover_credentials(data_dir: &DataDir) -> Result<(), LeftoverError> {
+    let refused = |errno: Errno| LeftoverError::NotWritable {
+        data_dir: data_dir.path().to_path_buf(),
+        source: errno.into(),
+    };
+    let directory = match openat(
+        CWD,
+        data_dir.path(),
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(directory) => directory,
+        Err(Errno::NOENT) => return Ok(()),
+        Err(errno) => return Err(refused(errno)),
+    };
     for name in LEFTOVER_CREDENTIAL_FILES {
-        match std::fs::remove_file(python::joined(data_dir.path(), &[name])) {
-            Ok(()) => {}
-            Err(missing) if missing.kind() == io::ErrorKind::NotFound => {}
-            Err(source) => {
-                return Err(LeftoverError::NotWritable {
-                    data_dir: data_dir.path().to_path_buf(),
-                    source,
-                });
-            }
+        match unlinkat(&directory, name, AtFlags::empty()) {
+            Ok(()) | Err(Errno::NOENT) => {}
+            Err(errno) => return Err(refused(errno)),
         }
     }
     Ok(())
@@ -75,6 +85,36 @@ mod tests {
             format!(
                 "BETAKE_DATA_DIR must hold a directory the broker can write: {}",
                 data_dir.display()
+            ),
+            removed.unwrap_err().to_string()
+        );
+        assert_eq!(vec![true, true], left);
+    }
+
+    #[test]
+    fn a_linked_data_directory_is_refused_before_its_target_is_touched() {
+        let root =
+            std::env::temp_dir().join(format!("betake-leftover-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let target = root.join("elsewhere");
+        fs::create_dir_all(&target).unwrap();
+        for name in LEFTOVER_CREDENTIAL_FILES {
+            fs::write(target.join(name), b"leftover\n").unwrap();
+        }
+        std::os::unix::fs::symlink(&target, root.join("data")).unwrap();
+
+        let settings = settings_under(&root, "");
+
+        let removed = remove_leftover_credentials(&settings.data_dir);
+        let left: Vec<bool> = LEFTOVER_CREDENTIAL_FILES
+            .iter()
+            .map(|name| target.join(name).exists())
+            .collect();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            format!(
+                "BETAKE_DATA_DIR must hold a directory the broker can write: {}",
+                root.join("data").display()
             ),
             removed.unwrap_err().to_string()
         );

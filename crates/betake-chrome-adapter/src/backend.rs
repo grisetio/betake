@@ -641,11 +641,9 @@ impl Backend for ChromeBackend {
                 .target_id()
                 .clone();
             let (closer, closed) = oneshot::channel();
-            state
-                .closing
-                .entry(target_id.clone())
-                .or_default()
-                .push(closer);
+            let closers = state.closing.entry(target_id.clone()).or_default();
+            closers.retain(|sender| !sender.is_closed());
+            closers.push(closer);
             (target_id, closed)
         };
         if let Err(error) = running.browser.call(CloseTarget { target_id }).await {

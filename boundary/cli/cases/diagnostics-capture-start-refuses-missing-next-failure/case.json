@@ -1,0 +1,12 @@
+{
+  "args": [
+    "diagnostics",
+    "capture",
+    "start",
+    "--operation",
+    "page.read",
+    "--duration",
+    "10m"
+  ],
+  "exit": 2
+}

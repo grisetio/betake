@@ -1,0 +1,1 @@
+{"request_id":"<request-id>","status":"failed","error":{"code":"stale_ref","detail":"the referenced element no longer exists after the page changed"},"warnings":[{"code":"browser_restarted","detail":"the browser restarted at 2026-10-25T12:00:00Z; this session's earlier refs are gone; its tabs reopen at their last URL when used: tab-1, tab-2"}]}

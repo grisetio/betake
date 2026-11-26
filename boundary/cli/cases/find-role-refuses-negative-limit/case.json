@@ -1,0 +1,11 @@
+{
+  "args": [
+    "find",
+    "role",
+    "link",
+    "--limit",
+    "-1"
+  ],
+  "exit": 2,
+  "issue": 723
+}

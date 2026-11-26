@@ -1,0 +1,1 @@
+betake: broker sent an invalid protocol message: invalid_request: request_id exceeds the 4096-byte UTF-8 limit; request_id=<request-id>

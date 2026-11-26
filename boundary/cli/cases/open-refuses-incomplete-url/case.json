@@ -1,0 +1,7 @@
+{
+  "args": [
+    "open",
+    "example.com"
+  ],
+  "exit": 2
+}

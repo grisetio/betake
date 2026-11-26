@@ -1,0 +1,1 @@
+identity_incompatible: the data directory lies inside the betake repository, so the identity could enter version control; set BETAKE_DATA_DIR elsewhere, then run betake machine identity

@@ -1,0 +1,4 @@
+screen 1512x982 at pixel ratio 2.0, colour depth 30, 120 Hz, 8 cores, Europe/Paris, en-US, en, 312 fonts
+graphics: measured when the browser starts
+changed: logical cores 4 -> 8
+the browser is running, so this applies at its next start; running sessions keep the current identity

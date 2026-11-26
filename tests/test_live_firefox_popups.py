@@ -12,7 +12,6 @@ from betake.driver import DriverPageOpened
 from betake.firefox_driver import FirefoxDriver
 from betake.protocol import ProtocolError
 from tests import test_live_popup_windows as popup_windows
-from tests.broker_test_support import RunningBroker
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import LiveHarness
@@ -304,8 +303,7 @@ class FirefoxPopUpSessionTests(LiveHarness, unittest.TestCase):
     def test_a_pop_up_belongs_only_to_the_session_whose_tab_opened_it(self) -> None:
         for name, source in SESSION_PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             owner = self.session_name("owner")
             other = self.session_name("other")
             other_tab = self.session_result(
@@ -349,7 +347,7 @@ class FirefoxPopUpSessionTests(LiveHarness, unittest.TestCase):
                 {"url": self.fixture_url("signed-in.html")},
                 self.session_result(owner, "get", "url", "--tab", popup_tab),
             )
-            self.stop_browser()
+            self.stop_broker()
 
 
 @serial_live("inspects host on-screen windows")

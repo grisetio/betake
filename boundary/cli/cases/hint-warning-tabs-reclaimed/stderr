@@ -1,0 +1,4 @@
+tabs_reclaimed: this session was idle and its tabs were closed at 2026-10-25T12:00:00Z to free browser memory; its earlier refs are gone; its tabs reopen at their last URL when used: tab-1
+Try:
+  betake get url
+  betake snapshot

@@ -1,0 +1,7 @@
+{
+  "args": [
+    "find",
+    "text"
+  ],
+  "exit": 2
+}

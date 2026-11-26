@@ -16,6 +16,7 @@ class ConnectionRole(Enum):
     COMMAND = "command"
     EVENTS = "events"
     CLOCK = "clock"
+    HARNESS = "harness"
 
 
 def _require_object(message: object) -> Mapping[str, object]:

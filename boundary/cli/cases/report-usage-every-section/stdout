@@ -1,0 +1,25 @@
+retry loops
+  action commands failed stale_ref 3+ times in a row: 4
+  observation commands failed without a code 3+ times in a row: 1
+after an error, the next command on the tab
+  click failed stale_ref, then read succeeded, followed the hint: 9
+  open failed navigation_failed, then open failed navigation_failed, did not follow the hint: 2
+  tab new failed tab_limit_reached, then tab close succeeded, no hint shown: 1
+tries until a command of the same kind succeeded
+  action after stale_ref: 2 tries, then click succeeded after find role: 3
+result flags
+  click: late download: 2
+  no action: no effect: 1
+first successful action after a handoff
+  click after 30s-2m, 1 action refused before it: 2
+  read after <1s, 3-5 actions refused before it: 1
+refs used, by the command that minted them
+  click with a ref from read 1 command back: succeeded: 12
+  fill with a ref from snapshot 6-10 commands back: failed stale_ref: 2
+failures by site (local only)
+  example.com: open failed site_blocked: 3
+time since the previous command
+  first, stderr discarded: 5
+  10m+, stderr unknown: 1
+commands by betake version and skill
+  betake 0.1.0, skill 0123456789abcdef: 40

@@ -1,0 +1,83 @@
+{
+  "args": [
+    "scroll",
+    "@e8",
+    "down",
+    "250"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.scroll",
+          "arguments": {
+            "ref": "@e8",
+            "direction": "down",
+            "pixels": 250,
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "changed": true,
+              "scrolled_within": [
+                {
+                  "ref": "@e8",
+                  "by": [
+                    0,
+                    250
+                  ]
+                }
+              ],
+              "scroll": {
+                "direction": "down",
+                "moved": 250
+              }
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

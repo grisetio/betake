@@ -1,0 +1,68 @@
+{
+  "args": [
+    "handoff",
+    "sign in"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "tab.handoff",
+          "arguments": {
+            "reason": "sign in",
+            "timeout_ms": 3600000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "failed",
+            "error": {
+              "code": "invalid_target",
+              "detail": "the mouse button is still down from drag --hold; move on with drag --to X,Y or --by DX,DY, or let go with drag --release"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1,
+  "issue": 722
+}

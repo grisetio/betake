@@ -1,0 +1,78 @@
+{
+  "args": [
+    "security",
+    "status",
+    "--json"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "security.status",
+          "arguments": {
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "applies": true,
+              "line": "release",
+              "running_version": "145.0",
+              "newest_version": null,
+              "behind_since": null,
+              "hours_behind": null,
+              "tolerance_hours_left": null,
+              "warning": false,
+              "warning_reason": null,
+              "exploited": [],
+              "unknown": [
+                "watch_state"
+              ],
+              "checked_at": "2026-11-20T10:00:00+00:00"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

@@ -1,0 +1,80 @@
+{
+  "args": [
+    "logs",
+    "export",
+    "--failed",
+    "--before",
+    "42",
+    "--full"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "logs.export",
+          "arguments": {
+            "failed": true,
+            "before_sequence": 42,
+            "full": true,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "content": "{\"sequence\":9,\"timestamp\":\"2026-11-20T10:00:09.000000Z\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"broker-1\",\"scope_kind\":\"session\",\"operation\":\"page.open\",\"outcome\":\"failed\",\"error_code\":\"navigation_failed\"}\n",
+              "retained_range": {
+                "oldest_sequence": 8,
+                "newest_sequence": 41
+              },
+              "cursor_expired": true,
+              "next_before": 9,
+              "recovery": [
+                "betake logs export --failed --before 9 --full"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

@@ -1,0 +1,6 @@
+/data/looks/0001.png
+image 1280x800: plain look of the page; points without a ref and look --region use this image's pixels
+@e9 button "Close" at 900,100 size 20x20
+dismissed alert "Hi", which was left unanswered, before running the command
+refused consent in dialog "Cookies", which covered the page, before running the command
+dialog "Join our community" is open and 7 controls behind it are inert; close it with: betake click @e9

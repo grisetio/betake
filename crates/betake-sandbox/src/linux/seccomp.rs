@@ -22,7 +22,7 @@ const NETLINK: u32 = 16;
 
 const AUDIT_AARCH64: u32 = 0xc000_00b7;
 const AUDIT_X86_64: u32 = 0xc000_003e;
-const X32_TABLE: u32 = 0x4000_0000;
+const FIRST_LEGACY_X32_CALL: u32 = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Architecture {
@@ -48,7 +48,7 @@ const AARCH64: Calls = Calls {
 
 const X86_64: Calls = Calls {
     audit: AUDIT_X86_64,
-    other_table_from: Some(X32_TABLE),
+    other_table_from: Some(FIRST_LEGACY_X32_CALL),
     socket_makers: [41, 53],
     not_implemented: [425, 426, 427],
     not_permitted: [101, 310, 311, 321, 298, 248, 249, 250, 308],
@@ -341,6 +341,9 @@ mod tests {
                     None if number == table.socket || number == table.socketpair => {
                         Verdict::Fail(97)
                     }
+                    None if table.architecture == Architecture::X86_64 && number >= 512 => {
+                        Verdict::KillProcess
+                    }
                     None => Verdict::Allow,
                 };
                 assert_eq!(verdict(table, number, 40), expected, "call {number}");
@@ -367,12 +370,41 @@ mod tests {
             }
         }
         let x86_64 = &TABLES[1];
-        for number in [0x4000_0000, 0x4000_0029, 0x4000_0209, 0xffff_ffff] {
+        for number in [
+            0x4000_0000,
+            0x4000_0029,
+            0x4000_0209,
+            0xffff_ffff,
+            0x3fff_ffff,
+        ] {
             assert_eq!(verdict(x86_64, number, 2), Verdict::KillProcess);
         }
-        assert_eq!(verdict(x86_64, 0x3fff_ffff, 2), Verdict::Allow);
         let aarch64 = &TABLES[0];
         assert_eq!(verdict(aarch64, 0xffff_ffff, 2), Verdict::Allow);
+    }
+
+    #[test]
+    fn a_legacy_x32_call_without_the_x32_marker_ends_the_process_on_x86_64() {
+        const X32_PTRACE: u32 = 521;
+        const X32_PROCESS_VM_READV: u32 = 539;
+        const X32_PROCESS_VM_WRITEV: u32 = 540;
+        let x86_64 = &TABLES[1];
+        for number in 512..=547 {
+            assert_eq!(
+                verdict(x86_64, number, 2),
+                Verdict::KillProcess,
+                "call {number}"
+            );
+        }
+        for number in [X32_PTRACE, X32_PROCESS_VM_READV, X32_PROCESS_VM_WRITEV] {
+            assert_eq!(verdict(x86_64, number, 2), Verdict::KillProcess);
+            assert_eq!(
+                verdict(x86_64, 0x4000_0000 | number, 2),
+                Verdict::KillProcess
+            );
+        }
+        assert_eq!(verdict(x86_64, 511, 2), Verdict::Allow);
+        assert_eq!(verdict(x86_64, 101, 2), Verdict::Fail(1));
     }
 
     #[test]
@@ -461,5 +493,19 @@ mod tests {
                 libc::BPF_RET | libc::BPF_K,
             ]
         );
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn every_native_x86_64_call_the_filter_names_lies_below_the_legacy_x32_range() {
+        let number = |call: libc::c_long| u32::try_from(call).unwrap();
+        for call in [
+            libc::SYS_io_uring_setup,
+            libc::SYS_io_uring_register,
+            libc::SYS_futex_waitv,
+            libc::SYS_set_mempolicy_home_node,
+        ] {
+            assert!(number(call) < super::FIRST_LEGACY_X32_CALL, "call {call}");
+        }
     }
 }

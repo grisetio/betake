@@ -1259,6 +1259,15 @@ const fn validate(commands: &[Command]) {
             repeats_only_alone(command.arguments),
             "a variadic argument must be the only positional"
         );
+        if let Some(elsewhere) = command.operation.runs_on().elsewhere {
+            assert!(
+                matches!(
+                    elsewhere.runs_on().elsewhere,
+                    Some(back) if back as usize == index
+                ),
+                "a command and the one doing its job elsewhere name each other"
+            );
+        }
         index += 1;
     }
 }

@@ -2,6 +2,7 @@ use crate::argument::{Argument, ArgumentName, CommonOption, Milliseconds};
 use crate::named::named;
 use crate::operation::Operation;
 use crate::recovery::RecoveryTag;
+use crate::runs_on::RunsOn;
 use crate::table::COMMANDS;
 
 named! {
@@ -224,6 +225,10 @@ impl Command {
                 .filter(|option| !matches!(option, CommonOption::Json | CommonOption::Debug))
                 .map(CommonOption::argument),
         )
+    }
+
+    pub const fn runs_on(&self) -> RunsOn {
+        self.operation.runs_on()
     }
 
     pub fn syntax(&self) -> String {

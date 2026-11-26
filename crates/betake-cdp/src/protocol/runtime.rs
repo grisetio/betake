@@ -90,6 +90,8 @@ pub struct CallFunctionOn {
     pub silent: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object_group: Option<ObjectGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_gesture: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

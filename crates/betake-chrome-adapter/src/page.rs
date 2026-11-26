@@ -805,6 +805,7 @@ impl ChromePage {
                 await_promise: Some(true),
                 silent: Some(false),
                 object_group: None,
+                user_gesture: None,
             })
             .await;
         if let Some(group) = held {
@@ -1048,6 +1049,7 @@ impl ChromePage {
                 await_promise: Some(false),
                 silent: Some(true),
                 object_group: Some(group.group().clone()),
+                user_gesture: None,
             })
             .await;
         let fields = match outcome {
@@ -1267,7 +1269,10 @@ fn handle_child_event(
         CdpEvent::Runtime(runtime_event) => {
             handle_runtime_domain(runtime_event, &owner.state, child.session());
         }
-        CdpEvent::Target(_) | CdpEvent::Page(_) | CdpEvent::Unrecognized(_) => {}
+        CdpEvent::Target(_)
+        | CdpEvent::Page(_)
+        | CdpEvent::Browser(_)
+        | CdpEvent::Unrecognized(_) => {}
     }
 }
 
@@ -1419,7 +1424,7 @@ async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
         CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
             adopt_child(cdp, attached, owner);
         }
-        CdpEvent::Target(_) | CdpEvent::Unrecognized(_) => {}
+        CdpEvent::Target(_) | CdpEvent::Browser(_) | CdpEvent::Unrecognized(_) => {}
     }
 }
 
@@ -1505,7 +1510,12 @@ async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
             };
             emit_load(cdp, owner, loaded).await;
         }
-        page::Event::DomContentEventFired(_) | page::Event::FrameStoppedLoading(_) => {}
+        page::Event::DomContentEventFired(_)
+        | page::Event::FrameStoppedLoading(_)
+        | page::Event::JavascriptDialogOpening(_)
+        | page::Event::JavascriptDialogClosed(_)
+        | page::Event::FileChooserOpened(_)
+        | page::Event::ScreencastFrame(_) => {}
     }
 }
 

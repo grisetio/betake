@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::command::{PageScope, command};
 use crate::event::events;
 use crate::protocol::Empty;
+use crate::protocol::dom::BackendNodeId;
 use crate::protocol::network::LoaderId;
 use crate::protocol::runtime::ExecutionContextId;
 
@@ -192,6 +193,58 @@ fn base64_bytes<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D
 
 command!(CaptureScreenshot => "Page.captureScreenshot", PageScope, Screenshot);
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandleJavaScriptDialog {
+    pub accept: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_text: Option<String>,
+}
+
+command!(
+    HandleJavaScriptDialog => "Page.handleJavaScriptDialog",
+    PageScope,
+    Empty
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SetInterceptFileChooserDialog {
+    pub enabled: bool,
+}
+
+command!(
+    SetInterceptFileChooserDialog => "Page.setInterceptFileChooserDialog",
+    PageScope,
+    Empty
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartScreencast {
+    pub format: ImageFormat,
+    pub quality: u8,
+    pub every_nth_frame: u32,
+}
+
+command!(StartScreencast => "Page.startScreencast", PageScope, Empty);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct StopScreencast {}
+
+command!(StopScreencast => "Page.stopScreencast", PageScope, Empty);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ScreencastSession(i64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreencastFrameAck {
+    pub session_id: ScreencastSession,
+}
+
+command!(ScreencastFrameAck => "Page.screencastFrameAck", PageScope, Empty);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct GetLayoutMetrics {}
 
@@ -293,6 +346,58 @@ pub struct LoadEventFired {
     pub timestamp: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DialogType {
+    Alert,
+    Confirm,
+    Prompt,
+    Beforeunload,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavascriptDialogOpening {
+    pub url: String,
+    pub message: String,
+    #[serde(rename = "type")]
+    pub kind: DialogType,
+    #[serde(default)]
+    pub default_prompt: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavascriptDialogClosed {
+    pub result: bool,
+    #[serde(default)]
+    pub user_input: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChooserOpened {
+    pub frame_id: FrameId,
+    #[serde(default)]
+    pub backend_node_id: Option<BackendNodeId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreencastFrameMetadata {
+    pub device_width: f64,
+    pub device_height: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreencastFrame {
+    #[serde(deserialize_with = "base64_bytes")]
+    pub data: Vec<u8>,
+    pub metadata: ScreencastFrameMetadata,
+    pub session_id: ScreencastSession,
+}
+
 events! {
     "Page.frameNavigated" => FrameNavigated,
     "Page.navigatedWithinDocument" => NavigatedWithinDocument,
@@ -300,13 +405,17 @@ events! {
     "Page.lifecycleEvent" => LifecycleEvent,
     "Page.domContentEventFired" => DomContentEventFired,
     "Page.loadEventFired" => LoadEventFired,
+    "Page.javascriptDialogOpening" => JavascriptDialogOpening,
+    "Page.javascriptDialogClosed" => JavascriptDialogClosed,
+    "Page.fileChooserOpened" => FileChooserOpened,
+    "Page.screencastFrame" => ScreencastFrame,
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        CaptureScreenshot, CreateIsolatedWorld, FrameId, ImageFormat, LayoutMetrics,
-        NavigationHistory, Viewport,
+        CaptureScreenshot, CreateIsolatedWorld, DialogType, Event, FrameId, ImageFormat,
+        JavascriptDialogOpening, LayoutMetrics, NavigationHistory, ScreencastFrame, Viewport,
     };
 
     #[test]
@@ -352,6 +461,60 @@ mod tests {
         assert_eq!((layout.client_width, layout.client_height), (1600, 1200));
         let visual = metrics.css_visual_viewport.unwrap();
         assert_eq!((visual.page_x, visual.page_y), (1.5, 500.5));
+    }
+
+    #[test]
+    fn a_prompt_names_its_default_and_an_alert_may_leave_it_out() {
+        let Some(Ok(Event::JavascriptDialogOpening(prompt))) = Event::decode(
+            "Page.javascriptDialogOpening",
+            serde_json::json!({"url": "http://lab/", "message": "Name?", "type": "prompt", "hasBrowserHandler": false, "defaultPrompt": "Ada"}),
+        ) else {
+            panic!("the prompt did not decode");
+        };
+        assert_eq!(
+            JavascriptDialogOpening {
+                url: "http://lab/".to_owned(),
+                message: "Name?".to_owned(),
+                kind: DialogType::Prompt,
+                default_prompt: Some("Ada".to_owned()),
+            },
+            prompt
+        );
+        let Some(Ok(Event::JavascriptDialogOpening(alert))) = Event::decode(
+            "Page.javascriptDialogOpening",
+            serde_json::json!({"url": "http://lab/", "message": "Hi", "type": "alert", "hasBrowserHandler": false}),
+        ) else {
+            panic!("the alert did not decode");
+        };
+        assert_eq!(None, alert.default_prompt);
+    }
+
+    #[test]
+    fn a_screencast_frame_carries_its_picture_its_size_and_the_session_to_acknowledge() {
+        let Some(Ok(Event::ScreencastFrame(frame))) = Event::decode(
+            "Page.screencastFrame",
+            serde_json::json!({
+                "data": "/9j/2Q==",
+                "metadata": {"offsetTop": 0, "pageScaleFactor": 1, "deviceWidth": 800, "deviceHeight": 600, "scrollOffsetX": 0, "scrollOffsetY": 0},
+                "sessionId": 4,
+            }),
+        ) else {
+            panic!("the frame did not decode");
+        };
+        let ScreencastFrame {
+            data,
+            metadata,
+            session_id,
+        } = frame;
+        assert_eq!(vec![0xff, 0xd8, 0xff, 0xd9], data);
+        assert_eq!(
+            (800.0, 600.0),
+            (metadata.device_width, metadata.device_height)
+        );
+        assert_eq!(
+            serde_json::json!(4),
+            serde_json::to_value(session_id).unwrap()
+        );
     }
 
     #[test]

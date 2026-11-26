@@ -325,12 +325,20 @@ pub fn near_names<'a>(
 }
 
 pub fn collect_find_matches(matches: &[ElementMatch], limit: Option<usize>) -> &[ElementMatch] {
+    collect_addressable(matches, limit, |found| found.target.is_some())
+}
+
+pub fn collect_addressable<T>(
+    matches: &[T],
+    limit: Option<usize>,
+    addressable_match: impl Fn(&T) -> bool,
+) -> &[T] {
     let Some(limit) = limit else {
         return matches;
     };
     let mut addressable = 0;
     for (index, found) in matches.iter().enumerate() {
-        if found.target.is_some() {
+        if addressable_match(found) {
             addressable += 1;
             if addressable == limit {
                 return matches.get(..=index).unwrap_or(matches);

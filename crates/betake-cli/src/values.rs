@@ -163,7 +163,7 @@ fn list<T: Into<Integer>>(numbers: Vec<T>) -> Value {
 
 fn convert(value: ValueType, raw: &str) -> Result<Value, Problem> {
     match value {
-        ValueType::Text => Ok(text(raw)),
+        ValueType::Text | ValueType::Engine => Ok(text(raw)),
         ValueType::File => {
             if raw.is_empty() {
                 Err(Problem::NotAFilePath)

@@ -91,6 +91,87 @@ with its license, source repository, pinned version, and local changes.
 - Local changes: all other entries are dropped; the kept entries are
   unchanged.
 
+## yaml/pyyaml safe loader resolution and construction
+
+- Source repository: https://github.com/yaml/pyyaml
+- License: MIT, copied at `licenses/pyyaml-MIT.txt`
+- Pinned version: 6.0.3, the version `uv.lock` installs
+- Adapted: `crates/betake-security-watch/src/yaml.rs` ports the implicit
+  resolver patterns and `SafeConstructor` of `lib/yaml/resolver.py` and
+  `lib/yaml/constructor.py`: merge-key flattening, `=` value keys, the
+  int, float, bool, null, timestamp, binary, set, omap and pairs
+  constructors, and breadth-first construction. `src/yaml/scanner.rs` and
+  `src/yaml/parser.rs` port `lib/yaml/scanner.py` and `lib/yaml/parser.py`,
+  and the composer follows `lib/yaml/composer.py`.
+- Local changes: Python's recursion limit is modelled as a frame count;
+  Python exceptions become `Crash` values; scanner, parser and composer
+  errors carry no marks or messages; scalars are sequences of code points,
+  so escapes of lone surrogates survive as they do in a Python string.
+
+## python/cpython text, date and number semantics
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`
+- Pinned version: 3.12.14, the interpreter devenv provides
+- Copied: `crates/betake-security-watch/src/python_tables.rs` holds the
+  HTML5 entity table and invalid character reference tables of
+  `Lib/html/__init__.py` and `Lib/html/entities.py`, and Unicode
+  whitespace, word, decimal and case-folding ranges as this interpreter
+  reports them; `tests/test_security_watch_vectors.py` generates it.
+- Adapted: `crates/betake-security-watch/src/pydate.rs` follows
+  `datetime.fromisoformat` in `Modules/_datetimemodule.c`;
+  `src/pynum.rs` follows `int()`, `float()`, float `repr` and `round`; and
+  `src/advisory.rs` follows `html.unescape` and `_strptime` for `%B %d, %Y`;
+  `src/proxy.rs` follows `getproxies_environment` and
+  `_proxy_bypass_macosx_sysconf` in `Lib/urllib/request.py`, `translate` in
+  `Lib/fnmatch.py`, and the settings `Modules/_scproxy.c` reads;
+  `src/pyurl.rs` and the redirect loop of `src/fetch.rs` follow
+  `HTTPRedirectHandler`, `Request.full_url` and `Request._parse` in
+  `Lib/urllib/request.py`, `urlparse`, `urlunparse`, `urljoin`, `quote`
+  and `unquote` in `Lib/urllib/parse.py`, and
+  `HTTPConnection._get_hostport`, `_validate_host`, `_validate_path` and
+  `putrequest` in `Lib/http/client.py`; `src/wire.rs` splits, unfolds
+  and reads response headers as `FeedParser._parsegen` and `_parse_headers`
+  in `Lib/email/feedparser.py` and `Compat32.header_source_parse` in
+  `Lib/email/_policybase.py` do, reads each status line and head as `_read_status` and
+  `_read_headers` do within `_MAXLINE` and `_MAXHEADERS`, and skips
+  `100 Continue` heads up to `_MAXINTERIMRESPONSES` and returns any other
+  interim status as `HTTPResponse.begin` in `Lib/http/client.py` does;
+  `src/pyhttp.rs` drains a redirect body with the framing
+  `HTTPResponse.begin` chooses and the chunk, chunk size and
+  trailer reading of `_read_next_chunk_size`, `_read_and_discard_trailer`,
+  `_get_chunk_left`, `_read_chunked` and `_safe_read`, and refuses a
+  negative chunk size as `BufferedReader.read` in `Modules/_io/bufferedio.c`
+  refuses its read length.
+- Local changes: only the behaviour the security watch reaches is ported;
+  macOS proxy settings come from `scutil --proxy` instead of the
+  SystemConfiguration framework; a redirect away from HTTPS is refused with
+  its status, as `fetch_public` in `src/betake/security_watch.py` refuses
+  it; ureq receives no response bytes until the head is read whole, and
+  every final head reaches ureq as a bare `200` with no headers, so ureq
+  hands over each body, even that of a `204`, for the framing http.client
+  reads, `100 Continue` heads are removed before ureq reads them, and an
+  interim status or a head http.client refuses ends the request through a
+  transport error; a reset or aborted connection fails the read as the
+  socket error does in Python, where ureq would end the body; a redirect
+  body is drained and discarded instead of read into memory; a Python
+  exception that `fetch_public` catches as `OSError` or `ValueError`, such
+  as the `ValueError` for a negative read length, becomes a refusal, and any
+  other exception becomes a `Crash` value.
+
+## HowardHinnant/HowardHinnant.github.io civil date algorithms
+
+- Source repository: https://github.com/HowardHinnant/HowardHinnant.github.io,
+  published at https://howardhinnant.github.io/date_algorithms.html
+- License: public domain; the page says "Consider these donated to the
+  public domain."
+- Pinned version: commit `c4852d230081ba5504e60db12f5f55c57990ed0b`
+- Adapted: `days_from_civil` and `civil_from_days` in
+  `crates/betake-security-watch/src/pydate.rs`.
+- Local changes: ported from C++ templates to `i64`; `div_euclid` replaces
+  the negative-year adjustment; day numbers count from 0000-03-01, so the
+  719468-day shift to the Unix epoch is dropped.
+
 ## Stratis deployment of the Nginx-Lua-Anti-DDoS check page
 
 - Source: the HTTP 418 response of https://www.ghu-paris.fr/, served by
@@ -341,8 +422,9 @@ with its license, source repository, pinned version, and local changes.
   `Lib/urllib/parse.py`, and the IPv4 and IPv6 address checks from
   `Lib/ipaddress.py`.
 - Adapted into `crates/betake-core/src/python/base64.rs`: `b64decode` and
-  `urlsafe_b64decode` from `Lib/base64.py`, decoding as the non-strict
-  `binascii.a2b_base64` in `Modules/binascii.c` does.
+  `urlsafe_b64decode` from `Lib/base64.py`, decoding as
+  `binascii.a2b_base64` in `Modules/binascii.c` does, without and with its
+  `strict_mode`.
 - Adapted into `crates/betake-core/src/python/mimetypes.rs`:
   `MimeTypes.guess_type` and `guess_extension` from `Lib/mimetypes.py`, and
   `_splitext` from `Lib/genericpath.py`.
@@ -362,8 +444,9 @@ with its license, source repository, pinned version, and local changes.
     cache; `parse_qs` drops blank values and has no other options.
   - `_checknetloc` looks for delimiters in the NFKD ASCII fold of the netloc
     instead of its NFKC form; both contain the same ASCII delimiters.
-  - `b64decode` takes `str` only, has no `validate` mode, and its errors drop
-    the character count and offending value.
+  - `b64decode` takes `str` only, and its errors drop the character count
+    and offending value. `b64decode_strict` stands for `validate=True` and
+    only says whether the text decodes.
   - `guess_type` takes a file name, not a URL, and the tables are fixed when
     generated rather than read at run time.
 
@@ -459,6 +542,19 @@ with its license, source repository, pinned version, and local changes.
   - The UUID and integer checks only answer whether CPython would parse the
     text; they build no value.
 
+## python/cpython fnmatch in page waits
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. It is not
+  included in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-page/src/glob.rs`: `fnmatchcase` and
+  `translate` from `Lib/fnmatch.py`, with character classes read as
+  `Lib/re/_parser.py` reads the class text `translate` writes.
+- Local changes:
+  - The pattern is matched directly, with star backtracking, instead of
+    being compiled to a regular expression, and nothing is cached.
+
 ## publicsuffix/list and ko-zu/psl public suffix lookup
 
 - Source repositories: https://github.com/publicsuffix/list and
@@ -487,7 +583,9 @@ with its license, source repository, pinned version, and local changes.
 - Adapted, as the Rust crate `crates/betake-classifier`:
   - `urlsplit`, `_checknetloc`, `_check_bracketed_netloc`,
     `_check_bracketed_host` and `SplitResult.hostname` from
-    `Lib/urllib/parse.py` as `src/url.rs`, for `http` and `https` URLs only.
+    `Lib/urllib/parse.py` as `src/url.rs`, for `http` and `https` URLs only,
+    and `urldefrag` with the `urlparse`, `_splitparams`, `urlunparse` and
+    `urlunsplit` steps it takes, for any scheme.
   - `ip_address`, the IPv4 and IPv6 string parsers, `_compress_hextets`, the
     `is_loopback`, `is_private`, `is_link_local` and `is_unspecified`
     properties and their network tables from `Lib/ipaddress.py` as `src/ip.rs`.

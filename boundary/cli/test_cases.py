@@ -31,6 +31,7 @@ from .run import (
     Outcome,
     Places,
     binary,
+    command,
     differences,
     environment,
     failure,
@@ -187,6 +188,42 @@ class CaseFileTests(unittest.TestCase):
             SKILL_PATH.read_text(encoding="utf-8"),
             f"{relative(SKILL_PATH)} does not embed the stdout of case {HELP_CASE}",
         )
+
+    def test_a_symlinked_executable_finds_a_sibling_program_beside_its_target(
+        self,
+    ) -> None:
+        case = load("name-live-web-after-cutoff")
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            real_bin = root / "real"
+            link_bin = root / "link"
+            places_root = root / "places"
+            real_bin.mkdir()
+            link_bin.mkdir()
+            places_root.mkdir()
+            target = real_bin / "betake"
+            target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            linked = link_bin / "betake"
+            linked.symlink_to(target)
+            places = Places(
+                places_root,
+                places_root / "home",
+                places_root / "work",
+                places_root / "broker.sock",
+            )
+            fallback = command(case, linked, places)
+            self.assertEqual(str(places_root / "bin" / "live-web"), fallback[0])
+            self.assertEqual(target.resolve(), Path(fallback[0]).resolve())
+
+            resolved_sibling = real_bin / "live-web"
+            resolved_sibling.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            self.assertEqual(
+                str(resolved_sibling.resolve()), command(case, linked, places)[0]
+            )
+
+            direct_sibling = link_bin / "live-web"
+            direct_sibling.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            self.assertEqual(str(direct_sibling), command(case, linked, places)[0])
 
 
 class RecordTests(unittest.TestCase):

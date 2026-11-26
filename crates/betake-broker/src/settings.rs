@@ -10,7 +10,7 @@ use betake_firefox::app_files::find_app;
 use betake_firefox::launch::{Platform, read_release};
 use betake_firefox::python_json::{Json, loads};
 use betake_installation::{
-    DataDir, Environment, SearchEnginePlace, Settings as Installation,
+    AdapterCommand, DataDir, Environment, SearchEnginePlace, Settings as Installation,
     SettingsError as InstallationError, Sources, Variable,
 };
 use betake_machine::{MachineIdentity, load_machine_identity};
@@ -64,9 +64,10 @@ impl Settings {
         if filled(Variable::SocketPath.name()).is_none() {
             return Err(InstallationError::SocketNotConfigured.into());
         }
-        if let Some(command) = filled(ADAPTER_COMMAND) {
-            check_adapter_command(command.as_bytes())?;
-        }
+        let adapter = match filled(ADAPTER_COMMAND) {
+            Some(command) => adapter_command(command.as_bytes())?,
+            None => AdapterCommand::Default,
+        };
         let environment: Environment = variables.into_iter().collect();
         let classifier = OnceCell::new();
         let registrable_site = |url: &str| {
@@ -90,14 +91,16 @@ impl Settings {
             load_identity: &load_identity,
             search_engines: &search_engines,
         };
-        let (broker, _) = Installation::broker_views_from_env(&environment, &sources)?;
-        let platform = Platform::current();
-        find_app(&broker.browser_dir, platform)
-            .and_then(|app| read_release(&app, platform))
-            .map_err(|error| SettingsError::FirefoxBuild {
-                variable: broker.engine.browser_dir_variable(),
-                detail: error.to_string(),
-            })?;
+        let broker = Installation::broker_from_env(&environment, &sources, adapter)?;
+        if let Some(browser_dir) = &broker.browser_dir {
+            let platform = Platform::current();
+            find_app(browser_dir, platform)
+                .and_then(|app| read_release(&app, platform))
+                .map_err(|error| SettingsError::FirefoxBuild {
+                    variable: broker.engine.browser_dir_variable(),
+                    detail: error.to_string(),
+                })?;
+        }
         if !arguments.is_empty() {
             return Err(SettingsError::ControllableClock);
         }
@@ -108,7 +111,7 @@ impl Settings {
     }
 }
 
-fn check_adapter_command(command: &[u8]) -> Result<(), SettingsError> {
+fn adapter_command(command: &[u8]) -> Result<AdapterCommand, SettingsError> {
     match loads(command) {
         Some(Json::Array(parts))
             if !parts.is_empty()
@@ -116,7 +119,7 @@ fn check_adapter_command(command: &[u8]) -> Result<(), SettingsError> {
                     .iter()
                     .all(|part| matches!(part, Json::Text(text) if !text.units().is_empty())) =>
         {
-            Ok(())
+            Ok(AdapterCommand::Override)
         }
         _ => Err(SettingsError::AdapterCommand),
     }
@@ -164,16 +167,45 @@ mod tests {
                 .expect_err("no socket")
                 .to_string()
         );
-        for command in ["", " [\"betake\", \"--serve\"] "] {
+        for (command, missing) in [
+            (
+                "",
+                "BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR, BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+            ),
+            (
+                " [\"betake\", \"--serve\"] ",
+                "BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR",
+            ),
+        ] {
             assert_eq!(
-                "installation paths are not configured: BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR, \
-                 BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+                format!("installation paths are not configured: {missing}"),
                 read(&[socket, ("BETAKE_ADAPTER_COMMAND", command)], &[])
                     .expect_err("no installation paths")
                     .to_string(),
                 "{command:?}"
             );
         }
+    }
+
+    #[test]
+    fn an_adapter_override_starts_without_a_browser_directory_and_checks_one_it_is_given() {
+        let paths = [
+            ("BETAKE_SOCKET_PATH", "/run/s"),
+            ("BETAKE_DATA_DIR", "/data"),
+            ("BETAKE_RUNTIME_DIR", "/runtime"),
+            ("BETAKE_ADAPTER_COMMAND", "[\"betake-other-adapter\"]"),
+        ];
+        assert!(read(&paths, &[]).is_ok());
+        let mut given = paths.to_vec();
+        given.push((
+            "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+            "/nonexistent/betake/browser",
+        ));
+        assert_eq!(
+            "BETAKE_FIREFOX_PATCHED_BROWSER_DIR must hold a patched Firefox build: \
+             expected one Firefox app in /nonexistent/betake/browser",
+            read(&given, &[]).expect_err("no Firefox app").to_string()
+        );
     }
 
     #[test]

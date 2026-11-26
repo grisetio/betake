@@ -104,6 +104,18 @@ mod tests {
         assert!(!request.first_visible_input());
     }
 
+    #[test]
+    fn a_cancel_passed_on_is_seen_once_more_and_only_after_it_was_seen() {
+        let cancel = Cancel::default();
+        cancel.pass_on();
+        assert!(!cancel.observe());
+        cancel.raise();
+        assert!(cancel.observe());
+        cancel.pass_on();
+        assert!(cancel.observe());
+        assert!(!cancel.observe());
+    }
+
     #[tokio::test]
     async fn a_cancel_is_observed_once_so_cleanup_can_run() {
         let cancel = Cancel::default();

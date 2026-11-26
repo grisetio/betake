@@ -539,7 +539,7 @@ fn a_cancelled_or_expired_input_recovers_the_pointer() {
             key: "Enter".into(),
             target: None,
         },
-        800,
+        1200,
     );
     assert_eq!(adapter.result(&expired), Err(AdapterError::DeadlineExpired));
     assert_eq!(

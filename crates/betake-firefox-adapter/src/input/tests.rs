@@ -329,6 +329,25 @@ impl Harness {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
     }
+
+    async fn seen_read(&self, name: &str) {
+        while self.reads(name) == 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }
+
+    fn handled(&self) -> Vec<(String, String)> {
+        self.log
+            .borrow()
+            .iter()
+            .map(|(method, params)| {
+                (
+                    method.clone(),
+                    params["tab"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    }
 }
 
 fn token() -> ElementTarget {
@@ -1183,6 +1202,370 @@ async fn a_stale_target_token_or_unknown_tab_fails_without_input() {
             }))
         );
         assert!(harness.methods().is_empty());
+    })
+    .await;
+}
+
+fn held(events: &[Event]) -> Vec<Event> {
+    events
+        .iter()
+        .filter(|event| matches!(event, Event::PointerHeld { .. }))
+        .cloned()
+        .collect()
+}
+
+fn blocking_tab_two() -> impl Fn(&str, &Value) -> Option<Reply> + 'static {
+    |method, params| (method == "input_run" && params["tab"] == "2").then_some(Reply::Never)
+}
+
+fn hold_drag() -> ops::DragAt {
+    ops::DragAt {
+        tab_id: tab("tab-1"),
+        start: point(10.0, 10.0),
+        end: point(200.0, 50.0),
+        scroll: point(0.0, 0.0),
+        hold: true,
+    }
+}
+
+fn blocker() -> ops::Press {
+    ops::Press {
+        tab_id: tab("tab-2"),
+        key: "Enter".into(),
+        target: None,
+    }
+}
+
+#[tokio::test]
+async fn a_click_cancelled_while_its_guard_waits_sends_no_input() {
+    local(async {
+        let mut harness = Harness::new(|method, params| {
+            (method == "input_read" && params["name"] == "inputAllowed").then_some(Reply::Never)
+        })
+        .await;
+        let ticket = harness.send(
+            ops::Click {
+                tab_id: tab("tab-1"),
+                target: token(),
+                point: None,
+            },
+            30_000,
+        );
+        harness.seen_read("inputAllowed").await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        harness.cancel(&ticket);
+        let (outcome, events) = harness.finish(&ticket).await;
+        assert_eq!(outcome, Err(AdapterError::Cancelled));
+        assert!(events.is_empty());
+        assert!(harness.sent("input_run").is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_click_cancelled_while_waiting_for_the_input_gate_sends_no_input() {
+    local(async {
+        let mut harness = Harness::new(blocking_tab_two()).await;
+        let blocking = harness.send(blocker(), 30_000);
+        harness.seen("input_run").await;
+        let ticket = harness.send(
+            ops::Click {
+                tab_id: tab("tab-1"),
+                target: token(),
+                point: None,
+            },
+            30_000,
+        );
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        harness.cancel(&ticket);
+        assert_eq!(
+            harness.finish(&ticket).await.0,
+            Err(AdapterError::Cancelled)
+        );
+        harness.cancel(&blocking);
+        assert_eq!(
+            harness.finish(&blocking).await.0,
+            Err(AdapterError::Cancelled)
+        );
+        assert!(
+            !harness
+                .handled()
+                .contains(&("input_run".to_owned(), "1".to_owned()))
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_close_tab_cancelled_while_letting_go_keeps_the_tab_open() {
+    local(async {
+        let mut harness = Harness::new(blocking_tab_two()).await;
+        assert_eq!(harness.call(hold_drag()).await.0, Ok(()));
+        let blocking = harness.send(blocker(), 30_000);
+        harness.seen_read("viewport").await;
+        while harness.sent("input_run").len() < 2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        let closing = harness.send(
+            ops::CloseTab {
+                tab_id: tab("tab-1"),
+            },
+            30_000,
+        );
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        harness.cancel(&closing);
+        let (outcome, events) = harness.finish(&closing).await;
+        assert_eq!(outcome, Err(AdapterError::Cancelled));
+        assert_eq!(
+            held(&events),
+            [Event::PointerHeld {
+                tab_id: tab("tab-1"),
+                point: None,
+            }]
+        );
+        harness.cancel(&blocking);
+        assert_eq!(
+            harness.finish(&blocking).await.0,
+            Err(AdapterError::Cancelled)
+        );
+        assert!(!harness.methods().contains(&"close_tab".to_owned()));
+        assert!(harness.adapter.tabs.borrow().handle(&tab("tab-1")).is_ok());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_held_drag_cancelled_before_its_turn_lets_go_once_the_gate_frees() {
+    local(async {
+        let mut harness = Harness::new(blocking_tab_two()).await;
+        assert_eq!(harness.call(hold_drag()).await.0, Ok(()));
+        let blocking = harness.send(blocker(), 30_000);
+        while harness.sent("input_run").len() < 2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        let dragging = harness.send(
+            ops::DragHeld {
+                tab_id: tab("tab-1"),
+                end: point(300.0, 60.0),
+                scroll: None,
+                hold: true,
+            },
+            30_000,
+        );
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        harness.cancel(&dragging);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(harness.sent("input_release").is_empty());
+        harness.cancel(&blocking);
+        let (outcome, events) = harness.finish(&dragging).await;
+        assert_eq!(outcome, Err(AdapterError::Cancelled));
+        assert_eq!(
+            held(&events),
+            [Event::PointerHeld {
+                tab_id: tab("tab-1"),
+                point: None,
+            }]
+        );
+        assert_eq!(
+            harness.finish(&blocking).await.0,
+            Err(AdapterError::Cancelled)
+        );
+        let handled = harness.handled();
+        let blocker_recovered = handled
+            .iter()
+            .position(|call| *call == ("input_pointer".to_owned(), "2".to_owned()))
+            .unwrap();
+        let released = handled
+            .iter()
+            .position(|call| *call == ("input_release".to_owned(), "1".to_owned()))
+            .unwrap();
+        assert!(blocker_recovered < released, "{handled:?}");
+        assert_eq!(harness.sent("input_run").len(), 2);
+        assert_eq!(harness.adapter.input.borrow().held(&tab("tab-1")), None);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_failed_held_drag_lets_go_before_queued_input_runs() {
+    local(async {
+        let failing = Rc::new(Cell::new(false));
+        let fails = Rc::clone(&failing);
+        let mut harness = Harness::new(move |method, params| {
+            (method == "input_run" && params["tab"] == "1" && fails.get())
+                .then(|| Reply::Later(30, Box::new(Reply::Fail("target_moved"))))
+        })
+        .await;
+        assert_eq!(harness.call(hold_drag()).await.0, Ok(()));
+        failing.set(true);
+        let dragging = harness.send(
+            ops::DragHeld {
+                tab_id: tab("tab-1"),
+                end: point(300.0, 60.0),
+                scroll: None,
+                hold: true,
+            },
+            30_000,
+        );
+        harness.seen_read("viewport").await;
+        while harness.sent("input_run").len() < 2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        let queued = harness.send(blocker(), 30_000);
+        assert!(harness.finish(&dragging).await.0.is_err());
+        assert_eq!(harness.finish(&queued).await.0, Ok(()));
+        let handled = harness.handled();
+        let released = handled
+            .iter()
+            .position(|call| *call == ("input_release".to_owned(), "1".to_owned()))
+            .unwrap();
+        let queued_run = handled
+            .iter()
+            .position(|call| *call == ("input_run".to_owned(), "2".to_owned()))
+            .unwrap();
+        assert!(released < queued_run, "{handled:?}");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn input_that_finishes_after_its_tab_is_rebound_leaves_the_new_tab_alone() {
+    local(async {
+        let mut harness = Harness::new(|method, _| {
+            (method == "input_run").then(|| Reply::Later(40, Box::new(Reply::Done(json!({})))))
+        })
+        .await;
+        let ticket = harness.send(hold_drag(), 30_000);
+        harness.seen("input_run").await;
+        harness
+            .adapter
+            .tabs
+            .borrow_mut()
+            .bind(tab("tab-1"), "9".to_owned());
+        let (outcome, events) = harness.finish(&ticket).await;
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(visible(&events), 1);
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::PointerHeld { .. }))
+        );
+        let state = harness.adapter.input.borrow();
+        assert_eq!(state.held(&tab("tab-1")), None);
+        assert!(!state.known.pointers.contains_key(&tab("tab-1")));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn input_that_finishes_after_the_channel_is_replaced_leaves_the_new_browser_alone() {
+    local(async {
+        let mut harness = Harness::new(|method, _| {
+            (method == "input_run").then(|| Reply::Later(40, Box::new(Reply::Done(json!({})))))
+        })
+        .await;
+        let ticket = harness.send(hold_drag(), 30_000);
+        harness.seen("input_run").await;
+        let (ours, _peer) = UnixStream::pair().unwrap();
+        let (replacement, _reader) = ExtensionChannel::establish(ours, FrameDecoder::default());
+        if let Browser::Scripted(browser) = &mut *harness.adapter.browser.borrow_mut() {
+            browser.channel = Some(replacement);
+        }
+        let (outcome, events) = harness.finish(&ticket).await;
+        assert_eq!(outcome, Ok(()));
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::PointerHeld { .. }))
+        );
+        let state = harness.adapter.input.borrow();
+        assert_eq!(state.held(&tab("tab-1")), None);
+        assert!(!state.known.pointers.contains_key(&tab("tab-1")));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_cancel_during_the_challenge_widget_delay_ends_it_at_once() {
+    local(async {
+        let mut harness = Harness::new(|method, params| match method {
+            "input_frames" => Some(Reply::Done(json!([]))),
+            "input_read" if params["name"] == "widgets" => {
+                Some(content(json!([{"box": [0, 0, 300, 65]}])))
+            }
+            _ => None,
+        })
+        .await;
+        let ticket = harness.send(
+            ops::ClickChallengeCheckbox {
+                tab_id: tab("tab-1"),
+            },
+            30_000,
+        );
+        harness.seen_read("widgets").await;
+        let waited = Stopwatch::start();
+        harness.cancel(&ticket);
+        let (outcome, _) = harness.finish(&ticket).await;
+        assert_eq!(outcome, Err(AdapterError::Cancelled));
+        assert!(waited.elapsed() < Duration::from_millis(500));
+        assert!(harness.sent("input_run").is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_checkbox_reply_without_a_box_is_a_key_error() {
+    local(async {
+        let mut harness = Harness::new(|method, _| {
+            (method == "input_frames").then(|| {
+                Reply::Done(json!([{"frameId": 3, "result": {"value": {"checked": false}}}]))
+            })
+        })
+        .await;
+        let (outcome, _) = harness
+            .call(ops::ClickChallengeCheckbox {
+                tab_id: tab("tab-1"),
+            })
+            .await;
+        assert_eq!(
+            outcome,
+            Err(AdapterError::from(Failure::Unexpected("KeyError")))
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_scroll_that_runs_out_of_time_still_forgets_its_scroller() {
+    local(async {
+        let mut harness = Harness::new(|method, params| match (method, params["name"].as_str()) {
+            ("input_run", _) => Some(Reply::Never),
+            ("input_read", Some("scrollRoute")) => Some(content(json!({
+                "token": "s1",
+                "wheel": {"point": [400.0, 300.0], "still": true, "same": true},
+            }))),
+            ("input_read", Some("scrollerState")) => Some(content(json!([0.0, 1000.0, 120.0]))),
+            _ => None,
+        })
+        .await;
+        let ticket = harness.send(
+            ops::Scroll {
+                tab_id: tab("tab-1"),
+                direction: ScrollDirection::Down,
+                pixels: 300,
+                target: Some(token()),
+            },
+            1500,
+        );
+        let (outcome, _) = harness.finish(&ticket).await;
+        assert_eq!(outcome, Err(AdapterError::DeadlineExpired));
+        let forgotten = harness
+            .sent("input_read")
+            .into_iter()
+            .filter(|params| params["name"] == "forgetScroller")
+            .collect::<Vec<_>>();
+        assert_eq!(forgotten.len(), 1);
+        assert_eq!(forgotten[0]["args"]["token"], "s1");
     })
     .await;
 }

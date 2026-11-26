@@ -27,7 +27,6 @@ impl CallId {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ReplyError {
-    #[serde(default)]
     pub code: i64,
     pub message: String,
 }

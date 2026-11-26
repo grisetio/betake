@@ -1,4 +1,5 @@
 use std::io;
+use std::path::PathBuf;
 use std::process::ExitStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -7,6 +8,13 @@ pub enum ExecutableProblem {
     NotAbsolute,
     #[error("no file is there")]
     NotAFile,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{path} cannot be the browser: {problem}")]
+pub struct ExecutableError {
+    pub path: PathBuf,
+    pub problem: ExecutableProblem,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -35,4 +43,6 @@ pub enum Malformed {
     NotJson(String),
     #[error("a message is neither a reply nor an event")]
     NeitherReplyNorEvent,
+    #[error("a reply has an invalid call id: {0}")]
+    InvalidCallId(i64),
 }

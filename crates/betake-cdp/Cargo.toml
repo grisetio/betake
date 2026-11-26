@@ -14,8 +14,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "sync"] }
 
 [dev-dependencies]
-rustix.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "signal", "time"] }
+betake-pipe = { path = "../betake-pipe", features = ["test-support"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "signal", "time"] }
 
 [lints]
 workspace = true

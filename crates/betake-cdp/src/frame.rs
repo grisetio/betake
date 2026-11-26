@@ -95,6 +95,10 @@ mod tests {
                 br#"{"id":1,"error":{"code":-32601,"message":"'Page.nope' wasn't found"}}"#
             )
         );
+        assert!(matches!(
+            Incoming::parse(br#"{"id":1,"error":{"message":"missing code"}}"#),
+            Err(betake_pipe::Malformed::NotJson(_))
+        ));
     }
 
     #[test]

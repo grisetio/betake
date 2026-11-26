@@ -1,6 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 
+use betake_pipe::ExecutableError;
 pub use betake_pipe::{Disconnect, ExecutableProblem, Malformed};
 
 use crate::frame::TargetId;
@@ -38,4 +39,13 @@ pub enum Error {
     TargetDestroyed { target_id: TargetId, crashed: bool },
     #[error(transparent)]
     Disconnected(#[from] Disconnect),
+}
+
+impl From<ExecutableError> for Error {
+    fn from(error: ExecutableError) -> Self {
+        Self::Executable {
+            path: error.path,
+            problem: error.problem,
+        }
+    }
 }

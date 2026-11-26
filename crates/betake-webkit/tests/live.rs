@@ -1,11 +1,9 @@
 #[cfg(test)]
-mod support;
-
-#[cfg(test)]
 mod live {
     use std::time::Duration;
 
     use base64::Engine as _;
+    use betake_pipe::test_support::{reaped, wait_until_gone};
     use betake_webkit::protocol::emulation::{SetActiveAndFocused, SetDeviceMetricsOverride};
     use betake_webkit::protocol::input::{
         DispatchMouseEvent, DispatchMouseEventButton, DispatchMouseEventType,
@@ -18,8 +16,6 @@ mod live {
     };
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
-
-    use crate::support::{assert_gone, reaped};
 
     const LAB_PAGE: &str = include_str!("lab.html");
     const WAIT: Duration = Duration::from_secs(60);
@@ -189,7 +185,7 @@ mod live {
 
         drop(page);
         tokio::time::timeout(WAIT, browser.close()).await.unwrap();
-        assert!(reaped(group).await);
-        assert_gone(group, &profile).await;
+        assert!(reaped(group).await.unwrap());
+        wait_until_gone(group, &profile, &[]).await.unwrap();
     }
 }

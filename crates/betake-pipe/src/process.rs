@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs::DirBuilder;
 use std::io;
 use std::os::fd::OwnedFd;
@@ -13,7 +14,7 @@ use rustix::process::{
 };
 use tokio::net::unix::pipe;
 
-use crate::error::ExecutableProblem;
+use crate::error::{ExecutableError, ExecutableProblem};
 use crate::transport::{Exit, Peer, Teardown};
 
 const LAUNCHER: &str = r#"exec "$@" 3<&0 4>&1 0</dev/null 1>/dev/null"#;
@@ -22,7 +23,7 @@ const LAUNCHER: &str = r#"exec "$@" 3<&0 4>&1 0</dev/null 1>/dev/null"#;
 pub struct Executable(PathBuf);
 
 impl Executable {
-    pub fn new(path: PathBuf) -> Result<Self, (PathBuf, ExecutableProblem)> {
+    pub fn new(path: PathBuf) -> Result<Self, ExecutableError> {
         let problem = if !path.is_absolute() {
             Some(ExecutableProblem::NotAbsolute)
         } else if !path.is_file() {
@@ -31,7 +32,7 @@ impl Executable {
             None
         };
         match problem {
-            Some(problem) => Err((path, problem)),
+            Some(problem) => Err(ExecutableError { path, problem }),
             None => Ok(Self(path)),
         }
     }
@@ -39,8 +40,16 @@ impl Executable {
     pub fn from_environment(
         variable: &str,
         executable_in_directory: &str,
-    ) -> Result<Option<Self>, (PathBuf, ExecutableProblem)> {
-        std::env::var_os(variable)
+    ) -> Result<Option<Self>, ExecutableError> {
+        Self::from_directory(std::env::var_os(variable), executable_in_directory)
+    }
+
+    fn from_directory(
+        directory: Option<OsString>,
+        executable_in_directory: &str,
+    ) -> Result<Option<Self>, ExecutableError> {
+        directory
+            .filter(|value| !value.is_empty())
             .map(|directory| Self::new(PathBuf::from(directory).join(executable_in_directory)))
             .transpose()
     }
@@ -268,7 +277,27 @@ pub fn launch(
 
 #[cfg(test)]
 mod tests {
-    use super::{ProcGroup, proc_group};
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    use super::{Executable, ProcGroup, proc_group};
+    use crate::error::{ExecutableError, ExecutableProblem};
+
+    #[test]
+    fn empty_or_unset_environment_directory_yields_none() {
+        assert_eq!(Ok(None), Executable::from_directory(None, "bin/browser"));
+        assert_eq!(
+            Ok(None),
+            Executable::from_directory(Some(OsString::new()), "bin/browser")
+        );
+        assert_eq!(
+            Err(ExecutableError {
+                path: PathBuf::from("relative/bin/browser"),
+                problem: ExecutableProblem::NotAbsolute,
+            }),
+            Executable::from_directory(Some(OsString::from("relative")), "bin/browser")
+        );
+    }
 
     #[test]
     fn a_proc_stat_line_names_the_group_of_a_live_process_and_marks_zombies_dead() {

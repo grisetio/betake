@@ -46,15 +46,14 @@ pub struct Executable(betake_pipe::Executable);
 
 impl Executable {
     pub fn new(path: PathBuf) -> Result<Self, Error> {
-        betake_pipe::Executable::new(path)
-            .map(Self)
-            .map_err(|(path, problem)| Error::Executable { path, problem })
+        Ok(Self(betake_pipe::Executable::new(path)?))
     }
 
     pub fn from_environment() -> Result<Option<Self>, Error> {
-        betake_pipe::Executable::from_environment(DIRECTORY_VARIABLE, EXECUTABLE_IN_DIRECTORY)
-            .map(|executable| executable.map(Self))
-            .map_err(|(path, problem)| Error::Executable { path, problem })
+        Ok(
+            betake_pipe::Executable::from_environment(DIRECTORY_VARIABLE, EXECUTABLE_IN_DIRECTORY)?
+                .map(Self),
+        )
     }
 
     pub fn path(&self) -> &Path {

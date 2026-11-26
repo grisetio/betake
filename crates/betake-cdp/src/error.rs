@@ -1,6 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 
+use betake_pipe::ExecutableError;
 pub use betake_pipe::{Disconnect, ExecutableProblem, Malformed};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -32,4 +33,13 @@ pub enum Error {
     Detached,
     #[error(transparent)]
     Disconnected(#[from] Disconnect),
+}
+
+impl From<ExecutableError> for Error {
+    fn from(error: ExecutableError) -> Self {
+        Self::Executable {
+            path: error.path,
+            problem: error.problem,
+        }
+    }
 }

@@ -11,7 +11,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net", "sync"] }
+tokio = { workspace = true, features = ["macros", "net", "sync"] }
 
 [build-dependencies]
 serde.workspace = true
@@ -19,8 +19,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
-rustix.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "time"] }
+betake-pipe = { path = "../betake-pipe", features = ["test-support"] }
+tokio = { workspace = true, features = ["io-util", "rt", "time"] }
 
 [lints]
 workspace = true

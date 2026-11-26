@@ -69,7 +69,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "betake-pipe",
- "rustix",
  "serde",
  "serde_json",
  "thiserror",
@@ -321,7 +320,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "betake-pipe",
- "rustix",
  "serde",
  "serde_json",
  "sha2",

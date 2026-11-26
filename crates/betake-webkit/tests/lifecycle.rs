@@ -1,17 +1,13 @@
 #[cfg(test)]
-mod support;
-
-#[cfg(test)]
 mod lifecycle {
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::PathBuf;
     use std::time::Duration;
 
+    use betake_pipe::test_support::{reaped, running, wait_until_gone};
     use betake_webkit::protocol::playwright::GetInfo;
     use betake_webkit::protocol::{page, runtime, target};
     use betake_webkit::{Browser, Disconnect, Error, Event, Executable, PageEvent, TargetId};
-
-    use crate::support::{assert_gone, reaped, running};
 
     const WAIT: Duration = Duration::from_secs(60);
     const PROMPT: Duration = Duration::from_secs(5);
@@ -100,8 +96,8 @@ while :; do mkdir -p "$HOME/recreated"; sleep 0.01; done
         drop(launch);
 
         assert!(!profile.exists());
-        assert!(reaped(leader).await);
-        assert_gone(leader, &profile).await;
+        assert!(reaped(leader).await.unwrap());
+        wait_until_gone(leader, &profile, &[]).await.unwrap();
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -131,7 +127,7 @@ exec sleep 1000
         let closed = Err(Error::Disconnected(Disconnect::PipeClosed));
         assert_eq!(closed, failed.unwrap().map(|_| ()));
         assert_eq!(closed, browser.call(GetInfo {}).await.map(|_| ()));
-        assert_gone(group, &profile).await;
+        wait_until_gone(group, &profile, &[]).await.unwrap();
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -160,7 +156,12 @@ exec sleep 1000
 
         tokio::time::timeout(PROMPT, browser.close()).await.unwrap();
 
-        assert!(running(group, &profile).await.is_empty());
+        assert!(
+            running(group, &[profile.as_path()])
+                .await
+                .unwrap()
+                .is_empty()
+        );
         assert!(!profile.exists());
     }
 
@@ -288,6 +289,6 @@ while True:
 
         drop(page);
         tokio::time::timeout(PROMPT, browser.close()).await.unwrap();
-        assert_gone(group, &profile).await;
+        wait_until_gone(group, &profile, &[]).await.unwrap();
     }
 }

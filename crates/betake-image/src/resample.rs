@@ -360,6 +360,18 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_axis_too_long_for_its_coefficients_fails_as_pillow_does() -> Result<(), ImageError>
+    {
+        let height = 38_347_923;
+        let column = GrayBuffer::from_raw(1, height, vec![0; height as usize])?;
+        assert!(matches!(
+            resample_gray(&column, 2, height, ResampleFilter::Lanczos, None),
+            Err(ImageError::TooLarge)
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn crop_edge_rounded_past_the_row_pads_with_zero() -> Result<(), ImageError> {
         let row = ramp(PAST_F32, 1)?;
         let crop = [1.0, 0.0, f64::from(PAST_F32), 1.0];

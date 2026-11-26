@@ -5,6 +5,7 @@ use crate::value::{FiniteF64, Integer, JsonString, Object, Value};
 pub const MAX_NESTING: usize = 1000;
 const INTEGER_DIGIT_LIMIT: usize = 4300;
 const NON_FINITE_LITERALS: [&str; 3] = ["NaN", "Infinity", "-Infinity"];
+const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DuplicateKeys {
@@ -18,15 +19,116 @@ pub enum FrameProblem {
     LengthMismatch,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Utf8Problem {
+    InvalidStartByte,
+    InvalidContinuationByte,
+    UnexpectedEnd,
+}
+
+impl Utf8Problem {
+    pub fn python_reason(self) -> &'static str {
+        match self {
+            Self::InvalidStartByte => "invalid start byte",
+            Self::InvalidContinuationByte => "invalid continuation byte",
+            Self::UnexpectedEnd => "unexpected end of data",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JsonProblem {
+    ExpectingValue,
+    ExpectingPropertyName,
+    ExpectingColon,
+    ExpectingComma,
+    ExtraData,
+    InvalidControlCharacter,
+    InvalidEscape,
+    InvalidUnicodeEscape,
+    UnterminatedString,
+    ByteOrderMark,
+}
+
+impl JsonProblem {
+    pub fn python_message(self) -> &'static str {
+        match self {
+            Self::ExpectingValue => "Expecting value",
+            Self::ExpectingPropertyName => "Expecting property name enclosed in double quotes",
+            Self::ExpectingColon => "Expecting ':' delimiter",
+            Self::ExpectingComma => "Expecting ',' delimiter",
+            Self::ExtraData => "Extra data",
+            Self::InvalidControlCharacter => "Invalid control character at",
+            Self::InvalidEscape => "Invalid \\escape",
+            Self::InvalidUnicodeEscape => "Invalid \\uXXXX escape",
+            Self::UnterminatedString => "Unterminated string starting at",
+            Self::ByteOrderMark => "Unexpected UTF-8 BOM (decode using utf-8-sig)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextPosition {
+    pub char: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl TextPosition {
+    fn of_byte(bytes: &[u8], byte: usize) -> Self {
+        let before = bytes.get(..byte).unwrap_or_default();
+        let chars = |run: &[u8]| run.iter().filter(|unit| **unit & 0xc0 != 0x80).count();
+        let lines = before.iter().filter(|unit| **unit == b'\n').count();
+        let line_start = before
+            .iter()
+            .rposition(|unit| *unit == b'\n')
+            .map_or(0, |newline| newline + 1);
+        Self {
+            char: chars(before),
+            line: lines + 1,
+            column: chars(before.get(line_start..).unwrap_or_default()) + 1,
+        }
+    }
+}
+
+fn undecodable(position: usize, length: usize, byte: u8) -> String {
+    if length == 1 {
+        format!("byte 0x{byte:02x} in position {position}")
+    } else {
+        format!("bytes in position {position}-{}", position + length - 1)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Violation {
-    #[error("payload is not valid UTF-8 after byte {valid_up_to}")]
-    InvalidUtf8 { valid_up_to: usize },
-    #[error("{expected} at byte {position}")]
-    MalformedJson {
-        expected: &'static str,
+    #[error(
+        "payload is not valid UTF-8: 'utf-8' codec can't decode {}: {}",
+        undecodable(*.position, *.length, *.byte),
+        .problem.python_reason()
+    )]
+    InvalidUtf8 {
         position: usize,
+        length: usize,
+        byte: u8,
+        problem: Utf8Problem,
     },
+    #[error(
+        "{}: line {} column {} (char {})",
+        .problem.python_message(),
+        .at.line,
+        .at.column,
+        .at.char
+    )]
+    MalformedJson {
+        problem: JsonProblem,
+        at: TextPosition,
+    },
+    #[error("nesting no deeper than the limit at byte {position}")]
+    NestedTooDeep { position: usize },
+    #[error(
+        "Exceeds the limit ({INTEGER_DIGIT_LIMIT} digits) for integer string conversion: value has {digits} digits; use sys.set_int_max_str_digits() to increase the limit"
+    )]
+    IntegerTooLong { digits: usize },
     #[error("duplicate object key {key:?}", key = .key.to_string())]
     DuplicateKey { key: JsonString },
     #[error("non-finite number {literal}")]
@@ -46,7 +148,9 @@ impl Violation {
     pub fn reason(&self) -> &'static str {
         match self {
             Self::InvalidUtf8 { .. } => "invalid_utf8",
-            Self::MalformedJson { .. } => "malformed_json",
+            Self::MalformedJson { .. }
+            | Self::NestedTooDeep { .. }
+            | Self::IntegerTooLong { .. } => "malformed_json",
             Self::DuplicateKey { .. } => "duplicate_key",
             Self::NonFiniteNumber { .. } => "non_finite_number",
             Self::NotAnObject { .. } => "not_an_object",
@@ -58,15 +162,19 @@ impl Violation {
 
 pub(crate) fn parse_object(text: &str, duplicates: DuplicateKeys) -> Result<Object, Violation> {
     let mut parser = Parser {
+        text,
         bytes: text.as_bytes(),
         position: 0,
         duplicates,
     };
+    if text.starts_with(BYTE_ORDER_MARK) {
+        return Err(parser.malformed(JsonProblem::ByteOrderMark));
+    }
     parser.skip_whitespace();
     let value = parser.value(0)?;
     parser.skip_whitespace();
     if parser.position != parser.bytes.len() {
-        return Err(parser.malformed("end of data"));
+        return Err(parser.malformed(JsonProblem::ExtraData));
     }
     match value {
         Value::Object(object) => Ok(object),
@@ -82,16 +190,21 @@ pub(crate) fn parse_object(text: &str, duplicates: DuplicateKeys) -> Result<Obje
 }
 
 struct Parser<'a> {
+    text: &'a str,
     bytes: &'a [u8],
     position: usize,
     duplicates: DuplicateKeys,
 }
 
 impl Parser<'_> {
-    fn malformed(&self, expected: &'static str) -> Violation {
+    fn malformed(&self, problem: JsonProblem) -> Violation {
+        self.malformed_at(problem, self.position)
+    }
+
+    fn malformed_at(&self, problem: JsonProblem, byte: usize) -> Violation {
         Violation::MalformedJson {
-            expected,
-            position: self.position,
+            problem,
+            at: TextPosition::of_byte(self.bytes, byte),
         }
     }
 
@@ -109,12 +222,12 @@ impl Parser<'_> {
         }
     }
 
-    fn expect(&mut self, byte: u8, expected: &'static str) -> Result<(), Violation> {
+    fn expect(&mut self, byte: u8, problem: JsonProblem) -> Result<(), Violation> {
         if self.peek() == Some(byte) {
             self.position += 1;
             Ok(())
         } else {
-            Err(self.malformed(expected))
+            Err(self.malformed(problem))
         }
     }
 
@@ -135,7 +248,7 @@ impl Parser<'_> {
             Some(b't') => self.literal("true", Value::Bool(true)),
             Some(b'f') => self.literal("false", Value::Bool(false)),
             Some(b'-' | b'0'..=b'9') => self.number(),
-            Some(_) | None => Err(self.malformed("a value")),
+            Some(_) | None => Err(self.malformed(JsonProblem::ExpectingValue)),
         }
     }
 
@@ -144,13 +257,15 @@ impl Parser<'_> {
             self.position += word.len();
             Ok(value)
         } else {
-            Err(self.malformed("a value"))
+            Err(self.malformed(JsonProblem::ExpectingValue))
         }
     }
 
     fn enter(&self, depth: usize) -> Result<(), Violation> {
         if depth > MAX_NESTING {
-            Err(self.malformed("nesting no deeper than the limit"))
+            Err(Violation::NestedTooDeep {
+                position: self.position,
+            })
         } else {
             Ok(())
         }
@@ -167,11 +282,11 @@ impl Parser<'_> {
         }
         loop {
             if self.peek() != Some(b'"') {
-                return Err(self.malformed("a property name in double quotes"));
+                return Err(self.malformed(JsonProblem::ExpectingPropertyName));
             }
             let key = self.string()?;
             self.skip_whitespace();
-            self.expect(b':', "':' delimiter")?;
+            self.expect(b':', JsonProblem::ExpectingColon)?;
             self.skip_whitespace();
             let value = self.value(depth)?;
             pairs.push((key, value));
@@ -185,7 +300,7 @@ impl Parser<'_> {
                     self.position += 1;
                     break;
                 }
-                Some(_) | None => return Err(self.malformed("',' delimiter")),
+                Some(_) | None => return Err(self.malformed(JsonProblem::ExpectingComma)),
             }
         }
         match self.duplicates {
@@ -227,24 +342,23 @@ impl Parser<'_> {
                     self.position += 1;
                     return Ok(Value::Array(items));
                 }
-                Some(_) | None => return Err(self.malformed("',' delimiter")),
+                Some(_) | None => return Err(self.malformed(JsonProblem::ExpectingComma)),
             }
         }
     }
 
     fn string(&mut self) -> Result<JsonString, Violation> {
+        let opened = self.position;
         self.position += 1;
         let mut units = Vec::new();
         let mut run_start = self.position;
         loop {
             let Some(byte) = self.peek() else {
-                return Err(self.malformed("a closing quotation mark"));
+                return Err(self.malformed_at(JsonProblem::UnterminatedString, opened));
             };
             if byte == b'"' || byte == b'\\' || byte < 0x20 {
-                let run = self.bytes.get(run_start..self.position).unwrap_or_default();
-                let text = std::str::from_utf8(run)
-                    .map_err(|_| self.malformed("text on character boundaries"))?;
-                units.extend(text.encode_utf16());
+                let run = self.text.get(run_start..self.position).unwrap_or_default();
+                units.extend(run.encode_utf16());
             }
             match byte {
                 b'"' => {
@@ -253,16 +367,16 @@ impl Parser<'_> {
                 }
                 b'\\' => {
                     self.position += 1;
-                    units.push(self.escape()?);
+                    units.push(self.escape(opened)?);
                     run_start = self.position;
                 }
-                0x00..=0x1f => return Err(self.malformed("no control character in a string")),
+                0x00..=0x1f => return Err(self.malformed(JsonProblem::InvalidControlCharacter)),
                 _ => self.position += 1,
             }
         }
     }
 
-    fn escape(&mut self) -> Result<u16, Violation> {
+    fn escape(&mut self, opened: usize) -> Result<u16, Violation> {
         let unit = match self.peek() {
             Some(b'"') => u16::from(b'"'),
             Some(b'\\') => u16::from(b'\\'),
@@ -273,23 +387,25 @@ impl Parser<'_> {
             Some(b'r') => u16::from(b'\r'),
             Some(b't') => u16::from(b'\t'),
             Some(b'u') => return self.unicode_escape(),
-            Some(_) | None => return Err(self.malformed("a valid escape")),
+            Some(_) => return Err(self.malformed_at(JsonProblem::InvalidEscape, self.position - 1)),
+            None => return Err(self.malformed_at(JsonProblem::UnterminatedString, opened)),
         };
         self.position += 1;
         Ok(unit)
     }
 
     fn unicode_escape(&mut self) -> Result<u16, Violation> {
+        let invalid = || self.malformed(JsonProblem::InvalidUnicodeEscape);
+        if self.bytes.len() <= self.position + 5 {
+            return Err(invalid());
+        }
         let digits = self
             .bytes
             .get(self.position + 1..self.position + 5)
-            .ok_or_else(|| self.malformed("a \\uXXXX escape"))?;
+            .ok_or_else(invalid)?;
         let mut unit: u16 = 0;
         for digit in digits {
-            let nibble = char::from(*digit)
-                .to_digit(16)
-                .ok_or_else(|| self.malformed("a \\uXXXX escape"))?;
-            unit = unit * 16 + u16::try_from(nibble).map_err(|_| self.malformed("a hex digit"))?;
+            unit = unit * 16 + hex_digit(*digit).ok_or_else(invalid)?;
         }
         self.position += 5;
         Ok(unit)
@@ -315,7 +431,7 @@ impl Parser<'_> {
             Some(b'1'..=b'9') => {
                 self.digits();
             }
-            Some(_) | None => return Err(self.malformed("a value")),
+            Some(_) | None => return Err(self.malformed_at(JsonProblem::ExpectingValue, start)),
         }
         let integer_end = self.position;
         let mut is_float = false;
@@ -338,23 +454,34 @@ impl Parser<'_> {
                 is_float = true;
             }
         }
-        let literal = self.bytes.get(start..self.position).unwrap_or_default();
-        let literal =
-            std::str::from_utf8(literal).map_err(|_| self.malformed("an ASCII number"))?;
+        let literal = self.text.get(start..self.position).unwrap_or_default();
         if is_float {
-            let parsed: f64 = literal.parse().map_err(|_| self.malformed("a number"))?;
-            return FiniteF64::new(parsed).map(Value::Float).ok_or_else(|| {
-                Violation::NonFiniteNumber {
+            return literal
+                .parse()
+                .ok()
+                .and_then(FiniteF64::new)
+                .map(Value::Float)
+                .ok_or_else(|| Violation::NonFiniteNumber {
                     literal: literal.to_owned(),
-                }
-            });
+                });
         }
-        if integer_end - integer_start > INTEGER_DIGIT_LIMIT {
-            return Err(self.malformed("an integer within the digit limit"));
+        let digits = integer_end - integer_start;
+        if digits > INTEGER_DIGIT_LIMIT {
+            return Err(Violation::IntegerTooLong { digits });
         }
-        let digits = literal.trim_start_matches('-');
-        Ok(Value::Integer(Integer::from_literal(negative, digits)))
+        let magnitude = literal.trim_start_matches('-');
+        Ok(Value::Integer(Integer::from_literal(negative, magnitude)))
     }
+}
+
+fn hex_digit(digit: u8) -> Option<u16> {
+    let value = match digit {
+        b'0'..=b'9' => digit - b'0',
+        b'a'..=b'f' => digit - b'a' + 10,
+        b'A'..=b'F' => digit - b'A' + 10,
+        _ => return None,
+    };
+    Some(u16::from(value))
 }
 
 #[cfg(test)]

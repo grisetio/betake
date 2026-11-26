@@ -33,3 +33,49 @@ A `cancel` and the successful result of a stream open can cross on the wire: the
 ## Values keep to portable domains, and the sender replaces lone surrogates (2026-11-20, orchestrator)
 
 Integers are signed 64-bit, floats finite doubles, and strings Unicode scalar values, everywhere in a message, json values and object keys included, and a decoder refuses a message outside them. Python's JSON holds unbounded integers and lone surrogates, Rust's standard JSON and string types hold neither, and leaving the domains open would make Python's behaviour the contract. Pages can hold lone surrogates, and a page must not be able to make a command fail, so the sending side replaces each with U+FFFD rather than refusing to encode.
+
+## A request may carry no deadline (2026-11-20, #543)
+
+The broker calls the driver outside any agent command, to start the browser, probe it and stream to a person, and the driver then gives each engine call its own limit rather than one budget for the whole call. A null `deadline_ms` keeps that: a launch that takes most of a minute still leaves its startup report a full limit. Sending the unbound limit as a number was rejected because the adapter would spend it across every engine call of the request.
+
+## Navigation and document change are two events (2026-11-20, #543)
+
+The driver calls the navigation and document-changed handlers separately: it repeats a navigation alone for a page it opened while the broker was still handling that page's opening. One event for both would make the broker either drop that repeat or invalidate the tab's targets a second time.
+
+## The broker takes the input lock, so no deadline pauses in an adapter (2026-11-20, #543, accepted by the orchestrator)
+
+The Firefox driver pauses a command's deadline while its input waits for another input to release the pointer, so a click queued behind a person's input does not expire. Across the protocol that pause would need a message the broker obeys in the middle of a request. Instead the broker holds one input lock for each jar around every input request, and pauses the deadline while it waits for that lock, so an input request reaches the adapter only when no other input is in flight in its jar. The cost is timing: a second input request now waits for the whole of the first request, its settling included, not only for the moment its input is dispatched. A pause event was rejected because the broker would then pause on the adapter's word, and a Rust broker would need a deadline that an event can stop.
+
+The broker takes the lock only for an adapter that declares `serial_input` in its welcome (2026-11-21). Serial input is a fact of the engine: the Firefox adapter declares it, because the patched Firefox has one pointer for each jar. An adapter that does not declare it receives input for different tabs at once, as `tests/test_coordination.py` requires of the broker. A lock for every adapter was rejected because it would make one workspace's click wait for another's on an engine that has no reason to serialize them.
+
+## The adapter prepares its own launch (2026-11-20, #543, accepted by the orchestrator)
+
+Checking the build, creating the profile directories and applying the machine identity run inside the adapter's `start` and `recover`, because they are facts of one engine's installation and the broker should not know a profile path. The broker keeps what is its own: the security hold, for the version the adapter's welcome names, which the Python broker already knows from the release it configures the adapter with, and the journal and notices for machine identity changes, which arrive as `machine_report` events before the result. A machine identity failure arrives as `machine_setup_failed`, so the broker can still tell the person to act on it. Preparing in the broker was rejected because every engine would then need broker code.
+
+## One adapter process for each engine for the broker's life (2026-11-20, #543, accepted by the orchestrator)
+
+The broker starts an engine's adapter when it first needs it and keeps it until the broker closes. Start, stop and recover are requests, and the broker spawns the adapter again only when the process dies, before the next start or recover. A process for each browser run was rejected because launch failures would then come from process exits rather than from results with their cause, and a respawn would cost an interpreter start on every recover.
+
+## Private browsing is a jar inside the adapter (2026-11-20, #543, accepted by the orchestrator)
+
+The adapter serves private browsing behind the `private_jars` capability, with the same tab numbering as its other tabs. A second adapter process for private browsing was rejected because the broker would need states for two processes of one engine, and would rename tabs to keep their identifiers apart.
+
+## A protocol violation fails the browser, not a new journal event (2026-11-20, #543, accepted by the orchestrator)
+
+When an adapter breaks the protocol, the broker closes the link and fails each call in flight, and each later call until the next start, with `browser_crashed` and a fixed text, as for a dead browser. The agent recovers from it the same way. The journal records it as the request's failure and the browser's transitions; the violation's own text goes to the broker's stderr, since it can hold page data. A new error code was rejected because the agent can do nothing different with it.
+
+## An adapter's stderr is the broker's stderr (2026-11-20, #543, accepted by the orchestrator)
+
+The adapter inherits the broker's stderr, so its log lands where the broker's does, and its stdout carries only frames. A separate log file per adapter was rejected because nothing reads it apart from a person already reading the broker's log.
+
+## The adapter command is a launch variable (2026-11-20, #543, accepted by the orchestrator)
+
+`BETAKE_ADAPTER_COMMAND` holds the adapter command as a JSON array of strings, and the broker appends `--config` and the path of a file it writes, owner-only, in its runtime directory. Both brokers honour it, and the live cases name the adapter under test with it. A JSON array was chosen over a shell string so that no quoting rules travel between the two brokers. The configuration travels as a file rather than as arguments or the environment because it holds paths and preferences that outgrow a command line and would leak into a process listing.
+
+## The clock waits on sync, not on outstanding calls (2026-11-20, #543, accepted by the orchestrator)
+
+The controllable clock counts an adapter call as busy, but a call such as `settle` waits on time, so advance cannot wait for every call to finish. The broker is idle when nothing is runnable and each adapter has answered a `sync` sent after the broker's last write to it: an adapter answers `sync` only after it has written everything earlier requests caused, so at that point any further event waits on time.
+
+## An unavailable browser crosses the adapter protocol as an unexpected failure (2026-11-25, #543)
+
+The adapter protocol has no `browser_unavailable` error code. Version 1.0 left it out because adding one changes an existing type, and version 2.0, the major that the nullable `deadline_ms` and `machine_setup_failed` took, keeps the error codes of 1.0; adding the code is open for a later major. The adapter therefore sends it as `unexpected` with the code as its detail, and the Python broker reads that detail back as `browser_unavailable` with a fixed retry text. The accepted cost is the wait: the agent reads "retry shortly" rather than the seconds the private browser's backoff has left.

@@ -44,7 +44,24 @@ LIVE_GATE_PATHS = (
     "tests/live_*.py",
     "tests/test_live_*.py",
 )
-LISTED_LIVE_GATE_PATHS = 3
+PACKAGE_COMMAND = ("ci/tier1", "package")
+PACKAGE_STEP = shlex.join(PACKAGE_COMMAND)
+PACKAGE_PATHS = (
+    "flake.nix",
+    "nix/*",
+    "devenv.lock",
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates/*",
+    "fixtures/firefox/scripts/*",
+    "src/betake/firefox_experiment/*",
+    "tailnet/*",
+)
+UNPACKAGED_PATHS = (
+    "src/betake/firefox_experiment/AGENTS.md",
+    "tailnet/AGENTS.md",
+)
+LISTED_PATHS = 3
 
 Runner = Callable[[Sequence[str]], tuple[int, str]]
 
@@ -325,28 +342,52 @@ def scratch_problems(worktree: Worktree) -> list[str]:
     ]
 
 
-def live_gate_paths(changed: Iterable[str]) -> list[str]:
+def matching(changed: Iterable[str], patterns: Sequence[str]) -> list[str]:
     return sorted(
         path
         for path in changed
-        if any(fnmatch.fnmatchcase(path, pattern) for pattern in LIVE_GATE_PATHS)
+        if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
     )
+
+
+def named(paths: Sequence[str]) -> str:
+    listed = ", ".join(paths[:LISTED_PATHS])
+    more = len(paths) - LISTED_PATHS
+    return f"{listed} and {more} more" if more > 0 else listed
+
+
+def live_gate_paths(changed: Iterable[str]) -> list[str]:
+    return matching(changed, LIVE_GATE_PATHS)
+
+
+def package_paths(changed: Iterable[str]) -> list[str]:
+    return [
+        path
+        for path in matching(changed, PACKAGE_PATHS)
+        if path not in UNPACKAGED_PATHS
+    ]
 
 
 def live_gate_lines(changed: frozenset[str] | None) -> list[str]:
     if changed is None:
         return [
-            f"{BASE_REF} is missing, so ci/done cannot tell whether the live gate applies."
+            f"{BASE_REF} is missing, so ci/done cannot tell whether the live gate or {PACKAGE_STEP} applies."
         ]
     reached = live_gate_paths(changed)
     if not reached:
         return []
-    listed = ", ".join(reached[:LISTED_LIVE_GATE_PATHS])
-    more = len(reached) - LISTED_LIVE_GATE_PATHS
-    named = f"{listed} and {more} more" if more > 0 else listed
     return [
-        f"live gate: {named} reach browser code; run {LIVE_COMMAND} on each engine they reach.",
+        f"live gate: {named(reached)} reach browser code; run {LIVE_COMMAND} on each engine they reach.",
         "ci/done cannot tell whether the live gate ran.",
+    ]
+
+
+def package_lines(changed: frozenset[str] | None) -> list[str]:
+    packaged = package_paths(changed or ())
+    if not packaged:
+        return []
+    return [
+        f"package: {named(packaged)} change the packaged binaries; run devenv shell -- {PACKAGE_STEP}, which needs the network."
     ]
 
 
@@ -447,6 +488,7 @@ def check(
     return 0, [
         f"done locally: runtime data, scratch, {names} pass.",
         *live_gate_lines(worktree.changed),
+        *package_lines(worktree.changed),
         f"next: open a pull request; it merges once its required {REQUIRED_CHECK} check passes.",
     ]
 

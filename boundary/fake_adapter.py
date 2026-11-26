@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import IO, Any, Final
 
 PROTOCOL: Final = "betake-adapter"
+MAJOR: Final = 2
 REQUEST_ID: Final = "$request_id"
 LENGTH: Final = struct.Struct(">I")
 
@@ -105,7 +106,7 @@ class FakeAdapter:
     def greet(self, hello: Mapping[str, Any]) -> bool:
         welcome = self.script.get("welcome", {})
         protocol = hello.get("protocol", {})
-        major = welcome.get("major", 1)
+        major = welcome.get("major", MAJOR)
         common = set(protocol.get("minors", [])) & set(welcome.get("minors", [0]))
         if hello.get("type") != "hello" or protocol.get("name") != PROTOCOL:
             self.send(
@@ -150,6 +151,8 @@ class FakeAdapter:
             ),
             None,
         )
+        if reply is None and operation == "sync":
+            reply = {"operation": "sync", "result": None}
         if reply is None:
             self.send(
                 {
@@ -163,7 +166,7 @@ class FakeAdapter:
                 }
             )
             return None
-        if not reply.get("repeat", False):
+        if reply in self.replies and not reply.get("repeat", False):
             self.replies.remove(reply)
         self.send_events(reply.get("send", []), request_id)
         if "exit" in reply:
@@ -235,6 +238,7 @@ def main(arguments: list[str] | None = None) -> int:
     )
     parser.add_argument("script", type=Path)
     parser.add_argument("--record", type=Path)
+    parser.add_argument("--config", type=Path)
     options = parser.parse_args(arguments)
     script = json.loads(options.script.read_text(encoding="utf-8"))
     record = (

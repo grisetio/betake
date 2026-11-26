@@ -29,9 +29,8 @@ from tests.handoff_viewer_support import (
     wait_until,
 )
 from tests.in_process_broker import InProcessLiveHarness
-from tests.live_support import (
-    BROWSER_TIMEOUT_SECONDS,
-)
+from tests.live_engines import release_driver
+from tests.live_support import BROWSER_TIMEOUT_SECONDS
 
 EVENT_TIMEOUT: Final = 10.0
 INPUT_LANDING_POLL_SECONDS: Final = 0.05
@@ -208,7 +207,10 @@ class ViewerBrowser:
 
     def close(self) -> None:
         try:
-            self.run(self.driver.stop())
+            try:
+                self.run(self.driver.stop())
+            finally:
+                self.run(release_driver(self.driver))
         finally:
             self._loop.call_soon_threadsafe(self._loop.stop)
             self._thread.join(BROWSER_TIMEOUT_SECONDS)

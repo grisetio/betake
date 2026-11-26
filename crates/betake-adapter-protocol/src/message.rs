@@ -17,7 +17,7 @@ use crate::wire::{
 
 pub const PROTOCOL: &str = "betake-adapter";
 pub const INCOMPATIBLE_PROTOCOL: &str = "incompatible_protocol";
-pub const MAJOR: i64 = 1;
+pub const MAJOR: i64 = 2;
 pub const MINORS: &[i64] = &[0];
 
 macro_rules! message_fields {
@@ -106,7 +106,7 @@ pub fn negotiate(offer: &ProtocolOffer, supported: &[i64]) -> Result<ProtocolCho
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub id: RequestId,
-    pub deadline: DeadlineMs,
+    pub deadline: Option<DeadlineMs>,
     pub call: AnyCall,
 }
 

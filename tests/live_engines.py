@@ -5,6 +5,7 @@ import fnmatch
 import hashlib
 import importlib
 import itertools
+import json
 import os
 import signal
 import subprocess
@@ -19,6 +20,8 @@ from pathlib import Path, PurePath
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
+from betake.adapter.process import ProcessLauncher
+from betake.adapter.proxy import AdapterProxy
 from betake.browser_processes import ProcessRecord, PsProcessTable
 from betake.firefox_driver import (
     EXECUTABLE_IN_APP,
@@ -30,6 +33,7 @@ from betake.firefox_driver import (
 from betake.firefox_install import LAUNCH_INSTALL_DIRECTORY
 from betake.private_browsing import firefox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
+from tests.live_firefox_adapter import live_adapter_command, live_adapter_config
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.outside_requests import outside_requests
 
@@ -75,9 +79,13 @@ class BrowsingSettings:
     phishing_list: Path | None = None
 
 
+type Browsing = Callable[[Path, BrowsingSettings], SemanticDriver]
+
+
 @dataclass(frozen=True)
 class EngineDriver:
-    browsing: Callable[[Path, BrowsingSettings], SemanticDriver]
+    browsing: Browsing
+    in_process: Browsing | None = None
 
 
 UNRESOLVABLE_DOMAIN = ".invalid"
@@ -169,8 +177,33 @@ def _firefox_driver(engine: Engine) -> EngineDriver:
     return EngineDriver(browsing)
 
 
+def adapter_config_path(settings: BrowsingSettings) -> Path:
+    profile = settings.profile_dir
+    return profile.with_name(f"{profile.name}-adapter.json")
+
+
+def _firefox_adapter_driver(engine: Engine) -> EngineDriver:
+    def browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
+        config = firefox_config(FIREFOX_BUILDS[engine], browser_dir, settings)
+        fields = live_adapter_config(config, settings.idle_stop_seconds)
+        path = adapter_config_path(settings)
+
+        def write_config() -> Path:
+            path.write_text(json.dumps(fields), encoding="utf-8")
+            return path
+
+        return AdapterProxy(ProcessLauncher(live_adapter_command(), write_config))
+
+    return EngineDriver(browsing, _firefox_driver(engine).browsing)
+
+
+async def release_driver(driver: SemanticDriver) -> None:
+    if isinstance(driver, AdapterProxy):
+        await driver.aclose()
+
+
 ENGINE_DRIVERS: Mapping[Engine, EngineDriver] = {
-    Engine.FIREFOX_PATCHED: _firefox_driver(Engine.FIREFOX_PATCHED),
+    Engine.FIREFOX_PATCHED: _firefox_adapter_driver(Engine.FIREFOX_PATCHED),
     Engine.FIREFOX_SIGNED: _firefox_driver(Engine.FIREFOX_SIGNED),
 }
 
@@ -186,8 +219,13 @@ class LiveEngine:
         installed = (LAUNCH_INSTALL_DIRECTORY, *EXECUTABLE_IN_APP.parts)
         return program[-len(installed) :] == installed
 
-    def browsing(self, settings: BrowsingSettings) -> SemanticDriver:
-        return self.driver.browsing(self.browser_dir, settings)
+    def browsing(
+        self, settings: BrowsingSettings, *, in_process: bool = False
+    ) -> SemanticDriver:
+        browsing = self.driver.browsing
+        if in_process and self.driver.in_process is not None:
+            browsing = self.driver.in_process
+        return browsing(self.browser_dir, settings)
 
 
 def live_suite_enabled(environ: Mapping[str, str]) -> bool:

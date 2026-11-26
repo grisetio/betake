@@ -33,7 +33,9 @@ pub enum SocketError {
 }
 
 fn create_directory(directory: &Path) -> io::Result<()> {
-    if let Some(parent) = directory.parent() {
+    if let Some(parent) = directory.parent()
+        && !parent.as_os_str().is_empty()
+    {
         fs::create_dir_all(parent)?;
     }
     match DirBuilder::new().mode(DIRECTORY_MODE).create(directory) {
@@ -61,7 +63,9 @@ pub fn claim(path: &Path) -> Result<(), SocketError> {
         source,
     };
     addressable(path).map_err(unavailable)?;
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
         create_directory(parent).map_err(unavailable)?;
     }
     remove_dead_socket(path);
@@ -130,10 +134,12 @@ fn shielded(anchor: &Path, device: u64) -> Option<PathBuf> {
 }
 
 fn anchors(parent: &Path) -> Vec<PathBuf> {
+    let temp = std::env::temp_dir();
+    let temp = fs::canonicalize(&temp).unwrap_or(temp);
     parent
         .ancestors()
         .map(Path::to_owned)
-        .chain([std::env::temp_dir()])
+        .chain([temp])
         .collect()
 }
 
@@ -154,7 +160,8 @@ struct Staging {
 impl Staging {
     fn bind(beside: &Path) -> io::Result<(Self, UnixListener)> {
         let parent = beside.parent().unwrap_or_else(|| Path::new(""));
-        Self::bind_among(beside, anchors(parent), staging_name)
+        let resolved_parent = fs::canonicalize(existing(parent))?;
+        Self::bind_among(beside, anchors(&resolved_parent), staging_name)
     }
 
     fn bind_among(
@@ -690,5 +697,38 @@ mod tests {
             fs::remove_file(&path).expect("public removed");
         }
         std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn a_socket_inside_a_symlinked_parent_binds_through_its_resolved_anchor() {
+        let directory = scratch("symlink-parent-bind");
+        let target = directory.join("target");
+        let link = directory.join("link");
+        fs::create_dir(&target).expect("target");
+        fs::set_permissions(&target, Permissions::from_mode(0o700)).expect("target mode");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        let path = link.join("broker.sock");
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        let listening = runtime
+            .block_on(async {
+                claim(&path)?;
+                Listening::bind(&path)
+            })
+            .expect("bound through symlinked parent");
+        assert!(super::ProbeStream::connect(&path).is_ok());
+        drop(listening);
+        assert!(entries(&target).is_empty());
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn claim_accepts_a_single_component_relative_socket_path() {
+        let path = Path::new("betake-claim-single-component-probe.sock");
+        assert!(!path.exists());
+        claim(path).expect("single-component relative path claimed");
+        assert!(!path.exists());
     }
 }

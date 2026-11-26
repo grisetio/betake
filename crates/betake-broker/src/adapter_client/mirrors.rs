@@ -157,8 +157,10 @@ impl Mirrors {
             Event::PrintRequested { tab_id } => {
                 self.prints.insert(tab_id.clone());
             }
-            Event::PageOpened { .. }
+            Event::MachineReport { .. }
+            | Event::PageOpened { .. }
             | Event::TabNavigated { .. }
+            | Event::DocumentChanged { .. }
             | Event::InputVisible { .. }
             | Event::DownloadStarted { .. }
             | Event::StreamFrame { .. }

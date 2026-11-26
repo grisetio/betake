@@ -1,0 +1,21 @@
+{
+  "args": [
+    "setup",
+    "--json",
+    "--debug",
+    "--timeout",
+    "4s",
+    "--queue-timeout",
+    "4s"
+  ],
+  "env": {
+    "BETAKE_TAILNET_HELPER": "/bin/sh",
+    "BETAKE_DATA_DIR": "<files>/data"
+  },
+  "files": {
+    "setup": "printf '%s\\n' \"$0\" \"$@\"\nexit 7\n"
+  },
+  "terminal": true,
+  "issue": 739,
+  "exit": 7
+}

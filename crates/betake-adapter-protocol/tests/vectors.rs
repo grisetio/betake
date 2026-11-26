@@ -29,7 +29,7 @@ pub fn attachments(value: &Value) -> Vec<Bytes> {
 }
 
 fn root() -> PathBuf {
-    repository().join("fixtures/adapter/v1")
+    repository().join("fixtures/adapter/v2")
 }
 
 fn manifest() -> Object {
@@ -176,6 +176,11 @@ fn every_message_vector_decodes_on_its_receiving_side_and_encodes_byte_for_byte(
                 "{name}"
             );
             assert_eq!(round_trip(&raw, vector), bytes, "{file}:{name}");
+            if let Some(received) = vector.get("received_hex") {
+                let received = read_one(&hex(received))
+                    .unwrap_or_else(|violation| panic!("{name}: {violation}"));
+                assert_eq!(round_trip(&received, vector), bytes, "{file}:{name}");
+            }
             stream.extend_from_slice(&bytes);
             expected.push(raw);
         }

@@ -1,0 +1,1 @@
+{"request_id":"<request-id>","status":"succeeded","result":{"days":7,"rows":[{"site":"example.com","loads":3,"non_ok_rate":0.3333,"classes":{"challenge":1},"vendors":{}}],"launches":[],"pacing":[],"cooldowns":[]}}

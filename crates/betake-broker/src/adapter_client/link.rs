@@ -280,7 +280,7 @@ impl EngineLink {
             }
             let ticket = state
                 .session
-                .send_within(call, deadline, MAX_QUEUED_BYTES)
+                .send_within(call, Some(deadline), MAX_QUEUED_BYTES)
                 .map_err(|error| match error {
                     SendError::Unsupported(operation) => EngineError::Unsupported(operation),
                     SendError::NotReady | SendError::Closed => EngineError::Lost,

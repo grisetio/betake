@@ -1,0 +1,6 @@
+invalid_target: the mouse button is still down from drag --hold; move on with drag --to X,Y or --by DX,DY, or let go with drag --release
+Try:
+  betake snapshot -i
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

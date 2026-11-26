@@ -1,0 +1,2 @@
+dialog open: prompt "New name" default "Untitled"
+answer with betake dialog accept [TEXT] or betake dialog dismiss; any other command that uses the browser dismisses it

@@ -1,0 +1,9 @@
+{
+  "args": [
+    "handoff",
+    "sign in",
+    "--timeout",
+    "61m"
+  ],
+  "exit": 2
+}

@@ -4,7 +4,6 @@ import unittest
 from typing import Final
 
 from betake.protocol.errors import BROWSER_PAGE
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
@@ -22,8 +21,7 @@ class FirefoxBrowserPageTests(LiveHarness, unittest.TestCase):
     def test_page_commands_on_the_new_tab_page_say_it_is_a_browser_page(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.index_url)
             self.session_result(session, "open", self.pages.index_url)
@@ -40,7 +38,7 @@ class FirefoxBrowserPageTests(LiveHarness, unittest.TestCase):
                     )
             self.session_result(session, "forward")
             self.session_result(session, "snapshot", "-i")
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

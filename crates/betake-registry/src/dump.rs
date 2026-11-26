@@ -2,6 +2,7 @@ use crate::argument::{
     Argument, CommonOption, Count, Milliseconds, Need, POINTER_COORDINATE_LIMIT, Shape, ValueType,
 };
 use crate::command::{Command, InputLane, Session, commands};
+use crate::engine::Installed;
 use crate::recovery::{RECOVERY_RULES, RecoveryTag, WARNING_RULES};
 
 enum Json {
@@ -140,7 +141,8 @@ fn argument(argument: &Argument) -> Json {
             | ValueType::Point
             | ValueType::Offset
             | ValueType::Box
-            | ValueType::File,
+            | ValueType::File
+            | ValueType::Engine,
         ) => (&[][..], Json::Null, None, None),
     };
     Json::Object(vec![
@@ -267,7 +269,15 @@ fn common_option(option: CommonOption) -> Json {
 
 pub fn dump() -> String {
     let registry = Json::Object(vec![
-        ("commands", Json::List(commands().map(command).collect())),
+        (
+            "commands",
+            Json::List(
+                commands()
+                    .filter(|command| command.runs_on().available(Installed::SIGNED_IN))
+                    .map(command)
+                    .collect(),
+            ),
+        ),
         (
             "common_options",
             Json::List(

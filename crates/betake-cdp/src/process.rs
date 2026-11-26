@@ -16,11 +16,20 @@ use tokio::net::unix::pipe;
 use crate::connection::{Exit, Peer, Teardown};
 use crate::error::{Error, ExecutableProblem};
 
-pub const EXECUTABLE_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING";
+pub const DIRECTORY_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
+
+#[cfg(target_os = "macos")]
+const EXECUTABLE_IN_DIRECTORY: &str =
+    "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+
+#[cfg(not(target_os = "macos"))]
+const EXECUTABLE_IN_DIRECTORY: &str = "chrome";
 
 pub const LAUNCH_FLAGS: &[&str] = &[
     "--headless",
     "--remote-debugging-pipe",
+    #[cfg(target_os = "macos")]
+    "--disable-frame-rate-limit",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-sync",
@@ -64,8 +73,8 @@ impl Executable {
     }
 
     pub fn from_environment() -> Result<Option<Self>, Error> {
-        std::env::var_os(EXECUTABLE_VARIABLE)
-            .map(|path| Self::new(PathBuf::from(path)))
+        std::env::var_os(DIRECTORY_VARIABLE)
+            .map(|directory| Self::new(PathBuf::from(directory).join(EXECUTABLE_IN_DIRECTORY)))
             .transpose()
     }
 
@@ -301,6 +310,18 @@ mod tests {
             .filter_map(|rule| rule.strip_prefix("EXCLUDE "))
             .collect();
         assert_eq!(vec!["localhost", "127.0.0.1", "::1"], excluded);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_launch_flags_include_disable_frame_rate_limit() {
+        assert!(LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn non_macos_launch_flags_omit_disable_frame_rate_limit() {
+        assert!(!LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
     }
 
     #[test]

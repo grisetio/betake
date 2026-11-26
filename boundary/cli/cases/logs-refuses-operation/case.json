@@ -1,0 +1,8 @@
+{
+  "args": [
+    "logs",
+    "--operation",
+    "not an id"
+  ],
+  "exit": 2
+}

@@ -1,0 +1,4 @@
+== https://example.com/ "T" (no line matches, so this is the page itself; bytes 9-9 of 9)
+nothing at byte 9; the page has 9 bytes
+== http://a.example/x?y#z "T" (no line matches, so this is the page itself; bytes 9-9 of 9)
+nothing at byte 9; the page has 9 bytes

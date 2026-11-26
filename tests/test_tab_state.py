@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from collections.abc import Awaitable, Callable
 
 from betake.driver import DriverPageOpened, DriverTab
 from betake.protocol import ProtocolError
 from betake.protocol.errors import BROWSER_CRASHED, NOT_FOUND
-from betake.tab_state import TabLoad, TabState
+from betake.tab_state import TabCloseResult, TabLoad, TabState
 from tests.broker_test_support import FakeDriver
 
 
@@ -126,6 +127,66 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(transitions[0].replacement_created)
         self.assertIsNotNone(transitions[0].replacement_error)
         self.assertEqual({}, driver.tabs)
+
+    async def test_resetting_during_an_abandoned_replacement_leaks_its_tab(
+        self,
+    ) -> None:
+        for reset in (TabState.suspend, TabState.clear):
+            with self.subTest(reset=reset.__name__):
+                driver = FakeDriver()
+                tabs, result = await self._reset_during_abandoned_replacement(
+                    driver, reset
+                )
+
+                self.assertIsInstance(result.replacement_error, KeyError)
+                self.assertIn("tab-2", driver.tabs)
+                self.assertIsNone(await tabs.owner("tab-2"))
+                self.assertNotIn(
+                    "tab-2",
+                    {
+                        tab_id
+                        for ids in (await tabs.remembered()).values()
+                        for tab_id in ids
+                    },
+                )
+
+    async def _reset_during_abandoned_replacement(
+        self, driver: FakeDriver, reset: Callable[[TabState], Awaitable[object]]
+    ) -> tuple[TabState, TabCloseResult]:
+        tabs = TabState(
+            driver,
+            workspace_limit=2,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
+        await tabs.open()
+        await tabs.create("workspace-1")
+        replacing: list[asyncio.Task[TabCloseResult]] = []
+        create_tab = driver.create_tab
+
+        async def tracked_create_tab(
+            url: str | None = None,
+            *,
+            tab_id: str | None = None,
+            jar: str | None = None,
+        ) -> DriverTab:
+            task = asyncio.current_task()
+            assert task is not None
+            replacing.append(task)
+            return await create_tab(url, tab_id=tab_id, jar=jar)
+
+        driver.create_tab = tracked_create_tab
+        replacement_gate = driver.block_create_tab()
+        closing = asyncio.create_task(tabs.close_workspace_tab("workspace-1", "tab-1"))
+        self.assertTrue(await asyncio.to_thread(replacement_gate.entered.wait, 2))
+        closing.cancel()
+        await asyncio.sleep(0)
+        closing.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await closing
+
+        await reset(tabs)
+        replacement_gate.release()
+        return tabs, await replacing[0]
 
     async def test_creation_retries_after_close_before_ownership_assignment(
         self,

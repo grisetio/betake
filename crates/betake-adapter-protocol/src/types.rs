@@ -6,6 +6,7 @@ use bytes::Bytes;
 
 use crate::error::{Violation, invalid};
 use crate::ids::{ElementTarget, TabId};
+use crate::json::Json;
 
 use crate::wire::{AttachmentsIn, AttachmentsOut, Shape, Wire, wire_enum, wire_struct, wire_union};
 
@@ -174,6 +175,7 @@ wire_enum! {
         HandoffInput = "handoff_input",
         Window = "window",
         PrivateJars = "private_jars",
+        SerialInput = "serial_input",
     }
 }
 
@@ -1024,6 +1026,7 @@ wire_union! {
         DriverFailure = "driver_failure"(DriverFailure),
         NavigationFailed = "navigation_failed"(NavigationFailed),
         LaunchFailed = "launch_failed"(LaunchFailed),
+        MachineSetupFailed = "machine_setup_failed"(MachineSetupFailed),
         ObservationFailed = "observation_failed"(ObservationFailed),
         UnsupportedCodec = "unsupported_codec",
         ViewerShown = "viewer_shown",
@@ -1059,6 +1062,20 @@ wire_struct! {
     LaunchFailed {
         cause: LaunchFailureCause,
         detail: String,
+    }
+}
+
+wire_struct! {
+    MachineSetupFailed {
+        detail: String,
+    }
+}
+
+wire_struct! {
+    MachineReport {
+        previous: Option<Json>,
+        identity: Json,
+        built_in_display: bool,
     }
 }
 

@@ -4,11 +4,11 @@ A case judges any broker binary from outside: it starts the broker, speaks the c
 
 ## What the runner does
 
-1. Makes a temporary root holding `home/` and a stub browser app that no browser-free command starts, then places the case's `place` entries.
-2. Starts the binary `BETAKE_BROKER_BIN` names, or the project's `betake-broker`, with `--controllable-clock` when `launch.clock` is true, umask 022, the root as working directory and only this environment: `PATH=/usr/bin:/bin`, `HOME=<root>/home`, `BETAKE_DATA_DIR=<root>/data`, `BETAKE_RUNTIME_DIR=<root>/runtime`, `BETAKE_SOCKET_PATH=<root>/run/broker.sock`, `BETAKE_FIREFOX_PATCHED_BROWSER_DIR=<root>/browser`. Nothing is inherited, so no case reaches the user's broker or data.
+1. Makes a temporary root holding `home/` and a stub browser app that nothing starts, then places the case's `place` entries.
+2. Starts the binary `BETAKE_BROKER_BIN` names, or the project's `betake-broker`, with `--controllable-clock` when `launch.clock` is true, umask 022, the root as working directory and only this environment: `PATH=/usr/bin:/bin`, `HOME=<root>/home`, `BETAKE_DATA_DIR=<root>/data`, `BETAKE_RUNTIME_DIR=<root>/runtime`, `BETAKE_SOCKET_PATH=<root>/run/broker.sock`, `BETAKE_FIREFOX_PATCHED_BROWSER_DIR=<root>/browser`, and with `launch.adapter` also `BETAKE_ADAPTER_COMMAND`, which makes the broker start `boundary/fake_adapter.py` as its browser. Nothing is inherited, so no case reaches the user's broker, data or browser.
 3. Waits until the broker exits or closes a connection the runner opened and ended at once, which the Python broker does only once its startup, socket mode included, is complete, and fails if the broker sends anything on it instead; then runs the steps in order, sends SIGTERM to the broker's pid if it still runs, and deletes the root. The broker must exit 0 then, and a broker that exits before then fails, whatever its status, unless an `exit` step waited for that exit.
 
-Without a browser no operation holds a session's turn, so no case here makes two requests overlap. `boundary/broker/cases/session-order-and-separation/case.json` pins only the journal order of one session's requests and that sessions keep their request ids and rows apart; order under contention, sessions that do not wait for each other and the queue timeout wait for the cases with the fake adapter (branch `broker-cases-b1`).
+Without a browser no operation holds a session's turn, so no case without `launch.adapter` makes two requests overlap. `boundary/broker/cases/session-order-and-separation/case.json` pins only the journal order of one session's requests and that sessions keep their request ids and rows apart; order under contention, sessions that do not wait for each other and the queue timeout wait for cases with the fake adapter.
 
 ## case.json
 
@@ -16,6 +16,7 @@ Copy a neighbour such as `boundary/broker/cases/request-status/case.json`. Keys:
 
 - `steps`: the list below. Required.
 - `launch`: `{"clock": true}` to start the broker with its controllable clock; set and move it with `clock` role connections, as `boundary/broker/cases/capture-expires-on-the-clock/case.json` does.
+- `launch.adapter`: a list of scripts for the fake adapter, as under "Browser cases" below. Only a case with one may send an operation that needs the browser.
 - `place`: files to create before the launch, by path under `data/`, `runtime/`, `run/` or `home/`. A string is a 0600 file with that text; an object takes `text`, `kind` (`file`, `directory`, `dead-socket`, `live-socket`, the last held open by the runner) and `mode` such as `"0700"`.
 - `timeout`: seconds each `receive`, `closed` and `exit` waits; 15 by default.
 
@@ -29,14 +30,25 @@ Each step has one action:
 | `{"hang_up": "a"}` | Closes `a` from the client side. Every connection ends with `closed` or `hang_up`. |
 | `{"journal": "events", "rows": [...]}` | Reads the journal with a fixed query from `boundary/broker/journal.py` and compares every row. A row lists its non-null columns. |
 | `{"files": {...}}` | Compares the whole tree under `data/`, `runtime/`, `run/` and `home/`, path to `"kind mode"`, with ` placed` after an entry that is still the one `place` made, by device and inode. |
+| `{"adapter": [[...], ...]}` | Compares what each adapter process was asked, one list of messages per launch. It comes after an `exit` step, since an adapter has read everything only once the broker has stopped. |
 | `{"signal": "TERM"}` | Sends that signal to the broker. |
 | `{"exit": 0}` | Waits for the broker to exit with that status, or `"signal N"`. |
 
 ## Record it
 
-Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"exit": null}`. Then run `devenv shell -- uv run python -m boundary.broker.record <case>`. It runs the case twice on the Python broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
+Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"exit": null}`. Then run `devenv shell -- uv run python -m boundary.broker.record <case>`. It runs the case twice on the Python broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
 
 Review the diff. It is what every broker must reproduce. An expectation that looks wrong is a Python bug: report it, and keep the case pinning what Python does.
+
+## Browser cases
+
+`boundary/broker/cases/first-command-starts-the-browser/case.json` is the one to copy. Each entry of `launch.adapter` is a script in the form `tests/test_fake_adapter.py` shows: the first serves the first adapter process the broker starts, the second the next, and the last every later one. A request the script does not answer fails as `unexpected`, which names it in the recording.
+
+In an `adapter` step, `sync` requests are left out, since they come from the clock and not from the behaviour; request ids are renumbered from 1 over what remains, with 0 in a `cancel` that names none of them; and a request repeated in a row is written once with `times`.
+
+Start these cases with the clock and move time only through it. The clock answers once the broker has nothing left to do and its adapter has answered everything, so after an `advance` the broker has finished what the time set off. It does not wait for a client: read a command's result before the next clock step, and when the broker goes on working after a result, as it does after its adapter dies, wait for the timer that work ends with by `clock.read` with `until_wait_us`, as `boundary/broker/cases/adapter-dies-mid-request/case.json` does.
+
+A reply with `await_sync` holds its result until the adapter's next `sync`, which only a clock step sends, so the request stays pending while the client hangs up, as `boundary/broker/cases/hang-up-after-acceptance/case.json` does.
 
 ## Placeholders
 

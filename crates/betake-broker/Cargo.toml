@@ -7,9 +7,15 @@ publish.workspace = true
 
 [dependencies]
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
+betake-artifacts = { path = "../betake-artifacts" }
 betake-core = { path = "../betake-core" }
+betake-journal = { path = "../betake-journal" }
+betake-protocol = { path = "../betake-protocol" }
+betake-registry = { path = "../betake-registry" }
+getrandom = "0.4"
+rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 
 [dev-dependencies]
 serde_json.workspace = true

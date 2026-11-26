@@ -1,0 +1,4 @@
+output_truncated: returned 28 of 70000 UTF-8 bytes
+Try:
+  betake snapshot --full
+  betake snapshot -i

@@ -1,0 +1,1 @@
+wait_timeout: condition was not met before the wait timeout; dialog "Join our community" is open and 7 controls behind it are inert; close it with: betake click @e9

@@ -118,7 +118,7 @@ enum Origin {
 struct Pending {
     operation: Operation,
     effect: SessionEffect,
-    deadline: DeadlineMs,
+    deadline: Option<DeadlineMs>,
     origin: Origin,
     cancelled: bool,
 }
@@ -144,7 +144,7 @@ pub struct BrokerSession {
     state: State,
     last_id: Option<RequestId>,
     pending: BTreeMap<RequestId, Pending>,
-    streams: BTreeMap<StreamId, (TabId, DeadlineMs)>,
+    streams: BTreeMap<StreamId, (TabId, Option<DeadlineMs>)>,
     closing: BTreeSet<StreamId>,
     holds: BTreeMap<HoldId, TabId>,
 }
@@ -221,14 +221,18 @@ impl BrokerSession {
         self.outbox.iter().map(|(_, frame)| frame.len()).sum()
     }
 
-    pub fn send<C: Call>(&mut self, call: C, deadline: DeadlineMs) -> Result<Ticket<C>, SendError> {
+    pub fn send<C: Call>(
+        &mut self,
+        call: C,
+        deadline: Option<DeadlineMs>,
+    ) -> Result<Ticket<C>, SendError> {
         self.send_within(call, deadline, usize::MAX)
     }
 
     pub fn send_within<C: Call>(
         &mut self,
         call: C,
-        deadline: DeadlineMs,
+        deadline: Option<DeadlineMs>,
         queue_limit: usize,
     ) -> Result<Ticket<C>, SendError> {
         let capabilities = match &self.state {
@@ -250,7 +254,7 @@ impl BrokerSession {
     fn issue<C: Call>(
         &mut self,
         call: C,
-        deadline: DeadlineMs,
+        deadline: Option<DeadlineMs>,
         origin: Origin,
         queue_limit: usize,
     ) -> Result<RequestId, SendError> {
@@ -342,7 +346,9 @@ impl BrokerSession {
         self.issue(
             ops::StreamClose { stream },
             deadline,
-            Origin::Session(Timer::Queued(deadline)),
+            Origin::Session(Timer::Queued(
+                deadline.unwrap_or(DeadlineMs::UNDATED_CLEANUP),
+            )),
             usize::MAX,
         )?;
         self.streams.remove(&stream);
@@ -486,7 +492,9 @@ impl BrokerSession {
                         .issue(
                             ops::StreamClose { stream },
                             pending.deadline,
-                            Origin::Session(Timer::Queued(pending.deadline)),
+                            Origin::Session(Timer::Queued(
+                                pending.deadline.unwrap_or(DeadlineMs::UNDATED_CLEANUP),
+                            )),
                             usize::MAX,
                         )
                         .is_ok()
@@ -552,8 +560,10 @@ impl BrokerSession {
                 }
             }
             Event::LaunchConfiguration { .. }
+            | Event::MachineReport { .. }
             | Event::PageOpened { .. }
             | Event::TabNavigated { .. }
+            | Event::DocumentChanged { .. }
             | Event::PageClosed { .. }
             | Event::PageLoaded { .. }
             | Event::NetworkRequestStarted { .. }

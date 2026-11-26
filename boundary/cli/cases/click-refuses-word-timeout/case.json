@@ -1,0 +1,9 @@
+{
+  "args": [
+    "click",
+    "@e1",
+    "--timeout",
+    "ten"
+  ],
+  "exit": 2
+}

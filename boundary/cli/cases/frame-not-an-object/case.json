@@ -1,0 +1,29 @@
+{
+  "args": [
+    "get",
+    "title"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          "\u0000\u0000\u0000\u0005[1,2]"
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

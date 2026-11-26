@@ -1,0 +1,8 @@
+{
+  "args": [
+    "logs",
+    "export",
+    "--json"
+  ],
+  "exit": 2
+}

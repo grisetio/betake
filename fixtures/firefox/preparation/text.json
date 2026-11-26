@@ -1,0 +1,374 @@
+{
+ "json": [
+  {
+   "dumps": "{\"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13, \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]}, \"ublock-filters\": {\"content\": \"filters\", \"title\": \"uBlock filters \\u2013 Ads\", \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": 0, \"round\": 1000.0, \"small\": 1.5e-07, \"tie\": 5e-324}, \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true, \"title\": \"Phishing \\ud83d\\udc1f \\ud83d\\udc1f \\ud83d\", \"contentURL\": [\"https://phishing.invalid/list.txt\", \"assets/thirdparties/phishing-filter/phishing-filter.txt\"], \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\/\\b\\f\\n\\r\\t\\u007f\\u007f\"}, \"twice\": [true], \"empty\": [[], {}, [1, [2, {\"a\": null}]]]}",
+   "text": "{\n  \"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13,\n    \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]},\n  \"ublock-filters\" : {\"content\":\"filters\",\"title\":\"uBlock filters – Ads\",\n    \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": -0,\n    \"round\": 1e3, \"small\": 1.5E-7, \"tie\": 5e-324},\n  \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true,\n    \"title\": \"Phishing \\ud83d\\udc1f 🐟 \\ud83d\",\n    \"contentURL\": [\"https://phishing.invalid/list.txt\",\n      \"assets/thirdparties/phishing-filter/phishing-filter.txt\"],\n    \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\\\/\\b\\f\\n\\r\\t\\u007f\"},\n  \"twice\": 1, \"empty\": [[], {}, [1, [2, {\"a\": null}]]], \"twice\": [true]\n}\n"
+  },
+  {
+   "dumps": "{\"a\": 1.0, \"b\": 1e+16, \"c\": 1e-05, \"d\": 123456789.12345679, \"e\": -0.0}",
+   "text": "{\"a\": 1.0, \"b\": 1e16, \"c\": 1e-5, \"d\": 123456789.123456789, \"e\": -0.0}"
+  },
+  {
+   "dumps": "[NaN, Infinity, -Infinity, Infinity, -Infinity, 0.1, 100, 100.0, 2.5e-10]",
+   "text": "[NaN, Infinity, -Infinity, 1e999, -1E+999, 0.1, 100, 1E2, 2.5e-10]"
+  },
+  {
+   "dumps": "\"\\ud83d\\ude00 \\ude00\\ud83d \\u00e9\"",
+   "text": "\"\\ud83d\\ude00 \\ude00\\ud83d \\u00E9\""
+  },
+  {
+   "dumps": "[]",
+   "text": "  [ ]  "
+  },
+  {
+   "dumps": "{\"\": {\"\": []}}",
+   "text": "{\"\": {\"\": []}}"
+  },
+  {
+   "dumps": "null",
+   "text": "null"
+  },
+  {
+   "dumps": "0",
+   "text": "-0"
+  },
+  {
+   "dumps": null,
+   "text": "[1,]"
+  },
+  {
+   "dumps": null,
+   "text": "{'a': 1}"
+  },
+  {
+   "dumps": null,
+   "text": "{\"a\" 1}"
+  },
+  {
+   "dumps": null,
+   "text": "{\"a\": 1,}"
+  },
+  {
+   "dumps": null,
+   "text": "01"
+  },
+  {
+   "dumps": null,
+   "text": "1."
+  },
+  {
+   "dumps": null,
+   "text": "1e"
+  },
+  {
+   "dumps": null,
+   "text": "[1 2]"
+  },
+  {
+   "dumps": null,
+   "text": "\"\t\""
+  },
+  {
+   "dumps": null,
+   "text": "\"\\x\""
+  },
+  {
+   "dumps": null,
+   "text": "\"\\u12g4\""
+  },
+  {
+   "dumps": null,
+   "text": "\"open"
+  },
+  {
+   "dumps": null,
+   "text": "﻿[]"
+  },
+  {
+   "dumps": null,
+   "text": ""
+  },
+  {
+   "dumps": null,
+   "text": "[] []"
+  },
+  {
+   "dumps": null,
+   "text": "tru"
+  },
+  {
+   "dumps": null,
+   "text": "+1"
+  },
+  {
+   "dumps": null,
+   "text": ".5"
+  }
+ ],
+ "policies": [
+  {
+   "arguments": [],
+   "payload": "{\n  \"policies\": {}\n}\n"
+  },
+  {
+   "arguments": [
+    "-DisableAppUpdate",
+    "true",
+    "-DefaultSerialGuardSetting",
+    "<integer>3</integer>"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"DefaultSerialGuardSetting\": 3,\n    \"DisableAppUpdate\": true\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__b__0",
+    "x",
+    "-A__b__2",
+    "false",
+    "-A__c",
+    "<integer>-007</integer>"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": {\n      \"b\": [\n        \"x\",\n        null,\n        false\n      ],\n      \"c\": -7\n    }\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__0__b",
+    "x",
+    "-A__0__c",
+    "y",
+    "-A__1__b",
+    "z",
+    "-Z",
+    "<integer>-0</integer>"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      {\n        \"b\": \"x\",\n        \"c\": \"y\"\n      },\n      {\n        \"b\": \"z\"\n      }\n    ],\n    \"Z\": 0\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-é",
+    "ü\"\\\n",
+    "-🐟",
+    "",
+    "-￿",
+    "1",
+    "-A",
+    "<integer>3</integer> "
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": \"<integer>3</integer> \",\n    \"\\u00e9\": \"\\u00fc\\\"\\\\\\n\",\n    \"\\uffff\": \"1\",\n    \"\\ud83d\\udc1f\": \"\"\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A",
+    "x",
+    "-A",
+    "true",
+    "-B__c",
+    "x",
+    "-B__c",
+    "y",
+    "-B__d",
+    "<integer></integer>"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": true,\n    \"B\": {\n      \"c\": \"y\",\n      \"d\": \"<integer></integer>\"\n    }\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-ExtensionSettings__a__7__b@example.org__updates_disabled",
+    "true"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"ExtensionSettings\": {\n      \"a\": [\n        null,\n        null,\n        null,\n        null,\n        null,\n        null,\n        null,\n        {\n          \"b@example.org\": {\n            \"updates_disabled\": true\n          }\n        }\n      ]\n    }\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__b",
+    "x",
+    "-A__0",
+    "y",
+    "-A__00",
+    "z"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": {\n      \"0\": \"y\",\n      \"00\": \"z\",\n      \"b\": \"x\"\n    }\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-",
+    "bare"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"\": \"bare\"\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-____",
+    "blank",
+    "-__0__",
+    "first",
+    "-A__",
+    "",
+    "-A____b",
+    "x"
+   ],
+   "error": null
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__2",
+    "y",
+    "-A__1__0__0",
+    "<integer>+1</integer>"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      \"x\",\n      [\n        [\n          \"<integer>+1</integer>\"\n        ]\n      ],\n      \"y\"\n    ]\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__0__b",
+    "y"
+   ],
+   "error": null
+  },
+  {
+   "arguments": [
+    "-A__0__b",
+    "x",
+    "-A__0",
+    "y",
+    "-A__1",
+    "false"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      \"y\",\n      false\n    ]\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-DisableAppUpdate"
+   ],
+   "error": "policy arguments come in name and value pairs"
+  },
+  {
+   "arguments": [
+    "DisableAppUpdate",
+    "true"
+   ],
+   "error": "'DisableAppUpdate' is not a policy argument"
+  },
+  {
+   "arguments": [
+    "it's",
+    "true"
+   ],
+   "error": "\"it's\" is not a policy argument"
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__b",
+    "y"
+   ],
+   "error": null
+  },
+  {
+   "arguments": [
+    "-A",
+    "x",
+    "-A__b",
+    "y"
+   ],
+   "error": null
+  },
+  {
+   "arguments": [
+    "-A",
+    "true",
+    "-A__0",
+    "y"
+   ],
+   "error": null
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__1",
+    "y",
+    "-A__-1",
+    "last"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      \"x\",\n      \"last\"\n    ]\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__0__b",
+    "x",
+    "-A__-1__c",
+    "y",
+    "-A__1",
+    "z",
+    "-A__-2__d",
+    "w"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      {\n        \"b\": \"x\",\n        \"c\": \"y\",\n        \"d\": \"w\"\n      },\n      \"z\"\n    ]\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__-0",
+    "first",
+    "-B__-1",
+    "named"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      \"first\"\n    ],\n    \"B\": {\n      \"-1\": \"named\"\n    }\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__-2",
+    "y"
+   ],
+   "error": null
+  }
+ ],
+ "user_js": [
+  {
+   "prefs": [],
+   "text": ""
+  },
+  {
+   "prefs": [
+    [
+     "xpinstall.signatures.required",
+     false
+    ],
+    [
+     "extensions.autoDisableScopes",
+     0
+    ],
+    [
+     "toolkit.startup.max_resumed_crashes",
+     -1
+    ],
+    [
+     "startup.homepage_welcome_url",
+     ""
+    ],
+    [
+     "intl.accept_languages",
+     "fr-FR, \"é\" \\ 🐟\n"
+    ],
+    [
+     "nä\"me",
+     true
+    ],
+    [
+     "dom.max_script_run_time",
+     9007199254740993
+    ]
+   ],
+   "text": "user_pref(\"xpinstall.signatures.required\", false);\nuser_pref(\"extensions.autoDisableScopes\", 0);\nuser_pref(\"toolkit.startup.max_resumed_crashes\", -1);\nuser_pref(\"startup.homepage_welcome_url\", \"\");\nuser_pref(\"intl.accept_languages\", \"fr-FR, \\\"\\u00e9\\\" \\\\ \\ud83d\\udc1f\\u007f\\n\");\nuser_pref(\"n\\u00e4\\\"me\", true);\nuser_pref(\"dom.max_script_run_time\", 9007199254740993);\n"
+  }
+ ]
+}

@@ -112,6 +112,18 @@ impl Drop for Fake {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "each test joins or aborts its driver, which needs the task's own handle"
+)]
+fn spawn_joinable<F>(task: F) -> JoinHandle<F::Output>
+where
+    F: Future + 'static,
+    F::Output: 'static,
+{
+    tokio::task::spawn_local(task)
+}
+
 struct Engine {
     link: EngineLink,
     driver: JoinHandle<LinkEnd>,
@@ -127,7 +139,7 @@ impl Engine {
     async fn connect(command: &AdapterCommand) -> Result<Self, ConnectError> {
         let (engine, driver) = Self::unstarted(command).await?;
         Ok(Self {
-            driver: tokio::task::spawn_local(async { driver.run().await.unwrap() }),
+            driver: spawn_joinable(async { driver.run().await.unwrap() }),
             ..engine
         })
     }
@@ -144,7 +156,7 @@ impl Engine {
         Ok((
             Self {
                 link,
-                driver: tokio::task::spawn_local(std::future::pending()),
+                driver: spawn_joinable(std::future::pending()),
                 seen,
                 clock,
             },
@@ -219,11 +231,11 @@ fn names(sent: &[(String, Value)]) -> Vec<(&str, Value)> {
 
 #[test]
 fn a_refused_handshake_names_the_refusal_and_leaves_no_link() {
-    let fake = Fake::new("refused", &json!({"welcome": {"major": 2}}));
+    let fake = Fake::new("refused", &json!({"welcome": {"major": 3}}));
 
     let refusal = run(async { Engine::connect(&fake.command()).await.err().unwrap() });
 
-    assert_eq!(refusal.to_string(), "the fake adapter speaks major 2");
+    assert_eq!(refusal.to_string(), "the fake adapter speaks major 3");
     assert_eq!(
         refusal.cause(),
         Some(LaunchFailureCause::DriverProtocolIncompatible)
@@ -232,7 +244,7 @@ fn a_refused_handshake_names_the_refusal_and_leaves_no_link() {
         fake.received(),
         [json!({
             "type": "hello",
-            "protocol": {"name": "betake-adapter", "major": 1, "minors": [0]},
+            "protocol": {"name": "betake-adapter", "major": 2, "minors": [0]},
         })]
     );
 }
@@ -310,7 +322,7 @@ fn an_adapter_that_ignores_its_closed_input_is_killed_after_a_refusal_a_close_or
         exit: SHORT,
         ..Waits::default()
     };
-    let refusing = Fake::new("refusing-lingers", &json!({"welcome": {"major": 2}}));
+    let refusing = Fake::new("refusing-lingers", &json!({"welcome": {"major": 3}}));
     let closing = Fake::new(
         "closing-lingers",
         &json!({"replies": [{"operation": "sync", "result": null}]}),
@@ -343,7 +355,7 @@ fn an_adapter_that_ignores_its_closed_input_is_killed_after_a_refusal_a_close_or
         (refusal, closed, engine.driver.await.unwrap())
     });
 
-    assert_eq!(refusal.to_string(), "the fake adapter speaks major 2");
+    assert_eq!(refusal.to_string(), "the fake adapter speaks major 3");
     assert_eq!((closed, broken), (LinkEnd::Closed, LinkEnd::BrokeProtocol));
 }
 
@@ -1092,7 +1104,7 @@ fn request_bytes(engine: &Engine, id: i64, call: impl Call) -> usize {
     let remaining = deadline().remaining_ms(engine.clock.now());
     Request {
         id: RequestId::new(id).unwrap(),
-        deadline: DeadlineMs::new(i64::try_from(remaining).unwrap()).unwrap(),
+        deadline: Some(DeadlineMs::new(i64::try_from(remaining).unwrap()).unwrap()),
         call: call.into_any(),
     }
     .encode()

@@ -1,0 +1,125 @@
+{
+  "args": [
+    "drag",
+    "@e3",
+    "--by",
+    "0,205"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.drag",
+          "arguments": {
+            "ref": "@e3",
+            "by": [
+              0,
+              205
+            ],
+            "hold": false,
+            "release": false,
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "changed": true,
+              "scrolled": [
+                0,
+                330
+              ],
+              "scrolled_within": [
+                {
+                  "ref": "@e7",
+                  "by": [
+                    0,
+                    -90
+                  ]
+                }
+              ],
+              "moved": [
+                {
+                  "ref": "@e3",
+                  "by": [
+                    0,
+                    205
+                  ]
+                },
+                {
+                  "ref": "@e4",
+                  "by": [
+                    0,
+                    -50
+                  ]
+                },
+                {
+                  "ref": "@e5",
+                  "by": [
+                    0,
+                    -50
+                  ]
+                }
+              ],
+              "more_moved": 2,
+              "resized": [
+                {
+                  "ref": "@e3",
+                  "from": [
+                    300,
+                    150
+                  ],
+                  "to": [
+                    300,
+                    300
+                  ]
+                }
+              ],
+              "more_resized": 1
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

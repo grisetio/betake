@@ -6,14 +6,17 @@ from pathlib import Path
 from typing import Final
 
 from betake.cli import parse_command, render_help
-from betake.registry import REGISTRY
+from betake.registry import REGISTRY, VIEW_SETUP_OPERATION
 from betake.skill import render_skill
+from boundary.cli.cases import Case, case_names, load
 
 REPOSITORY_ROOT: Final = Path(__file__).resolve().parents[1]
 BOUNDARY_CLI: Final = REPOSITORY_ROOT / "boundary" / "cli"
 CASES: Final = BOUNDARY_CLI / "cases"
 SKILL: Final = BOUNDARY_CLI / "skill.md"
 RECORD: Final = "devenv shell -- uv run python -m boundary.cli.record"
+LOCAL_OPERATIONS: Final = frozenset({VIEW_SETUP_OPERATION})
+USAGE_STATUS: Final = 2
 
 
 def help_topics() -> list[tuple[str, ...]]:
@@ -38,24 +41,35 @@ def help_cases() -> dict[tuple[str, ...], Path]:
     return found
 
 
+def sent_operations(case: Case) -> set[str]:
+    return {
+        operation
+        for steps in case.connections
+        for step in steps
+        if step.receive is not None
+        and step.receive.get("type") == "request"
+        and isinstance(operation := step.receive.get("operation"), str)
+    }
+
+
+def local_operation(case: Case) -> str | None:
+    if case.program not in (None, "betake") or case.exit == USAGE_STATUS:
+        return None
+    try:
+        operation = parse_command(case.args).operation
+    except ValueError:
+        return None
+    return operation if operation in LOCAL_OPERATIONS else None
+
+
 def operations_with_cases() -> set[str]:
     operations: set[str] = set()
-    for path in sorted(CASES.glob("*/case.json")):
-        case = json.loads(path.read_text(encoding="utf-8"))
-        args = case.get("args", [])
-        if args[:1] == ["help"]:
-            continue
-        operations.update(
-            step["receive"]["operation"]
-            for connection in case.get("connections", [])
-            for step in connection
-            if isinstance(step.get("receive"), dict)
-            and step["receive"].get("type") == "request"
-        )
-        try:
-            operations.add(parse_command(args).operation)
-        except ValueError:
-            continue
+    for name in case_names():
+        case = load(name)
+        operations.update(sent_operations(case))
+        local = local_operation(case)
+        if local is not None:
+            operations.add(local)
     return operations
 
 
@@ -80,7 +94,7 @@ class BoundaryExpectationTests(unittest.TestCase):
             [], missing, f"add these cases, then record them with {RECORD} CASE..."
         )
 
-    def test_every_registry_command_has_a_case_it_accepts(self) -> None:
+    def test_every_registry_command_has_a_case_that_runs_it(self) -> None:
         covered = operations_with_cases()
         missing = [
             f"betake {' '.join(command.path)} ({command.operation})"

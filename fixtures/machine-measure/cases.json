@@ -1,0 +1,4824 @@
+{
+  "limit_seconds": 20.0,
+  "local_time": "/etc/localtime",
+  "screen_script_arguments": [
+    "/usr/bin/osascript",
+    "-l",
+    "JavaScript",
+    "-e",
+    "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+  ],
+  "built_in_display": {
+    "screen": {
+      "width": 1920,
+      "height": 1080
+    },
+    "available": {
+      "left": 0,
+      "top": 0,
+      "width": 1920,
+      "height": 1080
+    },
+    "pixel_ratio": 1,
+    "colour_depth": 24,
+    "hdr": false,
+    "refresh_rate": 60
+  },
+  "python_text": {
+    "spaces": [
+      9,
+      10,
+      11,
+      12,
+      13,
+      28,
+      29,
+      30,
+      31,
+      32,
+      133,
+      160,
+      5760,
+      8192,
+      8193,
+      8194,
+      8195,
+      8196,
+      8197,
+      8198,
+      8199,
+      8200,
+      8201,
+      8202,
+      8232,
+      8233,
+      8239,
+      8287,
+      12288
+    ],
+    "line_breaks": [
+      10,
+      11,
+      12,
+      13,
+      28,
+      29,
+      30,
+      133,
+      8232,
+      8233
+    ]
+  },
+  "cases": [
+    {
+      "name": "mac-built-in-display",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-external-main-display-beside-the-dock",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-external-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-external-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 68,
+              "top": 25,
+              "width": 1852,
+              "height": 1055
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 68,
+              "top": 25,
+              "width": 1852,
+              "height": 1055
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-without-a-display",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-no-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/UTC"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "UTC",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "UTC",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-profiler-fails-with-no-output",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "",
+          "status": 1
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-main-display-without-a-size",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\": [{\"spdisplays_ndrvs\": [{\"spdisplays_main\": \"spdisplays_yes\", \"_spdisplays_pixels\": \"unknown\", \"_spdisplays_resolution\": \"1512 x 982 @ 120.00Hz\"}]}]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-profiler-cannot-start",
+      "platform": "darwin",
+      "programs": {
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ]
+      ],
+      "python": {
+        "error": "/usr/sbin/system_profiler did not answer, so betake cannot measure this machine; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-profiler-exceeds-the-limit",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "failure": "timeout"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ]
+      ],
+      "python": {
+        "error": "/usr/sbin/system_profiler did not answer, so betake cannot measure this machine; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-osascript-exceeds-the-limit",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "failure": "timeout"
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "error": "/usr/bin/osascript did not answer, so betake cannot measure this machine; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-profiler-prints-no-json",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ]
+      ],
+      "python": {
+        "error": "macOS did not describe the main display; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-screen-prints-no-json",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "stdout": "execution error"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "error": "macOS did not describe the main display; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-display-without-a-refresh-rate",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\": [{\"spdisplays_ndrvs\": [{\"spdisplays_main\": \"spdisplays_yes\", \"_spdisplays_pixels\": \"3024 x 1964\", \"_spdisplays_resolution\": \"1512 x 982\"}]}]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "error": "the main display's refresh rate or usable area is unknown; wake the display, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-sleeping-display-has-no-usable-area",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "stdout": "{\"visible\":null,\"edr\":0}"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "error": "the main display's refresh rate or usable area is unknown; wake the display, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-standard-range-display",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "stdout": "{\"visible\":[0,0,1512,950],\"edr\":1.0}"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 32,
+              "width": 1512,
+              "height": 950
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 32,
+              "width": 1512,
+              "height": 950
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-halves-round-to-the-even-number",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\": [{\"spdisplays_ndrvs\": [{\"spdisplays_main\": \"spdisplays_yes\", \"_spdisplays_pixels\": \"3780 x 2455\", \"_spdisplays_resolution\": \"1512 x 982 @ 59.50Hz\"}]}]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "stdout": "{\"visible\":[0.5,1.5,1509.5,950.5]}"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 30,
+              "width": 1510,
+              "height": 950
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 30,
+              "width": 1510,
+              "height": 950
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-oversized-display",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\": [{\"spdisplays_ndrvs\": [{\"spdisplays_main\": \"spdisplays_yes\", \"_spdisplays_pixels\": \"3024 x 1964\", \"_spdisplays_resolution\": \"16384 x 982 @ 60.00Hz\"}]}]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "error": "the screen width is not a whole number a display presents",
+        "kind": "identity"
+      }
+    },
+    {
+      "name": "mac-usable-area-above-the-screen",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "stdout": "{\"visible\":[0,100,1512,950],\"edr\":0}"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "error": "the available screen top is not a whole number a display presents",
+        "kind": "identity"
+      }
+    },
+    {
+      "name": "mac-usable-area-left-of-the-screen",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "stdout": "{\"visible\":[-8,0,1512,950],\"edr\":0}"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "error": "the available screen left is not a whole number a display presents",
+        "kind": "identity"
+      }
+    },
+    {
+      "name": "mac-unpresentable-ratio",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\": [{\"spdisplays_ndrvs\": [{\"spdisplays_main\": \"spdisplays_yes\", \"_spdisplays_pixels\": \"6048 x 3928\", \"_spdisplays_resolution\": \"1512 x 982 @ 120.00Hz\"}]}]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 4,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed"
+        }
+      }
+    },
+    {
+      "name": "mac-unpresentable-rate",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\": [{\"spdisplays_ndrvs\": [{\"spdisplays_main\": \"spdisplays_yes\", \"_spdisplays_pixels\": \"3024 x 1964\", \"_spdisplays_resolution\": \"1512 x 982 @ 1000.00Hz\"}]}]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 1000
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "error": "the refresh rate is not a whole number a display presents"
+        }
+      }
+    },
+    {
+      "name": "mac-fonts-are-no-list",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "stdout": "{\"fonts\":[]}"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ]
+      ],
+      "python": {
+        "error": "macOS did not list its fonts; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-fonts-print-no-json",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "stdout": "execution error"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ]
+      ],
+      "python": {
+        "error": "macOS did not list its fonts; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-fonts-fail-with-no-output",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "stdout": ""
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-font-names-are-checked-sorted-and-distinct",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "stdout": "[\"Zapfino\", \"Arial\", \"Arial\", \"two\\nlines\", \"quoted \\\"name\\\"\", \"back\\\\slash\", \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\", \"\", \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"]"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Arial",
+            "Zapfino",
+            "lines",
+            "two",
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Arial",
+              "Zapfino",
+              "lines",
+              "two",
+              "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-languages-keep-order-and-drop-repeats",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "stdout": "(\n    \"en-GB\",\n    fr,\n    \"EN-gb\",\n    \"x\",\n    \"zh-Hant-TW\" ,\n    \"not a tag\"\n)\n"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-GB",
+            "fr",
+            "zh-Hant-TW"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-GB",
+              "fr",
+              "zh-Hant-TW"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-defaults-fails-with-no-output",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "stdout": "",
+          "status": 1
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "error": "the system names no language; set LANG to a locale such as en_US.UTF-8, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-carriage-returns-end-lines",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "stdout": "(\r\n    \"en-US\",\r    fr\r\n)\r\n"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-zone-link-outside-the-zone-database",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/etc/x"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "error": "/etc/localtime names no time zone; set the system time zone, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-zone-link-names-nothing",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/usr/share/zoneinfo/"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "error": "/etc/localtime names no time zone; set the system time zone, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-zone-link-missing",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "failure": "missing"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Academy Engraved LET",
+            "Al Bayan",
+            "American Typewriter",
+            "Apple Color Emoji",
+            "Arial",
+            "Arial Unicode MS",
+            "Avenir Next",
+            "Courier New",
+            "Geneva",
+            "Helvetica",
+            "Helvetica Neue",
+            "Hiragino Sans",
+            "Menlo",
+            "PingFang SC",
+            "SF Pro",
+            "Times New Roman",
+            "Zapfino"
+          ],
+          "logical_cores": 12,
+          "time_zone": "UTC",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Academy Engraved LET",
+              "Al Bayan",
+              "American Typewriter",
+              "Apple Color Emoji",
+              "Arial",
+              "Arial Unicode MS",
+              "Avenir Next",
+              "Courier New",
+              "Geneva",
+              "Helvetica",
+              "Helvetica Neue",
+              "Hiragino Sans",
+              "Menlo",
+              "PingFang SC",
+              "SF Pro",
+              "Times New Roman",
+              "Zapfino"
+            ],
+            "logical_cores": 12,
+            "time_zone": "UTC",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-zone-is-no-link",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "failure": "unreadable"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "error": "the system time zone at /etc/localtime cannot be read; fix it, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-profiler-prints-a-list",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "[]"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ]
+      ],
+      "python": {
+        "raises": "AttributeError"
+      },
+      "rust": {
+        "error": "macOS did not describe the main display; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-display-list-holds-a-number",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\":[7]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ]
+      ],
+      "python": {
+        "raises": "AttributeError"
+      },
+      "rust": {
+        "error": "macOS did not describe the main display; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-display-zero-points-wide",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\": [{\"spdisplays_ndrvs\": [{\"spdisplays_main\": \"spdisplays_yes\", \"_spdisplays_pixels\": \"3024 x 1964\", \"_spdisplays_resolution\": \"0 x 982 @ 120.00Hz\"}]}]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ]
+      ],
+      "python": {
+        "raises": "ZeroDivisionError"
+      },
+      "rust": {
+        "error": "macOS did not describe the main display; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-refresh-rate-with-two-points",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout": "{\"SPDisplaysDataType\": [{\"spdisplays_ndrvs\": [{\"spdisplays_main\": \"spdisplays_yes\", \"_spdisplays_pixels\": \"3024 x 1964\", \"_spdisplays_resolution\": \"1512 x 982 @ 1.2.3Hz\"}]}]}"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ]
+      ],
+      "python": {
+        "raises": "ValueError"
+      },
+      "rust": {
+        "error": "macOS did not describe the main display; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-screen-prints-a-list",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "stdout": "[]"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "raises": "AttributeError"
+      },
+      "rust": {
+        "error": "macOS did not describe the main display; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-usable-area-holds-no-number",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "stdout": "{\"visible\":[0,null,1512,950]}"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ]
+      ],
+      "python": {
+        "raises": "TypeError"
+      },
+      "rust": {
+        "error": "macOS did not describe the main display; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "mac-latin-1-locale-reads-font-names-in-latin-1",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "stdout_hex": "5b22436166e9222c22417269616c225d"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "encoding": "latin-1",
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Arial",
+            "Café"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Arial",
+              "Café"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-latin-9-locale-reads-font-names-in-latin-9",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "stdout_hex": "5b22436166e920a4222c22bc7576726520a6225d"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "encoding": "iso8859-15",
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Café €",
+            "Œuvre Š"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Café €",
+              "Œuvre Š"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-profiler-prints-bytes-that-are-no-text",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "stdout_hex": "7b22ff227d"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "recording": "macos.fonts.json"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ]
+      ],
+      "python": {
+        "raises": "UnicodeDecodeError"
+      },
+      "rust": {
+        "error": "/usr/sbin/system_profiler did not answer, so betake cannot measure this machine; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-x-display-with-work-area",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 4,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ],
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 32,
+              "width": 1920,
+              "height": 1048
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 75
+          },
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 4,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 32,
+              "width": 1920,
+              "height": 1048
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 75,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 4,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-x-display-without-xprop",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/etc/zoneinfo/Europe/Berlin"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ],
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 75
+          },
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Berlin",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 75,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Berlin",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-work-area-outside-the-screen",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "stdout": "_NET_WORKAREA = 0, 32, 1920, 1080"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ],
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 75
+          },
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 75,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-work-area-not-set",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "stdout": "_NET_WORKAREA:  not found."
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ],
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 75
+          },
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 75,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-work-area-without-a-size",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "stdout": "_NET_WORKAREA = 0, 0, 0, 0"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ]
+      ],
+      "python": {
+        "error": "the available screen width is not a whole number a display presents",
+        "kind": "identity"
+      }
+    },
+    {
+      "name": "linux-first-output-when-none-is-primary",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "stdout": "Screen 0: minimum 320 x 200\neDP-1 connected 1366x768+0+0 (normal) 309mm x 173mm\n   1366x768      60.50*+  40.00\n\t1280x720      59.50*\nDP-1 connected 2560x1440+1366+0 (normal) 597mm x 336mm\n   2560x1440     59.50*\n"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ],
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1366,
+              "height": 768
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1366,
+              "height": 768
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60
+          },
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1366,
+              "height": 768
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1366,
+              "height": 768
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-output-without-a-current-rate",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "stdout": "HDMI-1 connected primary 1920x1080+0+0\n   1920x1080     60.00 +\n"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ]
+      ],
+      "python": {
+        "error": "the X display reports no refresh rate; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-oversized-output",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "stdout": "HDMI-1 connected 1920x0+0+0\n   1920x1080     60.00*\n"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ]
+      ],
+      "python": {
+        "error": "the screen height is not a whole number a display presents",
+        "kind": "identity"
+      }
+    },
+    {
+      "name": "linux-x-display-with-no-output-and-no-monitor",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "stdout": "Screen 0: minimum 8 x 8\n"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [
+        {
+          "name": "card0-Virtual-1",
+          "status": "connected\n"
+        }
+      ],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ],
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-xrandr-missing",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ]
+      ],
+      "python": {
+        "error": "xrandr is not installed, so betake cannot measure this machine; install it, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-xrandr-exceeds-the-limit",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "failure": "timeout"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ]
+      ],
+      "python": {
+        "error": "xrandr did not answer, so betake cannot measure this machine; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-xrandr-fails-with-no-output",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "stdout": "",
+          "status": 1
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [
+        {
+          "name": "card0-HDMI-A-1",
+          "status": "connected\n"
+        }
+      ],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ]
+      ],
+      "python": {
+        "error": "this machine has a display betake can only measure through an X display; start betake where DISPLAY reaches it, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-fc-list-missing",
+      "platform": "linux",
+      "programs": {
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [],
+      "python": {
+        "error": "fc-list is not installed, so betake cannot measure this machine; install it, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-ascii-locale-refuses-font-names-beyond-ascii",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "stdout": "Café\nArial\n"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LANG": "en_US.UTF-8"
+      },
+      "encoding": "ascii",
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "raises": "UnicodeDecodeError"
+      },
+      "rust": {
+        "error": "fc-list did not answer, so betake cannot measure this machine; run betake machine identity again",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-server-with-a-virtual-console",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "failure": "missing"
+      },
+      "connectors": [
+        {
+          "name": "card0-Virtual-1",
+          "status": "connected\n"
+        },
+        {
+          "name": "card0-Writeback-1",
+          "status": "connected\n"
+        },
+        {
+          "name": "card0-HDMI-A-1",
+          "status": "disconnected\n"
+        },
+        {
+          "name": "card0-DP-1",
+          "status": null
+        },
+        {
+          "name": "card0-DP-2",
+          "status": null
+        },
+        {
+          "name": "card1",
+          "status": "connected\n"
+        },
+        {
+          "name": "renderD128-1",
+          "status": "connected\n"
+        },
+        {
+          "name": "version",
+          "status": null
+        }
+      ],
+      "cores": 4,
+      "runs": [
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 4,
+          "time_zone": "UTC",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 4,
+            "time_zone": "UTC",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-monitor-without-an-x-display",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [
+        {
+          "name": "card1-eDP",
+          "status": "connected\n"
+        },
+        {
+          "name": "card0-HDMI-A-1",
+          "status": " connected \n"
+        },
+        {
+          "name": "card0-DP-1",
+          "status": "connected\n"
+        }
+      ],
+      "cores": 12,
+      "runs": [],
+      "python": {
+        "error": "this machine has a display betake can only measure through an X display; start betake where DISPLAY reaches it, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-wayland-without-an-x-display",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "WAYLAND_DISPLAY": "wayland-0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [],
+      "python": {
+        "error": "this machine has a display betake can only measure through an X display; start betake where DISPLAY reaches it, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-unnamed-locale",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LANG": "C.UTF-8",
+        "DISPLAY": ""
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "error": "the system names no language; set LANG to a locale such as en_US.UTF-8, then run betake machine identity",
+        "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-languages-in-preference-order",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LANGUAGE": "fr_CA:en_US::POSIX:C@x:POSIX@x:de_DE.UTF-8@euro:EN-us",
+        "LC_MESSAGES": "pt_BR.UTF-8",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "fr-CA",
+            "en-US",
+            "POSIX",
+            "de-DE",
+            "pt-BR"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "fr-CA",
+              "en-US",
+              "POSIX",
+              "de-DE",
+              "pt-BR"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-first-named-locale-variable-wins",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LC_ALL": "de_DE.UTF-8@euro",
+        "LC_MESSAGES": "",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "de-DE"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "de-DE"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-font-lines-are-checked-and-distinct",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "stdout": "\n  DejaVu Sans\nNoto Serif\nDejaVu Sans\nbad\u0001name\nsplit\u000bhere\u001candthere done\n"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "DejaVu Sans",
+            "Noto Serif",
+            "and",
+            "done",
+            "here",
+            "split",
+            "there"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "Noto Serif",
+              "and",
+              "done",
+              "here",
+              "split",
+              "there"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linux-current-rate-with-two-points",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "recording": "linux.fonts.txt"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "stdout": "HDMI-1 connected 1920x1080+0+0\n   1920x1080     1.2.3*\n"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "DISPLAY": ":0",
+        "LANG": "en_US.UTF-8"
+      },
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/xprop",
+          "-root",
+          "-notype",
+          "_NET_WORKAREA"
+        ],
+        [
+          "/usr/bin/xrandr",
+          "--current"
+        ]
+      ],
+      "python": {
+        "raises": "ValueError"
+      },
+      "rust": {
+        "error": "the X display reports no refresh rate; run betake machine identity again",
+        "kind": "measure"
+      }
+    }
+  ]
+}

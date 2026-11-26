@@ -1,0 +1,9 @@
+{
+  "args": [
+    "help"
+  ],
+  "streams": {
+    "stdout": "broken"
+  },
+  "exit": 1
+}

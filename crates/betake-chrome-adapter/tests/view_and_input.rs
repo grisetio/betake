@@ -1,0 +1,1161 @@
+#![cfg(test)]
+
+mod support;
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use betake_adapter_protocol::types::{
+    AdapterError, Bounds, ElementInspection, ElementInspectionKind, ErrorCode, LookupKind,
+    PlainFailure, Point, ScrollDirection,
+};
+use betake_adapter_protocol::{ElementTarget, Event, FiniteF64, Json, TabId, ops};
+use betake_cdp::{DIRECTORY_VARIABLE, EXECUTABLE_IN_DIRECTORY, Executable};
+use betake_chrome_adapter::pinned_version;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+use crate::support::{AdapterProcess, assert_no_browser_running};
+
+static FAKES: AtomicU64 = AtomicU64::new(0);
+
+struct FakeChromeDir {
+    root: PathBuf,
+}
+
+impl FakeChromeDir {
+    fn new(name: &str, body: &str) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "betake-chrome-adapter-view-input-{}-{}-{name}",
+            std::process::id(),
+            FAKES.fetch_add(1, Ordering::Relaxed)
+        ));
+        let executable = root.join(EXECUTABLE_IN_DIRECTORY);
+        if let Some(parent) = executable.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\nPATH='{}'\nFAKE='{}'\n{body}",
+                std::env::var("PATH").unwrap(),
+                root.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self { root }
+    }
+}
+
+impl Drop for FakeChromeDir {
+    fn drop(&mut self) {
+        drop(std::fs::remove_dir_all(&self.root));
+    }
+}
+
+struct Scripted {
+    fake: FakeChromeDir,
+}
+
+impl Scripted {
+    fn new(scenario: &str) -> Self {
+        let fake = FakeChromeDir::new(
+            scenario,
+            &format!(
+                "exec '{}' '{}' '{scenario}' \"$FAKE/log\" <&3 >&4 3<&- 4>&-\n",
+                env!("CARGO_BIN_EXE_betake-scripted-chrome"),
+                pinned_version()
+            ),
+        );
+        Self { fake }
+    }
+
+    fn sent(&self, method: &str) -> Vec<serde_json::Value> {
+        let log = std::fs::read_to_string(self.fake.root.join("log")).unwrap_or_default();
+        let written = log.rsplit_once('\n').map_or("", |(written, _)| written);
+        written
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|logged| logged["method"] == method)
+            .map(|logged| logged["params"].clone())
+            .collect()
+    }
+
+    async fn started(&self) -> (AdapterProcess, TabId) {
+        let mut adapter = AdapterProcess::spawn(Some(&self.fake.root));
+        adapter.connect().await;
+        adapter.next().await;
+        assert_eq!(adapter.call(ops::Start {}).await.1, Ok(()));
+        let tab = TabId::new("tab-1");
+        let (_, created) = adapter
+            .call(ops::CreateTab {
+                url: None,
+                tab_id: Some(tab.clone()),
+                jar: None,
+            })
+            .await;
+        assert_eq!(created.unwrap().tab_id, tab);
+        (adapter, tab)
+    }
+}
+
+fn pt(x: f64, y: f64) -> Point {
+    Point {
+        x: FiniteF64::new(x).unwrap(),
+        y: FiniteF64::new(y).unwrap(),
+    }
+}
+
+fn rect(x: f64, y: f64, width: f64, height: f64) -> Bounds {
+    Bounds {
+        x: FiniteF64::new(x).unwrap(),
+        y: FiniteF64::new(y).unwrap(),
+        width: FiniteF64::new(width).unwrap(),
+        height: FiniteF64::new(height).unwrap(),
+    }
+}
+
+fn png_dimensions(bytes: &[u8]) -> (u32, u32) {
+    assert!(bytes.len() >= 24, "PNG too short: {} bytes", bytes.len());
+    assert_eq!(&bytes[0..8], b"\x89PNG\r\n\x1a\n", "invalid PNG signature");
+    assert_eq!(&bytes[12..16], b"IHDR", "missing IHDR chunk");
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    (width, height)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn scripted_capture_view_and_pixels_offset_clip_by_visual_viewport_and_zoom_regions() {
+    let scripted = Scripted::new("view-and-input");
+    let (mut adapter, tab) = scripted.started().await;
+
+    let (_, view) = adapter
+        .call(ops::CaptureView {
+            tab_id: tab.clone(),
+            target: None,
+            marks: vec![ElementTarget::new("0:doc-1:e1").unwrap()],
+            media: Vec::new(),
+            region: None,
+        })
+        .await;
+    let view = view.unwrap();
+    assert_eq!(view.width, 1280);
+    assert_eq!(view.height, 800);
+    assert_eq!(view.scroll, pt(12.0, 340.0));
+    assert_eq!(view.marks.len(), 1);
+    assert!(view.marks[0].is_some());
+    assert_eq!(view.clickables.len(), 1);
+    assert_eq!(view.clickables[0].name.as_deref(), Some("Action"));
+    assert_eq!(png_dimensions(view.png.as_ref()), (1, 1));
+
+    let (_, zoomed) = adapter
+        .call(ops::CaptureView {
+            tab_id: tab.clone(),
+            target: None,
+            marks: Vec::new(),
+            media: Vec::new(),
+            region: Some(rect(20.0, 30.0, 100.0, 80.0)),
+        })
+        .await;
+    let zoomed = zoomed.unwrap();
+    assert_eq!(zoomed.width, 100);
+    assert_eq!(zoomed.height, 80);
+    assert_eq!(zoomed.origin, pt(20.0, 30.0));
+
+    let (_, pixels) = adapter
+        .call(ops::CapturePixels {
+            tab_id: tab,
+            r#box: rect(5.0, 10.0, 50.0, 40.0),
+        })
+        .await;
+    assert_eq!(png_dimensions(pixels.unwrap().unwrap().as_ref()), (1, 1));
+
+    let shots = scripted.sent("Page.captureScreenshot");
+    assert_eq!(shots.len(), 3, "{shots:?}");
+    assert_eq!(
+        shots[0]["clip"],
+        serde_json::json!({"x": 12.0, "y": 340.0, "width": 1280.0, "height": 800.0, "scale": 1.0})
+    );
+    assert_eq!(
+        shots[1]["clip"],
+        serde_json::json!({"x": 32.0, "y": 370.0, "width": 100.0, "height": 80.0, "scale": 4.0})
+    );
+    assert_eq!(
+        shots[2]["clip"],
+        serde_json::json!({"x": 17.0, "y": 350.0, "width": 50.0, "height": 40.0, "scale": 1.0})
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn scripted_input_actions_emit_input_visible_before_result_and_send_expected_cdp_events() {
+    let scripted = Scripted::new("view-and-input");
+    let (mut adapter, tab) = scripted.started().await;
+
+    let click_ticket = adapter.send(
+        ops::Click {
+            tab_id: tab.clone(),
+            target: ElementTarget::new("0:doc-1:e1").unwrap(),
+            point: None,
+        },
+        30_000,
+    );
+    let click_id = click_ticket.id();
+    let (events, outcome) = adapter.finish(&click_ticket).await;
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(
+        events,
+        vec![Event::InputVisible {
+            request_id: click_id
+        }]
+    );
+
+    let fill_ticket = adapter.send(
+        ops::Fill {
+            tab_id: tab.clone(),
+            text: "Ada".to_owned(),
+            target: ElementTarget::new("0:doc-1:e1").unwrap(),
+        },
+        30_000,
+    );
+    let fill_id = fill_ticket.id();
+    let (events, outcome) = adapter.finish(&fill_ticket).await;
+    assert_eq!(outcome, Ok(None));
+    assert_eq!(
+        events,
+        vec![Event::InputVisible {
+            request_id: fill_id
+        }]
+    );
+
+    let end = pt(220.0, 140.0);
+    let drag_ticket = adapter.send(
+        ops::DragAt {
+            tab_id: tab.clone(),
+            start: pt(60.0, 80.0),
+            end: end.clone(),
+            scroll: pt(12.0, 340.0),
+            hold: true,
+        },
+        30_000,
+    );
+    let drag_id = drag_ticket.id();
+    let (events, outcome) = adapter.finish(&drag_ticket).await;
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(
+        events,
+        vec![
+            Event::InputVisible {
+                request_id: drag_id
+            },
+            Event::PointerHeld {
+                tab_id: tab.clone(),
+                point: Some(end),
+            },
+        ]
+    );
+
+    let release_ticket = adapter.send(
+        ops::ReleaseDrag {
+            tab_id: tab.clone(),
+            watch: None,
+        },
+        30_000,
+    );
+    let release_id = release_ticket.id();
+    let (events, outcome) = adapter.finish(&release_ticket).await;
+    assert_eq!(outcome, Ok(None));
+    assert_eq!(
+        events,
+        vec![
+            Event::InputVisible {
+                request_id: release_id
+            },
+            Event::PointerHeld {
+                tab_id: tab.clone(),
+                point: None,
+            },
+        ]
+    );
+
+    let bad_press = adapter.send(
+        ops::Press {
+            tab_id: tab,
+            key: "Meta+l".to_owned(),
+            target: None,
+        },
+        30_000,
+    );
+    let (events, outcome) = adapter.finish(&bad_press).await;
+    assert!(events.is_empty());
+    assert!(matches!(
+        outcome,
+        Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::InvalidTarget,
+            ..
+        }))
+    ));
+
+    let mouse = scripted.sent("Input.dispatchMouseEvent");
+    assert!(
+        mouse.iter().any(|event| {
+            event["type"] == "mousePressed" && event["buttons"] == 1 && event["force"] == 0.5
+        }),
+        "{mouse:?}"
+    );
+    assert!(
+        mouse.iter().any(|event| {
+            event["type"] == "mouseMoved" && event["buttons"] == 1 && event["force"] == 0.5
+        }),
+        "{mouse:?}"
+    );
+    let keys = scripted.sent("Input.dispatchKeyEvent");
+    assert!(!keys.is_empty(), "expected key events during fill");
+    if cfg!(target_os = "macos") {
+        assert!(
+            keys.iter()
+                .any(|event| event["commands"] == serde_json::json!(["selectAll"])),
+            "expected macOS selectAll command in {keys:?}"
+        );
+    }
+    let inserted = scripted.sent("Input.insertText");
+    assert_eq!(inserted, vec![serde_json::json!({"text": "Ada"})]);
+    assert!(adapter.wait_exit().await.success());
+}
+
+const FORM_HTML: &str = r#"<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Form Fixture</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; }
+  label, input, textarea, select, button, #hover-box { display: block; margin: 10px 0; }
+  #hover-box { width: 160px; height: 36px; line-height: 36px; background: #eee; border: 1px solid #333; text-align: center; }
+</style>
+</head>
+<body>
+  <form id="demo">
+    <label for="name">Name</label>
+    <input id="name" type="text" value="stale value">
+
+    <label for="notes">Notes</label>
+    <textarea id="notes" rows="2" cols="30"></textarea>
+
+    <label><input id="agree" type="checkbox"> Agree to terms</label>
+
+    <fieldset>
+      <legend>Plan</legend>
+      <label><input id="plan-a" type="radio" name="plan" value="basic" checked> Basic</label>
+      <label><input id="plan-b" type="radio" name="plan" value="pro"> Pro</label>
+    </fieldset>
+
+    <label for="country">Country</label>
+    <select id="country">
+      <option value="us">United States</option>
+      <option value="fr">France</option>
+      <option value="de" disabled>Germany</option>
+    </select>
+
+    <div id="hover-box" role="button" tabindex="0">Hover target</div>
+
+    <label for="enter-field">Quick Submit</label>
+    <input id="enter-field" type="text">
+
+    <button id="submit" type="submit">Submit form</button>
+  </form>
+  <pre id="result"></pre>
+  <script>
+    window.__state = { hovered: false, entered: false, submitted: false, countryEvents: [] };
+    document.getElementById('hover-box').addEventListener('mouseenter', () => {
+      window.__state.hovered = true;
+    });
+    document.getElementById('country').addEventListener('change', () => {
+      window.__state.countryEvents.push('change');
+    });
+    document.getElementById('enter-field').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        window.__state.entered = true;
+      }
+    });
+    document.getElementById('demo').addEventListener('submit', (event) => {
+      event.preventDefault();
+      window.__state.submitted = true;
+      const plan = document.querySelector('input[name="plan"]:checked')?.value || '';
+      const payload = {
+        name: document.getElementById('name').value,
+        notes: document.getElementById('notes').value,
+        agree: document.getElementById('agree').checked,
+        plan,
+        country: document.getElementById('country').value,
+        hovered: window.__state.hovered,
+        entered: window.__state.entered,
+        submitted: window.__state.submitted,
+        countryChanges: window.__state.countryEvents.length,
+      };
+      document.getElementById('result').textContent = JSON.stringify(payload);
+    });
+  </script>
+</body>
+</html>"#;
+
+const DRAG_HTML: &str = r#"<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Drag Fixture</title>
+<style>
+  body { margin: 0; height: 800px; position: relative; font-family: sans-serif; user-select: none; }
+  #card {
+    position: absolute; left: 40px; top: 40px; width: 80px; height: 50px;
+    background: #2266cc; color: white; display: flex; align-items: center; justify-content: center;
+  }
+  #dropzone {
+    position: absolute; left: 360px; top: 120px; width: 140px; height: 100px;
+    border: 2px dashed #228833; display: flex; align-items: center; justify-content: center;
+  }
+  #slider {
+    position: absolute; left: 40px; top: 280px; width: 48px; height: 48px;
+    background: #cc4422; color: white; display: flex; align-items: center; justify-content: center;
+  }
+</style>
+</head>
+<body>
+  <div id="card" role="button" tabindex="0">Card</div>
+  <div id="dropzone" role="region" aria-label="Drop zone">Drop here</div>
+  <div id="slider" role="slider" aria-label="Handle" tabindex="0">Move</div>
+  <div id="status">idle</div>
+  <script>
+    function makeDraggable(el, onDrop) {
+      let dragging = false;
+      let startX = 0, startY = 0, origLeft = 0, origTop = 0;
+      el.addEventListener('mousedown', (e) => {
+        dragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        origLeft = el.offsetLeft;
+        origTop = el.offsetTop;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        el.style.left = (origLeft + e.clientX - startX) + 'px';
+        el.style.top = (origTop + e.clientY - startY) + 'px';
+      });
+      window.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false;
+        if (onDrop) onDrop(el);
+      });
+    }
+    makeDraggable(document.getElementById('card'), (card) => {
+      const c = card.getBoundingClientRect();
+      const d = document.getElementById('dropzone').getBoundingClientRect();
+      const cx = c.left + c.width / 2;
+      const cy = c.top + c.height / 2;
+      if (cx >= d.left && cx <= d.right && cy >= d.top && cy <= d.bottom) {
+        document.getElementById('status').textContent = 'dropped';
+      }
+    });
+    makeDraggable(document.getElementById('slider'), (slider) => {
+      slider.dataset.released = 'true';
+    });
+  </script>
+</body>
+</html>"#;
+
+const PICTURES_HTML: &str = r#"<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Pictures Fixture</title>
+<style>
+  html, body { margin: 0; padding: 0; }
+  #top-section {
+    position: relative; width: 100%; height: 1200px; background: #cc2222;
+  }
+  #bottom-section {
+    position: relative; width: 100%; height: 1200px; background: #22aa44;
+  }
+  #top-btn {
+    position: absolute; left: 40px; top: 60px; width: 140px; height: 44px;
+  }
+  #card-click {
+    position: absolute; left: 240px; top: 60px; width: 150px; height: 50px;
+    cursor: pointer; background: #ffffff; color: #111111;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #badge {
+    position: absolute; left: 440px; top: 60px; width: 64px; height: 64px;
+  }
+  #bottom-btn {
+    position: absolute; left: 80px; top: 80px; width: 160px; height: 48px;
+  }
+</style>
+</head>
+<body>
+  <div id="top-section">
+    <button id="top-btn" type="button">Top Action</button>
+    <div id="card-click">Custom Card</div>
+    <img id="badge" alt="Badge" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Crect width='64' height='64' fill='%232255ff'/%3E%3C/svg%3E">
+  </div>
+  <div id="bottom-section">
+    <button id="bottom-btn" type="button">Bottom Action</button>
+  </div>
+  <script>
+    const topBtn = document.getElementById('top-btn');
+    topBtn.dataset.clicks = '0';
+    topBtn.addEventListener('click', () => {
+      topBtn.dataset.clicks = String(Number(topBtn.dataset.clicks) + 1);
+    });
+  </script>
+</body>
+</html>"#;
+
+struct LiveSite {
+    origin: String,
+}
+
+impl LiveSite {
+    async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n")
+                        && stream.read(&mut byte).await.unwrap_or(0) == 1
+                    {
+                        head.push(byte[0]);
+                    }
+                    let text = String::from_utf8_lossy(&head);
+                    let path = text
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split(' ').nth(1))
+                        .and_then(|target| target.split('?').next())
+                        .unwrap_or("/");
+                    let (status, body) = match path {
+                        "/form" => ("200 OK", FORM_HTML),
+                        "/drag" => ("200 OK", DRAG_HTML),
+                        "/pictures" => ("200 OK", PICTURES_HTML),
+                        _ => ("404 Not Found", "not found"),
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    drop(stream.write_all(response.as_bytes()).await);
+                });
+            }
+        });
+        Self { origin }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.origin)
+    }
+}
+
+fn chrome_dir_from_env() -> Option<PathBuf> {
+    Executable::from_environment().unwrap()?;
+    std::env::var_os(DIRECTORY_VARIABLE).map(PathBuf::from)
+}
+
+fn json_f64(value: &Json) -> f64 {
+    match value {
+        Json::Int(v) => *v as f64,
+        Json::Float(v) => v.get(),
+        Json::Null | Json::Bool(_) | Json::String(_) | Json::Array(_) | Json::Object(_) => {
+            panic!("expected numeric JSON, got {value:?}")
+        }
+    }
+}
+
+async fn open_live_tab(chrome_dir: &Path, url: &str) -> (AdapterProcess, TabId) {
+    let mut adapter = AdapterProcess::spawn(Some(chrome_dir));
+    adapter.connect().await;
+    adapter.next().await;
+    assert_eq!(adapter.call(ops::Start {}).await.1, Ok(()));
+    let tab = TabId::new("live");
+    let (_, created) = adapter
+        .call(ops::CreateTab {
+            url: Some(url.to_owned()),
+            tab_id: Some(tab.clone()),
+            jar: None,
+        })
+        .await;
+    assert_eq!(created.unwrap().tab_id, tab);
+    let (_, settled) = adapter
+        .call(ops::Settle {
+            tab_id: tab.clone(),
+            quiet_ms: 100,
+            timeout_ms: 5_000,
+        })
+        .await;
+    assert_eq!(settled, Ok(()));
+    (adapter, tab)
+}
+
+async fn find_role(
+    adapter: &mut AdapterProcess,
+    tab: &TabId,
+    role: &str,
+    name: &str,
+) -> ElementTarget {
+    let (_, found) = adapter
+        .call(ops::Find {
+            tab_id: tab.clone(),
+            kind: LookupKind::Role,
+            query: role.to_owned(),
+            name: Some(name.to_owned()),
+            limit: None,
+        })
+        .await;
+    let found = found.unwrap();
+    match found.as_slice() {
+        [only] => only.target.clone().unwrap(),
+        _ => panic!("expected one match for role={role} name={name}: {found:?}"),
+    }
+}
+
+async fn find_label(adapter: &mut AdapterProcess, tab: &TabId, label: &str) -> ElementTarget {
+    let (_, found) = adapter
+        .call(ops::Find {
+            tab_id: tab.clone(),
+            kind: LookupKind::Label,
+            query: label.to_owned(),
+            name: None,
+            limit: None,
+        })
+        .await;
+    let found = found.unwrap();
+    match found.as_slice() {
+        [only] => only.target.clone().unwrap(),
+        _ => panic!("expected one match for label={label}: {found:?}"),
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_form_is_filled_typed_checked_unchecked_selected_pressed_hovered_and_submitted() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/form")).await;
+    let pid = adapter.pid;
+
+    let name = find_label(&mut adapter, &tab, "Name").await;
+    let notes = find_label(&mut adapter, &tab, "Notes").await;
+    let agree = find_role(&mut adapter, &tab, "checkbox", "Agree to terms").await;
+    let plan_b = find_role(&mut adapter, &tab, "radio", "Pro").await;
+    let country = find_label(&mut adapter, &tab, "Country").await;
+    let hover_box = find_role(&mut adapter, &tab, "button", "Hover target").await;
+    let enter_field = find_label(&mut adapter, &tab, "Quick Submit").await;
+    let submit = find_role(&mut adapter, &tab, "button", "Submit form").await;
+
+    let ticket = adapter.send(
+        ops::Fill {
+            tab_id: tab.clone(),
+            text: "Ada Lovelace".to_owned(),
+            target: name.clone(),
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(None));
+    assert!(
+        events.contains(&Event::InputVisible { request_id: id }),
+        "fill missed input_visible: {events:?}"
+    );
+
+    let ticket = adapter.send(
+        ops::TypeText {
+            tab_id: tab.clone(),
+            text: "Line 1".to_owned(),
+            target: notes.clone(),
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(None));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::TypeText {
+            tab_id: tab.clone(),
+            text: " + more".to_owned(),
+            target: notes,
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(None));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::Check {
+            tab_id: tab.clone(),
+            target: agree.clone(),
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::Check {
+            tab_id: tab.clone(),
+            target: agree.clone(),
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(
+        !events.contains(&Event::InputVisible { request_id: id }),
+        "no-op check emitted input_visible: {events:?}"
+    );
+
+    let ticket = adapter.send(
+        ops::Uncheck {
+            tab_id: tab.clone(),
+            target: agree.clone(),
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::Check {
+            tab_id: tab.clone(),
+            target: agree,
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::Check {
+            tab_id: tab.clone(),
+            target: plan_b,
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::Select {
+            tab_id: tab.clone(),
+            value: "France".to_owned(),
+            target: country.clone(),
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::Select {
+            tab_id: tab.clone(),
+            value: "fr".to_owned(),
+            target: country.clone(),
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(
+        !events.contains(&Event::InputVisible { request_id: id }),
+        "no-op select emitted input_visible: {events:?}"
+    );
+
+    let ticket = adapter.send(
+        ops::Select {
+            tab_id: tab.clone(),
+            value: "de".to_owned(),
+            target: country,
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert!(!events.contains(&Event::InputVisible { request_id: id }));
+    assert!(matches!(
+        result,
+        Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::InvalidTarget,
+            ..
+        }))
+    ));
+
+    let ticket = adapter.send(
+        ops::Hover {
+            tab_id: tab.clone(),
+            target: hover_box,
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::Press {
+            tab_id: tab.clone(),
+            key: "Enter".to_owned(),
+            target: Some(enter_field),
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let ticket = adapter.send(
+        ops::Click {
+            tab_id: tab.clone(),
+            target: submit,
+            point: None,
+        },
+        30_000,
+    );
+    let id = ticket.id();
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(()));
+    assert!(events.contains(&Event::InputVisible { request_id: id }));
+
+    let (_, inspected) = adapter
+        .call(ops::InspectElement {
+            tab_id: tab.clone(),
+            target: name,
+            kind: ElementInspectionKind::Value,
+            attribute_name: None,
+        })
+        .await;
+    assert!(matches!(
+        inspected.unwrap(),
+        ElementInspection::Value(value) if value.value == "Ada Lovelace"
+    ));
+
+    let (_, result_json) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab,
+            script: "() => JSON.parse(document.getElementById('result').textContent)".to_owned(),
+            argument: Json::Null,
+        })
+        .await;
+    let payload = result_json.unwrap();
+    let Json::Object(map) = payload else {
+        panic!("expected object payload, got {payload:?}");
+    };
+    assert_eq!(
+        map.get("name"),
+        Some(&Json::String("Ada Lovelace".to_owned()))
+    );
+    assert_eq!(
+        map.get("notes"),
+        Some(&Json::String("Line 1 + more".to_owned()))
+    );
+    assert_eq!(map.get("agree"), Some(&Json::Bool(true)));
+    assert_eq!(map.get("plan"), Some(&Json::String("pro".to_owned())));
+    assert_eq!(map.get("country"), Some(&Json::String("fr".to_owned())));
+    assert_eq!(map.get("hovered"), Some(&Json::Bool(true)));
+    assert_eq!(map.get("entered"), Some(&Json::Bool(true)));
+    assert_eq!(map.get("submitted"), Some(&Json::Bool(true)));
+    assert_eq!(map.get("countryChanges"), Some(&Json::Int(1)));
+
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_drag_moves_items_and_reports_pointer_held_and_input_visible() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/drag")).await;
+    let pid = adapter.pid;
+
+    let card = find_role(&mut adapter, &tab, "button", "Card").await;
+    let dropzone = find_role(&mut adapter, &tab, "region", "Drop zone").await;
+    let slider = find_role(&mut adapter, &tab, "slider", "Handle").await;
+
+    let drag_ticket = adapter.send(
+        ops::Drag {
+            tab_id: tab.clone(),
+            target: card,
+            source_point: None,
+            destination: Some(dropzone),
+            destination_point: None,
+            offset: None,
+            hold: false,
+        },
+        30_000,
+    );
+    let drag_id = drag_ticket.id();
+    let (events, outcome) = adapter.finish(&drag_ticket).await;
+    assert_eq!(outcome, Ok(()));
+    assert!(events.contains(&Event::InputVisible {
+        request_id: drag_id
+    }));
+
+    let (_, status) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab.clone(),
+            script: "() => document.getElementById('status').textContent".to_owned(),
+            argument: Json::Null,
+        })
+        .await;
+    assert_eq!(status, Ok(Json::String("dropped".to_owned())));
+
+    let hold_ticket = adapter.send(
+        ops::Drag {
+            tab_id: tab.clone(),
+            target: slider,
+            source_point: None,
+            destination: None,
+            destination_point: None,
+            offset: Some(pt(120.0, 0.0)),
+            hold: true,
+        },
+        30_000,
+    );
+    let hold_id = hold_ticket.id();
+    let (events, outcome) = adapter.finish(&hold_ticket).await;
+    assert_eq!(outcome, Ok(()));
+    assert!(events.contains(&Event::InputVisible {
+        request_id: hold_id
+    }));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::PointerHeld { tab_id, point: Some(_) } if tab_id == &tab
+    )));
+
+    let continue_ticket = adapter.send(
+        ops::DragHeld {
+            tab_id: tab.clone(),
+            end: pt(300.0, 304.0),
+            scroll: None,
+            hold: true,
+        },
+        30_000,
+    );
+    let continue_id = continue_ticket.id();
+    let (events, outcome) = adapter.finish(&continue_ticket).await;
+    assert_eq!(outcome, Ok(()));
+    assert!(events.contains(&Event::InputVisible {
+        request_id: continue_id
+    }));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::PointerHeld { tab_id, point: Some(point) }
+            if tab_id == &tab && (point.x.get() - 300.0).abs() < 0.5
+    )));
+
+    let release_ticket = adapter.send(
+        ops::ReleaseDrag {
+            tab_id: tab.clone(),
+            watch: Some(rect(240.0, 260.0, 100.0, 80.0)),
+        },
+        30_000,
+    );
+    let release_id = release_ticket.id();
+    let (events, outcome) = adapter.finish(&release_ticket).await;
+    let watch_png = outcome.unwrap().unwrap();
+    assert_eq!(png_dimensions(watch_png.as_ref()), (100, 80));
+    assert!(events.contains(&Event::InputVisible {
+        request_id: release_id
+    }));
+    assert!(events.contains(&Event::PointerHeld {
+        tab_id: tab.clone(),
+        point: None,
+    }));
+
+    let (_, slider_left) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab,
+            script: "() => { const el = document.getElementById('slider'); return [el.offsetLeft, el.dataset.released === 'true']; }".to_owned(),
+            argument: Json::Null,
+        })
+        .await;
+    let Json::Array(items) = slider_left.unwrap() else {
+        panic!("expected array");
+    };
+    let left = json_f64(&items[0]);
+    assert!(
+        left > 220.0,
+        "expected slider to move past 220px, got {left}"
+    );
+    assert_eq!(items[1], Json::Bool(true));
+
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_pictures_capture_viewport_region_scroll_marks_and_clickables() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/pictures")).await;
+    let pid = adapter.pid;
+
+    let top_btn = find_role(&mut adapter, &tab, "button", "Top Action").await;
+    let badge = find_role(&mut adapter, &tab, "img", "Badge").await;
+    let bottom_btn = find_role(&mut adapter, &tab, "button", "Bottom Action").await;
+
+    let (_, dpr_json) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab.clone(),
+            script: "() => window.devicePixelRatio".to_owned(),
+            argument: Json::Null,
+        })
+        .await;
+    let dpr = json_f64(&dpr_json.unwrap());
+
+    let (_, view) = adapter
+        .call(ops::CaptureView {
+            tab_id: tab.clone(),
+            target: None,
+            marks: vec![top_btn.clone()],
+            media: vec![badge],
+            region: None,
+        })
+        .await;
+    let view = view.unwrap();
+    let (png_w, png_h) = png_dimensions(view.png.as_ref());
+    assert_eq!(png_w, (view.width as f64 * dpr).round() as u32);
+    assert_eq!(png_h, (view.height as f64 * dpr).round() as u32);
+    let mark = view.marks[0].as_ref().expect("top button mark missing");
+    assert!((mark.x.get() - 40.0).abs() <= 2.0, "{mark:?}");
+    assert!((mark.y.get() - 60.0).abs() <= 2.0, "{mark:?}");
+    assert!((mark.width.get() - 140.0).abs() <= 2.0, "{mark:?}");
+    assert!((mark.height.get() - 44.0).abs() <= 2.0, "{mark:?}");
+    assert!(
+        view.clickables
+            .iter()
+            .any(|item| item.name.as_deref() == Some("Custom Card")),
+        "missing Custom Card clickable: {:?}",
+        view.clickables
+    );
+    assert!(view.media[0].is_some(), "badge media box missing");
+
+    let (_, zoomed) = adapter
+        .call(ops::CaptureView {
+            tab_id: tab.clone(),
+            target: None,
+            marks: Vec::new(),
+            media: Vec::new(),
+            region: Some(rect(20.0, 40.0, 100.0, 80.0)),
+        })
+        .await;
+    let zoomed = zoomed.unwrap();
+    assert_eq!(zoomed.width, 100);
+    assert_eq!(zoomed.height, 80);
+    assert_eq!(zoomed.origin, pt(20.0, 40.0));
+    assert_eq!(png_dimensions(zoomed.png.as_ref()), (400, 320));
+
+    let click_at_ticket = adapter.send(
+        ops::ClickAt {
+            tab_id: tab.clone(),
+            point: pt(100.0, 80.0),
+            scroll: view.scroll,
+            watch: Some(rect(40.0, 60.0, 140.0, 44.0)),
+        },
+        30_000,
+    );
+    let click_at_id = click_at_ticket.id();
+    let (events, before_click) = adapter.finish(&click_at_ticket).await;
+    assert_eq!(
+        png_dimensions(before_click.unwrap().unwrap().as_ref()),
+        (140, 44)
+    );
+    assert!(events.contains(&Event::InputVisible {
+        request_id: click_at_id
+    }));
+    let (_, clicks) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab.clone(),
+            script: "() => Number(document.getElementById('top-btn').dataset.clicks)".to_owned(),
+            argument: Json::Null,
+        })
+        .await;
+    assert_eq!(clicks, Ok(Json::Int(1)));
+
+    let scroll_ticket = adapter.send(
+        ops::Scroll {
+            tab_id: tab.clone(),
+            direction: ScrollDirection::Down,
+            pixels: 500,
+            target: None,
+        },
+        30_000,
+    );
+    let scroll_id = scroll_ticket.id();
+    let (events, scrolled) = adapter.finish(&scroll_ticket).await;
+    let scrolled = scrolled.unwrap().unwrap();
+    assert!(
+        scrolled.moved >= 400,
+        "expected scroll >= 400px, got {scrolled:?}"
+    );
+    assert!(events.contains(&Event::InputVisible {
+        request_id: scroll_id
+    }));
+
+    let (_, pixels) = adapter
+        .call(ops::CapturePixels {
+            tab_id: tab.clone(),
+            r#box: rect(10.0, 10.0, 100.0, 60.0),
+        })
+        .await;
+    assert_eq!(png_dimensions(pixels.unwrap().unwrap().as_ref()), (100, 60));
+
+    let (_, target_view) = adapter
+        .call(ops::CaptureView {
+            tab_id: tab,
+            target: Some(bottom_btn),
+            marks: Vec::new(),
+            media: Vec::new(),
+            region: None,
+        })
+        .await;
+    let target_view = target_view.unwrap();
+    assert_eq!(target_view.width, 160);
+    assert_eq!(target_view.height, 48);
+    let (tw, th) = png_dimensions(target_view.png.as_ref());
+    assert_eq!(tw, (160.0 * dpr).round() as u32);
+    assert_eq!(th, (48.0 * dpr).round() as u32);
+
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}

@@ -28,6 +28,7 @@ enum Scenario {
     PopupSetupStalls,
     Frames,
     FramesStall,
+    ViewAndInput,
 }
 
 impl Scenario {
@@ -44,12 +45,17 @@ impl Scenario {
             "popup-setup-stalls" => Self::PopupSetupStalls,
             "frames" => Self::Frames,
             "frames-stall" => Self::FramesStall,
+            "view-and-input" => Self::ViewAndInput,
             _ => return None,
         })
     }
 
     fn framed(self) -> bool {
         matches!(self, Self::Frames | Self::FramesStall)
+    }
+
+    fn scripted_world(self) -> bool {
+        self.framed() || self == Self::ViewAndInput
     }
 }
 
@@ -74,6 +80,8 @@ const SAME_FRAME: &str = "same";
 const SAME_OWNER: i64 = 11;
 const REMOTE_OWNER: i64 = 12;
 const INSTALL_OPENING: &str = "() => {\n  if (typeof globalThis.betakePage";
+const TINY_PNG_BASE64: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 type Deferred = Box<dyn FnOnce(&mut Chrome) + Send>;
 
@@ -533,6 +541,8 @@ impl Chrome {
                 json!({"value": Self::observed(&world.frame, &document, &argument["frames"], owners)})
             } else if function.contains("element.isConnected") {
                 json!({"value": true})
+            } else if self.scenario == Scenario::ViewAndInput {
+                Self::view_and_input_call(function, &document, &argument)
             } else {
                 json!({"value": null})
             }
@@ -541,6 +551,83 @@ impl Chrome {
             message,
             json!({"result": {"type": "object", "value": value}}),
         );
+    }
+
+    fn view_and_input_call(function: &str, document: &str, argument: &Value) -> Value {
+        let value = if function.contains("window.innerWidth, window.innerHeight") {
+            json!([1280, 800])
+        } else if function.contains("window.scrollX, window.scrollY") {
+            json!([12, 340])
+        } else if function.contains("window.devicePixelRatio") {
+            json!(1.0)
+        } else if function.contains("getBoundingClientRect") && function.contains("box.x") {
+            json!([10.0, 20.0, 120.0, 40.0])
+        } else if function.contains("elementFromPoint") && function.contains("contains(hit)") {
+            json!(true)
+        } else if function.contains("mark === target")
+            || function.contains("betakePage.frameElements()")
+        {
+            json!([])
+        } else if function.contains("betakeClickable.controls") {
+            json!({
+                "found": [{ "$element": "c1", "$document": document }],
+                "described": {
+                    "details": [[30.0, 40.0, 90.0, 30.0, "Action"]],
+                    "absorbed": [],
+                }
+            })
+        } else if function.contains("saveableMedia") {
+            let count = argument
+                .pointer("/arg/media")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            Value::Array(vec![Value::Bool(true); count])
+        } else if function.contains("betakeLabInput.viewport()") {
+            json!({
+                "width": 1280,
+                "height": 800,
+                "clientWidth": 1280,
+                "clientHeight": 800,
+                "scrollX": 12,
+                "scrollY": 340,
+            })
+        } else if function.contains("betakeLabInput.actionable(") {
+            json!({
+                "ready": true,
+                "box": [10.0, 20.0, 120.0, 40.0],
+                "view": {
+                    "width": 1280,
+                    "height": 800,
+                    "clientWidth": 1280,
+                    "clientHeight": 800,
+                    "scrollX": 12,
+                    "scrollY": 340,
+                }
+            })
+        } else if function.contains("betakeLabInput.covering(")
+            || function.contains("betakeLabInput.frameCovering(")
+            || function.contains("betakeLabInput.focusedElement()")
+        {
+            Value::Null
+        } else if function.contains("betakeLabInput.reveal(") {
+            json!({ "stranded": false })
+        } else if function.contains("betakeLabInput.choice(") {
+            json!({
+                "checkable": false,
+                "type": null,
+                "hidden": null,
+                "labelled": false,
+                "checked": null,
+                "focused": false,
+            })
+        } else if function.contains("betakeLabInput.typable(") {
+            json!("line")
+        } else if function.contains("betakeLabInput.typingFocus(") {
+            json!({ "focused": true })
+        } else {
+            Value::Null
+        };
+        json!({"value": value})
     }
 
     fn frames_command(&mut self, message: &Value, method: &str, session: &str) -> bool {
@@ -631,7 +718,7 @@ impl Chrome {
                 self.answer(message, json!({}));
                 self.attach_remote(session, &target_id);
             }
-            "Page.createIsolatedWorld" if self.scenario.framed() => {
+            "Page.createIsolatedWorld" if self.scenario.scripted_world() => {
                 self.create_world(message, session, &[&top, SAME_FRAME]);
             }
             "DOM.getFrameOwner" if self.scenario.framed() => {
@@ -639,9 +726,32 @@ impl Chrome {
                 self.frame_owner(message, &remote);
             }
             "DOM.resolveNode" if self.scenario.framed() => self.resolve_node(message),
-            "Runtime.callFunctionOn" if self.scenario.framed() => {
+            "Runtime.callFunctionOn" if self.scenario.scripted_world() => {
                 let session = session.to_owned();
                 self.call_function(message, &session);
+            }
+            "Page.getLayoutMetrics" if self.scenario == Scenario::ViewAndInput => {
+                self.answer(
+                    message,
+                    json!({
+                        "cssLayoutViewport": {
+                            "pageX": 12,
+                            "pageY": 340,
+                            "clientWidth": 1280,
+                            "clientHeight": 800,
+                        },
+                        "cssVisualViewport": {
+                            "pageX": 12.0,
+                            "pageY": 340.0,
+                            "clientWidth": 1280.0,
+                            "clientHeight": 800.0,
+                            "scale": 1.0,
+                        }
+                    }),
+                );
+            }
+            "Page.captureScreenshot" if self.scenario == Scenario::ViewAndInput => {
+                self.answer(message, json!({"data": TINY_PNG_BASE64}));
             }
             "Page.getNavigationHistory" => {
                 if self.scenario == Scenario::FrameRequest {

@@ -153,8 +153,8 @@
           "behind_since": "2099-12-26T00:00:00+00:00",
           "hours_behind": 167.8,
           "tolerance_hours_left": 0.2,
-          "paused": false,
-          "pause_reason": null,
+          "warning": false,
+          "warning_reason": null,
           "exploited": [],
           "unknown": [],
           "checked_at": "2100-01-01T23:00:00+00:00"
@@ -391,7 +391,8 @@
           "monotonic_us": 615000000,
           "wall_us": 4102531208000000,
           "waits_us": [
-            87006999999
+            630000000,
+            86400000000
           ]
         }
       }
@@ -449,11 +450,16 @@
       "frame": {
         "type": "result",
         "request_id": "r3",
-        "status": "failed",
-        "error": {
-          "code": "security_update_pending",
-          "detail": "the browser is waiting for a security update to Firefox 2.0 because the running build has been behind for 7 days; retry in about 60 minutes"
-        }
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": [
+          {
+            "code": "security_update_pending",
+            "detail": "a security update to Firefox 2.0 is pending (running 1.0) because the running build has been behind for 7 days; betake security status shows it"
+          }
+        ]
       }
     },
     {
@@ -518,8 +524,8 @@
           "behind_since": "2099-12-26T00:00:00+00:00",
           "hours_behind": 168.0,
           "tolerance_hours_left": 0.0,
-          "paused": true,
-          "pause_reason": "tolerance_spent",
+          "warning": true,
+          "warning_reason": "tolerance_spent",
           "exploited": [],
           "unknown": [],
           "checked_at": "2100-01-01T23:00:00+00:00"
@@ -778,6 +784,113 @@
         {
           "sequence": 20,
           "timestamp_us": 4102531208000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 21,
+          "timestamp_us": 4102531208000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 22,
+          "timestamp_us": 4102531208000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 23,
+          "timestamp_us": 4102531208000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 228,
+          "usage_tab": "t1",
+          "gap_ms": 8000
+        },
+        {
+          "sequence": 24,
+          "timestamp_us": 4102531208000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "security.status",
+          "browser_generation": 1,
+          "record_bytes": 216
+        },
+        {
+          "sequence": 25,
+          "timestamp_us": 4102531208000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "security.status",
+          "browser_generation": 1,
+          "record_bytes": 214
+        },
+        {
+          "sequence": 26,
+          "timestamp_us": 4102531208000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "security.status",
+          "browser_generation": 1,
+          "queue_duration_us": 0,
+          "record_bytes": 225
+        },
+        {
+          "sequence": 27,
+          "timestamp_us": 4102531208000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "security.status",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 226,
+          "gap_ms": 0
+        },
+        {
+          "sequence": 28,
+          "timestamp_us": 4102531208000000,
           "event_type": "browser.stopping",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "system",
@@ -789,7 +902,7 @@
           "record_bytes": 146
         },
         {
-          "sequence": 21,
+          "sequence": 29,
           "timestamp_us": 4102531208000000,
           "event_type": "browser.stopping",
           "broker_instance_id": "<uuid:broker_instance_id>",
@@ -803,7 +916,7 @@
           "record_bytes": 189
         },
         {
-          "sequence": 22,
+          "sequence": 30,
           "timestamp_us": 4102531208000000,
           "event_type": "browser.stopped",
           "broker_instance_id": "<uuid:broker_instance_id>",
@@ -816,7 +929,7 @@
           "record_bytes": 145
         },
         {
-          "sequence": 23,
+          "sequence": 31,
           "timestamp_us": 4102531208000000,
           "event_type": "browser.stopped",
           "broker_instance_id": "<uuid:broker_instance_id>",
@@ -828,114 +941,6 @@
           "state_from": "stopping",
           "state_to": "stopped",
           "record_bytes": 188
-        },
-        {
-          "sequence": 24,
-          "timestamp_us": 4102531208000000,
-          "event_type": "request.accepted",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:trace_id-4>",
-          "scope_kind": "workspace",
-          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "page.get_url",
-          "browser_generation": 2,
-          "record_bytes": 213
-        },
-        {
-          "sequence": 25,
-          "timestamp_us": 4102531208000000,
-          "event_type": "request.queued",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:trace_id-4>",
-          "scope_kind": "workspace",
-          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "page.get_url",
-          "browser_generation": 2,
-          "record_bytes": 211
-        },
-        {
-          "sequence": 26,
-          "timestamp_us": 4102531208000000,
-          "event_type": "request.execution_started",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:trace_id-4>",
-          "scope_kind": "workspace",
-          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "page.get_url",
-          "browser_generation": 2,
-          "queue_duration_us": 0,
-          "record_bytes": 222
-        },
-        {
-          "sequence": 27,
-          "timestamp_us": 4102531208000000,
-          "event_type": "request.terminal",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:trace_id-4>",
-          "scope_kind": "workspace",
-          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "page.get_url",
-          "browser_generation": 2,
-          "outcome": "failed",
-          "error_code": "security_update_pending",
-          "queue_duration_us": 0,
-          "execution_duration_us": 0,
-          "record_bytes": 248,
-          "usage_tab": "t1",
-          "gap_ms": 8000
-        },
-        {
-          "sequence": 28,
-          "timestamp_us": 4102531208000000,
-          "event_type": "request.accepted",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:trace_id-5>",
-          "scope_kind": "workspace",
-          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "security.status",
-          "browser_generation": 2,
-          "record_bytes": 216
-        },
-        {
-          "sequence": 29,
-          "timestamp_us": 4102531208000000,
-          "event_type": "request.queued",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:trace_id-5>",
-          "scope_kind": "workspace",
-          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "security.status",
-          "browser_generation": 2,
-          "record_bytes": 214
-        },
-        {
-          "sequence": 30,
-          "timestamp_us": 4102531208000000,
-          "event_type": "request.execution_started",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:trace_id-5>",
-          "scope_kind": "workspace",
-          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "security.status",
-          "browser_generation": 2,
-          "queue_duration_us": 0,
-          "record_bytes": 225
-        },
-        {
-          "sequence": 31,
-          "timestamp_us": 4102531208000000,
-          "event_type": "request.terminal",
-          "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:trace_id-5>",
-          "scope_kind": "workspace",
-          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
-          "operation": "security.status",
-          "browser_generation": 2,
-          "outcome": "succeeded",
-          "queue_duration_us": 0,
-          "execution_duration_us": 0,
-          "record_bytes": 226,
-          "gap_ms": 0
         },
         {
           "sequence": 32,
@@ -957,7 +962,7 @@
             "type": "hello",
             "protocol": {
               "name": "betake-adapter",
-              "major": 1,
+              "major": 2,
               "minors": [
                 0
               ]
@@ -1010,6 +1015,22 @@
           {
             "type": "request",
             "request_id": 45,
+            "operation": "check_health",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 46,
+            "operation": "get_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 47,
             "operation": "stop",
             "deadline_ms": null,
             "arguments": {}

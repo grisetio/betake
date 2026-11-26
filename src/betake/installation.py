@@ -432,9 +432,8 @@ def write_adapter_config(paths: InstallationPaths) -> Path:
 
 
 def pin_release(paths: InstallationPaths, command: Sequence[str]) -> InstallationPaths:
-    if (
-        tuple(command) != default_adapter_command()
-        or paths.expected_release is not None
+    if paths.expected_release is not None or (
+        paths.browser_dir is None and tuple(command) != default_adapter_command()
     ):
         return paths
     return dataclasses.replace(

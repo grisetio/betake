@@ -44,6 +44,7 @@ from betake.installation import (
     create_production_broker,
     firefox_driver_config,
     paths_from_adapter_config,
+    pin_release,
     serve_installation_from_environment,
     setup_firefox_installation,
 )
@@ -435,6 +436,21 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         self.assertIsNone(
             paths_from_adapter_config(adapter_config(paths).decode()).browser_dir
         )
+
+    def test_an_adapter_override_pins_its_browser_directory_when_given(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            browser_dir = make_patched_build(Path(directory))
+            environment = self.environment(
+                BETAKE_FIREFOX_PATCHED_BROWSER_DIR=str(browser_dir),
+                **{ADAPTER_COMMAND_ENV: json.dumps(["betake-other-adapter"])},
+            )
+            paths = InstallationPaths.from_environment(environment)
+
+            pinned = pin_release(paths, ("betake-other-adapter",))
+
+            self.assertEqual(
+                firefox_driver_config(paths).release, pinned.expected_release
+            )
 
     def test_no_build_but_the_patched_one_can_be_selected(self) -> None:
         for value in ("camoufox", "firefox-signed", "firefox", "chromium"):

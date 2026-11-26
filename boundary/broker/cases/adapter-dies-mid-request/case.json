@@ -1846,7 +1846,7 @@
             "type": "hello",
             "protocol": {
               "name": "betake-adapter",
-              "major": 1,
+              "major": 2,
               "minors": [
                 0
               ]
@@ -1914,7 +1914,7 @@
             "type": "hello",
             "protocol": {
               "name": "betake-adapter",
-              "major": 1,
+              "major": 2,
               "minors": [
                 0
               ]

@@ -111,6 +111,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-firefox-adapter"
+version = "0.1.0"
+dependencies = [
+ "betake-adapter-protocol",
+ "betake-firefox",
+ "betake-protocol",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "betake-installation"
 version = "0.1.0"
 dependencies = [

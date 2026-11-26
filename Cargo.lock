@@ -42,6 +42,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-broker"
+version = "0.1.0"
+dependencies = [
+ "betake-artifacts",
+ "betake-core",
+ "betake-journal",
+ "betake-protocol",
+ "betake-registry",
+ "getrandom 0.4.3",
+ "rustix",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "betake-cdp"
 version = "0.1.0"
 dependencies = [
@@ -92,6 +107,7 @@ dependencies = [
  "betake-classifier",
  "betake-observation",
  "betake-protocol",
+ "betake-registry",
  "betake-values",
  "serde_json",
  "sha2",

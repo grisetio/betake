@@ -73,6 +73,8 @@ in
 
   env.RUSTC_WRAPPER = lib.getExe pkgs.sccache;
 
+  env.BETAKE_TZPATH = "${pkgs.tzdata}/share/zoneinfo";
+
   env.GOFLAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper";
 
   env.UV_PYTHON_DOWNLOADS = "never";

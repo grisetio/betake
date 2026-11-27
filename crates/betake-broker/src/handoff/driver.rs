@@ -531,28 +531,41 @@ pub async fn forward_viewer_input(
                 });
             }
             Step::Forward(event) => {
+                struct ForwardingGuard<'a> {
+                    handoff: &'a ActiveHandoff,
+                    clock: &'a Clock,
+                }
+                impl Drop for ForwardingGuard<'_> {
+                    fn drop(&mut self) {
+                        self.handoff.forwarding_ended(self.clock.monotonic());
+                    }
+                }
+
                 let is_paste = matches!(event, ForwardedInput::PastedText { .. });
                 let focus_moved = moves_focus(&event);
                 let press_answered = answers_press(&event);
                 let note = event.clone();
-                handoff.forwarding_began(clock.monotonic());
-                let forwarded = driver.forward_input(tab_id, event).await;
-                handoff.forwarding_ended(clock.monotonic());
+                let forwarded = {
+                    handoff.forwarding_began(clock.monotonic());
+                    let _guard = ForwardingGuard {
+                        handoff: &handoff,
+                        clock: &clock,
+                    };
+                    driver.forward_input(tab_id, event).await
+                };
                 match forwarded {
                     Ok(true) => {
                         pressed.note(&note);
-                        unreported = unreported || focus_moved;
-                        unanswered = unanswered || press_answered;
                     }
                     Ok(false) => {}
                     Err(_) => {
                         if is_paste {
                             report_miss(report.as_ref(), PasteMiss::NotTaken).await;
                         }
-                        unreported = unreported || focus_moved;
-                        unanswered = unanswered || press_answered;
                     }
                 }
+                unreported = unreported || focus_moved;
+                unanswered = unanswered || press_answered;
             }
         }
     }

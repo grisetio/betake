@@ -1229,3 +1229,174 @@ fn revoke_and_close_do_not_hang_while_stream_open_and_forward_input_are_pending(
         assert!(!view.serving());
     });
 }
+
+#[test]
+fn helper_disconnect_during_stuck_forward_input_clears_forwarding_for_take_back() {
+    struct StuckInputDriver {
+        input_entered: Rc<Cell<usize>>,
+    }
+
+    impl HandoffDriver for StuckInputDriver {
+        fn open_frame_stream(
+            &self,
+            _tab_id: TabId,
+        ) -> BoxFuture<'_, Result<Box<dyn StreamHandle>, EngineError>> {
+            Box::pin(async { Err(EngineError::Lost) })
+        }
+
+        fn open_encoded_stream(
+            &self,
+            _tab_id: TabId,
+            _codec: EncodedCodec,
+            _stills: bool,
+            _profile: EncodedProfile,
+            _bitrate: Option<i64>,
+        ) -> BoxFuture<'_, Result<Box<dyn StreamHandle>, EngineError>> {
+            Box::pin(async { Err(EngineError::Lost) })
+        }
+
+        fn stream_control(
+            &self,
+            _tab_id: TabId,
+            _bitrate: Option<i64>,
+            _max_fps: Option<i64>,
+            _keyframe: bool,
+        ) -> BoxFuture<'_, Result<(), EngineError>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn forward_input(
+            &self,
+            _tab_id: TabId,
+            _input: ForwardedInput,
+        ) -> BoxFuture<'_, Result<bool, EngineError>> {
+            let input_entered = Rc::clone(&self.input_entered);
+            Box::pin(async move {
+                input_entered.set(input_entered.get() + 1);
+                std::future::pending().await
+            })
+        }
+
+        fn focused_field(
+            &self,
+            _tab_id: TabId,
+        ) -> BoxFuture<'_, Result<FocusedField, EngineError>> {
+            Box::pin(async {
+                Ok(FocusedField {
+                    editable: false,
+                    password: false,
+                    rect: None,
+                    caret: None,
+                    login: LoginRole::None,
+                    paired: false,
+                })
+            })
+        }
+
+        fn traverse_history(
+            &self,
+            _tab_id: TabId,
+            _direction: HistoryDirection,
+        ) -> BoxFuture<'_, Result<(), EngineError>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn window_room(
+            &self,
+            _tab_id: TabId,
+        ) -> BoxFuture<'_, Result<Option<WindowRoom>, EngineError>> {
+            Box::pin(async { Ok(None) })
+        }
+
+        fn size_window(
+            &self,
+            _tab_id: TabId,
+            _size: Option<WindowSize>,
+        ) -> BoxFuture<'_, Result<(), EngineError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    run_local(async {
+        let clock = Clock::controllable();
+        let input_entered = Rc::new(Cell::new(0));
+        let driver = Rc::new(StuckInputDriver {
+            input_entered: Rc::clone(&input_entered),
+        });
+        let helper_slot = Rc::new(RefCell::new(None));
+        let view = TailnetView::new(
+            driver as Rc<dyn HandoffDriver>,
+            in_process_spawner(Rc::clone(&helper_slot)),
+            BitrateCaps::PRODUCTION,
+            clock.clone(),
+        );
+        view.start();
+        wait_until(|| helper_slot.borrow().is_some()).await;
+        let mut helper = helper_slot.borrow_mut().take().expect("helper");
+        helper
+            .send(
+                &WireObject::new()
+                    .with("type", "node")
+                    .with("state", "running")
+                    .with("tagged", false),
+            )
+            .await;
+        helper
+            .send(&WireObject::new().with("type", "ready").with("host", HOST))
+            .await;
+        wait_until(|| view.serving()).await;
+
+        let tab = TabId::parse("tab-1").expect("tab");
+        let handoff = ActiveHandoff::for_test(tab, "example.com", "Sign in", &clock);
+        let link = format!("https://{HOST}/h/{}/", handoff.token());
+        let (admitted, ()) = tokio::join!(view.admit(Rc::clone(&handoff)), async {
+            let _ = helper.expect_message("open").await;
+            helper
+                .send(
+                    &WireObject::new()
+                        .with("type", "opened")
+                        .with("handoff", handoff.token())
+                        .with("link", link.as_str()),
+                )
+                .await;
+        });
+        assert_eq!(Ok(Some(link)), admitted);
+
+        helper
+            .send(
+                &WireObject::new()
+                    .with("type", "input")
+                    .with("handoff", handoff.token())
+                    .with("message", r#"{"type":"text","text":"stuck"}"#),
+            )
+            .await;
+        wait_until(|| input_entered.get() == 1).await;
+
+        let controls = clock.controls().expect("controls");
+        controls
+            .answer(ClockCommand::Advance {
+                us: betake_protocol::ClockStep::new(60_000_000).expect("step"),
+            })
+            .await;
+        assert!(matches!(
+            handoff.take_back_now(clock.monotonic()),
+            Err(betake_core::handoff_machine::TakeBackRefusal::PersonActive { .. })
+        ));
+
+        drop(helper);
+        wait_until(|| !view.serving()).await;
+
+        assert!(matches!(
+            handoff.take_back_now(clock.monotonic()),
+            Err(betake_core::handoff_machine::TakeBackRefusal::PersonActive { .. })
+        ));
+        controls
+            .answer(ClockCommand::Advance {
+                us: betake_protocol::ClockStep::new(5_000_000).expect("step"),
+            })
+            .await;
+        assert!(handoff.take_back_now(clock.monotonic()).is_ok());
+
+        view.close().await;
+    });
+}

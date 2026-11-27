@@ -132,6 +132,14 @@ impl ActiveHandoff {
         }
     }
 
+    #[cfg(test)]
+    pub fn take_back_now(
+        &self,
+        now: Monotonic,
+    ) -> Result<TakeBack, betake_core::handoff_machine::TakeBackRefusal> {
+        self.custody.borrow_mut().take_back(self.tab_id, now)
+    }
+
     pub fn view_fell_back(&self, fallback: ViewFallback) {
         if let Some(handoff) = self.custody.borrow_mut().handed_over_mut() {
             handoff.view_fell_back(fallback);

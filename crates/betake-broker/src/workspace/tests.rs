@@ -82,6 +82,14 @@ fn scenario<Done: std::future::Future<Output = ()>>(
     script: &Scripted,
     test: impl FnOnce(Rc<Broker>) -> Done,
 ) {
+    scenario_starting(script, false, test);
+}
+
+fn scenario_starting<Done: std::future::Future<Output = ()>>(
+    script: &Scripted,
+    start_browser: bool,
+    test: impl FnOnce(Rc<Broker>) -> Done,
+) {
     let journal = script.directory.join("journal");
     let clock = Clock::controllable();
     let recorder =
@@ -91,7 +99,7 @@ fn scenario<Done: std::future::Future<Output = ()>>(
         security: Security::new(&script.directory, None),
         capture_storage: false,
         policy: SupervisionPolicy::default(),
-        start_browser: false,
+        start_browser,
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     let runtime = Builder::new_current_thread()
@@ -754,4 +762,39 @@ fn a_restore_goes_to_the_canonical_address_without_blocking_new_tabs_and_closes_
         .expect("the cut-off restore closed its page")
         + first_reopen;
     assert!(reopened(closed).is_some());
+}
+
+#[test]
+fn a_stop_during_the_first_launch_lets_it_finish_and_then_stops_the_browser() {
+    let script = Scripted::new(
+        "stop-while-starting",
+        &json!([
+            {"operation": "start", "result": null, "await_sync": true},
+            {"operation": "stop", "result": null},
+        ]),
+    );
+    scenario_starting(&script, true, |broker| async move {
+        for _ in 0..1_000 {
+            if matches!(
+                broker.lifecycle.borrow().browser(),
+                Browser::Starting { .. }
+            ) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(matches!(
+            broker.lifecycle.borrow().browser(),
+            Browser::Starting { .. }
+        ));
+        tokio::join!(broker.stop(), settle(&broker));
+        assert!(matches!(
+            broker.lifecycle.borrow().browser(),
+            Browser::Stopped { .. }
+        ));
+    });
+    assert_eq!(
+        vec![json!(["start", {}]), json!(["stop", {}])],
+        script.asked()
+    );
 }

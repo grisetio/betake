@@ -550,8 +550,13 @@ impl Broker {
         self.connections.drain().await;
         self.requests_running.drain().await;
         self.housekeeping.drain().await;
+        self.lifecycle_tasks.drain().await;
         self.shut_down_browser().await;
         self.lifecycle_tasks.drain().await;
+        let stopped = self.capture.borrow_mut().stop();
+        if let Some(change) = stopped {
+            self.record_capture(change);
+        }
         self.recorder.borrow_mut().stop(self.clock.wall());
     }
 

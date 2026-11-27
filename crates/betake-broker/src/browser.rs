@@ -3,10 +3,10 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use betake_core::browser::{
-    Browser, BrowserUse, Effect, Gate, ImmediateRestart, ProbeOutcome, ProbeStep, Record,
+    Browser, BrowserUse, Effect, Gate, ImmediateRestart, ProbeOutcome, ProbeStep, Record, Refusal,
     Supervise, Transition,
 };
-use betake_core::{BrowserGeneration, ErrorCode, Span};
+use betake_core::{BrowserGeneration, ErrorCode, GateError, Span};
 use betake_journal::{
     BrowserPhase, Conclusion, Context, DiagnosticStage, EventOutcome, Kind, SanitizedCause,
     StateValue,
@@ -130,8 +130,13 @@ impl Broker {
 
     pub async fn use_browser(self: &Rc<Self>) -> Result<(EngineLink, InUse<'_>), RequestFailure> {
         let mut changes = self.lifecycle_changes.subscribe();
+        let mut closing = self.closing.subscribe();
         loop {
             changes.borrow_and_update();
+            let running = matches!(self.lifecycle.borrow().browser(), Browser::Running { .. });
+            if !running && (*closing.borrow_and_update() || self.recorder.borrow().is_latched()) {
+                return Err(Refusal::Gate(GateError::NotRunning).into());
+            }
             let gated = self.lifecycle.borrow_mut().gate(self.clock.monotonic());
             if !gated.effects.is_empty() {
                 let broker = Rc::clone(self);
@@ -152,7 +157,7 @@ impl Broker {
                         .ok_or(RequestFailure::Engine(EngineFailure::NotRunning));
                 }
                 Gate::Wait => {
-                    if changes.changed().await.is_err() {
+                    if let First::Left(Err(_)) = first(changes.changed(), closing.changed()).await {
                         return Err(RequestFailure::Engine(EngineFailure::NotRunning));
                     }
                 }

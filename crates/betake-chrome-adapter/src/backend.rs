@@ -1075,24 +1075,22 @@ impl Backend for ChromeBackend {
             .join(UPLOADS)
             .join(running.uploads.fetch_add(1, Ordering::Relaxed).to_string());
         let path = folder.join(&file.name);
-        let mut written = UploadFolder(Some(folder.clone()));
-        let writing = (folder, path.clone());
-        let wrote = tokio::task::spawn_blocking(move || {
-            write_upload(&writing.0, &writing.1, &file.content)
-        })
-        .await;
+        let mut written = UploadFolder::new(folder);
+        let wrote = tokio::task::spawn_blocking(written.writer(path.clone(), file.content)).await;
         if !matches!(wrote, Ok(Ok(()))) {
+            written.remove().await;
             return Err(Failure::Engine(UNWRITTEN.to_owned()).into());
         }
         let chosen = page.upload(frame, click, path).await;
         if matches!(chosen, Ok(Chosen { answered: true, .. })) {
             let mut state = lock(&running.state);
             if state.pages.contains_key(&page_key)
-                && let Some(folder) = written.0.take()
+                && let Some(folder) = written.keep()
             {
                 state.uploads.entry(page_key).or_default().push(folder);
             }
         }
+        written.remove().await;
         chosen
     }
 
@@ -1189,14 +1187,61 @@ impl Backend for ChromeBackend {
     }
 }
 
-struct UploadFolder(Option<PathBuf>);
+struct UploadFolder {
+    folder: Option<PathBuf>,
+    abandoned: Arc<Mutex<bool>>,
+}
+
+impl UploadFolder {
+    fn new(folder: PathBuf) -> Self {
+        Self {
+            folder: Some(folder),
+            abandoned: Arc::new(Mutex::new(false)),
+        }
+    }
+
+    fn writer(
+        &self,
+        path: PathBuf,
+        content: Bytes,
+    ) -> impl FnOnce() -> io::Result<()> + Send + 'static + use<> {
+        let folder = self.folder.clone();
+        let abandoned = Arc::clone(&self.abandoned);
+        move || {
+            let abandoned = lock(&abandoned);
+            match folder {
+                Some(folder) if !*abandoned => write_upload(&folder, &path, &content),
+                Some(_) | None => Err(io::Error::from(io::ErrorKind::NotFound)),
+            }
+        }
+    }
+
+    fn keep(&mut self) -> Option<PathBuf> {
+        self.folder.take()
+    }
+
+    fn remover(&mut self) -> Option<impl FnOnce() + Send + 'static + use<>> {
+        let folder = self.folder.take()?;
+        let abandoned = Arc::clone(&self.abandoned);
+        Some(move || {
+            let mut abandoned = lock(&abandoned);
+            *abandoned = true;
+            drop(std::fs::remove_dir_all(folder));
+        })
+    }
+
+    async fn remove(mut self) {
+        if let Some(remove) = self.remover() {
+            drop(tokio::task::spawn_blocking(remove).await);
+        }
+    }
+}
 
 impl Drop for UploadFolder {
     fn drop(&mut self) {
-        let Some(folder) = self.0.take() else {
+        let Some(remove) = self.remover() else {
             return;
         };
-        let remove = move || drop(std::fs::remove_dir_all(folder));
         match tokio::runtime::Handle::try_current() {
             Ok(runtime) => drop(runtime.spawn_blocking(remove)),
             Err(_) => remove(),
@@ -1230,4 +1275,68 @@ fn sides(viewport: &Value) -> Option<[i64; 3]> {
             .map(|side| side.round_ties_even() as i64)
     };
     Some([read(0)?, read(1)?, read(2)?])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use betake_adapter_protocol::Bytes;
+
+    use super::UploadFolder;
+
+    fn scratch(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("betake-upload-{}-{name}", std::process::id()))
+    }
+
+    fn content() -> Bytes {
+        Bytes::from_static(b"hello")
+    }
+
+    #[tokio::test]
+    async fn an_upload_folder_removed_before_its_write_runs_is_never_written() {
+        let folder = scratch("abandoned");
+        let written = UploadFolder::new(folder.clone());
+        let write = written.writer(folder.join("a.txt"), content());
+        written.remove().await;
+        assert!(tokio::task::spawn_blocking(write).await.unwrap().is_err());
+        assert!(!folder.exists());
+    }
+
+    #[tokio::test]
+    async fn an_upload_folder_is_gone_once_removed_unless_it_was_kept() {
+        let folder = scratch("written");
+        let written = UploadFolder::new(folder.clone());
+        let write = written.writer(folder.join("a.txt"), content());
+        tokio::task::spawn_blocking(write).await.unwrap().unwrap();
+        assert_eq!(std::fs::read(folder.join("a.txt")).unwrap(), b"hello");
+        written.remove().await;
+        assert!(!folder.exists());
+
+        let folder = scratch("kept");
+        let mut kept = UploadFolder::new(folder.clone());
+        let write = kept.writer(folder.join("a.txt"), content());
+        tokio::task::spawn_blocking(write).await.unwrap().unwrap();
+        assert_eq!(kept.keep().as_ref(), Some(&folder));
+        kept.remove().await;
+        assert!(folder.exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_upload_folder_dropped_while_its_write_is_pending_is_left_empty() {
+        let folder = scratch("dropped");
+        let written = UploadFolder::new(folder.clone());
+        let write = written.writer(folder.join("a.txt"), content());
+        drop(written);
+        drop(tokio::task::spawn_blocking(write).await.unwrap());
+        for _ in 0..100 {
+            if !folder.exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{} outlived its upload", folder.display());
+    }
 }

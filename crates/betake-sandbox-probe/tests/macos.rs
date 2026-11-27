@@ -180,6 +180,7 @@ impl Lab {
             scratch: path(scratch)?,
             proxy: self.proxy()?,
             services: Vec::new(),
+            rendezvous: Vec::new(),
         })
     }
 
@@ -423,6 +424,30 @@ fn inside_the_sandbox_only_the_proxy_port_and_the_scratch_directory_are_reached(
     let lab = Lab::new().unwrap();
     let routes = lab.routes().unwrap();
     let report = sandboxed(&lab, &routes).unwrap();
+    assert_eq!(unexpected(&routes, &report, inside), Vec::<String>::new());
+    assert_eq!(report["proxy"].1, "connected, read \"stub-proxy\"");
+    assert_eq!(lab.proxy.accepted(), 1);
+    assert_eq!(lab.other_port.accepted(), 0);
+    assert_eq!(lab.ipv6_proxy_port.accepted(), 0);
+    assert!(no_datagram(&lab.udp_proxy_port).unwrap());
+    assert_eq!(
+        lab.unix.accept().map(|_| ()).map_err(|error| error.kind()),
+        Err(ErrorKind::WouldBlock)
+    );
+    assert!(!lab.outside.join("written").exists());
+    assert_eq!(std::fs::read(lab.scratch.join("written")).unwrap(), PAYLOAD);
+}
+
+#[test]
+fn with_chrome_services_only_the_proxy_port_and_the_scratch_directory_are_reached() {
+    let lab = Lab::new().unwrap();
+    let routes = lab.routes().unwrap();
+    let command = lab
+        .lab_sandbox(&lab.scratch, &routes)
+        .unwrap()
+        .with_chrome_services()
+        .command();
+    let report = report(Command::new(command.program()).args(command.arguments())).unwrap();
     assert_eq!(unexpected(&routes, &report, inside), Vec::<String>::new());
     assert_eq!(report["proxy"].1, "connected, read \"stub-proxy\"");
     assert_eq!(lab.proxy.accepted(), 1);

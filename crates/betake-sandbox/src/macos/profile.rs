@@ -59,14 +59,34 @@ pub(super) fn text(sandbox: &LabSandbox) -> String {
         "(allow network-outbound (remote tcp4 \"localhost:{}\"))\n",
         sandbox.proxy.port()
     ));
-    if !sandbox.services.is_empty() {
+    text.push_str(&format!(
+        "(allow network-bind (local unix-socket {}))\n",
+        filter("subpath", sandbox.scratch.as_str())
+    ));
+    if !sandbox.rendezvous.is_empty() {
+        rule(
+            &mut text,
+            "(allow mach-register",
+            sandbox
+                .rendezvous
+                .iter()
+                .map(|prefix| filter("global-name-prefix", prefix.as_str())),
+        );
+    }
+    if !sandbox.services.is_empty() || !sandbox.rendezvous.is_empty() {
         rule(
             &mut text,
             "(allow mach-lookup",
             sandbox
                 .services
                 .iter()
-                .map(|service| filter("global-name", service.as_str())),
+                .map(|service| filter("global-name", service.as_str()))
+                .chain(
+                    sandbox
+                        .rendezvous
+                        .iter()
+                        .map(|prefix| filter("global-name-prefix", prefix.as_str())),
+                ),
         );
     }
     text

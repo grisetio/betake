@@ -7,10 +7,21 @@ publish.workspace = true
 
 [dependencies]
 betake-core = { path = "../betake-core" }
+betake-firefox = { path = "../betake-firefox" }
+betake-machine = { path = "../betake-machine" }
+betake-private-fs = { path = "../betake-private-fs" }
 betake-protocol = { path = "../betake-protocol" }
+nix = { version = "0.30", default-features = false, features = ["user"] }
+rustix = { workspace = true, features = ["fs", "process"] }
 thiserror.workspace = true
 
 [dev-dependencies]
+betake-artifacts = { path = "../betake-artifacts" }
+betake-journal = { path = "../betake-journal" }
+betake-machine = { path = "../betake-machine" }
+betake-private-fs = { path = "../betake-private-fs" }
+betake-profile-guard = { path = "../betake-profile-guard" }
+betake-security-watch = { path = "../betake-security-watch" }
 serde_json.workspace = true
 
 [lints]

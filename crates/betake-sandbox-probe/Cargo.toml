@@ -8,7 +8,7 @@ publish.workspace = true
 [dependencies]
 socket2 = "0.6"
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 betake-sandbox = { path = "../betake-sandbox" }
 
 [lints]

@@ -12,7 +12,7 @@ from PIL import Image
 from betake.shown_documents import VIEWER_DETAIL
 from tests.live_engines import engine_neutral, parallel_live, serial_live
 from tests.live_support import LiveHarness
-from tests.paper_site import PLATE_TEXTS, PLATES_PATH, PaperSite
+from tests.paper_site import CORRUPT_PATH, PLATE_TEXTS, PLATES_PATH, PaperSite
 
 DARK: int = 96
 VIEWER_HISTORY_SECONDS: float = 1.5
@@ -69,6 +69,20 @@ class LivePdfViewerTests(PdfViewerHarness, unittest.TestCase):
                 self.assertEqual([], looked["refs"])
             self.assertEqual([0, 0, 640, 320], region["region"])
             self.assertEqual(1, site.served[PLATES_PATH])
+
+    def test_look_images_a_malformed_pdf_promptly(self) -> None:
+        with PaperSite() as site, self.broker():
+            session = self.session_name()
+            self.session_result(session, "tab", "new", site.url(CORRUPT_PATH))
+            started = time.monotonic()
+            looked = self.session_result(session, "look")
+            elapsed = time.monotonic() - started
+
+            path = Path(cast("str", looked["path"]))
+            self.assertGreater(dark_pixels(path), 0, looked)
+            self.assertEqual([], looked["refs"])
+            self.assertLess(elapsed, 5.0)
+            self.assertEqual(1, site.served[CORRUPT_PATH])
 
     def test_commands_that_need_the_page_name_those_that_work_on_a_pdf(
         self,

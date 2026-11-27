@@ -91,6 +91,7 @@ pub const ERROR_CODES: &[&str] = &[
     "unknown_outcome",
     "unsupported_operation",
     "wait_timeout",
+    "wrong_tab_kind",
 ];
 
 pub const RECOVERY_TAGS: &[&str] = &[

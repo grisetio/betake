@@ -1,0 +1,385 @@
+{
+  "aria_roles": [
+    "alert",
+    "alertdialog",
+    "application",
+    "article",
+    "banner",
+    "blockquote",
+    "button",
+    "caption",
+    "cell",
+    "checkbox",
+    "code",
+    "columnheader",
+    "combobox",
+    "complementary",
+    "contentinfo",
+    "definition",
+    "deletion",
+    "dialog",
+    "directory",
+    "document",
+    "emphasis",
+    "feed",
+    "figure",
+    "form",
+    "generic",
+    "grid",
+    "gridcell",
+    "group",
+    "heading",
+    "img",
+    "insertion",
+    "link",
+    "list",
+    "listbox",
+    "listitem",
+    "log",
+    "main",
+    "mark",
+    "marquee",
+    "math",
+    "menu",
+    "menubar",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "meter",
+    "navigation",
+    "none",
+    "note",
+    "option",
+    "paragraph",
+    "presentation",
+    "progressbar",
+    "radio",
+    "radiogroup",
+    "region",
+    "row",
+    "rowgroup",
+    "rowheader",
+    "scrollbar",
+    "search",
+    "searchbox",
+    "separator",
+    "slider",
+    "spinbutton",
+    "status",
+    "strong",
+    "subscript",
+    "superscript",
+    "switch",
+    "tab",
+    "table",
+    "tablist",
+    "tabpanel",
+    "term",
+    "textbox",
+    "time",
+    "timer",
+    "toolbar",
+    "tooltip",
+    "tree",
+    "treegrid",
+    "treeitem"
+  ],
+  "clickable_scan_budget": 20000,
+  "data_embedded_max_scripts": 64,
+  "data_meta_max_tags": 256,
+  "dialog_roles": [
+    "alertdialog",
+    "dialog"
+  ],
+  "frame_ready_ms": 1000,
+  "inert_scan_limit": 5000,
+  "interactive_roles": [
+    "button",
+    "checkbox",
+    "combobox",
+    "link",
+    "listbox",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "option",
+    "radio",
+    "scrollbar",
+    "searchbox",
+    "slider",
+    "spinbutton",
+    "switch",
+    "tab",
+    "textbox",
+    "treeitem"
+  ],
+  "label_control_roles": [
+    "button",
+    "checkbox",
+    "combobox",
+    "listbox",
+    "meter",
+    "progressbar",
+    "radio",
+    "searchbox",
+    "slider",
+    "spinbutton",
+    "status",
+    "switch",
+    "textbox"
+  ],
+  "look_clickable_limit": 60,
+  "look_frame_limit": 16,
+  "look_quiet_ms": 120,
+  "look_settle_ms": 1500,
+  "media_wait_ms": 2000,
+  "min_mark_side": 4.0,
+  "named_ref_roles": [
+    "article",
+    "cell",
+    "figure",
+    "heading",
+    "img",
+    "listitem",
+    "navigation",
+    "region"
+  ],
+  "page_data_wait_ms": 1000,
+  "rendered_texts": [
+    {
+      "parts": [],
+      "text": ""
+    },
+    {
+      "parts": [
+        "one\r\ntwo\rthree\u0000"
+      ],
+      "text": "one\ntwo\nthree"
+    },
+    {
+      "parts": [
+        "before",
+        null,
+        "after"
+      ],
+      "text": "before\n[frame 1 unavailable]\nafter"
+    },
+    {
+      "parts": [
+        "before\n",
+        {
+          "frame": [
+            "inner"
+          ]
+        },
+        "after"
+      ],
+      "text": "before\n[frame 1]\ninner\n[/frame 1]\nafter"
+    },
+    {
+      "parts": [
+        "a",
+        {
+          "frame": [
+            "b",
+            {
+              "frame": [
+                "c\n"
+              ]
+            },
+            null
+          ]
+        },
+        null,
+        {
+          "frame": [
+            ""
+          ]
+        },
+        "z"
+      ],
+      "text": "a\n[frame 1]\nb\n[frame 2]\nc\n[/frame 2]\n[frame 3 unavailable]\n[/frame 1]\n[frame 4 unavailable]\n[frame 5]\n[/frame 5]\nz"
+    },
+    {
+      "parts": [
+        "",
+        {
+          "frame": [
+            "\r"
+          ]
+        },
+        "tail"
+      ],
+      "text": "[frame 1]\n\n[/frame 1]\ntail"
+    }
+  ],
+  "replacement_poll_ms": 20,
+  "row_text_scan_chars": 120,
+  "settle_request_hold_ms": 1500,
+  "url_globs": [
+    {
+      "glob": "https://lab.test/a",
+      "matches": true,
+      "url": "https://lab.test/a"
+    },
+    {
+      "glob": "https://lab.test/a",
+      "matches": false,
+      "url": "https://lab.test/A"
+    },
+    {
+      "glob": "*",
+      "matches": true,
+      "url": ""
+    },
+    {
+      "glob": "*",
+      "matches": true,
+      "url": "https://lab.test/a\nb"
+    },
+    {
+      "glob": "https://*.test/*",
+      "matches": true,
+      "url": "https://lab.test/a/b"
+    },
+    {
+      "glob": "https://*.test/*",
+      "matches": false,
+      "url": "http://lab.test/a"
+    },
+    {
+      "glob": "*/a?c",
+      "matches": true,
+      "url": "https://lab.test/abc"
+    },
+    {
+      "glob": "*/a?c",
+      "matches": false,
+      "url": "https://lab.test/ac"
+    },
+    {
+      "glob": "*/a?c",
+      "matches": true,
+      "url": "https://lab.test/a\u00e9c"
+    },
+    {
+      "glob": "*/[a-c]x",
+      "matches": true,
+      "url": "https://lab.test/bx"
+    },
+    {
+      "glob": "*/[a-c]x",
+      "matches": false,
+      "url": "https://lab.test/dx"
+    },
+    {
+      "glob": "*/[!a-c]x",
+      "matches": true,
+      "url": "https://lab.test/dx"
+    },
+    {
+      "glob": "*/[!a-c]x",
+      "matches": false,
+      "url": "https://lab.test/bx"
+    },
+    {
+      "glob": "*/[]]x",
+      "matches": true,
+      "url": "https://lab.test/]x"
+    },
+    {
+      "glob": "*/[!]]x",
+      "matches": false,
+      "url": "https://lab.test/]x"
+    },
+    {
+      "glob": "*/[!]]x",
+      "matches": true,
+      "url": "https://lab.test/ax"
+    },
+    {
+      "glob": "*/[a-]x",
+      "matches": true,
+      "url": "https://lab.test/-x"
+    },
+    {
+      "glob": "*/[c-a]x",
+      "matches": false,
+      "url": "https://lab.test/bx"
+    },
+    {
+      "glob": "*/[x",
+      "matches": true,
+      "url": "https://lab.test/[x"
+    },
+    {
+      "glob": "*/[x",
+      "matches": false,
+      "url": "https://lab.test/x"
+    },
+    {
+      "glob": "*/[^a]x",
+      "matches": true,
+      "url": "https://lab.test/^x"
+    },
+    {
+      "glob": "*/[^a]x",
+      "matches": false,
+      "url": "https://lab.test/bx"
+    },
+    {
+      "glob": "*/[\\a]x",
+      "matches": true,
+      "url": "https://lab.test/\\x"
+    },
+    {
+      "glob": "*/a[b-d-f]x",
+      "matches": true,
+      "url": "https://lab.test/a-x"
+    },
+    {
+      "glob": "*/a[b-d-f]x",
+      "matches": false,
+      "url": "https://lab.test/aex"
+    },
+    {
+      "glob": "*a*b*c",
+      "matches": true,
+      "url": "aXbXbXc"
+    },
+    {
+      "glob": "*a*b*c",
+      "matches": false,
+      "url": "aXbXbX"
+    },
+    {
+      "glob": "a**",
+      "matches": true,
+      "url": "a"
+    },
+    {
+      "glob": "?",
+      "matches": false,
+      "url": ""
+    },
+    {
+      "glob": "",
+      "matches": true,
+      "url": ""
+    },
+    {
+      "glob": "",
+      "matches": false,
+      "url": "a"
+    }
+  ],
+  "value_carrying_roles": [
+    "combobox",
+    "listbox",
+    "searchbox",
+    "slider",
+    "spinbutton",
+    "textbox"
+  ],
+  "wait_poll_ms": 100
+}

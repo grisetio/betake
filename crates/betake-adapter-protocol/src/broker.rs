@@ -6,7 +6,7 @@ use core::marker::PhantomData;
 
 use bytes::BytesMut;
 
-use crate::error::{SendError, Violation, invalid};
+use crate::error::{EncodeError, SendError, Violation, invalid};
 use crate::events::Event;
 use crate::framing::{Encoded, FrameReader};
 use crate::ids::{DeadlineMs, HoldId, RequestId, SessionKey, StreamId, TabId};
@@ -139,11 +139,12 @@ pub struct BrokerSession {
     key: SessionKey,
     reader: FrameReader,
     outbox: VecDeque<(Option<RequestId>, Encoded)>,
+    transmitting: Vec<RequestId>,
     offered: Vec<i64>,
     state: State,
     last_id: Option<RequestId>,
     pending: BTreeMap<RequestId, Pending>,
-    streams: BTreeMap<StreamId, TabId>,
+    streams: BTreeMap<StreamId, (TabId, Option<DeadlineMs>)>,
     closing: BTreeSet<StreamId>,
     holds: BTreeMap<HoldId, TabId>,
 }
@@ -155,6 +156,7 @@ impl BrokerSession {
             key: SessionKey::fresh(),
             reader: FrameReader::default(),
             outbox: VecDeque::from([(None, hello)]),
+            transmitting: Vec::new(),
             offered: minors,
             state: State::AwaitingWelcome,
             last_id: None,
@@ -175,13 +177,18 @@ impl BrokerSession {
 
     pub fn poll_transmit(&mut self) -> Option<Encoded> {
         let (cleanup, frame) = self.outbox.pop_front()?;
-        if let Some(id) = cleanup
-            && let Some(pending) = self.pending.get_mut(&id)
-            && let Origin::Session(Timer::Queued(deadline)) = pending.origin
-        {
-            pending.origin = Origin::Session(Timer::Unarmed(deadline));
-        }
+        self.transmitting.extend(cleanup);
         Some(frame)
+    }
+
+    pub fn transmitted(&mut self) {
+        for id in core::mem::take(&mut self.transmitting) {
+            if let Some(pending) = self.pending.get_mut(&id)
+                && let Origin::Session(Timer::Queued(deadline)) = pending.origin
+            {
+                pending.origin = Origin::Session(Timer::Unarmed(deadline));
+            }
+        }
     }
 
     pub fn capabilities(&self) -> Option<Capabilities> {
@@ -210,10 +217,23 @@ impl BrokerSession {
         self.pending.len()
     }
 
+    pub fn queued_bytes(&self) -> usize {
+        self.outbox.iter().map(|(_, frame)| frame.len()).sum()
+    }
+
     pub fn send<C: Call>(
         &mut self,
         call: C,
         deadline: Option<DeadlineMs>,
+    ) -> Result<Ticket<C>, SendError> {
+        self.send_within(call, deadline, usize::MAX)
+    }
+
+    pub fn send_within<C: Call>(
+        &mut self,
+        call: C,
+        deadline: Option<DeadlineMs>,
+        queue_limit: usize,
     ) -> Result<Ticket<C>, SendError> {
         let capabilities = match &self.state {
             State::Ready { capabilities, .. } => *capabilities,
@@ -223,7 +243,7 @@ impl BrokerSession {
         if !capabilities.any_of(C::OPERATION.capabilities()) {
             return Err(SendError::Unsupported(C::OPERATION));
         }
-        let id = self.issue(call, deadline, Origin::Caller)?;
+        let id = self.issue(call, deadline, Origin::Caller, queue_limit)?;
         Ok(Ticket {
             id,
             session: self.key,
@@ -236,11 +256,20 @@ impl BrokerSession {
         call: C,
         deadline: Option<DeadlineMs>,
         origin: Origin,
+        queue_limit: usize,
     ) -> Result<RequestId, SendError> {
         let id = match self.last_id {
             None => RequestId::MIN,
             Some(last) => last.next().ok_or(SendError::RequestIdsExhausted)?,
         };
+        let queued = self.queued_bytes();
+        let full = SendError::QueueFull {
+            queued,
+            limit: queue_limit,
+        };
+        if queued >= queue_limit {
+            return Err(full);
+        }
         let effect = call.effect();
         let encoded = Request {
             id,
@@ -248,6 +277,16 @@ impl BrokerSession {
             call: call.into_any(),
         }
         .encode()?;
+        if encoded.len() > queue_limit {
+            return Err(EncodeError::MessageTooLarge {
+                bytes: encoded.len(),
+                limit: queue_limit,
+            }
+            .into());
+        }
+        if queued.saturating_add(encoded.len()) > queue_limit {
+            return Err(full);
+        }
         let cleanup = matches!(origin, Origin::Session(_)).then_some(id);
         self.outbox.push_back((cleanup, encoded));
         self.last_id = Some(id);
@@ -290,6 +329,30 @@ impl BrokerSession {
         let encoded = BrokerMessage::Cancel(Cancel { request_id: id }).encode()?;
         pending.cancelled = true;
         self.outbox.push_back((None, encoded));
+        Ok(true)
+    }
+
+    pub fn discard(&mut self, completion: Completion) -> Result<bool, SendError> {
+        if completion.session != self.key {
+            return Err(SendError::ForeignSession(completion.id));
+        }
+        let stream = StreamId::from(completion.id);
+        let Some(&(_, deadline)) = self.streams.get(&stream) else {
+            return Ok(false);
+        };
+        if !matches!(self.state, State::Ready { .. }) {
+            return Ok(false);
+        }
+        self.issue(
+            ops::StreamClose { stream },
+            deadline,
+            Origin::Session(Timer::Queued(
+                deadline.unwrap_or(DeadlineMs::UNDATED_CLEANUP),
+            )),
+            usize::MAX,
+        )?;
+        self.streams.remove(&stream);
+        self.closing.insert(stream);
         Ok(true)
     }
 
@@ -432,6 +495,7 @@ impl BrokerSession {
                             Origin::Session(Timer::Queued(
                                 pending.deadline.unwrap_or(DeadlineMs::UNDATED_CLEANUP),
                             )),
+                            usize::MAX,
                         )
                         .is_ok()
                     {
@@ -440,7 +504,8 @@ impl BrokerSession {
                     outcome = pending.operation.failed(AdapterError::Cancelled);
                 }
                 SessionEffect::OpensStream(tab) => {
-                    self.streams.insert(StreamId::from(reply.id), tab);
+                    self.streams
+                        .insert(StreamId::from(reply.id), (tab, pending.deadline));
                 }
                 SessionEffect::ClosesStream(stream) => {
                     self.streams.remove(&stream);
@@ -530,6 +595,7 @@ impl BrokerSession {
                 .collect(),
             streams: {
                 self.closing.clear();
+                self.transmitting.clear();
                 core::mem::take(&mut self.streams).into_keys().collect()
             },
             holds: core::mem::take(&mut self.holds).into_keys().collect(),

@@ -26,6 +26,7 @@ from types import TracebackType
 from typing import ClassVar, Self, TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
+from betake.firefox_releases import RELEASE_LINE_ENV
 from betake.protected_fs import ensure_private_directory, replace_private_file
 from betake.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
 from tests.broker_client import (
@@ -33,6 +34,7 @@ from tests.broker_client import (
     tell_harness,
 )
 from tests.live_engines import (
+    ADAPTER_COMMAND_ENV,
     BROKER_BIN_ENV,
     BROWSER_DIR_ENVS,
     BrowsingSettings,
@@ -1595,6 +1597,16 @@ class LiveHarness(LiveEngineCase):
                 else {}
             ),
             "BETAKE_PRIVATE_IDLE_STOP_SECONDS": str(settings.idle_stop_seconds),
+            **(
+                {ADAPTER_COMMAND_ENV: os.environ[ADAPTER_COMMAND_ENV]}
+                if os.environ.get(ADAPTER_COMMAND_ENV)
+                else {}
+            ),
+            **(
+                {RELEASE_LINE_ENV: os.environ[RELEASE_LINE_ENV]}
+                if os.environ.get(RELEASE_LINE_ENV)
+                else {}
+            ),
             **(
                 {}
                 if app_copy is None

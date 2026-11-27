@@ -1,0 +1,55 @@
+[
+ {
+  "header": {
+   "type": "open",
+   "handoff": "h1",
+   "site": "example.com",
+   "reason": "Sign in",
+   "named_keys": [
+    "Enter"
+   ],
+   "path_points": 128,
+   "profile": "constrained-baseline",
+   "caps": {
+    "min": 150000,
+    "initial": 2500000,
+    "max": 8000000
+   }
+  },
+  "binary": false,
+  "frame_hex": "000000c6017b2274797065223a226f70656e222c2268616e646f6666223a226831222c2273697465223a226578616d706c652e636f6d222c22726561736f6e223a225369676e20696e222c226e616d65645f6b657973223a5b22456e746572225d2c22706174685f706f696e7473223a3132382c2270726f66696c65223a22636f6e73747261696e65642d626173656c696e65222c2263617073223a7b226d696e223a3135303030302c22696e697469616c223a323530303030302c226d6178223a383030303030307d7d"
+ },
+ {
+  "header": {
+   "type": "input",
+   "handoff": "h1",
+   "message": "{\"type\":\"down\",\"x\":1,\"y\":2}"
+  },
+  "binary": false,
+  "frame_hex": "0000004f017b2274797065223a22696e707574222c2268616e646f6666223a226831222c226d657373616765223a227b5c22747970655c223a5c22646f776e5c222c5c22785c223a312c5c22795c223a327d227d"
+ },
+ {
+  "header": {
+   "type": "fallback",
+   "handoff": "h1",
+   "reason": "no_candidates"
+  },
+  "binary": false,
+  "frame_hex": "0000003b017b2274797065223a2266616c6c6261636b222c2268616e646f6666223a226831222c22726561736f6e223a226e6f5f63616e64696461746573227d"
+ },
+ {
+  "header": {
+   "type": "media",
+   "handoff": "h1",
+   "media": {
+    "type": "frame",
+    "codec": "jpeg",
+    "width": 2,
+    "height": 1
+   }
+  },
+  "payload_hex": "ffd8ffd9",
+  "binary": true,
+  "frame_hex": "00000064020000005c7b2274797065223a226d65646961222c2268616e646f6666223a226831222c226d65646961223a7b2274797065223a226672616d65222c22636f646563223a226a706567222c227769647468223a322c22686569676874223a317d7dffd8ffd9"
+ }
+]

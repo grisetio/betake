@@ -2,12 +2,14 @@ mod date_step;
 mod hex;
 
 pub mod action_changes;
+pub mod actions;
 pub mod admission;
 pub mod browser;
 pub mod browser_gate;
 pub mod capability;
 pub mod capability_set;
 pub mod challenge_kind;
+pub mod command;
 pub mod custody;
 pub mod date_keys;
 pub mod deadline;
@@ -19,6 +21,7 @@ pub mod handoff_refusal;
 pub mod ids;
 pub mod inputs;
 pub mod launch_failure;
+pub mod modal;
 pub mod modal_notices;
 pub mod navigation;
 pub mod outcome;
@@ -39,12 +42,16 @@ pub mod tab_slot;
 pub mod tabs;
 pub mod time;
 pub mod told_apart;
+pub mod wire;
 
 pub use admission::AdmissionError;
 pub use browser_gate::{GateError, PauseReason};
 pub use capability::Capability;
 pub use capability_set::CapabilitySet;
 pub use challenge_kind::ChallengeKind;
+pub use command::{
+    Command, Inspection, LogSelection, Lookup, NotBuilt, ReportWindow, WaitState, served_operation,
+};
 pub use date_keys::{DateKeyError, Segment, SegmentFacts, SegmentedKind, segment_keys};
 pub use deadline::{Deadline, DeadlineExpired, DeadlinePause, MonotonicSource};
 pub use error_code::{Coded, ErrorCode};
@@ -58,3 +65,4 @@ pub use site_refusal::SiteRefusal;
 pub use supervision::{BackoffFactor, BrowserFailure, Restart, SupervisionPolicy};
 pub use tab::{TabError, TabKind, TabLimit};
 pub use time::{Monotonic, Span, UtcSecond, Wall};
+pub use wire::{CheckedArguments, WireError};

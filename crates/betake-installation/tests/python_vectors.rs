@@ -62,7 +62,10 @@ fn shown(settings: &Settings<PathBuf>) -> Vec<(&'static str, Value)> {
     vec![
         ("data_dir", json!(text(data.path()))),
         ("runtime_dir", json!(text(runtime.path()))),
-        ("browser_dir", json!(text(&settings.browser_dir))),
+        (
+            "browser_dir",
+            json!(settings.browser_dir.as_deref().map(text)),
+        ),
         ("engine", json!(settings.engine.as_str())),
         ("release_line", json!(settings.release_line.as_str())),
         ("addon_paths", json!(addons.collect::<Vec<_>>())),
@@ -222,7 +225,11 @@ fn settings_and_refusals_agree_with_python() {
             }
 
             let firefox = FirefoxSettings::from_env(&environment, &sources);
-            assert_eq!(settings.map(FirefoxSettings::from), firefox, "{name}");
+            assert_eq!(
+                settings.and_then(FirefoxSettings::try_from),
+                firefox,
+                "{name}"
+            );
         }
     }
 }
@@ -291,7 +298,7 @@ fn values_that_are_not_utf8_are_kept_as_paths_and_refused_as_choices() {
     assert_eq!(odd(), settings.data_dir.path().as_os_str());
     assert_eq!(odd(), settings.addons[0].path().as_os_str());
     assert_eq!(
-        Err(SettingsError::UnknownEngine),
+        Err(SettingsError::UnknownEngine { isolated: false }),
         read("BETAKE_BROKER_ENGINE")
     );
     assert_eq!(

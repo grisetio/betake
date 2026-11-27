@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use super::failure::LaunchError;
+use super::failure::{LaunchError, LaunchFailureCause};
+use super::json::{array, loaded_object, python_equals_integer, string};
 use super::platform::Platform;
 
 const APP_SECTION: &str = "App";
@@ -10,6 +11,33 @@ const VERSION: &str = "version";
 const BUILD_ID: &str = "buildid";
 const COMMENT_PREFIXES: [char; 2] = ['#', ';'];
 const DELIMITERS: [char; 2] = ['=', ':'];
+const PATCH_MANIFEST_FORMAT: i64 = 1;
+const TAG_PREFIX: &str = "FIREFOX_";
+const TAG_SUFFIX: &str = "_RELEASE";
+const ESR_SUFFIX: &str = "esr";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReleaseLine {
+    Rapid,
+    Esr,
+}
+
+impl ReleaseLine {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Rapid => "rapid",
+            Self::Esr => "esr",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "rapid" => Some(Self::Rapid),
+            "esr" => Some(Self::Esr),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Release {
@@ -25,6 +53,89 @@ pub fn read_release(app: &Path, platform: Platform) -> Result<Release, LaunchErr
         .ok()
         .and_then(|text| parse_release(&text))
         .ok_or_else(|| LaunchError::failed(unreadable()))
+}
+
+pub fn check_patched_build(
+    app: &Path,
+    release: &Release,
+    line: ReleaseLine,
+    platform: Platform,
+) -> Result<(), LaunchError> {
+    let manifest = loaded_object(std::fs::read(platform.patch_manifest(app))).map_err(|_| {
+        LaunchError::check(
+            LaunchFailureCause::PatchManifestMismatch,
+            &format!(
+                "the patched build at {} carries no readable patch manifest",
+                app.display()
+            ),
+        )
+    })?;
+    let expected_version = parse_version(&release.version);
+    let matches_manifest = manifest
+        .get("format")
+        .is_some_and(|format| python_equals_integer(format, PATCH_MANIFEST_FORMAT))
+        && manifest.get("patches").and_then(array).is_some()
+        && manifest
+            .get("tag")
+            .and_then(string)
+            .and_then(|tag| tag.to_utf8())
+            .and_then(|tag| parse_tag(&tag))
+            .is_some_and(|(version, tag_line)| {
+                expected_version.as_ref() == Some(&version) && tag_line == line
+            });
+    if matches_manifest {
+        Ok(())
+    } else {
+        Err(LaunchError::check(
+            LaunchFailureCause::PatchManifestMismatch,
+            &format!(
+                "the patch manifest at {} does not describe Firefox {} on the {} line",
+                app.display(),
+                release.version,
+                line.as_str()
+            ),
+        ))
+    }
+}
+
+fn parse_version(text: &str) -> Option<Vec<String>> {
+    let stripped = strip(text);
+    let numbers = stripped.strip_suffix(ESR_SUFFIX).unwrap_or(stripped);
+    let mut parts: Vec<String> = numbers
+        .split('.')
+        .map(|part| {
+            if !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()) {
+                let significant = part.trim_start_matches('0');
+                Some(if significant.is_empty() {
+                    "0".to_owned()
+                } else {
+                    significant.to_owned()
+                })
+            } else {
+                None
+            }
+        })
+        .collect::<Option<_>>()?;
+    while parts.len() > 1 && parts.last().is_some_and(|part| part == "0") {
+        parts.pop();
+    }
+    Some(parts)
+}
+
+fn parse_tag(tag: &str) -> Option<(Vec<String>, ReleaseLine)> {
+    let body = tag.strip_prefix(TAG_PREFIX)?.strip_suffix(TAG_SUFFIX)?;
+    let (numbers, line) = match body.strip_suffix(ESR_SUFFIX) {
+        Some(numbers) => (numbers, ReleaseLine::Esr),
+        None => (body, ReleaseLine::Rapid),
+    };
+    if numbers.is_empty()
+        || !numbers
+            .split('_')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return None;
+    }
+    Some((parse_version(&numbers.replace('_', "."))?, line))
 }
 
 fn parse_release(text: &str) -> Option<Release> {
@@ -153,4 +264,62 @@ impl Ini {
 fn section_header(value: &str) -> Option<&str> {
     let (header, _) = value.strip_prefix('[')?.rsplit_once(']')?;
     (!header.is_empty()).then_some(header)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Release, ReleaseLine, check_patched_build, parse_tag, parse_version};
+    use crate::launch::{LaunchFailureCause, Platform, classify_launch_failure};
+
+    #[test]
+    fn release_tags_and_versions_compare_with_trailing_zeros_dropped() {
+        assert_eq!(
+            parse_tag("FIREFOX_159_0_RELEASE"),
+            Some((vec!["159".to_owned()], ReleaseLine::Rapid))
+        );
+        assert_eq!(
+            parse_tag("FIREFOX_140_2_0esr_RELEASE"),
+            Some((vec!["140".to_owned(), "2".to_owned()], ReleaseLine::Esr))
+        );
+        assert_eq!(parse_version("159.0.0"), Some(vec!["159".to_owned()]));
+        assert_eq!(
+            parse_version("140.2.0esr"),
+            Some(vec!["140".to_owned(), "2".to_owned()])
+        );
+        assert_eq!(parse_tag("FIREFOX_160_0b1_RELEASE"), None);
+    }
+
+    #[test]
+    fn patched_build_check_verifies_the_manifest_and_line() {
+        let root =
+            std::env::temp_dir().join(format!("betake-patched-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let release = Release {
+            version: "160.0".to_owned(),
+            build_id: "20261101000000".to_owned(),
+        };
+        let manifest = Platform::Linux.patch_manifest(&root);
+        std::fs::write(
+            &manifest,
+            r#"{"format": 1, "tag": "FIREFOX_160_0_RELEASE", "patches": []}"#,
+        )
+        .unwrap();
+
+        assert!(check_patched_build(&root, &release, ReleaseLine::Rapid, Platform::Linux).is_ok());
+        let wrong_line =
+            check_patched_build(&root, &release, ReleaseLine::Esr, Platform::Linux).unwrap_err();
+        assert_eq!(
+            LaunchFailureCause::PatchManifestMismatch,
+            classify_launch_failure(&wrong_line)
+        );
+        std::fs::write(&manifest, "{not json").unwrap();
+        let unreadable =
+            check_patched_build(&root, &release, ReleaseLine::Rapid, Platform::Linux).unwrap_err();
+        assert_eq!(
+            LaunchFailureCause::PatchManifestMismatch,
+            classify_launch_failure(&unreadable)
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

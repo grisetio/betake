@@ -37,6 +37,18 @@ impl Integer {
         }
     }
 
+    pub fn parse(text: &str) -> Option<Self> {
+        let (negative, digits) = match text.strip_prefix('-') {
+            Some(digits) => (true, digits),
+            None => (false, text),
+        };
+        let canonical = digits == "0"
+            || digits
+                .strip_prefix(|first: char| matches!(first, '1'..='9'))
+                .is_some_and(|rest| rest.bytes().all(|digit| digit.is_ascii_digit()));
+        canonical.then(|| Self::from_literal(negative, digits))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -292,6 +304,36 @@ mod tests {
     #[test]
     fn negative_zero_integer_is_zero() {
         assert_eq!(Integer::from(0_i64), Integer::from_literal(true, "0"));
+    }
+
+    #[test]
+    fn an_integer_read_from_text_keeps_every_digit_of_a_json_integer_and_nothing_else() {
+        let read = [
+            "99999999999999999999",
+            "-0",
+            "-12",
+            "0",
+            "01",
+            "1.0",
+            "",
+            "-",
+            "+1",
+        ]
+        .map(|text| Integer::parse(text).map(|integer| integer.as_str().to_owned()));
+        assert_eq!(
+            [
+                Some("99999999999999999999".to_owned()),
+                Some("0".to_owned()),
+                Some("-12".to_owned()),
+                Some("0".to_owned()),
+                None,
+                None,
+                None,
+                None,
+                None
+            ],
+            read
+        );
     }
 
     #[test]

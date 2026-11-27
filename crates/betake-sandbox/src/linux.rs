@@ -65,7 +65,7 @@ fn behind_the_walls<'a>(
                     .map(|(number, mount)| (number, Descriptor::Shared(mount))),
             )
             .collect();
-    SandboxedCommand::new(launcher.as_path(), arguments, descriptors)
+    SandboxedCommand::with_descriptors(launcher.as_path(), arguments, descriptors)
 }
 
 #[derive(Debug)]

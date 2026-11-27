@@ -59,6 +59,10 @@ impl Fault {
         matches!(self, Self::Adapter(AdapterError::DeadlineExpired))
     }
 
+    pub(crate) fn is_cancelled(&self) -> bool {
+        matches!(self, Self::Adapter(AdapterError::Cancelled))
+    }
+
     pub(crate) fn into_error(self) -> AdapterError {
         match self {
             Self::BrowserPage => failed(ErrorCode::BrowserPage, &self.to_string()),

@@ -13,6 +13,7 @@ pub enum ErrorCode {
     IdentityIncompatible,
     ImportRecoveryRequired,
     IncompatibleProtocol,
+    InvalidRequest,
     InvalidSession,
     InvalidTarget,
     JournalFailed,
@@ -35,10 +36,11 @@ pub enum ErrorCode {
     UnknownOutcome,
     UnsupportedOperation,
     WaitTimeout,
+    WrongTabKind,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 35] = [
         Self::AuthenticationFailed,
         Self::BrowserCannotStart,
         Self::BrowserCrashed,
@@ -50,6 +52,7 @@ impl ErrorCode {
         Self::IdentityIncompatible,
         Self::ImportRecoveryRequired,
         Self::IncompatibleProtocol,
+        Self::InvalidRequest,
         Self::InvalidSession,
         Self::InvalidTarget,
         Self::JournalFailed,
@@ -72,6 +75,7 @@ impl ErrorCode {
         Self::UnknownOutcome,
         Self::UnsupportedOperation,
         Self::WaitTimeout,
+        Self::WrongTabKind,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -87,6 +91,7 @@ impl ErrorCode {
             Self::IdentityIncompatible => "identity_incompatible",
             Self::ImportRecoveryRequired => "import_recovery_required",
             Self::IncompatibleProtocol => "incompatible_protocol",
+            Self::InvalidRequest => "invalid_request",
             Self::InvalidSession => "invalid_session",
             Self::InvalidTarget => "invalid_target",
             Self::JournalFailed => "journal_failed",
@@ -109,6 +114,7 @@ impl ErrorCode {
             Self::UnknownOutcome => "unknown_outcome",
             Self::UnsupportedOperation => "unsupported_operation",
             Self::WaitTimeout => "wait_timeout",
+            Self::WrongTabKind => "wrong_tab_kind",
         }
     }
 }

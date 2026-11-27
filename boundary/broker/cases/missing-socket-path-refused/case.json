@@ -1,0 +1,20 @@
+{
+  "launch": {
+    "environment": {
+      "BETAKE_SOCKET_PATH": null
+    }
+  },
+  "steps": [
+    {
+      "exit": 1
+    },
+    {
+      "output": "betake-broker: BETAKE_SOCKET_PATH is not configured\n"
+    },
+    {
+      "files": {
+        "home": "directory 0700"
+      }
+    }
+  ]
+}

@@ -29,6 +29,7 @@ in
 {
   packages = [
     pkgs._7zz
+    pkgs.curl
     pkgs.openssl
     pkgs.cargo-nextest
     pkgs.cargo-deny
@@ -92,6 +93,7 @@ in
     + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
       export BETAKE_BUBBLEWRAP="''${BETAKE_BUBBLEWRAP:-${lib.getExe pkgs.bubblewrap}}"
       export BETAKE_LAB_SANDBOX_REQUIRED="''${BETAKE_LAB_SANDBOX_REQUIRED:-1}"
+      export BETAKE_PS_BIN=${pkgs.procps}/bin/ps
     '';
 
   enterTest = ''

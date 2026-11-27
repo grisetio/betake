@@ -592,6 +592,9 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
       if (!ours(details) || !started) {
         return;
       }
+      if (expectedUrl !== null && expectedUrl !== BLANK_PAGE && details.url === BLANK_PAGE) {
+        return;
+      }
       if (isErrorPage(details.url)) {
         const status = errorPageStatus(details.url);
         lazy.clearTimeout(errorPageTimer);

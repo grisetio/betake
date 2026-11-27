@@ -621,6 +621,14 @@ impl<E: Clone> Tabs<E> {
         self.owned_ids(owner)
     }
 
+    pub fn session_tab_ids(&self, owner: SessionId) -> Vec<TabId> {
+        self.records
+            .iter()
+            .filter(|record| record.owner == owner && record.slot.has_page())
+            .map(|record| record.id)
+            .collect()
+    }
+
     pub fn reclaimable(&self, owner: SessionId) -> Vec<TabId> {
         self.owned_ids(owner)
             .iter()

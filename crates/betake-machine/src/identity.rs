@@ -321,13 +321,15 @@ pub fn known_time_zone(name: &str) -> bool {
         .unwrap_or_else(PoisonError::into_inner)
     {
         Some(directories) => known_time_zone_in(name, directories.iter().map(PathBuf::as_path)),
-        None => known_time_zone_in(
-            name,
-            option_env!("BETAKE_TZPATH")
-                .unwrap_or(PYTHON_TZPATH)
-                .split(':')
-                .map(Path::new),
-        ),
+        None => {
+            let runtime = std::env::var("BETAKE_TZPATH").ok();
+            let path = runtime
+                .as_deref()
+                .filter(|value| !value.is_empty())
+                .or_else(|| option_env!("BETAKE_TZPATH").filter(|value| !value.is_empty()))
+                .unwrap_or(PYTHON_TZPATH);
+            known_time_zone_in(name, path.split(':').map(Path::new))
+        }
     }
 }
 
@@ -449,7 +451,7 @@ impl MachineIdentity {
         })
     }
 
-    fn from_record(record: &Map<String, Value>) -> Result<Self, MachineIdentityError> {
+    pub fn from_record(record: &Map<String, Value>) -> Result<Self, MachineIdentityError> {
         let version = record.get("version").and_then(Value::as_f64);
         if version != Some(f64::from(MACHINE_IDENTITY_VERSION)) {
             return Err(MachineIdentityError::AnotherVersion);
@@ -498,6 +500,12 @@ impl MachineIdentity {
             time_zone: time_zone.clone(),
             languages: strings(languages, "languages")?,
         })
+    }
+
+    pub fn from_json_bytes(content: &[u8]) -> Result<Self, MachineIdentityError> {
+        let record: Value = serde_json::from_slice(&marked_json(content))
+            .map_err(|_| MachineIdentityError::Unreadable)?;
+        Self::from_record(record.as_object().ok_or(MachineIdentityError::Malformed)?)
     }
 
     pub fn encoded(&self) -> Vec<u8> {

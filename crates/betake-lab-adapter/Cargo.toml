@@ -1,0 +1,22 @@
+[package]
+name = "betake-lab-adapter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+betake-adapter-protocol = { path = "../betake-adapter-protocol" }
+betake-core = { path = "../betake-core" }
+betake-page = { path = "../betake-page" }
+betake-page-data = { path = "../betake-page-data" }
+betake-protocol = { path = "../betake-protocol" }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["process", "test-util"] }
+
+[lints]
+workspace = true

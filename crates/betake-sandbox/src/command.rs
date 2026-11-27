@@ -1,18 +1,25 @@
 use std::ffi::OsString;
 use std::io;
+#[cfg(not(target_os = "linux"))]
+use std::marker::PhantomData;
+#[cfg(target_os = "linux")]
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(target_os = "linux")]
 use command_fds::{CommandFdExt, FdMapping};
+#[cfg(target_os = "linux")]
 use rustix::fs::{Mode, OFlags, open};
 
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy)]
 pub enum Descriptor<'a> {
     Shared(BorrowedFd<'a>),
     ReadFromStart(BorrowedFd<'a>),
 }
 
+#[cfg(target_os = "linux")]
 impl Descriptor<'_> {
     fn for_the_child(&self) -> io::Result<OwnedFd> {
         match self {
@@ -27,6 +34,7 @@ impl Descriptor<'_> {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl AsFd for Descriptor<'_> {
     fn as_fd(&self) -> BorrowedFd<'_> {
         match self {
@@ -39,11 +47,28 @@ impl AsFd for Descriptor<'_> {
 pub struct SandboxedCommand<'a> {
     program: PathBuf,
     arguments: Vec<OsString>,
+    #[cfg(target_os = "linux")]
     descriptors: Vec<(RawFd, Descriptor<'a>)>,
+    #[cfg(not(target_os = "linux"))]
+    _lifetime: PhantomData<&'a ()>,
+}
+
+impl SandboxedCommand<'static> {
+    pub(crate) fn new(program: impl Into<PathBuf>, arguments: Vec<OsString>) -> Self {
+        Self {
+            program: program.into(),
+            arguments,
+            #[cfg(target_os = "linux")]
+            descriptors: Vec::new(),
+            #[cfg(not(target_os = "linux"))]
+            _lifetime: PhantomData,
+        }
+    }
 }
 
 impl<'a> SandboxedCommand<'a> {
-    pub(crate) fn new(
+    #[cfg(target_os = "linux")]
+    pub(crate) fn with_descriptors(
         program: impl Into<PathBuf>,
         arguments: Vec<OsString>,
         descriptors: Vec<(RawFd, Descriptor<'a>)>,
@@ -63,31 +88,33 @@ impl<'a> SandboxedCommand<'a> {
         &self.arguments
     }
 
+    #[cfg(target_os = "linux")]
     pub fn descriptors(&self) -> &[(RawFd, Descriptor<'a>)] {
         &self.descriptors
     }
 
     pub fn process(&self) -> io::Result<Command> {
-        let mappings = self
-            .descriptors
-            .iter()
-            .map(|(child_fd, descriptor)| {
-                Ok(FdMapping {
-                    parent_fd: descriptor.for_the_child()?,
-                    child_fd: *child_fd,
-                })
-            })
-            .collect::<io::Result<Vec<_>>>()?;
         let mut process = Command::new(&self.program);
-        process
-            .args(&self.arguments)
-            .fd_mappings(mappings)
-            .map_err(io::Error::other)?;
+        process.args(&self.arguments);
+        #[cfg(target_os = "linux")]
+        {
+            let mappings = self
+                .descriptors
+                .iter()
+                .map(|(child_fd, descriptor)| {
+                    Ok(FdMapping {
+                        parent_fd: descriptor.for_the_child()?,
+                        child_fd: *child_fd,
+                    })
+                })
+                .collect::<io::Result<Vec<_>>>()?;
+            process.fd_mappings(mappings).map_err(io::Error::other)?;
+        }
         Ok(process)
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use std::fs::File;
     use std::io::{Read, Write};

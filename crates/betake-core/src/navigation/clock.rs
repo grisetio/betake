@@ -20,14 +20,14 @@ impl Moment {
         self.monotonic >= tick
     }
 
-    pub(super) const fn for_pacer(self) -> site_pacing::Now {
+    pub const fn for_pacer(self) -> site_pacing::Now {
         site_pacing::Now {
             monotonic: site_pacing::Monotonic::from_micros(self.monotonic.as_micros()),
             wall: site_pacing::Wall::from_micros(self.wall.as_micros()),
         }
     }
 
-    pub(super) const fn pacer_wall(self) -> site_pacing::Wall {
+    pub const fn pacer_wall(self) -> site_pacing::Wall {
         site_pacing::Wall::from_micros(self.wall.as_micros())
     }
 }

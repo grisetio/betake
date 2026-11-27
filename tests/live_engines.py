@@ -1,18 +1,14 @@
 from __future__ import annotations
 
-import contextlib
 import fnmatch
 import hashlib
 import importlib
-import itertools
 import json
 import os
-import signal
-import subprocess
 import sys
 import time
 import unittest
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -20,6 +16,15 @@ from pathlib import Path, PurePath
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
+from benchmark.engine.firefox_launch import (
+    PROXY_PORT_PREFS,
+    QUIET_SERVICE_PREFS,
+    kill_launched_under,
+    release_tree_acls,
+)
+from benchmark.engine.firefox_launch import (
+    loopback_only_prefs as loopback_only_prefs_through,
+)
 from betake.adapter.process import ProcessLauncher
 from betake.adapter.proxy import AdapterProxy
 from betake.browser_processes import ProcessRecord, PsProcessTable
@@ -32,13 +37,14 @@ from betake.firefox_driver import (
 )
 from betake.firefox_install import LAUNCH_INSTALL_DIRECTORY
 from betake.private_browsing import firefox_browsing
-from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.live_firefox_adapter import live_adapter_command, live_adapter_config
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.outside_requests import outside_requests
 
 if TYPE_CHECKING:
     from betake.driver import SemanticDriver
+
+__all__ = ["PROXY_PORT_PREFS", "QUIET_SERVICE_PREFS", "release_tree_acls"]
 
 TESTS_DIR = Path(__file__).resolve().parent
 LIVE_PATTERN = "test_live_*.py"
@@ -47,6 +53,7 @@ ENGINE_ENV = "BETAKE_ENGINE"
 BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
 APP_COPY_HOME_ENV = "BETAKE_TEST_APP_COPY_HOME"
 BROKER_BIN_ENV = "BETAKE_BROKER_BIN"
+ADAPTER_COMMAND_ENV = "BETAKE_ADAPTER_COMMAND"
 
 
 class Engine(StrEnum):
@@ -88,46 +95,8 @@ class EngineDriver:
     in_process: Browsing | None = None
 
 
-UNRESOLVABLE_DOMAIN = ".invalid"
-QUIET_SERVICE_PREFS: Mapping[str, object] = {
-    **{
-        name: value
-        for name, value in LOOPBACK_ONLY_PREFS.items()
-        if not name.startswith("network.proxy.")
-    },
-    "network.http.speculative-parallel-limit": 0,
-    "browser.urlbar.speculativeConnect.enabled": False,
-    "browser.newtabpage.activity-stream.feeds.section.topstories": False,
-    "browser.newtabpage.activity-stream.feeds.topsites": False,
-    "browser.newtabpage.activity-stream.feeds.weatherfeed": False,
-    "browser.newtabpage.activity-stream.newtabWallpapers.enabled": False,
-    "browser.newtabpage.activity-stream.showSponsoredTopSites": False,
-    "browser.topsites.contile.enabled": False,
-    "browser.safebrowsing.provider.mozilla.updateURL": "",
-    "browser.safebrowsing.provider.google4.updateURL": "",
-    "browser.safebrowsing.provider.google5.updateURL": "",
-    "browser.search.update": False,
-    "security.OCSP.enabled": 0,
-    "security.remote_settings.crlite_filters.enabled": False,
-    "security.remote_settings.intermediates.enabled": False,
-    "privacy.trackingprotection.enabled": False,
-}
-
-
-PROXY_PORT_PREFS = (
-    "network.proxy.http_port",
-    "network.proxy.ssl_port",
-    "network.proxy.socks_port",
-)
-
-
 def loopback_only_prefs() -> dict[str, object]:
-    port = outside_requests().port
-    return {
-        **LOOPBACK_ONLY_PREFS,
-        **dict.fromkeys(PROXY_PORT_PREFS, port),
-        "network.proxy.no_proxies_on": UNRESOLVABLE_DOMAIN,
-    }
+    return loopback_only_prefs_through(outside_requests().port)
 
 
 def launch_prefs(settings: BrowsingSettings) -> dict[str, object]:
@@ -352,37 +321,8 @@ class CaseOrMethodDecorator(Protocol):
     def __call__[Item: type | Callable[..., object]](self, item: Item, /) -> Item: ...
 
 
-def release_tree_acls(root: Path) -> None:
-    if sys.platform == "darwin":
-        subprocess.run(
-            ["/bin/chmod", "-RN", str(root)], check=False, capture_output=True
-        )
-
-
 def kill_browsers_launched_under(root: Path) -> tuple[ProcessRecord, ...]:
-    prefixes = tuple({f"{root}/", f"{os.path.realpath(root)}/"})
-    records = [record for record in PsProcessTable().snapshot() if not record.defunct]
-    children: dict[int, list[ProcessRecord]] = defaultdict(list)
-    for record in records:
-        children[record.parent_pid].append(record)
-    pending = [
-        record
-        for record in records
-        if any(
-            token == "-profile" and following.startswith(prefixes)
-            for token, following in itertools.pairwise(record.command.split())
-        )
-    ]
-    found: dict[int, ProcessRecord] = {}
-    while pending:
-        record = pending.pop()
-        if record.pid not in found:
-            found[record.pid] = record
-            pending.extend(children[record.pid])
-    for record in found.values():
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(record.pid, signal.SIGKILL)
-    return tuple(found.values())
+    return kill_launched_under(root, PsProcessTable().snapshot())
 
 
 def live_modules(pattern: str = LIVE_PATTERN) -> Iterator[ModuleType]:

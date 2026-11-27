@@ -47,6 +47,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "tab_handed_over",
         "security_update_pending",
         "browser_page",
+        "wrong_tab_kind",
     }
 )
 
@@ -81,6 +82,7 @@ TAB_HANDED_OVER: Final[str] = "tab_handed_over"
 TAB_LIMIT_REACHED: Final[str] = "tab_limit_reached"
 UNKNOWN_OUTCOME: Final[str] = "unknown_outcome"
 UNSUPPORTED_OPERATION: Final[str] = "unsupported_operation"
+WRONG_TAB_KIND: Final[str] = "wrong_tab_kind"
 
 
 class ProtocolViolation(Exception):

@@ -56,11 +56,11 @@ impl TabSurvey {
         &self.survey.frame_urls
     }
 
-    pub(crate) fn page(&self) -> &PageSurvey {
+    pub fn page(&self) -> &PageSurvey {
         &self.survey
     }
 
-    pub(crate) fn document(&self) -> Document {
+    pub fn document(&self) -> Document {
         Document::at(self.tab, self.survey.token)
     }
 }
@@ -95,6 +95,13 @@ impl TabHeldRefs {
         Self {
             document,
             refs: HeldRefs::default(),
+        }
+    }
+
+    pub fn listed(survey: &TabSurvey, held: impl IntoIterator<Item = (usize, Ref)>) -> Self {
+        Self {
+            document: survey.document(),
+            refs: held.into_iter().collect(),
         }
     }
 }

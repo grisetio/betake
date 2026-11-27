@@ -8,9 +8,16 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from betake.browser_processes import ProcessRecord
-
 RUSAGE_INFO_V2 = 2
+
+
+@dataclass(frozen=True)
+class ProcessRecord:
+    pid: int
+    parent_pid: int
+    started: str
+    command: str
+    defunct: bool = False
 
 
 class _RusageInfoV2(ctypes.Structure):

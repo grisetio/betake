@@ -19,11 +19,11 @@ use crate::error::{Error, ExecutableProblem};
 pub const DIRECTORY_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
 
 #[cfg(target_os = "macos")]
-const EXECUTABLE_IN_DIRECTORY: &str =
+pub const EXECUTABLE_IN_DIRECTORY: &str =
     "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 
 #[cfg(not(target_os = "macos"))]
-const EXECUTABLE_IN_DIRECTORY: &str = "chrome";
+pub const EXECUTABLE_IN_DIRECTORY: &str = "chrome";
 
 pub const LAUNCH_FLAGS: &[&str] = &[
     "--headless",
@@ -38,6 +38,7 @@ pub const LAUNCH_FLAGS: &[&str] = &[
     "--disable-extensions",
     "--disable-component-extensions-with-background-pages",
     "--disable-default-apps",
+    "--disable-popup-blocking",
     "--disable-breakpad",
     "--disable-crashpad-for-testing",
     "--no-service-autorun",
@@ -322,6 +323,11 @@ mod tests {
     #[test]
     fn non_macos_launch_flags_omit_disable_frame_rate_limit() {
         assert!(!LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
+    }
+
+    #[test]
+    fn launch_allows_scripted_popups_for_lab_fixtures() {
+        assert!(LAUNCH_FLAGS.contains(&"--disable-popup-blocking"));
     }
 
     #[test]

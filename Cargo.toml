@@ -44,3 +44,12 @@ doc_markdown = "allow"
 
 [profile.dev]
 debug = "line-tables-only"
+
+[profile.dev.package.betake-image]
+opt-level = 2
+
+[profile.dev.package.rustfft]
+opt-level = 2
+
+[profile.dev.package.realfft]
+opt-level = 2

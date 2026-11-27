@@ -9,8 +9,8 @@ use betake_adapter_protocol::types::{
     LaunchConfiguration as ProtocolLaunchConfiguration, MachineReport, StreamEndReason,
 };
 use betake_adapter_protocol::{
-    AdapterSession, Call, DeadlineMs, Event, FromBroker, Incoming, MINORS, Outcome, RequestId,
-    Responder, StreamId,
+    AdapterSession, Call, Event, FromBroker, Incoming, MINORS, Outcome, RequestId, Responder,
+    StreamId,
 };
 use betake_core::supervision::SupervisionPolicy;
 use betake_firefox::addon_files::read_addons;
@@ -374,10 +374,7 @@ impl Adapter {
         Running: Future<Output = Result<C::Output, Failure>> + 'static,
     {
         let Incoming { call, responder } = incoming;
-        let request = Rc::new(Request::received(
-            responder.id(),
-            responder.deadline().unwrap_or(DeadlineMs::UNDATED_CLEANUP),
-        ));
+        let request = Rc::new(Request::received(responder.id(), responder.deadline()));
         self.requests
             .borrow_mut()
             .insert(request.id, Rc::clone(&request));
@@ -506,7 +503,20 @@ impl Adapter {
         pending: &mut Pending,
     ) -> Result<Result<WireJson, Failure>, Failure> {
         self.bounded(request, async {
-            Ok(match pending.reply().await {
+            let reply = if request.deadline().is_bounded() {
+                pending.reply().await
+            } else {
+                match crate::clock::within(
+                    Duration::from_millis(betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS),
+                    pending.reply(),
+                )
+                .await
+                {
+                    Some(reply) => reply,
+                    None => return Err(Failure::DeadlineExpired),
+                }
+            };
+            Ok(match reply {
                 Ok(Ok(value)) => Ok(value),
                 Ok(Err(error)) => Err(failure(&error)),
                 Err(_) => Err(Failure::ChannelLost),
@@ -684,4 +694,144 @@ pub(crate) fn admitted(request: &Request) -> Result<(), Failure> {
         return Err(Failure::DeadlineExpired);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::path::PathBuf;
+    use std::sync::Mutex as StdMutex;
+
+    use betake_adapter_protocol::{BrokerSession, DeadlineMs, FromAdapter, ops};
+    use betake_firefox::launch::{PatchGates, Prefs};
+    use betake_profile_guard::ShutdownPolicy;
+    use tokio::task::LocalSet;
+
+    use super::*;
+
+    struct SharedBuffer(Arc<StdMutex<Vec<u8>>>);
+
+    impl io::Write for SharedBuffer {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn test_config() -> Config {
+        Config {
+            data_dir: PathBuf::new(),
+            runtime_dir: PathBuf::new(),
+            browser_dir: PathBuf::new(),
+            addon_paths: Vec::new(),
+            disable_addons: true,
+            phishing_list: None,
+            engine: "firefox-patched".to_owned(),
+            release_line: "rapid".to_owned(),
+            expected_release: None,
+            firefox_prefs: Prefs::new(),
+            refuse_nonlocal_connections: false,
+            machine_identity: None,
+            browser_output: None,
+            private_idle_stop: Duration::from_secs(60),
+            firefox_app_copy_dir: None,
+            isolated_test_root: None,
+            profile_dir: None,
+            profile_authority_path: None,
+            channel_parent: None,
+            patch_gates: PatchGates::default(),
+            launch_timeout: Duration::from_secs(90),
+            handshake_timeout: Duration::from_secs(10),
+            shutdown_policy: ShutdownPolicy::default(),
+            scripted_browser: Some(PathBuf::from("/no/scripted")),
+        }
+    }
+
+    fn drain(broker: &mut BrokerSession) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        while let Some(encoded) = broker.poll_transmit() {
+            for chunk in encoded.chunks() {
+                bytes.extend_from_slice(chunk);
+            }
+        }
+        bytes
+    }
+
+    fn read_outcomes(
+        broker: &mut BrokerSession,
+        buffer: &Arc<StdMutex<Vec<u8>>>,
+    ) -> Vec<FromAdapter> {
+        let bytes = std::mem::take(&mut *buffer.lock().unwrap());
+        broker.extend(&bytes);
+        let mut events = Vec::new();
+        while let Some(message) = broker.poll_message().unwrap() {
+            events.push(message);
+        }
+        events
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_undated_request_survives_past_ten_seconds_while_a_dated_one_expires() {
+        LocalSet::new()
+            .run_until(async {
+                let output = Arc::new(StdMutex::new(Vec::new()));
+                let outbox = Outbox::start(SharedBuffer(Arc::clone(&output))).unwrap();
+                let adapter = Adapter::new(test_config(), outbox.clone());
+                let mut broker = BrokerSession::new(MINORS.to_vec()).unwrap();
+                assert_eq!(adapter.feed(&drain(&mut broker)), Flow::Continue);
+                outbox.wait_idle();
+                let _ = read_outcomes(&mut broker, &output);
+
+                let held = Arc::clone(&adapter.lifecycle).lock_owned().await;
+                let undated = broker.send(ops::Stop {}, None).unwrap();
+                let dated = broker
+                    .send(ops::Stop {}, Some(DeadlineMs::new(500).unwrap()))
+                    .unwrap();
+                assert_eq!(adapter.feed(&drain(&mut broker)), Flow::Continue);
+
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                drop(held);
+                for _ in 0..10 {
+                    tokio::task::yield_now().await;
+                }
+                adapter.shut_down().await;
+                outbox.wait_idle();
+
+                let messages = read_outcomes(&mut broker, &output);
+                let mut undated_result = None;
+                let mut dated_result = None;
+                let mut undated = Some(undated);
+                let mut dated = Some(dated);
+                for message in messages {
+                    if let FromAdapter::Completed(mut completion) = message {
+                        if let Some(ticket) = undated.take() {
+                            match ticket.claim(completion) {
+                                Ok(outcome) => {
+                                    undated_result = Some(outcome);
+                                    continue;
+                                }
+                                Err(returned) => {
+                                    undated = Some(ticket);
+                                    completion = returned;
+                                }
+                            }
+                        }
+                        if let Some(ticket) = dated.take() {
+                            match ticket.claim(completion) {
+                                Ok(outcome) => dated_result = Some(outcome),
+                                Err(_) => dated = Some(ticket),
+                            }
+                        }
+                    }
+                }
+
+                assert_eq!(undated_result, Some(Ok(())));
+                assert_eq!(dated_result, Some(Err(AdapterError::DeadlineExpired)));
+            })
+            .await;
+    }
 }

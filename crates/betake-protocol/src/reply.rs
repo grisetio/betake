@@ -2,6 +2,7 @@ use crate::clock::ClockError;
 use crate::codes::{ErrorCode, StableErrorCode, UnstableErrorCode};
 use crate::decode::Violation;
 use crate::handshake::{HandshakeError, HelloError, SessionError, Welcome};
+use crate::harness::HarnessError;
 use crate::message::Message;
 use crate::request::{Accepted, Failure, RequestError, RequestId, TerminalResult};
 use crate::value::{JsonString, Object, Value};
@@ -17,6 +18,8 @@ pub enum InvalidMessage {
     Request(#[from] RequestError),
     #[error("invalid_request: {0}")]
     Clock(#[from] ClockError),
+    #[error("invalid_request: {0}")]
+    Harness(#[from] HarnessError),
 }
 
 impl InvalidMessage {
@@ -27,9 +30,11 @@ impl InvalidMessage {
                 units.extend_from_slice(refusal.units());
                 JsonString::from_units(units)
             }
-            Self::Frame(_) | Self::Handshake(_) | Self::Request(_) | Self::Clock(_) => {
-                JsonString::from(self.to_string())
-            }
+            Self::Frame(_)
+            | Self::Handshake(_)
+            | Self::Request(_)
+            | Self::Clock(_)
+            | Self::Harness(_) => JsonString::from(self.to_string()),
         }
     }
 }
@@ -90,6 +95,12 @@ impl From<RequestError> for Refusal {
 
 impl From<ClockError> for Refusal {
     fn from(error: ClockError) -> Self {
+        Self::Invalid(error.into())
+    }
+}
+
+impl From<HarnessError> for Refusal {
+    fn from(error: HarnessError) -> Self {
         Self::Invalid(error.into())
     }
 }

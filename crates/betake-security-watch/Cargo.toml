@@ -5,10 +5,22 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+default = ["fetch"]
+fetch = ["dep:rustls", "dep:ureq"]
+
 [dependencies]
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 thiserror.workspace = true
-ureq = { version = "3.5.2", default-features = false, features = ["rustls-no-provider"] }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls-no-provider"], optional = true }
+
+[[bin]]
+name = "betake-security-watch"
+required-features = ["fetch"]
+
+[[test]]
+name = "python_vectors"
+required-features = ["fetch"]
 
 [lints]
 workspace = true

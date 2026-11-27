@@ -9,6 +9,7 @@ pub enum Variable {
     RuntimeDir,
     BrokerEngine,
     FirefoxPatchedBrowserDir,
+    FirefoxSignedBrowserDir,
     FirefoxReleaseLine,
     AddonPaths,
     DisableAddons,
@@ -23,6 +24,9 @@ pub enum Variable {
     PrivateIdleStopSeconds,
     StartBrowser,
     SearchEngines,
+    IsolatedTestRoot,
+    TmpDir,
+    Home,
 }
 
 impl Variable {
@@ -33,6 +37,7 @@ impl Variable {
             Self::RuntimeDir => "BETAKE_RUNTIME_DIR",
             Self::BrokerEngine => "BETAKE_BROKER_ENGINE",
             Self::FirefoxPatchedBrowserDir => "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+            Self::FirefoxSignedBrowserDir => "BETAKE_FIREFOX_SIGNED_BROWSER_DIR",
             Self::FirefoxReleaseLine => "BETAKE_FIREFOX_RELEASE_LINE",
             Self::AddonPaths => "BETAKE_ADDON_PATHS",
             Self::DisableAddons => "BETAKE_DISABLE_ADDONS",
@@ -47,6 +52,9 @@ impl Variable {
             Self::PrivateIdleStopSeconds => "BETAKE_PRIVATE_IDLE_STOP_SECONDS",
             Self::StartBrowser => "BETAKE_START_BROWSER",
             Self::SearchEngines => "BETAKE_SEARCH_ENGINES",
+            Self::IsolatedTestRoot => "BETAKE_ISOLATED_TEST_ROOT",
+            Self::TmpDir => "TMPDIR",
+            Self::Home => "HOME",
         }
     }
 }

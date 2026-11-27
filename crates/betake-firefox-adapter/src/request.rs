@@ -71,10 +71,14 @@ pub struct Request {
 }
 
 impl Request {
-    pub fn received(id: RequestId, deadline: DeadlineMs) -> Self {
+    pub fn received(id: RequestId, deadline: impl Into<Option<DeadlineMs>>) -> Self {
+        let deadline = match deadline.into() {
+            Some(ms) => Deadline::after(Duration::from_millis(ms.get().unsigned_abs())),
+            None => Deadline::unbounded(),
+        };
         Self {
             id,
-            deadline: Deadline::after(Duration::from_millis(deadline.get().unsigned_abs())),
+            deadline,
             cancel: Cancel::default(),
             input_visible: Cell::new(false),
         }
@@ -130,5 +134,18 @@ mod tests {
             () = tokio::task::yield_now() => false,
         };
         assert!(!observed_again);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_undated_request_does_not_expire_past_ten_seconds() {
+        let request = Request::received(RequestId::new(1).unwrap(), None);
+        assert!(!request.deadline().expired());
+        let fired = tokio::select! {
+            biased;
+            () = request.deadline().elapsed() => true,
+            () = tokio::time::sleep(Duration::from_secs(60)) => false,
+        };
+        assert!(!fired);
+        assert!(!request.deadline().expired());
     }
 }

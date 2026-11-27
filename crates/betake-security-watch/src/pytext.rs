@@ -1,6 +1,8 @@
 use std::cmp::Ordering;
 
-use crate::python_tables::{DECIMAL, IGNORECASE, SPACE, WORD};
+use crate::python_tables::{DECIMAL, SPACE};
+#[cfg(feature = "fetch")]
+use crate::python_tables::{IGNORECASE, WORD};
 
 fn in_ranges(ranges: &[(u32, u32)], point: u32) -> bool {
     ranges
@@ -20,6 +22,7 @@ pub(crate) fn is_space(character: char) -> bool {
     in_ranges(SPACE, u32::from(character))
 }
 
+#[cfg(feature = "fetch")]
 pub(crate) fn is_word(character: char) -> bool {
     in_ranges(WORD, u32::from(character))
 }
@@ -45,6 +48,7 @@ pub(crate) fn is_decimal(character: char) -> bool {
     decimal_value(character).is_some()
 }
 
+#[cfg(feature = "fetch")]
 pub(crate) fn matches_ignoring_case(letter: char, character: char) -> bool {
     IGNORECASE
         .iter()
@@ -52,12 +56,14 @@ pub(crate) fn matches_ignoring_case(letter: char, character: char) -> bool {
         .is_some_and(|(_, points)| points.contains(&u32::from(character)))
 }
 
+#[cfg(feature = "fetch")]
 pub(crate) fn split(text: &str) -> Vec<&str> {
     text.split(is_space)
         .filter(|part| !part.is_empty())
         .collect()
 }
 
+#[cfg(feature = "fetch")]
 pub(crate) fn normalise_spaces(text: &str) -> String {
     split(text).join(" ")
 }
@@ -88,7 +94,7 @@ pub(crate) fn compare_decimal(left: &str, right: &str) -> Ordering {
     left.len().cmp(&right.len()).then_with(|| left.cmp(right))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "fetch"))]
 mod tests {
     use super::{
         compare_decimal, decimal_digits, is_space, is_word, matches_ignoring_case,

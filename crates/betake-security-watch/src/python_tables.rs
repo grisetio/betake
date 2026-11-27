@@ -13,6 +13,7 @@ pub(crate) const SPACE: &[(u32, u32)] = &[
     (0x205f, 0x205f),
     (0x3000, 0x3000),
 ];
+#[cfg(feature = "fetch")]
 #[rustfmt::skip]
 pub(crate) const WORD: &[(u32, u32)] = &[
     (0x30, 0x39),
@@ -835,6 +836,7 @@ pub(crate) const DECIMAL: &[(u32, u32, u32)] = &[
     (0x1e950, 0x1e959, 0x0),
     (0x1fbf0, 0x1fbf9, 0x0),
 ];
+#[cfg(feature = "fetch")]
 #[rustfmt::skip]
 pub(crate) const IGNORECASE: &[(char, &[u32])] = &[
     ('a', &[0x41, 0x61]),
@@ -864,6 +866,7 @@ pub(crate) const IGNORECASE: &[(char, &[u32])] = &[
     ('y', &[0x59, 0x79]),
     ('z', &[0x5a, 0x7a]),
 ];
+#[cfg(feature = "fetch")]
 #[rustfmt::skip]
 pub(crate) const HTML5: &[(&str, &str)] = &[
     ("AElig", "\u{c6}"),
@@ -3098,6 +3101,7 @@ pub(crate) const HTML5: &[(&str, &str)] = &[
     ("zwj;", "\u{200d}"),
     ("zwnj;", "\u{200c}"),
 ];
+#[cfg(feature = "fetch")]
 #[rustfmt::skip]
 pub(crate) const INVALID_CHARREFS: &[(u32, &str)] = &[
     (0x0, "\u{fffd}"),
@@ -3135,6 +3139,7 @@ pub(crate) const INVALID_CHARREFS: &[(u32, &str)] = &[
     (0x9e, "\u{17e}"),
     (0x9f, "\u{178}"),
 ];
+#[cfg(feature = "fetch")]
 #[rustfmt::skip]
 pub(crate) const INVALID_CODEPOINTS: &[u32] = &[
     0x1,

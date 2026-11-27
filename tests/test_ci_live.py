@@ -5,11 +5,14 @@ import shutil
 import subprocess
 import unittest
 
+from benchmark.binaries import CLI_ENV
 from tests.addon_support import CONSENT_O_MATIC_PATH_ENV, UBLOCK_PATH_ENV
 from tests.done import REPOSITORY_ROOT
 from tests.firefox_build_support import MOZILLA_APP_ENV
 from tests.live import CALLER_VARIABLES, gate_arguments, gate_environment
 from tests.live_engines import (
+    ADAPTER_COMMAND_ENV,
+    BROKER_BIN_ENV,
     BROWSER_DIR_ENVS,
     BROWSER_OUTPUT_ENV,
     DEFAULT_ENGINE,
@@ -48,6 +51,14 @@ class GateEnvironmentTests(unittest.TestCase):
             "HOME": "/home/user",
         }
         self.assertEqual(given, gate_environment({**given, **BROKER_VARIABLES}))
+
+    def test_cli_broker_and_adapter_override_variables_survive(self) -> None:
+        overrides = {
+            CLI_ENV: "/bin/betake",
+            BROKER_BIN_ENV: "/bin/betake-broker",
+            ADAPTER_COMMAND_ENV: '["/bin/betake-firefox-adapter"]',
+        }
+        self.assertEqual(overrides, gate_environment({**overrides, **BROKER_VARIABLES}))
 
     def test_the_caller_names_browsers_add_ons_mozilla_and_output(self) -> None:
         self.assertEqual(

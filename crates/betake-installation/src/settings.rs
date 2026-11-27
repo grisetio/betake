@@ -1,8 +1,9 @@
 use std::ffi::OsStr;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use betake_private_fs::PrivateDir;
 use betake_protocol::JsonString;
 
 use crate::environment::{Environment, Variable};
@@ -11,25 +12,30 @@ use betake_firefox::python_json::{self as json, Json};
 
 const ADDON_SEPARATOR: u8 = b':';
 const QUERY_PLACE: &str = "{query}";
+const SYSTEM_TEMPORARY_DIR: &str = "/tmp";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Engine {
     #[default]
     FirefoxPatched,
+    FirefoxSigned,
 }
 
 impl Engine {
-    pub const ALL: [Self; 1] = [Self::FirefoxPatched];
+    pub const ALL: [Self; 2] = [Self::FirefoxPatched, Self::FirefoxSigned];
+    pub const PRODUCTION: [Self; 1] = [Self::FirefoxPatched];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::FirefoxPatched => "firefox-patched",
+            Self::FirefoxSigned => "firefox-signed",
         }
     }
 
     pub const fn browser_dir_variable(self) -> Variable {
         match self {
             Self::FirefoxPatched => Variable::FirefoxPatchedBrowserDir,
+            Self::FirefoxSigned => Variable::FirefoxSignedBrowserDir,
         }
     }
 }
@@ -59,9 +65,25 @@ pub enum SettingsError {
     #[error(
         "{} must be unset or one of {}",
         Variable::BrokerEngine,
-        Engine::ALL.map(|engine| format!("'{}'", engine.as_str())).join(", ")
+        engine_choices(*.isolated)
     )]
-    UnknownEngine,
+    UnknownEngine { isolated: bool },
+    #[error(
+        "{} must name an owner-only directory inside {}, apart from HOME, that holds {}, {} and {} without .. or links",
+        Variable::IsolatedTestRoot,
+        .temporaries.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>().join(" or "),
+        Variable::DataDir,
+        Variable::RuntimeDir,
+        Variable::SocketPath
+    )]
+    InvalidIsolatedTestRoot { temporaries: Vec<PathBuf> },
+    #[error(
+        "{} applies only to {}, not {}",
+        Variable::MachineIdentity,
+        Engine::FirefoxPatched.as_str(),
+        .engine.as_str()
+    )]
+    MachineIdentityRequiresPatched { engine: Engine },
     #[error(
         "installation paths are not configured: {}",
         .missing.iter().map(|variable| variable.name()).collect::<Vec<_>>().join(", ")
@@ -305,6 +327,7 @@ pub struct Settings<Identity> {
     pub private_idle_stop: PositiveSeconds,
     pub start_browser: bool,
     pub search_engines: Vec<SearchEnginePlace>,
+    pub isolated_test_root: Option<PathBuf>,
 }
 
 impl<Identity> Settings<Identity> {
@@ -320,7 +343,8 @@ impl<Identity> Settings<Identity> {
         sources: &Sources<'_, Identity>,
         adapter: AdapterCommand,
     ) -> Result<Self, SettingsError> {
-        let engine = engine(environment)?;
+        let isolated = environment.filled(Variable::IsolatedTestRoot).is_some();
+        let engine = engine(environment, isolated)?;
         let browser = engine.browser_dir_variable();
         let required = match adapter {
             AdapterCommand::Default => &[Variable::DataDir, Variable::RuntimeDir, browser][..],
@@ -338,10 +362,36 @@ impl<Identity> Settings<Identity> {
         ) else {
             return Err(SettingsError::PathsNotConfigured { missing });
         };
+        let held = if isolated {
+            Some(check_isolated_test_root(environment)?)
+        } else {
+            None
+        };
+        if environment.filled(Variable::MachineIdentity).is_some()
+            && engine != Engine::FirefoxPatched
+        {
+            return Err(SettingsError::MachineIdentityRequiresPatched { engine });
+        }
+        let (isolated_test_root, data_dir, runtime_dir, socket_path) = match held {
+            Some(held) => (
+                Some(held.root),
+                held.data_dir.unwrap_or_else(|| python::pure_path(data_dir)),
+                held.runtime_dir
+                    .unwrap_or_else(|| python::pure_path(runtime_dir)),
+                held.socket_path
+                    .or_else(|| path(environment, Variable::SocketPath)),
+            ),
+            None => (
+                None,
+                python::pure_path(data_dir),
+                python::pure_path(runtime_dir),
+                path(environment, Variable::SocketPath),
+            ),
+        };
         Ok(Self {
-            socket_path: path(environment, Variable::SocketPath),
-            data_dir: DataDir(python::pure_path(data_dir)),
-            runtime_dir: RuntimeDir(python::pure_path(runtime_dir)),
+            socket_path,
+            data_dir: DataDir(data_dir),
+            runtime_dir: RuntimeDir(runtime_dir),
             browser_dir: path(environment, browser),
             engine,
             release_line: release_line(environment)?,
@@ -358,6 +408,7 @@ impl<Identity> Settings<Identity> {
             private_idle_stop: seconds(environment)?,
             start_browser: flag(environment, Variable::StartBrowser)?,
             search_engines: search_engines(environment, sources)?,
+            isolated_test_root,
         })
     }
 
@@ -407,6 +458,7 @@ impl<Identity> Settings<Identity> {
             },
             start_browser: self.start_browser,
             search_engines: self.search_engines.clone(),
+            isolated_test_root: self.isolated_test_root.clone(),
         })
     }
 
@@ -432,6 +484,7 @@ pub struct BrokerSettings {
     pub identity: IdentitySource,
     pub start_browser: bool,
     pub search_engines: Vec<SearchEnginePlace>,
+    pub isolated_test_root: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -487,14 +540,191 @@ impl<Identity> TryFrom<Settings<Identity>> for FirefoxSettings<Identity> {
     }
 }
 
-fn engine(environment: &Environment) -> Result<Engine, SettingsError> {
+fn engine_choices(isolated: bool) -> String {
+    let allowed: &[Engine] = if isolated {
+        &Engine::ALL
+    } else {
+        &Engine::PRODUCTION
+    };
+    allowed
+        .iter()
+        .map(|engine| format!("'{}'", engine.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn engine(environment: &Environment, isolated: bool) -> Result<Engine, SettingsError> {
     let Some(value) = environment.filled(Variable::BrokerEngine) else {
         return Ok(Engine::default());
     };
-    Engine::ALL
-        .into_iter()
+    let allowed: &[Engine] = if isolated {
+        &Engine::ALL
+    } else {
+        &Engine::PRODUCTION
+    };
+    allowed
+        .iter()
+        .copied()
         .find(|engine| value == engine.as_str())
-        .ok_or(SettingsError::UnknownEngine)
+        .ok_or(SettingsError::UnknownEngine { isolated })
+}
+
+#[derive(Debug)]
+struct IsolatedPaths {
+    root: PathBuf,
+    data_dir: Option<PathBuf>,
+    runtime_dir: Option<PathBuf>,
+    socket_path: Option<PathBuf>,
+}
+
+fn has_parent_dir(path: &Path) -> bool {
+    path.components()
+        .any(|component| matches!(component, Component::ParentDir))
+}
+
+fn absolute_path(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    }
+}
+
+fn resolve_path(path: &Path) -> PathBuf {
+    let absolute = absolute_path(path);
+    if let Ok(resolved) = std::fs::canonicalize(&absolute) {
+        return resolved;
+    }
+    let mut resolved = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::Prefix(prefix) => resolved.push(prefix.as_os_str()),
+            Component::RootDir => resolved.push(Component::RootDir.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+                if let Ok(canonical) = std::fs::canonicalize(&resolved) {
+                    resolved = canonical;
+                }
+            }
+            Component::Normal(part) => {
+                resolved.push(part);
+                if let Ok(canonical) = std::fs::canonicalize(&resolved) {
+                    resolved = canonical;
+                }
+            }
+        }
+    }
+    resolved
+}
+
+fn passwd_home() -> Option<PathBuf> {
+    let user = nix::unistd::User::from_uid(nix::unistd::Uid::current()).ok()??;
+    (!user.dir.as_os_str().is_empty()).then_some(user.dir)
+}
+
+fn account_homes_with(environment: &Environment, account_home: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut homes = Vec::new();
+    if let Some(home) = environment.filled(Variable::Home) {
+        let path = python::pure_path(home);
+        homes.push(absolute_path(&path));
+        homes.push(resolve_path(&path));
+    }
+    if let Some(home) = account_home {
+        homes.push(absolute_path(&home));
+        homes.push(resolve_path(&home));
+    }
+    homes
+}
+
+#[cfg(test)]
+fn account_homes(environment: &Environment) -> Vec<PathBuf> {
+    account_homes_with(environment, passwd_home())
+}
+
+fn overlaps_account_homes(root: &Path, resolved: &Path, homes: &[PathBuf]) -> bool {
+    homes.iter().any(|home| {
+        [root, resolved]
+            .into_iter()
+            .any(|form| form.starts_with(home) || home.starts_with(form))
+    })
+}
+
+fn held_inside(root: &Path, resolved_root: &Path, value: &OsStr) -> Option<PathBuf> {
+    let path = python::pure_path(value);
+    if !path.is_absolute() || has_parent_dir(&path) || path == root || !path.starts_with(root) {
+        return None;
+    }
+    let below = path.strip_prefix(root).ok()?;
+    let mut cursor = root.to_path_buf();
+    for component in below.components() {
+        cursor.push(component);
+        if std::fs::symlink_metadata(&cursor)
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return None;
+        }
+    }
+    Some(resolved_root.join(below))
+}
+
+fn check_isolated_test_root(environment: &Environment) -> Result<IsolatedPaths, SettingsError> {
+    check_isolated_test_root_with_home(environment, passwd_home())
+}
+
+fn check_isolated_test_root_with_home(
+    environment: &Environment,
+    account_home: Option<PathBuf>,
+) -> Result<IsolatedPaths, SettingsError> {
+    let raw_root = environment
+        .filled(Variable::IsolatedTestRoot)
+        .unwrap_or_default();
+    let root = python::pure_path(raw_root);
+    let mut temporaries = Vec::new();
+    for candidate in [
+        environment.filled(Variable::TmpDir),
+        Some(OsStr::new(SYSTEM_TEMPORARY_DIR)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let resolved = resolve_path(&python::pure_path(candidate));
+        if !temporaries.contains(&resolved) {
+            temporaries.push(resolved);
+        }
+    }
+    let private = PrivateDir::verify(&root).is_ok() && root.is_absolute() && !has_parent_dir(&root);
+    let resolved = resolve_path(&root);
+    let check_held = |variable: Variable| -> Option<Option<PathBuf>> {
+        match environment.filled(variable) {
+            Some(value) => held_inside(&root, &resolved, value).map(Some),
+            None => Some(None),
+        }
+    };
+    let held_data = check_held(Variable::DataDir);
+    let held_runtime = check_held(Variable::RuntimeDir);
+    let held_socket = check_held(Variable::SocketPath);
+    let inside_temporary = temporaries
+        .iter()
+        .any(|temporary| resolved != *temporary && resolved.starts_with(temporary));
+    let homes = account_homes_with(environment, account_home);
+    let overlaps_home = overlaps_account_homes(&root, &resolved, &homes);
+    match (
+        private && inside_temporary && !overlaps_home,
+        held_data,
+        held_runtime,
+        held_socket,
+    ) {
+        (true, Some(data_dir), Some(runtime_dir), Some(socket_path)) => Ok(IsolatedPaths {
+            root: resolved,
+            data_dir,
+            runtime_dir,
+            socket_path,
+        }),
+        _ => Err(SettingsError::InvalidIsolatedTestRoot { temporaries }),
+    }
 }
 
 fn release_line(environment: &Environment) -> Result<ReleaseLine, SettingsError> {
@@ -757,5 +987,196 @@ mod tests {
                 .unwrap()
                 .browser_dir
         );
+    }
+
+    #[test]
+    fn an_isolated_test_root_admits_signed_firefox_and_resolves_its_paths() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let raw_base = PathBuf::from(super::SYSTEM_TEMPORARY_DIR)
+            .join(format!("betake-isolated-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raw_base);
+        let raw_root = raw_base.join("root");
+        std::fs::create_dir_all(&raw_root).expect("root");
+        std::fs::set_permissions(&raw_root, std::fs::Permissions::from_mode(0o700))
+            .expect("private");
+        let base = std::fs::canonicalize(&raw_base).expect("canonical base");
+        let root = base.join("root");
+        let resolved_root = std::fs::canonicalize(&root).expect("resolved");
+        let tmp = resolved_root.parent().expect("parent").to_path_buf();
+
+        let environment: Environment = [
+            ("TMPDIR", tmp.to_str().expect("tmp")),
+            ("HOME", "/nonexistent-home"),
+            ("BETAKE_ISOLATED_TEST_ROOT", root.to_str().expect("root")),
+            ("BETAKE_BROKER_ENGINE", "firefox-signed"),
+            ("BETAKE_DATA_DIR", root.join("data").to_str().expect("data")),
+            (
+                "BETAKE_RUNTIME_DIR",
+                root.join("runtime").to_str().expect("runtime"),
+            ),
+            (
+                "BETAKE_SOCKET_PATH",
+                root.join("broker.sock").to_str().expect("socket"),
+            ),
+            ("BETAKE_FIREFOX_SIGNED_BROWSER_DIR", "/signed-browser"),
+        ]
+        .into_iter()
+        .collect();
+
+        let broker =
+            Settings::broker_from_env(&environment, &sources(), AdapterCommand::Default).unwrap();
+        assert_eq!(super::Engine::FirefoxSigned, broker.engine);
+        assert_eq!(Some(resolved_root.clone()), broker.isolated_test_root);
+        assert_eq!(resolved_root.join("data"), broker.data_dir.path());
+        assert_eq!(resolved_root.join("runtime"), broker.runtime_dir.path());
+        assert_eq!(resolved_root.join("broker.sock"), broker.socket_path);
+
+        let unisolated: Environment = [
+            ("BETAKE_BROKER_ENGINE", "firefox-signed"),
+            ("BETAKE_DATA_DIR", "/data"),
+            ("BETAKE_RUNTIME_DIR", "/runtime"),
+            ("BETAKE_SOCKET_PATH", "/run/broker.sock"),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'",
+            Settings::broker_from_env(&unisolated, &sources(), AdapterCommand::Override)
+                .unwrap_err()
+                .to_string()
+        );
+
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        symlink(&outside, root.join("link")).expect("symlink");
+        let through_link: Environment = [
+            ("TMPDIR", tmp.to_str().expect("tmp")),
+            ("HOME", "/nonexistent-home"),
+            ("BETAKE_ISOLATED_TEST_ROOT", root.to_str().expect("root")),
+            (
+                "BETAKE_DATA_DIR",
+                root.join("link/data").to_str().expect("data"),
+            ),
+            (
+                "BETAKE_RUNTIME_DIR",
+                root.join("runtime").to_str().expect("runtime"),
+            ),
+            (
+                "BETAKE_SOCKET_PATH",
+                root.join("broker.sock").to_str().expect("socket"),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        assert!(
+            Settings::broker_from_env(&through_link, &sources(), AdapterCommand::Override)
+                .unwrap_err()
+                .to_string()
+                .contains("BETAKE_ISOLATED_TEST_ROOT")
+        );
+
+        let with_identity: Environment = [
+            ("TMPDIR", tmp.to_str().expect("tmp")),
+            ("HOME", "/nonexistent-home"),
+            ("BETAKE_ISOLATED_TEST_ROOT", root.to_str().expect("root")),
+            ("BETAKE_BROKER_ENGINE", "firefox-signed"),
+            ("BETAKE_DATA_DIR", root.join("data").to_str().expect("data")),
+            (
+                "BETAKE_RUNTIME_DIR",
+                root.join("runtime").to_str().expect("runtime"),
+            ),
+            (
+                "BETAKE_SOCKET_PATH",
+                root.join("broker.sock").to_str().expect("socket"),
+            ),
+            ("BETAKE_MACHINE_IDENTITY", "/some/identity.json"),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            "BETAKE_MACHINE_IDENTITY applies only to firefox-patched, not firefox-signed",
+            Settings::broker_from_env(&with_identity, &sources(), AdapterCommand::Override)
+                .unwrap_err()
+                .to_string()
+        );
+
+        std::fs::remove_dir_all(&base).expect("cleanup");
+    }
+
+    #[test]
+    fn resolve_path_collapses_parent_segments_in_missing_tails() {
+        let base = std::env::temp_dir().join(format!("betake-resolve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("base");
+        let resolved_base = std::fs::canonicalize(&base).expect("resolved");
+
+        assert_eq!(
+            resolved_base.join("missing/b"),
+            super::resolve_path(&base.join("missing/a/../b"))
+        );
+        assert_eq!(resolved_base, super::resolve_path(&base.join("missing/..")));
+        assert_eq!(
+            resolved_base.join("sibling"),
+            super::resolve_path(&base.join("missing/./nested/../../sibling"))
+        );
+
+        std::fs::remove_dir_all(&base).expect("cleanup");
+    }
+
+    #[test]
+    fn isolated_test_root_rejects_account_home_even_when_home_env_is_overridden() {
+        use std::os::unix::fs::PermissionsExt;
+
+        if let Some(real_home) = super::passwd_home() {
+            assert!(real_home.is_absolute());
+
+            let overridden_env: Environment = [("HOME", "/nonexistent-home")].into_iter().collect();
+            let homes = super::account_homes(&overridden_env);
+            assert!(
+                homes.contains(&real_home) || homes.contains(&super::resolve_path(&real_home)),
+                "account_homes should include the real OS account home {real_home:?}, got {homes:?}"
+            );
+            let nested = real_home.join("isolated-nested");
+            assert!(super::overlaps_account_homes(
+                &nested,
+                &super::resolve_path(&nested),
+                &homes
+            ));
+        }
+
+        let base = std::env::temp_dir().join(format!("betake-home-overlap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("root");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).expect("private");
+        let resolved_base = std::fs::canonicalize(&base).expect("resolved");
+
+        let environment: Environment = [
+            ("TMPDIR", resolved_base.to_str().expect("tmp")),
+            ("HOME", "/nonexistent-home"),
+            ("BETAKE_ISOLATED_TEST_ROOT", root.to_str().expect("root")),
+            ("BETAKE_DATA_DIR", root.join("data").to_str().expect("data")),
+            (
+                "BETAKE_RUNTIME_DIR",
+                root.join("runtime").to_str().expect("runtime"),
+            ),
+            (
+                "BETAKE_SOCKET_PATH",
+                root.join("broker.sock").to_str().expect("socket"),
+            ),
+        ]
+        .into_iter()
+        .collect();
+
+        assert!(super::check_isolated_test_root_with_home(&environment, None).is_ok());
+        assert!(
+            super::check_isolated_test_root_with_home(&environment, Some(resolved_base))
+                .unwrap_err()
+                .to_string()
+                .contains("BETAKE_ISOLATED_TEST_ROOT")
+        );
+
+        std::fs::remove_dir_all(&base).expect("cleanup");
     }
 }

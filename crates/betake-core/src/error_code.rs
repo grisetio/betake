@@ -13,6 +13,7 @@ pub enum ErrorCode {
     IdentityIncompatible,
     ImportRecoveryRequired,
     IncompatibleProtocol,
+    InvalidRequest,
     InvalidSession,
     InvalidTarget,
     JournalFailed,
@@ -39,7 +40,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::AuthenticationFailed,
         Self::BrowserCannotStart,
         Self::BrowserCrashed,
@@ -51,6 +52,7 @@ impl ErrorCode {
         Self::IdentityIncompatible,
         Self::ImportRecoveryRequired,
         Self::IncompatibleProtocol,
+        Self::InvalidRequest,
         Self::InvalidSession,
         Self::InvalidTarget,
         Self::JournalFailed,
@@ -89,6 +91,7 @@ impl ErrorCode {
             Self::IdentityIncompatible => "identity_incompatible",
             Self::ImportRecoveryRequired => "import_recovery_required",
             Self::IncompatibleProtocol => "incompatible_protocol",
+            Self::InvalidRequest => "invalid_request",
             Self::InvalidSession => "invalid_session",
             Self::InvalidTarget => "invalid_target",
             Self::JournalFailed => "journal_failed",

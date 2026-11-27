@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import cast
+from typing import Final, cast
 from unittest import mock
 
 from betake import security_watch
@@ -173,8 +173,14 @@ def rust_string(value: str) -> str:
     return f'"{escaped}"'
 
 
-def rust_ranges(name: str, found: Sequence[tuple[int, ...]], kind: str) -> list[str]:
-    lines = ["#[rustfmt::skip]", f"pub(crate) const {name}: &[{kind}] = &["]
+FETCH_ONLY: Final = '#[cfg(feature = "fetch")]'
+
+
+def rust_ranges(
+    name: str, found: Sequence[tuple[int, ...]], kind: str, *, fetch_only: bool = False
+) -> list[str]:
+    lines = [FETCH_ONLY] if fetch_only else []
+    lines += ["#[rustfmt::skip]", f"pub(crate) const {name}: &[{kind}] = &["]
     lines.extend(
         "    (" + ", ".join(f"0x{part:x}" for part in entry) + ")," for entry in found
     )
@@ -195,22 +201,34 @@ def rendered_tables() -> str:
     ]
     lines += rust_ranges("SPACE", ranges(str.isspace), "(u32, u32)")
     lines += rust_ranges(
-        "WORD", ranges(lambda c: re.fullmatch(r"\w", c) is not None), "(u32, u32)"
+        "WORD",
+        ranges(lambda c: re.fullmatch(r"\w", c) is not None),
+        "(u32, u32)",
+        fetch_only=True,
     )
     lines += rust_ranges("DECIMAL", decimal_runs(), "(u32, u32, u32)")
-    lines += ["#[rustfmt::skip]", "pub(crate) const IGNORECASE: &[(char, &[u32])] = &["]
+    lines += [
+        FETCH_ONLY,
+        "#[rustfmt::skip]",
+        "pub(crate) const IGNORECASE: &[(char, &[u32])] = &[",
+    ]
     lines += [
         f"    ('{letter}', &[" + ", ".join(f"0x{point:x}" for point in points) + "]),"
         for letter, points in ignorecase_letters().items()
     ]
     lines.append("];")
-    lines += ["#[rustfmt::skip]", "pub(crate) const HTML5: &[(&str, &str)] = &["]
+    lines += [
+        FETCH_ONLY,
+        "#[rustfmt::skip]",
+        "pub(crate) const HTML5: &[(&str, &str)] = &[",
+    ]
     lines += [
         f"    ({rust_string(name)}, {rust_string(value)}),"
         for name, value in sorted(html.entities.html5.items())
     ]
     lines.append("];")
     lines += [
+        FETCH_ONLY,
         "#[rustfmt::skip]",
         "pub(crate) const INVALID_CHARREFS: &[(u32, &str)] = &[",
     ]
@@ -220,6 +238,7 @@ def rendered_tables() -> str:
     ]
     lines.append("];")
     lines += [
+        FETCH_ONLY,
         "#[rustfmt::skip]",
         "pub(crate) const INVALID_CODEPOINTS: &[u32] = &[",
     ]

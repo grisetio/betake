@@ -1,0 +1,1601 @@
+use std::collections::{HashSet, VecDeque};
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::task::Poll;
+
+use betake_adapter_protocol::types::{DownloadedFile, LoadState};
+use betake_adapter_protocol::{Json, JsonObject, ops};
+use betake_core::inputs::{RedirectWrapper, SEARCH_ENGINES};
+use betake_core::navigation::{Page, UNBOUND_ENGINE_TIMEOUT_MS};
+use betake_core::recent_pages::RecentPages;
+use betake_core::search_results::{SearchResult, parse_results_with, search_url_with};
+use betake_core::tabs::ShownTab;
+use betake_core::{Deadline, ErrorCode, SessionId, SiteRefusal, TabKind};
+use betake_installation::SearchEnginePlace;
+use betake_journal::Context;
+use betake_observation::{normalize_rendered_text, render_page_text};
+use betake_page_data::page_content::{
+    PageText, compact_text, content_window, find_passages, parse_article,
+};
+use betake_page_data::text::PyStr;
+use betake_protocol::{Integer, Object, Value};
+use betake_values::CanonicalUrl;
+
+use crate::adapter_client::EngineLink;
+use crate::broker::Broker;
+use crate::convert::{engine_tab, rendered};
+use crate::engine::{EngineFailure, call};
+use crate::failure::RequestFailure;
+use crate::json::text;
+use crate::observation::{integer, milliseconds};
+
+const SEARCH_ENGINE_TIMEOUT_MS: u64 = 20_000;
+const SEARCH_RENDER_WAIT_MS: u64 = 4_000;
+const SEARCH_STABLE_MS: u64 = 150;
+const SEARCH_SCRIPT_ATTEMPTS: usize = 3;
+const NO_RESULTS: &str = "no_results";
+
+const FETCH_CONCURRENCY: usize = 4;
+const FETCH_URL_TIMEOUT_MS: u64 = 30_000;
+const FETCH_CONTENT_BYTES: usize = 12_000;
+const FETCH_FULL_CONTENT_BYTES: usize = 262_144;
+const FETCH_QUIET_MS: u64 = 150;
+const FETCH_SETTLE_MS: u64 = 2_000;
+const FETCH_MIN_ARTICLE_CHARS: usize = 400;
+const FETCH_MIN_ARTICLE_COVERAGE: f64 = 0.25;
+const FETCH_FIND_CONTEXT_LINES: usize = 2;
+const FETCH_REUSE_SECONDS: f64 = 120.0;
+const FETCH_REUSED_PAGES: usize = 32;
+
+const READABILITY_JS: &str = include_str!("../../../src/betake/readability.js");
+
+const SEARCH_RESULTS_SCRIPT: &str = r#"
+async ({
+  resultSelector, linkSelector, titleSelector, snippetSelector, waitMs, stableMs,
+}) => {
+  const text = (node) => (node ? node.textContent || '' : '');
+  const collect = () => Array.from(document.querySelectorAll(resultSelector))
+    .map((node) => {
+      const link = node.querySelector(linkSelector);
+      return {
+        href: link ? link.href : null,
+        title: text(node.querySelector(titleSelector)),
+        snippet: text(node.querySelector(snippetSelector)),
+      };
+    })
+    .filter((item) => item.href);
+  const deadline = Date.now() + waitMs;
+  let items = collect();
+  let stableSince = Date.now();
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const next = collect();
+    if (next.length !== items.length) stableSince = Date.now();
+    items = next;
+    if (items.length > 0 && Date.now() - stableSince >= stableMs) break;
+  }
+  return items;
+}
+"#;
+
+const ARTICLE_BODY: &str = r#"
+const blocks = new Set([
+  'ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'DD', 'DIV', 'DL', 'DT',
+  'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2', 'H3',
+  'H4', 'H5', 'H6', 'HEADER', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'SECTION',
+  'TABLE', 'TR', 'UL',
+]);
+const source = document.cloneNode(true);
+const displayed = new Map();
+const rendered = (element) => {
+  let target = element;
+  while (target && getComputedStyle(target).display === 'contents') {
+    target = target.parentElement;
+  }
+  if (!target) return true;
+  if (!displayed.has(target)) {
+    displayed.set(target, target.checkVisibility({ visibilityProperty: true }));
+  }
+  return displayed.get(target);
+};
+if (document.body && source.body) {
+  const originals = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const copies = source.createTreeWalker(source.body, NodeFilter.SHOW_TEXT);
+  const unseen = [];
+  while (originals.nextNode() && copies.nextNode()) {
+    const parent = originals.currentNode.parentElement;
+    if (parent && !rendered(parent)) unseen.push(copies.currentNode);
+  }
+  for (const node of unseen) node.remove();
+}
+let parsed = null;
+try {
+  parsed = new Readability(source, {
+    serializer: (element) => element,
+  }).parse();
+} catch (error) {
+  return null;
+}
+if (!parsed || !parsed.content) return null;
+const solid = (text) => text.replace(/\s+/g, '').length;
+const visibleChars = solid(document.body ? document.body.innerText : '');
+const lines = [];
+let line = '';
+const flush = () => {
+  const collapsed = line.replace(/\s+/g, ' ').trim();
+  if (collapsed && !/^(#+|-|\|)$/.test(collapsed)) lines.push(collapsed);
+  line = '';
+};
+const walk = (node) => {
+  if (node.nodeType === Node.TEXT_NODE) {
+    line += node.textContent;
+    return;
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return;
+  const tag = node.nodeName;
+  if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return;
+  if (tag === 'BR') {
+    flush();
+    return;
+  }
+  if (tag === 'PRE') {
+    flush();
+    for (const row of node.textContent.split('\n')) {
+      if (row.trim()) lines.push(row.replace(/\s+$/, ''));
+    }
+    return;
+  }
+  if (tag === 'A') {
+    const target = node.getAttribute('href') || '';
+    const label = node.textContent.replace(/\s+/g, ' ').trim();
+    if (label && /^https?:/i.test(node.href) && !target.startsWith('#')) {
+      line += `[${label}](${node.href})`;
+      return;
+    }
+  }
+  const heading = /^H([1-6])$/.exec(tag);
+  const block = blocks.has(tag);
+  if (block) flush();
+  if (heading) line = '#'.repeat(Number(heading[1])) + ' ';
+  else if (tag === 'LI') line = '- ';
+  for (const child of node.childNodes) walk(child);
+  if (tag === 'TD' || tag === 'TH') line += ' | ';
+  if (block) flush();
+};
+walk(parsed.content);
+flush();
+return {
+  title: parsed.title || '',
+  text: lines.join('\n'),
+  coverage: visibleChars ? solid(parsed.textContent || '') / visibleChars : 0,
+};
+"#;
+
+fn article_script() -> &'static str {
+    static SCRIPT: OnceLock<String> = OnceLock::new();
+    SCRIPT.get_or_init(|| {
+        format!("() => {{\nconst module = undefined;\n{READABILITY_JS}\n{ARTICLE_BODY}\n}}")
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct SearchEngineSpec {
+    pub name: &'static str,
+    pub host: String,
+    pub url_template: String,
+    pub result_selector: &'static str,
+    pub link_selector: &'static str,
+    pub title_selector: &'static str,
+    pub snippet_selector: &'static str,
+    pub wrappers: &'static [RedirectWrapper],
+}
+
+impl SearchEngineSpec {
+    fn builtin(name: &str) -> Option<Self> {
+        let base = SEARCH_ENGINES.iter().find(|engine| engine.name == name)?;
+        let (result_selector, link_selector, title_selector, snippet_selector) = match base.name {
+            "duckduckgo" => (
+                "li[data-layout=\"organic\"]",
+                "a[data-testid=\"result-title-a\"]",
+                "a[data-testid=\"result-title-a\"]",
+                "[data-result=\"snippet\"]",
+            ),
+            "bing" => (
+                "#b_results > li.b_algo",
+                "h2 > a",
+                "h2",
+                ".b_caption p, p.b_lineclamp2",
+            ),
+            _ => return None,
+        };
+        Some(Self {
+            name: base.name,
+            host: base.host.to_owned(),
+            url_template: base.url_template.to_owned(),
+            result_selector,
+            link_selector,
+            title_selector,
+            snippet_selector,
+            wrappers: base.wrappers,
+        })
+    }
+
+    pub fn from_places(places: &[SearchEnginePlace]) -> Vec<Self> {
+        if places.is_empty() {
+            return SEARCH_ENGINES
+                .iter()
+                .filter_map(|engine| Self::builtin(engine.name))
+                .collect();
+        }
+        places
+            .iter()
+            .filter_map(|place| {
+                let mut spec = Self::builtin(place.name())?;
+                spec.host = place.host().to_owned();
+                spec.url_template = place.url_template().to_owned();
+                Some(spec)
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LoadedPage {
+    pub final_url: String,
+    pub title: String,
+    pub text: PyStr,
+    pub extraction: &'static str,
+    pub loaded_at: f64,
+    pub page_text: Option<PageText>,
+}
+
+pub struct WebReaderState {
+    pub engines: Vec<SearchEngineSpec>,
+    recent: RecentPages<LoadedPage>,
+    private_recent: RecentPages<LoadedPage>,
+}
+
+impl WebReaderState {
+    pub fn new(places: &[SearchEnginePlace]) -> Self {
+        Self {
+            engines: SearchEngineSpec::from_places(places),
+            recent: RecentPages::new(FETCH_REUSE_SECONDS, FETCH_REUSED_PAGES),
+            private_recent: RecentPages::new(FETCH_REUSE_SECONDS, FETCH_REUSED_PAGES),
+        }
+    }
+
+    pub fn forget(&mut self, session: SessionId) {
+        let workspace = session.to_string();
+        self.recent.forget(&workspace);
+        self.private_recent.forget(&workspace);
+    }
+
+    fn get(
+        &mut self,
+        session: SessionId,
+        url: &str,
+        private: bool,
+        now: f64,
+    ) -> Option<Rc<LoadedPage>> {
+        let workspace = session.to_string();
+        let store = if private {
+            &mut self.private_recent
+        } else {
+            &mut self.recent
+        };
+        store.get(&workspace, url, now)
+    }
+
+    fn put(&mut self, session: SessionId, url: &str, page: &Rc<LoadedPage>, private: bool) {
+        let workspace = session.to_string();
+        let store = if private {
+            &mut self.private_recent
+        } else {
+            &mut self.recent
+        };
+        store.put(
+            &workspace,
+            [url, page.final_url.as_str()],
+            page,
+            page.loaded_at,
+        );
+    }
+}
+
+fn is_page_failure(code: ErrorCode) -> bool {
+    matches!(
+        code,
+        ErrorCode::SiteCoolingDown
+            | ErrorCode::SiteBlocked
+            | ErrorCode::ChallengeNeedsHuman
+            | ErrorCode::PacingTimeout
+            | ErrorCode::NavigationFailed
+            | ErrorCode::WaitTimeout
+            | ErrorCode::ObservationFailed
+            | ErrorCode::NotFound
+    )
+}
+
+fn shlex_quote(value: &str) -> String {
+    if value.is_empty() {
+        return "''".to_owned();
+    }
+    let safe = value
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"_%@+=:,./-".contains(&byte));
+    if safe {
+        return value.to_owned();
+    }
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+
+fn fetch_continuation(url: &str, from_byte: usize, full: bool, find: Option<&str>) -> String {
+    let mut parts = vec![
+        "betake".to_owned(),
+        "fetch".to_owned(),
+        shlex_quote(url),
+        "--from".to_owned(),
+        from_byte.to_string(),
+    ];
+    if let Some(find) = find.filter(|find| !find.is_empty()) {
+        parts.push("--find".to_owned());
+        parts.push(shlex_quote(find));
+    }
+    if full {
+        parts.push("--full".to_owned());
+    }
+    parts.join(" ")
+}
+
+#[derive(Clone, Copy)]
+enum SkipReason {
+    Failed(ErrorCode),
+    NoResults,
+}
+
+impl SkipReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Failed(code) => code.as_str(),
+            Self::NoResults => NO_RESULTS,
+        }
+    }
+}
+
+struct SkippedEngine {
+    name: &'static str,
+    reason: SkipReason,
+    detail: String,
+}
+
+fn skipped_projection(skipped: &[SkippedEngine], exclude: Option<&str>) -> Value {
+    Value::Array(
+        skipped
+            .iter()
+            .filter(|entry| exclude.is_none_or(|excluded| entry.name != excluded))
+            .map(|entry| {
+                let mut object = Object::new();
+                object.insert("engine", text(entry.name));
+                object.insert("reason", text(entry.reason.as_str()));
+                Value::Object(object)
+            })
+            .collect(),
+    )
+}
+
+fn failed_page(url: &str, code: ErrorCode, detail: String) -> Object {
+    let mut error = Object::new();
+    error.insert("code", text(code.as_str()));
+    error.insert("detail", text(detail));
+    let mut page = Object::new();
+    page.insert("url", text(url));
+    page.insert("error", Value::Object(error));
+    page
+}
+
+struct TemporaryTab {
+    broker: Rc<Broker>,
+    link: EngineLink,
+    tab: Option<ShownTab>,
+}
+
+impl TemporaryTab {
+    fn new(broker: Rc<Broker>, link: EngineLink, tab: ShownTab) -> Self {
+        Self {
+            broker,
+            link,
+            tab: Some(tab),
+        }
+    }
+
+    async fn close(mut self) {
+        if let Some(tab) = self.tab.as_ref() {
+            let id = tab.id;
+            self.broker.close_temporary_tab(id, &self.link).await;
+            self.tab = None;
+        }
+    }
+}
+
+impl Drop for TemporaryTab {
+    fn drop(&mut self) {
+        if let Some(tab) = self.tab.take() {
+            self.broker
+                .abandoned_temporary_tabs
+                .borrow_mut()
+                .push((tab.id, self.link.clone()));
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SearchAsk<'a> {
+    pub query: &'a str,
+    pub limit: i64,
+    pub private: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct FetchAsk {
+    pub urls: Vec<CanonicalUrl>,
+    pub from_byte: usize,
+    pub full: bool,
+    pub find: Option<String>,
+    pub private: bool,
+}
+
+#[derive(Clone, Copy)]
+struct WebAt<'a> {
+    session: SessionId,
+    link: &'a EngineLink,
+    deadline: Option<&'a Deadline>,
+    base: &'a Context,
+}
+
+struct FetchOne {
+    url: String,
+    from_byte: usize,
+    full: bool,
+    find: Option<String>,
+    private: bool,
+}
+
+impl Broker {
+    fn sub_deadline(&self, outer: Option<&Deadline>, limit_ms: u64) -> Deadline {
+        let budget_ms = outer.map_or(limit_ms, |outer| {
+            outer.remaining_ms(self.clock.monotonic()).min(limit_ms)
+        });
+        Deadline::new(self.clock.monotonic(), budget_ms)
+    }
+
+    fn deadline_reached(&self, deadline: &Deadline) -> bool {
+        let now = self.clock.monotonic();
+        deadline.check(now).is_err() || deadline.wake_at().is_some_and(|at| now >= at)
+    }
+
+    fn remaining_ms(&self, deadline: Option<&Deadline>) -> u64 {
+        deadline.map_or(UNBOUND_ENGINE_TIMEOUT_MS, |deadline| {
+            deadline.remaining_ms(self.clock.monotonic())
+        })
+    }
+
+    async fn load_temporary(
+        &self,
+        at: WebAt<'_>,
+        tab: betake_core::TabId,
+        url: &str,
+    ) -> Result<Page, RequestFailure> {
+        let cooling_before: HashSet<String> = self
+            .pacing
+            .borrow()
+            .cooldowns(self.clock.wall())
+            .into_iter()
+            .map(|breaker| breaker.site)
+            .collect();
+        let navigated = {
+            let _paced = self.pace_url(url, at.deadline).await?;
+            call(
+                at.link,
+                ops::Navigate {
+                    tab_id: engine_tab(tab),
+                    url: url.to_owned(),
+                    wait_until: LoadState::Domcontentloaded,
+                },
+                at.deadline,
+            )
+            .await?
+        };
+        let page = Page {
+            url: navigated.url,
+            title: navigated.title,
+        };
+        let cleared = self
+            .clear_challenge(at.session, tab, page, at.link, at.deadline, Some(at.base))
+            .await;
+        self.record_page_loads(at.session, at.base, at.link).await;
+        let cleared = cleared?;
+        if let Err(mut failure) = self.ensure_site_open(&cleared.url) {
+            if let RequestFailure::Site(SiteRefusal::CoolingDown {
+                ref site,
+                ref mut caused_by_this_load,
+                ..
+            }) = failure
+                && !cooling_before.contains(site)
+            {
+                *caused_by_this_load = true;
+            }
+            return Err(failure);
+        }
+        Ok(cleared)
+    }
+
+    async fn settle_fetch(
+        &self,
+        tab: betake_core::TabId,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+    ) -> Result<(), RequestFailure> {
+        let timeout_ms = FETCH_SETTLE_MS.min(self.remaining_ms(deadline));
+        call(
+            link,
+            ops::Settle {
+                tab_id: engine_tab(tab),
+                quiet_ms: milliseconds(FETCH_QUIET_MS),
+                timeout_ms: milliseconds(timeout_ms),
+            },
+            deadline,
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn extract_search_results(
+        &self,
+        at: WebAt<'_>,
+        tab: betake_core::TabId,
+        mut page: Page,
+        engine: &SearchEngineSpec,
+    ) -> Result<Value, RequestFailure> {
+        let mut attempts = 0;
+        loop {
+            attempts += 1;
+            let wait_ms = SEARCH_RENDER_WAIT_MS
+                .min(self.remaining_ms(at.deadline).saturating_sub(500).max(1));
+            let mut arg = JsonObject::new();
+            arg.insert(
+                "resultSelector",
+                Json::String(engine.result_selector.to_owned()),
+            );
+            arg.insert(
+                "linkSelector",
+                Json::String(engine.link_selector.to_owned()),
+            );
+            arg.insert(
+                "titleSelector",
+                Json::String(engine.title_selector.to_owned()),
+            );
+            arg.insert(
+                "snippetSelector",
+                Json::String(engine.snippet_selector.to_owned()),
+            );
+            arg.insert("waitMs", Json::Int(milliseconds(wait_ms)));
+            arg.insert("stableMs", Json::Int(milliseconds(SEARCH_STABLE_MS)));
+            let raw = match call(
+                at.link,
+                ops::RunPageScript {
+                    tab_id: engine_tab(tab),
+                    script: SEARCH_RESULTS_SCRIPT.to_owned(),
+                    argument: Json::Object(arg),
+                },
+                at.deadline,
+            )
+            .await
+            {
+                Ok(raw) => raw.to_value(),
+                Err(error) => {
+                    let failure = RequestFailure::from(error);
+                    if failure.code() != ErrorCode::ObservationFailed
+                        || attempts >= SEARCH_SCRIPT_ATTEMPTS
+                    {
+                        return Err(failure);
+                    }
+                    self.settle_fetch(tab, at.link, at.deadline).await?;
+                    page = self
+                        .clear_challenge(at.session, tab, page, at.link, at.deadline, Some(at.base))
+                        .await?;
+                    continue;
+                }
+            };
+            let non_empty = match &raw {
+                Value::Array(items) => !items.is_empty(),
+                Value::Null
+                | Value::Bool(_)
+                | Value::Integer(_)
+                | Value::Float(_)
+                | Value::String(_)
+                | Value::Object(_) => false,
+            };
+            if non_empty || attempts >= SEARCH_SCRIPT_ATTEMPTS {
+                return Ok(raw);
+            }
+            let settled = self
+                .clear_challenge(
+                    at.session,
+                    tab,
+                    page.clone(),
+                    at.link,
+                    at.deadline,
+                    Some(at.base),
+                )
+                .await?;
+            if settled == page {
+                return Ok(raw);
+            }
+            page = settled;
+        }
+    }
+
+    async fn query_engine(
+        self: &Rc<Self>,
+        at: WebAt<'_>,
+        engine: &SearchEngineSpec,
+        ask: SearchAsk<'_>,
+    ) -> Result<Vec<SearchResult>, RequestFailure> {
+        let url = search_url_with(&engine.url_template, ask.query);
+        self.ensure_site_open(&url)?;
+        let kind = if ask.private {
+            TabKind::Private
+        } else {
+            TabKind::SignedIn
+        };
+        let shown = self
+            .open_temporary_tab(at.session, kind, at.link, at.deadline)
+            .await?;
+        let tab_id = shown.id;
+        let temp = TemporaryTab::new(Rc::clone(self), at.link.clone(), shown);
+        let outcome = async {
+            let page = self.load_temporary(at, tab_id, &url).await?;
+            self.extract_search_results(at, tab_id, page, engine).await
+        }
+        .await;
+        self.record_page_loads(at.session, at.base, at.link).await;
+        temp.close().await;
+        let raw = outcome?;
+        parse_results_with(&engine.host, engine.wrappers, &raw, ask.limit)
+            .map_err(|_| RequestFailure::Engine(EngineFailure::Unexpected))
+    }
+
+    async fn query_within_budget(
+        self: &Rc<Self>,
+        at: WebAt<'_>,
+        engine: &SearchEngineSpec,
+        ask: SearchAsk<'_>,
+    ) -> Result<Vec<SearchResult>, RequestFailure> {
+        let budget = self.sub_deadline(at.deadline, SEARCH_ENGINE_TIMEOUT_MS);
+        let scoped = WebAt {
+            deadline: Some(&budget),
+            ..at
+        };
+        let outcome = self
+            .within(Some(&budget), self.query_engine(scoped, engine, ask))
+            .await;
+        if at
+            .deadline
+            .is_some_and(|outer| self.deadline_reached(outer))
+        {
+            return Err(RequestFailure::Deadline);
+        }
+        self.close_abandoned_temporary_tabs().await;
+        match outcome {
+            None
+            | Some(Err(
+                RequestFailure::Deadline | RequestFailure::Engine(EngineFailure::DeadlineExpired),
+            )) => Err(RequestFailure::SearchEngineTimedOut(engine.name)),
+            Some(result) => result,
+        }
+    }
+
+    pub async fn web_search(
+        self: &Rc<Self>,
+        session: SessionId,
+        ask: SearchAsk<'_>,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+        base: &Context,
+    ) -> Result<Object, RequestFailure> {
+        let at = WebAt {
+            session,
+            link,
+            deadline,
+            base,
+        };
+        let engines = self.web_reader.borrow().engines.clone();
+        let mut skipped: Vec<SkippedEngine> = Vec::new();
+        let mut rendered_empty: Option<&'static str> = None;
+        for engine in &engines {
+            if deadline.is_some_and(|outer| self.deadline_reached(outer)) {
+                return Err(RequestFailure::Deadline);
+            }
+            let results = match self.query_within_budget(at, engine, ask).await {
+                Ok(results) => results,
+                Err(failure) => {
+                    if matches!(
+                        failure,
+                        RequestFailure::Deadline
+                            | RequestFailure::Engine(EngineFailure::DeadlineExpired)
+                    ) || !is_page_failure(failure.code())
+                    {
+                        return Err(failure);
+                    }
+                    skipped.push(SkippedEngine {
+                        name: engine.name,
+                        reason: SkipReason::Failed(failure.code()),
+                        detail: failure.to_string(),
+                    });
+                    continue;
+                }
+            };
+            if !results.is_empty() {
+                let mut out = Object::new();
+                out.insert("engine", text(engine.name));
+                out.insert("skipped", skipped_projection(&skipped, None));
+                out.insert(
+                    "results",
+                    Value::Array(
+                        results
+                            .into_iter()
+                            .map(|item| Value::Object(item.to_object()))
+                            .collect(),
+                    ),
+                );
+                return Ok(out);
+            }
+            rendered_empty = Some(engine.name);
+            skipped.push(SkippedEngine {
+                name: engine.name,
+                reason: SkipReason::NoResults,
+                detail: "the engine listed no results".to_owned(),
+            });
+        }
+        let Some(empty_engine) = rendered_empty else {
+            let first_code = skipped
+                .first()
+                .and_then(|entry| match entry.reason {
+                    SkipReason::Failed(code) => Some(code),
+                    SkipReason::NoResults => None,
+                })
+                .unwrap_or(ErrorCode::WaitTimeout);
+            let details: Vec<String> = skipped
+                .iter()
+                .map(|entry| format!("{}: {}", entry.name, entry.detail))
+                .collect();
+            return Err(RequestFailure::NoSearchEngineAnswered {
+                code: first_code,
+                detail: details.join("; "),
+            });
+        };
+        let mut out = Object::new();
+        out.insert("engine", text(empty_engine));
+        out.insert("skipped", skipped_projection(&skipped, Some(empty_engine)));
+        out.insert("results", Value::Array(Vec::new()));
+        Ok(out)
+    }
+
+    async fn extract_page(
+        &self,
+        tab: betake_core::TabId,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+    ) -> Result<LoadedPage, RequestFailure> {
+        let article = match call(
+            link,
+            ops::RunPageScript {
+                tab_id: engine_tab(tab),
+                script: article_script().to_owned(),
+                argument: Json::Null,
+            },
+            deadline,
+        )
+        .await
+        {
+            Ok(raw) => parse_article(&raw.to_value()),
+            Err(EngineFailure::ViewerShown) => None,
+            Err(error) => return Err(error.into()),
+        };
+        let mut title = call(
+            link,
+            ops::GetTitle {
+                tab_id: engine_tab(tab),
+            },
+            deadline,
+        )
+        .await?;
+        let final_url = call(
+            link,
+            ops::GetUrl {
+                tab_id: engine_tab(tab),
+            },
+            deadline,
+        )
+        .await?;
+        let (content, extraction, shown) = match article {
+            Some(article)
+                if article.text.code_points().count() >= FETCH_MIN_ARTICLE_CHARS
+                    && article.coverage >= FETCH_MIN_ARTICLE_COVERAGE =>
+            {
+                if title.is_empty() {
+                    title = article.title.to_string_lossy();
+                }
+                (article.text, "article", None)
+            }
+            Some(_) | None => {
+                let raw = call(
+                    link,
+                    ops::ReadRenderedText {
+                        tab_id: engine_tab(tab),
+                        target: None,
+                        controls: Vec::new(),
+                        media: Vec::new(),
+                    },
+                    deadline,
+                )
+                .await?;
+                let rendered = rendered(raw).ok_or(EngineFailure::Unexpected)?;
+                let normalized =
+                    normalize_rendered_text(&render_page_text(&rendered, |_, _, _| None));
+                let compacted = compact_text(&PyStr::from(normalized.as_str()));
+                let shown = self
+                    .shown_page_text(link, tab, &compacted.to_string_lossy(), deadline)
+                    .await?;
+                (compacted, "page", shown)
+            }
+        };
+        let loaded_at = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
+        Ok(LoadedPage {
+            final_url,
+            title,
+            text: content,
+            extraction,
+            loaded_at,
+            page_text: shown,
+        })
+    }
+
+    async fn load_page(
+        self: &Rc<Self>,
+        at: WebAt<'_>,
+        url: &str,
+        private: bool,
+    ) -> Result<(Option<LoadedPage>, Vec<DownloadedFile>), RequestFailure> {
+        self.ensure_site_open(url)?;
+        let kind = if private {
+            TabKind::Private
+        } else {
+            TabKind::SignedIn
+        };
+        let shown = self
+            .open_temporary_tab(at.session, kind, at.link, at.deadline)
+            .await?;
+        let tab_id = shown.id;
+        let temp = TemporaryTab::new(Rc::clone(self), at.link.clone(), shown);
+        let outcome = {
+            let _collecting = self.collect_tab_downloads(tab_id);
+            async {
+                let _ = self.load_temporary(at, tab_id, url).await?;
+                let downloads = self
+                    .take_tab_downloads(tab_id, at.link, at.deadline)
+                    .await?;
+                if !downloads.is_empty() {
+                    return Ok((None, downloads));
+                }
+                self.settle_fetch(tab_id, at.link, at.deadline).await?;
+                let mut loaded = self.extract_page(tab_id, at.link, at.deadline).await?;
+                if loaded.page_text.is_some()
+                    && self.main_text_arrived(at.link, tab_id, at.deadline).await?
+                {
+                    self.settle_fetch(tab_id, at.link, at.deadline).await?;
+                    loaded = self.extract_page(tab_id, at.link, at.deadline).await?;
+                }
+                let downloads = self
+                    .take_tab_downloads(tab_id, at.link, at.deadline)
+                    .await?;
+                Ok((Some(loaded), downloads))
+            }
+            .await
+        };
+        self.record_page_loads(at.session, at.base, at.link).await;
+        temp.close().await;
+        outcome
+    }
+
+    async fn read_fetch_url(
+        self: &Rc<Self>,
+        at: WebAt<'_>,
+        mut ask: FetchOne,
+    ) -> Result<Object, RequestFailure> {
+        let now = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
+        let cached = self
+            .web_reader
+            .borrow_mut()
+            .get(at.session, &ask.url, ask.private, now);
+        let reused = cached.is_some();
+        let (loaded, downloads) = match cached {
+            Some(page) => (page, Vec::new()),
+            None => {
+                let (loaded, downloads) = self.load_page(at, &ask.url, ask.private).await?;
+                let Some(loaded) = loaded else {
+                    let mut out = Object::new();
+                    out.insert("url", text(ask.url.as_str()));
+                    out.insert(
+                        "downloads",
+                        Value::Array(
+                            downloads
+                                .into_iter()
+                                .map(|file| Value::Object(self.store_download(file)))
+                                .collect(),
+                        ),
+                    );
+                    return Ok(out);
+                };
+                let loaded = Rc::new(loaded);
+                self.web_reader
+                    .borrow_mut()
+                    .put(at.session, &ask.url, &loaded, ask.private);
+                (loaded, downloads)
+            }
+        };
+        let mut body = loaded.text.clone();
+        let mut matches: Option<usize> = None;
+        if let Some(pattern) = ask.find.as_deref().filter(|pattern| !pattern.is_empty()) {
+            let search_body = body.clone();
+            let search_pattern = pattern.to_owned();
+            let passages = self
+                .clock
+                .off_reactor(move || {
+                    find_passages(&search_body, &search_pattern, FETCH_FIND_CONTEXT_LINES)
+                })
+                .await
+                .ok_or(RequestFailure::Engine(EngineFailure::Unexpected))?
+                .map_err(|error| RequestFailure::NotFound(error.to_string()))?;
+            matches = Some(passages.matches);
+            if passages.matches > 0 {
+                body = passages.text;
+            } else {
+                ask.find = None;
+            }
+        }
+        let body_utf8 = body.to_string_lossy();
+        let limit = if ask.full {
+            FETCH_FULL_CONTENT_BYTES
+        } else {
+            FETCH_CONTENT_BYTES
+        };
+        let window = content_window(&body_utf8, ask.from_byte, limit);
+        let mut page = Object::new();
+        page.insert("url", text(ask.url.as_str()));
+        page.insert("final_url", text(loaded.final_url.as_str()));
+        page.insert("title", text(loaded.title.as_str()));
+        page.insert("extraction", text(loaded.extraction));
+        page.insert("content", text(window.content.as_str()));
+        page.insert("from", integer(window.start));
+        page.insert(
+            "returned_bytes",
+            integer(window.end.saturating_sub(window.start)),
+        );
+        page.insert("total_bytes", integer(window.total_bytes));
+        if let Some(state) = loaded.page_text {
+            page.insert("page_text", text(state.as_str()));
+        }
+        if let Some(count) = matches {
+            page.insert("matches", integer(count));
+        }
+        if reused {
+            let now_secs = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
+            let ago = (now_secs - loaded.loaded_at).round_ties_even() as i64;
+            page.insert("loaded_seconds_ago", Value::Integer(Integer::from(ago)));
+        }
+        if window.truncated() {
+            page.insert("truncated", Value::Bool(true));
+            page.insert(
+                "continue",
+                text(fetch_continuation(
+                    &ask.url,
+                    window.end,
+                    ask.full,
+                    ask.find.as_deref(),
+                )),
+            );
+        }
+        if !downloads.is_empty() {
+            page.insert(
+                "downloads",
+                Value::Array(
+                    downloads
+                        .into_iter()
+                        .map(|file| Value::Object(self.store_download(file)))
+                        .collect(),
+                ),
+            );
+        }
+        Ok(page)
+    }
+
+    async fn fetch_within_budget(
+        self: &Rc<Self>,
+        session: SessionId,
+        ask: FetchOne,
+        link: &EngineLink,
+        outer_deadline: Option<&Deadline>,
+        base: &Context,
+    ) -> Result<Object, RequestFailure> {
+        let url = ask.url.clone();
+        let budget = self.sub_deadline(outer_deadline, FETCH_URL_TIMEOUT_MS);
+        let at = WebAt {
+            session,
+            link,
+            deadline: Some(&budget),
+            base,
+        };
+        let outcome = self
+            .within(Some(&budget), self.read_fetch_url(at, ask))
+            .await;
+        if outer_deadline.is_some_and(|outer| self.deadline_reached(outer)) {
+            return Err(RequestFailure::Deadline);
+        }
+        match outcome {
+            None
+            | Some(Err(
+                RequestFailure::Deadline | RequestFailure::Engine(EngineFailure::DeadlineExpired),
+            )) => {
+                self.close_abandoned_temporary_tabs().await;
+                Ok(failed_page(
+                    &url,
+                    ErrorCode::WaitTimeout,
+                    "the page did not finish within the fetch limit".to_owned(),
+                ))
+            }
+            Some(Ok(page)) => Ok(page),
+            Some(Err(failure)) => {
+                if !is_page_failure(failure.code()) {
+                    return Err(failure);
+                }
+                Ok(failed_page(&url, failure.code(), failure.to_string()))
+            }
+        }
+    }
+
+    pub async fn web_fetch(
+        self: &Rc<Self>,
+        session: SessionId,
+        ask: &FetchAsk,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+        base: &Context,
+    ) -> Result<Object, RequestFailure> {
+        let count = ask.urls.len();
+        let mut pending: VecDeque<(usize, FetchOne)> = ask
+            .urls
+            .iter()
+            .enumerate()
+            .map(|(index, url)| {
+                (
+                    index,
+                    FetchOne {
+                        url: url.as_str().to_owned(),
+                        from_byte: ask.from_byte,
+                        full: ask.full,
+                        find: ask.find.clone(),
+                        private: ask.private,
+                    },
+                )
+            })
+            .collect();
+        type FetchFuture<'a> =
+            Pin<Box<dyn Future<Output = (usize, Result<Object, RequestFailure>)> + 'a>>;
+        let mut in_flight: Vec<FetchFuture<'_>> = Vec::with_capacity(FETCH_CONCURRENCY);
+        let mut pages: Vec<Option<Object>> = (0..count).map(|_| None).collect();
+        while !pending.is_empty() || !in_flight.is_empty() {
+            while in_flight.len() < FETCH_CONCURRENCY
+                && let Some((index, one)) = pending.pop_front()
+            {
+                in_flight.push(Box::pin(async move {
+                    (
+                        index,
+                        self.fetch_within_budget(session, one, link, deadline, base)
+                            .await,
+                    )
+                }));
+            }
+            let (index, outcome) = poll_fn(|cx| {
+                for slot in 0..in_flight.len() {
+                    if let Poll::Ready(done) = in_flight[slot].as_mut().poll(cx) {
+                        drop(in_flight.swap_remove(slot));
+                        return Poll::Ready(done);
+                    }
+                }
+                Poll::Pending
+            })
+            .await;
+            match outcome {
+                Ok(page) => {
+                    if let Some(slot) = pages.get_mut(index) {
+                        *slot = Some(page);
+                    }
+                }
+                Err(failure) => {
+                    drop(in_flight);
+                    if deadline.is_none_or(|outer| !self.deadline_reached(outer)) {
+                        self.close_abandoned_temporary_tabs().await;
+                    }
+                    return Err(failure);
+                }
+            }
+        }
+        self.close_abandoned_temporary_tabs().await;
+        let mut out = Object::new();
+        out.insert(
+            "pages",
+            Value::Array(pages.into_iter().flatten().map(Value::Object).collect()),
+        );
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_core::Command;
+    use betake_protocol::Value as Wire;
+    use betake_values::CanonicalUrl;
+    use serde_json::{Value, json};
+
+    use super::{fetch_continuation, shlex_quote};
+    use crate::workspace::tests::{
+        Scripted, advance, ask, ask_within, created, failed, scenario_with_stores, session, settle,
+        succeeded, text,
+    };
+
+    fn web_script(name: &str, replies: Vec<Value>) -> Scripted {
+        let mut all = vec![json!({"operation": "start", "result": null})];
+        all.extend(replies);
+        all.push(json!({"operation": "stop", "result": null}));
+        Scripted::able(
+            name,
+            &[
+                "core",
+                "observe",
+                "page_script",
+                "page_signals",
+                "downloads",
+            ],
+            &Value::Array(all),
+        )
+    }
+
+    fn ok_signals(url: &str, title: &str) -> Value {
+        json!({
+            "operation": "read_current_page_signals",
+            "result": {
+                "url": url,
+                "title": title,
+                "status": 200,
+                "frame_urls": [],
+                "cookie_names": [],
+                "abck_state": "absent",
+                "body_prefix": "hello",
+                "body_length": 200,
+                "link_count": 3,
+                "control_count": 1,
+                "content_type": "text/html"
+            },
+            "repeat": true
+        })
+    }
+
+    #[test]
+    fn continuation_quotes_shell_special_characters() {
+        assert_eq!(
+            "https://example.com/a",
+            shlex_quote("https://example.com/a")
+        );
+        assert_eq!(
+            "betake fetch 'https://example.com/a?x=1&y=2' --from 12000 --find 'price|cost' --full",
+            fetch_continuation(
+                "https://example.com/a?x=1&y=2",
+                12_000,
+                true,
+                Some("price|cost")
+            )
+        );
+    }
+
+    #[test]
+    fn web_search_falls_back_to_second_engine_and_closes_temporary_tabs() {
+        let ddg_empty = json!({"operation": "run_page_script", "result": []});
+        let bing_items = json!({
+            "operation": "run_page_script",
+            "result": [
+                {"href": "https://example.org/guide", "title": "Rust Guide", "snippet": "A helpful guide."}
+            ]
+        });
+        let script = web_script(
+            "web-search-fallback",
+            vec![
+                created("tab-1"),
+                json!({"operation": "navigate", "result": {"tab_id": "tab-1", "url": "https://duckduckgo.com/?q=rust", "title": "DDG"}}),
+                ok_signals("https://duckduckgo.com/?q=rust", "DDG"),
+                ddg_empty,
+                json!({"operation": "close_tab", "result": null}),
+                created("tab-2"),
+                json!({"operation": "navigate", "result": {"tab_id": "tab-2", "url": "https://www.bing.com/search?q=rust", "title": "Bing"}}),
+                bing_items,
+                json!({"operation": "close_tab", "result": null}),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("search");
+            let reply = ask(
+                &broker,
+                s,
+                "s1",
+                Command::WebSearch {
+                    query: "rust".to_owned(),
+                    limit: 8,
+                    private: false,
+                },
+            )
+            .await;
+            let result = succeeded(&reply);
+            assert_eq!("bing", text(result, "engine"));
+            let Some(Wire::Array(results)) = result.get("results") else {
+                panic!("results");
+            };
+            assert_eq!(1, results.len());
+            let Some(Wire::Array(skipped)) = result.get("skipped") else {
+                panic!("skipped");
+            };
+            assert_eq!(1, skipped.len());
+            assert!(broker.tabs.borrow().session_tab_ids(s).is_empty());
+        });
+    }
+
+    #[test]
+    fn web_fetch_reads_article_reuses_cache_and_invalidates_on_action() {
+        let long_text = "Rust systems programming paragraph. ".repeat(20);
+        let article = json!({
+            "operation": "run_page_script",
+            "result": {
+                "title": "Article Title",
+                "text": long_text,
+                "coverage": 0.8
+            }
+        });
+        let script = web_script(
+            "web-fetch-cache",
+            vec![
+                created("tab-1"),
+                json!({"operation": "navigate", "result": {"tab_id": "tab-1", "url": "https://example.org/post", "title": "Article Title"}}),
+                ok_signals("https://example.org/post", "Article Title"),
+                json!({"operation": "take_downloads", "result": [], "repeat": true}),
+                json!({"operation": "settle", "result": null, "repeat": true}),
+                article,
+                json!({"operation": "get_title", "result": "Article Title"}),
+                json!({"operation": "get_url", "result": "https://example.org/post"}),
+                json!({"operation": "close_tab", "result": null}),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("fetch");
+            let url = CanonicalUrl::parse("https://example.org/post").expect("url");
+            let first = ask(
+                &broker,
+                s,
+                "f1",
+                Command::WebFetch {
+                    urls: vec![url.clone()],
+                    from_byte: 0,
+                    full: false,
+                    find: None,
+                    private: false,
+                },
+            )
+            .await;
+            let Some(Wire::Array(pages)) = succeeded(&first).get("pages") else {
+                panic!("pages");
+            };
+            let Wire::Object(page) = &pages[0] else {
+                panic!("page");
+            };
+            assert_eq!("article", text(page, "extraction"));
+            assert_eq!("Article Title", text(page, "title"));
+            assert_eq!(None, page.get("loaded_seconds_ago"));
+
+            advance(&broker, 5_000_000).await;
+            let second = ask(
+                &broker,
+                s,
+                "f2",
+                Command::WebFetch {
+                    urls: vec![url],
+                    from_byte: 0,
+                    full: false,
+                    find: Some("programming".to_owned()),
+                    private: false,
+                },
+            )
+            .await;
+            let Some(Wire::Array(pages)) = succeeded(&second).get("pages") else {
+                panic!("pages");
+            };
+            let Wire::Object(page) = &pages[0] else {
+                panic!("page");
+            };
+            assert_eq!(
+                Some(&Wire::Integer(5_i64.into())),
+                page.get("loaded_seconds_ago")
+            );
+            assert_eq!(Some(&Wire::Integer(1_i64.into())), page.get("matches"));
+        });
+    }
+
+    #[test]
+    fn web_search_exceeding_request_deadline_closes_its_temporary_tab() {
+        let script = web_script(
+            "web-search-timeout",
+            vec![
+                created("tab-1"),
+                json!({"operation": "navigate", "await_cancel": true}),
+                json!({"operation": "close_tab", "result": null}),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("timeout");
+            let searching = ask_within(
+                &broker,
+                s,
+                "t1",
+                Command::WebSearch {
+                    query: "slow".to_owned(),
+                    limit: 8,
+                    private: false,
+                },
+                Some(1_000),
+            );
+            let alongside = async {
+                settle(&broker).await;
+                advance(&broker, 1_000_000).await;
+                settle(&broker).await;
+            };
+            let (reply, ()) = tokio::join!(searching, alongside);
+            assert_eq!("wait_timeout", failed(&reply).0);
+            assert!(broker.tabs.borrow().session_tab_ids(s).is_empty());
+        });
+    }
+
+    #[test]
+    fn web_fetch_falls_back_to_page_text_on_viewer_shown_and_projects_page_errors() {
+        let script = web_script(
+            "web-fetch-mixed",
+            vec![
+                created("tab-1"),
+                created("tab-2"),
+                json!({
+                    "operation": "navigate",
+                    "match": {"url": "https://example.org/doc.pdf"},
+                    "result": {"tab_id": "tab-1", "url": "https://example.org/doc.pdf", "title": "Doc"}
+                }),
+                json!({
+                    "operation": "navigate",
+                    "match": {"url": "https://missing.example/"},
+                    "error": {"kind": "navigation_failed", "reason": "name_not_resolved"}
+                }),
+                ok_signals("https://example.org/doc.pdf", "Doc"),
+                json!({"operation": "take_downloads", "result": [], "repeat": true}),
+                json!({"operation": "settle", "result": null, "repeat": true}),
+                json!({"operation": "run_page_script", "error": {"kind": "viewer_shown"}}),
+                json!({"operation": "get_title", "result": "Doc"}),
+                json!({"operation": "get_url", "result": "https://example.org/doc.pdf"}),
+                json!({"operation": "read_rendered_text", "result": {"parts": [{"kind": "text", "text": "PDF body line"}]}}),
+                json!({"operation": "run_page_script", "result": {"text": 13, "main": 13, "complete": true, "changed": false, "loading": false, "loadedMs": 100}}),
+                json!({"operation": "close_tab", "result": null, "repeat": true}),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("mixed");
+            let reply = ask(
+                &broker,
+                s,
+                "m1",
+                Command::WebFetch {
+                    urls: vec![
+                        CanonicalUrl::parse("https://example.org/doc.pdf").expect("url"),
+                        CanonicalUrl::parse("https://missing.example/").expect("url"),
+                    ],
+                    from_byte: 0,
+                    full: false,
+                    find: None,
+                    private: false,
+                },
+            )
+            .await;
+            let Some(Wire::Array(pages)) = succeeded(&reply).get("pages") else {
+                panic!("pages");
+            };
+            assert_eq!(2, pages.len());
+            let Wire::Object(first) = &pages[0] else {
+                panic!("first");
+            };
+            assert_eq!("page", text(first, "extraction"));
+            assert_eq!("PDF body line", text(first, "content"));
+            let Wire::Object(second) = &pages[1] else {
+                panic!("second");
+            };
+            let Some(Wire::Object(error)) = second.get("error") else {
+                panic!("error object");
+            };
+            assert_eq!("navigation_failed", text(error, "code"));
+            assert!(broker.tabs.borrow().session_tab_ids(s).is_empty());
+        });
+    }
+
+    #[test]
+    fn web_fetch_exceeding_request_deadline_closes_its_temporary_tabs() {
+        let script = web_script(
+            "web-fetch-timeout",
+            vec![
+                created("tab-1"),
+                created("tab-2"),
+                json!({"operation": "navigate", "await_cancel": true}),
+                json!({"operation": "navigate", "await_cancel": true}),
+                json!({"operation": "close_tab", "result": null}),
+                json!({"operation": "close_tab", "result": null}),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("fetch-timeout");
+            let fetching = ask_within(
+                &broker,
+                s,
+                "ft1",
+                Command::WebFetch {
+                    urls: vec![
+                        CanonicalUrl::parse("https://one.example/slow").expect("url"),
+                        CanonicalUrl::parse("https://two.example/slow").expect("url"),
+                    ],
+                    from_byte: 0,
+                    full: false,
+                    find: None,
+                    private: false,
+                },
+                Some(1_000),
+            );
+            let alongside = async {
+                settle(&broker).await;
+                advance(&broker, 1_000_000).await;
+                settle(&broker).await;
+            };
+            let (reply, ()) = tokio::join!(fetching, alongside);
+            assert_eq!("wait_timeout", failed(&reply).0);
+            assert!(broker.tabs.borrow().session_tab_ids(s).is_empty());
+        });
+    }
+
+    #[test]
+    fn web_search_stops_immediately_when_request_deadline_expires_during_first_engine() {
+        let script = web_script(
+            "web-search-no-second-engine",
+            vec![
+                created("tab-99"),
+                created("tab-1"),
+                json!({"operation": "navigate", "await_cancel": true}),
+                json!({"operation": "close_tab", "result": null}),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let started = ask(
+                &broker,
+                session("seed"),
+                "start",
+                Command::TabNew {
+                    private: false,
+                    url: None,
+                },
+            )
+            .await;
+            let _ = succeeded(&started);
+            let s = session("search-expired");
+            let link = broker
+                .lifecycle
+                .borrow()
+                .engine()
+                .cloned()
+                .expect("running engine");
+            let deadline = betake_core::Deadline::new(broker.clock.monotonic(), 500);
+            let base = broker.system_context(None, None);
+            let searching = broker.web_search(
+                s,
+                super::SearchAsk {
+                    query: "expired",
+                    limit: 5,
+                    private: false,
+                },
+                &link,
+                Some(&deadline),
+                &base,
+            );
+            let alongside = async {
+                settle(&broker).await;
+                advance(&broker, 500_000).await;
+                settle(&broker).await;
+            };
+            let (outcome, ()) = tokio::join!(searching, alongside);
+            assert!(matches!(
+                outcome,
+                Err(crate::failure::RequestFailure::Deadline)
+            ));
+            broker.close_abandoned_temporary_tabs().await;
+            assert!(broker.tabs.borrow().session_tab_ids(s).is_empty());
+        });
+    }
+
+    #[test]
+    fn web_fetch_claims_downloads_so_late_downloads_do_not_steal_them() {
+        let script = web_script(
+            "web-fetch-claims-download",
+            vec![
+                created("tab-1"),
+                json!({
+                    "operation": "navigate",
+                    "result": {"tab_id": "tab-1", "url": "https://example.org/report.csv", "title": ""},
+                    "send": [{"event": "download_started", "data": {"tab_id": "tab-1"}}]
+                }),
+                ok_signals("https://example.org/report.csv", ""),
+                json!({
+                    "operation": "take_downloads",
+                    "result": [{"name": "report.csv", "mime_type": "text/csv", "content": 0, "failure": null}],
+                    "attachments_hex": ["612c620a"]
+                }),
+                json!({"operation": "close_tab", "result": null}),
+                created("tab-2"),
+                json!({"operation": "shown_file", "result": null, "repeat": true}),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("fetch-download");
+            let fetched = ask(
+                &broker,
+                s,
+                "fd1",
+                Command::WebFetch {
+                    urls: vec![CanonicalUrl::parse("https://example.org/report.csv").expect("url")],
+                    from_byte: 0,
+                    full: false,
+                    find: None,
+                    private: false,
+                },
+            )
+            .await;
+            let result = succeeded(&fetched);
+            assert_eq!(None, result.get("late_downloads"));
+            let Some(Wire::Array(pages)) = result.get("pages") else {
+                panic!("pages");
+            };
+            let Wire::Object(page) = &pages[0] else {
+                panic!("page");
+            };
+            let Some(Wire::Array(downloads)) = page.get("downloads") else {
+                panic!("downloads");
+            };
+            assert_eq!(1, downloads.len());
+            let Wire::Object(entry) = &downloads[0] else {
+                panic!("download entry");
+            };
+            assert_eq!("report.csv", text(entry, "name"));
+
+            settle(&broker).await;
+            let next = ask(&broker, s, "fd2", Command::TabList).await;
+            assert_eq!(None, succeeded(&next).get("late_downloads"));
+        });
+    }
+}

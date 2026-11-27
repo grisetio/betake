@@ -60,10 +60,22 @@ impl Deadline {
     }
 
     pub fn pause<'a, C: MonotonicSource>(&'a mut self, clock: &'a C) -> DeadlinePause<'a, C> {
-        self.paused_at = Some(seconds(clock.now()));
+        self.hold(clock);
         DeadlinePause {
             deadline: self,
             clock,
+        }
+    }
+
+    pub fn hold<C: MonotonicSource>(&mut self, clock: &C) {
+        if self.paused_at.is_none() {
+            self.paused_at = Some(seconds(clock.now()));
+        }
+    }
+
+    pub fn resume<C: MonotonicSource>(&mut self, clock: &C) {
+        if let Some(paused_at) = self.paused_at.take() {
+            self.expires_at += seconds(clock.now()) - paused_at;
         }
     }
 }
@@ -84,9 +96,7 @@ impl<C: MonotonicSource> Deref for DeadlinePause<'_, C> {
 
 impl<C: MonotonicSource> Drop for DeadlinePause<'_, C> {
     fn drop(&mut self) {
-        if let Some(paused_at) = self.deadline.paused_at.take() {
-            self.deadline.expires_at += seconds(self.clock.now()) - paused_at;
-        }
+        self.deadline.resume(self.clock);
     }
 }
 

@@ -4,9 +4,11 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 
+from benchmark.binaries import CLI_ENV
 from tests.addon_support import CONSENT_O_MATIC_PATH_ENV, UBLOCK_PATH_ENV
 from tests.firefox_build_support import MOZILLA_APP_ENV
 from tests.live_engines import (
+    ADAPTER_COMMAND_ENV,
     BROKER_BIN_ENV,
     BROWSER_DIR_ENVS,
     BROWSER_OUTPUT_ENV,
@@ -33,7 +35,7 @@ def gate_environment(environ: Mapping[str, str]) -> dict[str, str]:
         for name, value in environ.items()
         if not name.startswith(BETAKE_PREFIX)
         or name in CALLER_VARIABLES
-        or name == BROKER_BIN_ENV
+        or name in {CLI_ENV, BROKER_BIN_ENV, ADAPTER_COMMAND_ENV}
     }
 
 

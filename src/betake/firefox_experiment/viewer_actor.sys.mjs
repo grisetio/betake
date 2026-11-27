@@ -30,7 +30,7 @@ export class BetakeViewerChild extends JSWindowActorChild {
       return this.text(data);
     }
     if (name === "view") {
-      return this.view();
+      return this.view(data);
     }
     return null;
   }
@@ -94,7 +94,40 @@ export class BetakeViewerChild extends JSWindowActorChild {
     return { text: parts.join(PAGE_BREAK), whole: whole && read === pages };
   }
 
-  view() {
+  async view({ waitMs = 0 } = {}) {
+    const until = Date.now() + Math.max(0, waitMs);
+    let app = this.application();
+    while (Date.now() < until) {
+      if (app?.pdfDocument) {
+        const viewer = app.pdfViewer;
+        const ready = viewer?.onePageRendered ?? viewer?.pagesPromise;
+        if (ready) {
+          await within(
+            settled(ready).catch(() => LATE),
+            until - Date.now()
+          );
+        }
+        break;
+      }
+      const loading = app?.pdfLoadingTask?.promise;
+      if (loading) {
+        const outcome = await within(
+          settled(loading).then(
+            () => "loaded",
+            () => "failed"
+          ),
+          Math.min(POLL_MS, until - Date.now())
+        );
+        if (outcome === "failed") {
+          break;
+        }
+      } else {
+        await new Promise(resolve =>
+          lazy.setTimeout(resolve, Math.min(POLL_MS, until - Date.now()))
+        );
+      }
+      app = this.application();
+    }
     const win = this.contentWindow;
     const container = win.document.getElementById("viewerContainer");
     return {

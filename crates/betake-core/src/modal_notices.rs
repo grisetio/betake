@@ -67,6 +67,31 @@ pub fn modal_notice(row: &Object) -> PythonText {
     notice
 }
 
+pub fn dismissed_holder_notice(row: &Object) -> PythonText {
+    let mut notice = text(&["ref is stale: betake dismissed "]);
+    notice.append(&python_display(field(row, "role")));
+    notice.append(&named(row));
+    notice.push_str(", which held it");
+    notice
+}
+
+pub fn unanswered_dialog_notice(dialog: &Object) -> PythonText {
+    let mut notice = text(&["dismissed "]);
+    notice.append(&python_display(field(dialog, "kind")));
+    notice.push_str(" ");
+    match field(dialog, "message") {
+        Value::String(message) => notice.append(&json_text(&PythonText::from_json(message))),
+        Value::Null
+        | Value::Bool(_)
+        | Value::Integer(_)
+        | Value::Float(_)
+        | Value::Array(_)
+        | Value::Object(_) => notice.push_str("null"),
+    }
+    notice.push_str(", which was left unanswered, before running the command");
+    notice
+}
+
 pub fn dismissed_notice(row: &Object) -> PythonText {
     let refused = python_eq(
         field(row, "consent"),

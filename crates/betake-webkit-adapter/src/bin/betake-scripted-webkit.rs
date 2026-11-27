@@ -70,6 +70,7 @@ struct FakeWebKit {
     pages: BTreeMap<String, PageInfo>,
     worlds: HashMap<i64, WorldInfo>,
     globals: HashMap<String, i64>,
+    paused_targets: HashMap<String, Vec<(String, Value)>>,
     outbox: Vec<Value>,
     delayed: Vec<(std::time::Duration, Vec<Value>)>,
     download_path: Option<String>,
@@ -105,6 +106,7 @@ impl FakeWebKit {
             pages: BTreeMap::new(),
             worlds: HashMap::new(),
             globals: HashMap::new(),
+            paused_targets: HashMap::new(),
             outbox: Vec::new(),
             delayed: Vec::new(),
             download_path: None,
@@ -224,6 +226,7 @@ impl FakeWebKit {
         });
         if let Some(opener) = opener {
             created["openerId"] = json!(opener);
+            self.paused_targets.insert(target_id.clone(), Vec::new());
         }
         self.emit_browser("Playwright.pageProxyCreated", created);
         self.emit_proxy(
@@ -601,6 +604,11 @@ impl FakeWebKit {
             "Target.resume" => {
                 let target_id = params["targetId"].as_str().unwrap_or_default().to_owned();
                 self.answer(message, json!({}));
+                if let Some(queued) = self.paused_targets.remove(&target_id) {
+                    for (queued_proxy, inner) in queued {
+                        self.handle_target(&queued_proxy, &target_id, &inner);
+                    }
+                }
                 let swapped = self.pages.get_mut(proxy_id).and_then(|page| {
                     if page.provisional_target.as_deref() == Some(target_id.as_str()) {
                         let old = std::mem::replace(&mut page.active_target, target_id.clone());
@@ -709,7 +717,11 @@ impl FakeWebKit {
                     return;
                 };
                 self.answer(message, json!({}));
-                self.handle_target(proxy_id, &target_id, &inner);
+                if let Some(queued) = self.paused_targets.get_mut(&target_id) {
+                    queued.push((proxy_id.to_owned(), inner));
+                } else {
+                    self.handle_target(proxy_id, &target_id, &inner);
+                }
             }
             "Emulation.setDeviceMetricsOverride" => {
                 if let Some(page) = self.pages.get_mut(proxy_id) {

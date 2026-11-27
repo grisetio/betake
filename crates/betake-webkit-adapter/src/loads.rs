@@ -29,9 +29,9 @@ pub(crate) enum Waited {
 pub(crate) struct Loads {
     pending: HashMap<RequestId, DocumentLoad>,
     pending_downloads: HashSet<String>,
+    unconsumed_downloads: HashMap<String, Instant>,
     types: VecDeque<(String, String)>,
     frames: HashSet<FrameId>,
-    began: Option<Instant>,
     changed: watch::Sender<u64>,
 }
 
@@ -138,13 +138,16 @@ impl Loads {
 
     pub(crate) fn download_started(&mut self, uuid: &str) {
         self.pending_downloads.remove(uuid);
-        self.began = Some(Instant::now());
+        self.unconsumed_downloads
+            .insert(uuid.to_owned(), Instant::now());
         self.pending.retain(|_, load| load.retargeted.is_none());
         self.touch();
     }
 
     pub(crate) fn download_discarded(&mut self, uuid: &str) {
-        if self.pending_downloads.remove(uuid) {
+        let removed_pending = self.pending_downloads.remove(uuid);
+        let removed_unconsumed = self.unconsumed_downloads.remove(uuid).is_some();
+        if removed_pending || removed_unconsumed {
             self.touch();
         }
     }
@@ -159,7 +162,11 @@ impl Loads {
                 .pending
                 .values()
                 .any(|load| Self::since(load.at, floor));
-        if self.began.is_some_and(|at| Self::since(at, floor)) {
+        let started = self
+            .unconsumed_downloads
+            .values()
+            .any(|at| Self::since(*at, floor));
+        if started {
             Waited::Started
         } else if loading {
             Waited::Pending
@@ -212,6 +219,12 @@ mod tests {
         );
         assert_eq!(loads.waited(floor), Waited::Pending);
         loads.download_started("D1");
+        assert_eq!(loads.waited(floor), Waited::Started);
+        loads.download_discarded("D1");
+        assert_eq!(loads.waited(floor), Waited::Idle);
+        loads.download_created("D2".to_owned(), "http://127.0.0.1/big.bin");
+        assert_eq!(loads.waited(floor), Waited::Pending);
+        loads.download_started("D2");
         assert_eq!(loads.waited(floor), Waited::Started);
     }
 }

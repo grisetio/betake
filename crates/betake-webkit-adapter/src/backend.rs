@@ -78,6 +78,7 @@ struct PendingDownload {
 
 struct WebKitDownload {
     uuid: String,
+    page_handle: Arc<WebKitPage>,
     running: bool,
 }
 
@@ -538,6 +539,7 @@ fn handle_browser_event(
                     suggested.uuid.clone(),
                     WebKitDownload {
                         uuid: suggested.uuid.clone(),
+                        page_handle: Arc::clone(&pending.page_handle),
                         running: true,
                     },
                 );
@@ -569,11 +571,12 @@ fn handle_browser_event(
             let late_start = {
                 let mut guard = lock(state);
                 let removed = guard.pending_downloads.remove(&finished.uuid);
-                if removed.is_some() {
+                if let Some(pending) = &removed {
                     guard.downloads.insert(
                         finished.uuid.clone(),
                         WebKitDownload {
                             uuid: finished.uuid.clone(),
+                            page_handle: Arc::clone(&pending.page_handle),
                             running: false,
                         },
                     );
@@ -1011,15 +1014,16 @@ impl Backend for WebKitBackend {
         if let Some(pending) = pending {
             pending.page_handle.download_discarded(download.as_str());
         }
-        if let Some(removed) = removed
-            && removed.running
-        {
-            drop(
-                running
-                    .browser
-                    .call(CancelDownload { uuid: removed.uuid })
-                    .await,
-            );
+        if let Some(removed) = removed {
+            removed.page_handle.download_discarded(download.as_str());
+            if removed.running {
+                drop(
+                    running
+                        .browser
+                        .call(CancelDownload { uuid: removed.uuid })
+                        .await,
+                );
+            }
         }
         let folder = Arc::clone(&running.downloads);
         let uuid = download.as_str().to_owned();

@@ -1047,3 +1047,135 @@ async fn open_dialogs_do_not_stall_sync_or_post_load_and_close_on_cross_site_com
     );
     assert!(adapter.wait_exit().await.success());
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn popup_enable_pipelines_target_resume_without_deadlocking_paused_web_process() {
+    let scripted = Scripted::new("plain");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "opener").await;
+
+    let (mut events, _) = adapter
+        .call(ops::Navigate {
+            tab_id: tab.clone(),
+            url: "about:blank#popup".to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await;
+    let (more, _) = adapter.call(ops::Sync {}).await;
+    events.extend(more);
+    let popup = events
+        .iter()
+        .find_map(|event| {
+            if let Event::PageOpened { opened } = event
+                && opened.opener_tab_id.as_ref() == Some(&tab)
+            {
+                Some(opened.tab.tab_id.clone())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| panic!("popup missing from {events:?}"));
+
+    let (_, captured) = adapter
+        .call(ops::Capture {
+            tab_id: popup,
+            target: None,
+        })
+        .await;
+    assert!(
+        captured.is_ok(),
+        "popup must finish setup and answer Capture when inner commands block on Target.resume: {captured:?}"
+    );
+    let resumes = scripted.sent("Target.resume");
+    assert!(
+        resumes.len() >= 2,
+        "expected Target.resume for both opener and popup: {resumes:?}"
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn back_to_back_downloads_within_since_window_wait_for_second_download() {
+    let scripted = Scripted::new("plain");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "dl-chain").await;
+
+    assert!(
+        adapter
+            .call(ops::Navigate {
+                tab_id: tab.clone(),
+                url: "about:blank#download".to_owned(),
+                wait_until: LoadState::Domcontentloaded,
+            })
+            .await
+            .1
+            .is_ok()
+    );
+    assert!(
+        adapter
+            .call(ops::AwaitDownload {
+                tab_id: tab.clone(),
+                since_ms: 500,
+                timeout_ms: 5_000,
+            })
+            .await
+            .1
+            .unwrap()
+            .started
+    );
+    let (_, first) = adapter
+        .call(ops::TakeDownloads {
+            tab_id: tab.clone(),
+            timeout_ms: 5_000,
+        })
+        .await;
+    assert_eq!(
+        first,
+        Ok(vec![DownloadedFile {
+            name: "Q3_report.pdf".to_owned(),
+            mime_type: "application/pdf".to_owned(),
+            content: Bytes::from_static(b"%PDF-webkit"),
+            failure: None,
+        }])
+    );
+
+    assert!(
+        adapter
+            .call(ops::Navigate {
+                tab_id: tab.clone(),
+                url: "about:blank#delayed-download".to_owned(),
+                wait_until: LoadState::Domcontentloaded,
+            })
+            .await
+            .1
+            .is_ok()
+    );
+    assert!(
+        adapter
+            .call(ops::AwaitDownload {
+                tab_id: tab.clone(),
+                since_ms: 500,
+                timeout_ms: 5_000,
+            })
+            .await
+            .1
+            .unwrap()
+            .started
+    );
+    let (_, second) = adapter
+        .call(ops::TakeDownloads {
+            tab_id: tab,
+            timeout_ms: 5_000,
+        })
+        .await;
+    assert_eq!(
+        second,
+        Ok(vec![DownloadedFile {
+            name: "Delayed.pdf".to_owned(),
+            mime_type: "application/pdf".to_owned(),
+            content: Bytes::from_static(b"%PDF-webkit"),
+            failure: None,
+        }])
+    );
+    assert!(adapter.wait_exit().await.success());
+}

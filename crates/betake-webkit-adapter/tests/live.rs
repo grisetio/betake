@@ -1220,8 +1220,7 @@ self.addEventListener('message', event => {
         assert_eq!(results["loopback_canary"], json!("failed"), "{results:?}");
         assert_eq!(results["ws"], json!("failed"), "{results:?}");
         assert_eq!(results["es"], json!("failed"), "{results:?}");
-        assert_ne!(results["sw"], json!("ok"), "{results:?}");
-        let sw_ran = results["sw"] == json!("failed");
+        assert_eq!(results["sw"], json!("failed"), "{results:?}");
         eprintln!("block test probe results: {results}");
 
         let popup_button = adapter
@@ -1312,7 +1311,7 @@ self.addEventListener('message', event => {
 
         assert_eq!(canary.hits(), (0, 0), "canary received direct traffic!");
         let blocked: BTreeSet<String> = proxy.blocked_hosts().into_iter().collect();
-        let mut required_canaries: BTreeSet<String> = [
+        let required_canaries: BTreeSet<String> = [
             "fetch-canary.invalid",
             "img-canary.invalid",
             "script-canary.invalid",
@@ -1323,19 +1322,16 @@ self.addEventListener('message', event => {
             "redirect-canary.invalid",
             "nav-canary.invalid",
             "popup-canary.invalid",
+            "sw-canary.invalid",
         ]
         .into_iter()
         .map(str::to_owned)
         .collect();
-        if sw_ran {
-            required_canaries.insert("sw-canary.invalid".to_owned());
-        }
         let mut allowed_canaries = required_canaries.clone();
         for optional in [
             "127.0.0.1",
             "preconnect-canary.invalid",
             "dns-canary.invalid",
-            "sw-canary.invalid",
         ] {
             allowed_canaries.insert(optional.to_owned());
         }

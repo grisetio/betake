@@ -567,9 +567,19 @@ impl WebKitPage {
             self.webkit.call_proxy(dialog::Enable {}),
         )
         .map_err(map_failure)?;
-        setup_target_domains(&self.webkit, &target_id, &viewport)
-            .await
+        if paused {
+            tokio::try_join!(
+                setup_target_domains(&self.webkit, &target_id, &viewport),
+                self.webkit.call_proxy(target::Resume {
+                    target_id: target_id.as_str().to_owned(),
+                }),
+            )
             .map_err(map_failure)?;
+        } else {
+            setup_target_domains(&self.webkit, &target_id, &viewport)
+                .await
+                .map_err(map_failure)?;
+        }
         let tree = self
             .webkit
             .call_on_target(&target_id, page::GetResourceTree {})
@@ -579,14 +589,6 @@ impl WebKitPage {
             let mut state = lock(&self.state);
             state.main_frame_id = Some(FrameId(tree.frame_tree.frame.id));
             state.loader_id = Some(tree.frame_tree.frame.loader_id);
-        }
-        if paused {
-            self.webkit
-                .call_proxy(target::Resume {
-                    target_id: target_id.as_str().to_owned(),
-                })
-                .await
-                .map_err(map_failure)?;
         }
         Ok(())
     }
@@ -1717,15 +1719,15 @@ async fn handle_target_lifecycle(webkit: &WebKitPageHandle, event: target::Event
                 (is_provisional && first_time, state.viewport.clone())
             };
             if needs_setup {
-                drop(setup_target_domains(webkit, &target_id, &viewport).await);
                 if is_paused {
-                    drop(
-                        webkit
-                            .call_proxy(target::Resume {
-                                target_id: target_id.as_str().to_owned(),
-                            })
-                            .await,
-                    );
+                    drop(tokio::try_join!(
+                        setup_target_domains(webkit, &target_id, &viewport),
+                        webkit.call_proxy(target::Resume {
+                            target_id: target_id.as_str().to_owned(),
+                        }),
+                    ));
+                } else {
+                    drop(setup_target_domains(webkit, &target_id, &viewport).await);
                 }
             }
         }

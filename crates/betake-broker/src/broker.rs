@@ -1036,28 +1036,28 @@ impl Broker {
         match command {
             Command::PageGetUrl { tab } => {
                 let tab = self
-                    .resolve(session, tab.as_ref(), TabLoad::Restored, &link, None)
+                    .resolve(session, tab.as_ref(), TabLoad::Restored, &link, deadline)
                     .await?;
                 let url = call(
                     &link,
                     ops::GetUrl {
                         tab_id: engine_tab(tab.id),
                     },
-                    None,
+                    deadline,
                 )
                 .await?;
                 Ok(result_with("url", text(url)))
             }
             Command::PageGetTitle { tab } => {
                 let tab = self
-                    .resolve(session, tab.as_ref(), TabLoad::Restored, &link, None)
+                    .resolve(session, tab.as_ref(), TabLoad::Restored, &link, deadline)
                     .await?;
                 let title = call(
                     &link,
                     ops::GetTitle {
                         tab_id: engine_tab(tab.id),
                     },
-                    None,
+                    deadline,
                 )
                 .await?;
                 Ok(result_with("title", text(title)))
@@ -1091,14 +1091,14 @@ impl Broker {
                 }
                 .into())
             }
-            Command::TabList => self.list_tabs(session, &link, None).await,
+            Command::TabList => self.list_tabs(session, &link, deadline).await,
             Command::TabNew { private } => {
                 let kind = if *private {
                     TabKind::Private
                 } else {
                     TabKind::SignedIn
                 };
-                let tab = self.create_tab(session, kind, &link, None).await?;
+                let tab = self.create_tab(session, kind, &link, deadline).await?;
                 self.record_ownership(
                     betake_journal::OwnershipKind::TabOpened,
                     session,
@@ -1112,13 +1112,13 @@ impl Broker {
             }
             Command::TabSelect { tab } => {
                 let tab = self
-                    .resolve(session, Some(tab), TabLoad::Deferred, &link, None)
+                    .resolve(session, Some(tab), TabLoad::Deferred, &link, deadline)
                     .await?;
                 Ok(self.select_tab(session, tab.id, Some(base)))
             }
             Command::TabClose { tab } => {
                 let tab = self
-                    .resolve(session, Some(tab), TabLoad::Deferred, &link, None)
+                    .resolve(session, Some(tab), TabLoad::Deferred, &link, deadline)
                     .await?;
                 self.close_tab(session, tab.id, &link, Some(base)).await
             }

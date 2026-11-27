@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use betake_core::{Monotonic, SessionId};
 use betake_journal::{
-    Answer, EventOutcome, GapBucket, Hint, Invalid, NonNegative, RecoveryTag, RequestUsage,
-    SkillHash, TabPseudonym, UNKNOWN_VALUE, UsageCount, UsageTable,
+    Answer, CountBucket, EventOutcome, GapBucket, Hint, Invalid, NonNegative, RecoveryTag,
+    RequestUsage, SkillHash, TabPseudonym, UNKNOWN_VALUE, UsageCount, UsageTable,
 };
-use betake_registry::{Operation, RecoveryTag as Tag, error_recovery_tags, warning_recovery_tags};
+use betake_registry::{
+    CommandKind, Operation, RecoveryTag as Tag, error_recovery_tags, warning_recovery_tags,
+};
 
 use crate::clock::elapsed_millis;
 
@@ -16,6 +18,24 @@ const GAP_BUCKET_LIMITS_MS: [(i64, GapBucket); 5] = [
     (120_000, GapBucket::Under2m),
     (600_000, GapBucket::Under10m),
 ];
+
+const COUNT_BUCKET_LIMITS: [(usize, CountBucket); 6] = [
+    (0, CountBucket::None),
+    (1, CountBucket::One),
+    (2, CountBucket::Two),
+    (5, CountBucket::Few),
+    (10, CountBucket::Several),
+    (30, CountBucket::Many),
+];
+
+const LOOP_LENGTH: usize = 3;
+
+fn count_bucket(count: usize) -> CountBucket {
+    COUNT_BUCKET_LIMITS
+        .into_iter()
+        .find(|(limit, _)| count <= *limit)
+        .map_or(CountBucket::Most, |(_, bucket)| bucket)
+}
 
 fn gap_bucket(gap_ms: Option<i64>) -> GapBucket {
     let Some(gap_ms) = gap_ms else {
@@ -61,9 +81,23 @@ struct Previous {
 }
 
 #[derive(Debug)]
+struct Streak {
+    error_code: String,
+    failures: usize,
+}
+
+#[derive(Debug)]
+struct Run {
+    error_code: String,
+    length: usize,
+}
+
+#[derive(Debug)]
 struct TabUsage {
     pseudonym: String,
     previous: Option<Previous>,
+    streaks: HashMap<CommandKind, Streak>,
+    runs: HashMap<CommandKind, Run>,
 }
 
 #[derive(Debug, Default)]
@@ -105,6 +139,8 @@ impl SessionUsage {
                     TabUsage {
                         pseudonym,
                         previous: None,
+                        streaks: HashMap::new(),
+                        runs: HashMap::new(),
                     },
                 ));
                 self.tabs.len() - 1
@@ -169,8 +205,9 @@ impl UsageTracker {
                 .as_ref()
                 .filter(|previous| !previous.hint.is_empty())
                 .map(|previous| follows_hint(&previous.hint, step.operation));
-            if let Some(previous) =
-                previous.filter(|previous| previous.outcome != EventOutcome::Succeeded)
+            if let Some(previous) = previous
+                .as_ref()
+                .filter(|previous| previous.outcome != EventOutcome::Succeeded)
             {
                 counts.push(UsageCount::new(
                     UsageTable::AfterError,
@@ -187,6 +224,55 @@ impl UsageTracker {
                     self.version,
                     skill,
                 )?);
+            }
+            let kind = step.operation.command().kind;
+            if step.outcome == EventOutcome::Succeeded {
+                usage.runs.remove(&kind);
+                if let Some(streak) = usage.streaks.remove(&kind) {
+                    counts.push(UsageCount::new(
+                        UsageTable::Recovery,
+                        &[
+                            kind.name(),
+                            &streak.error_code,
+                            count_bucket(streak.failures).as_str(),
+                            step.operation.name(),
+                            previous
+                                .as_ref()
+                                .map_or("", |previous| previous.operation.name()),
+                        ],
+                        self.version,
+                        skill,
+                    )?);
+                }
+            } else {
+                usage
+                    .streaks
+                    .entry(kind)
+                    .and_modify(|streak| streak.failures += 1)
+                    .or_insert_with(|| Streak {
+                        error_code: code.to_owned(),
+                        failures: 1,
+                    });
+                let run = usage.runs.entry(kind).or_insert_with(|| Run {
+                    error_code: code.to_owned(),
+                    length: 0,
+                });
+                if run.error_code == code {
+                    run.length += 1;
+                } else {
+                    *run = Run {
+                        error_code: code.to_owned(),
+                        length: 1,
+                    };
+                }
+                if run.length == LOOP_LENGTH {
+                    counts.push(UsageCount::new(
+                        UsageTable::Loops,
+                        &[kind.name(), code],
+                        self.version,
+                        skill,
+                    )?);
+                }
             }
             usage.previous = Some(Previous {
                 operation: step.operation,
@@ -221,7 +307,9 @@ mod tests {
     use betake_journal::{EventOutcome, GapBucket};
     use betake_registry::Operation;
 
-    use super::{ClientUsage, CommandStep, UsageTracker, gap_bucket};
+    use betake_journal::{CountBucket, UNKNOWN_VALUE, UsageCount, UsageTable};
+
+    use super::{ClientUsage, CommandStep, UsageTracker, count_bucket, gap_bucket};
 
     #[test]
     fn a_gap_falls_in_the_bucket_python_names() {
@@ -336,6 +424,77 @@ mod tests {
                 after_error.followed_hint
             )
         );
-        assert_eq!((1, 2), (counts.len(), after_counts.len()));
+        assert_eq!((1, 3), (counts.len(), after_counts.len()));
+    }
+
+    #[test]
+    fn a_tab_that_fails_the_same_way_three_times_loops_and_its_next_success_recovers() {
+        let mut tracker = UsageTracker::new("0.1.0");
+        let client = ClientUsage::default();
+        let step = |operation, error_code: Option<&'static str>| CommandStep {
+            session: SessionId::DEFAULT,
+            operation,
+            outcome: if error_code.is_some() {
+                EventOutcome::Failed
+            } else {
+                EventOutcome::Succeeded
+            },
+            error_code,
+            client: &client,
+            tab: Some("tab-1"),
+            warning_codes: &[],
+        };
+        let now = Monotonic::from_micros(0);
+        let row = |table, keys: &[&str]| {
+            UsageCount::new(table, keys, "0.1.0", UNKNOWN_VALUE).expect("a row")
+        };
+        let mut rolled = Vec::new();
+        for (operation, error_code) in [
+            (Operation::PageGetUrl, Some("not_found")),
+            (Operation::PageGetTitle, Some("not_found")),
+            (Operation::PageGetUrl, Some("not_found")),
+            (Operation::PageGetUrl, Some("not_found")),
+            (Operation::PageGetTitle, None),
+        ] {
+            let (_, counts) = tracker
+                .finish(step(operation, error_code), now)
+                .expect("valid usage");
+            rolled.extend(counts.into_iter().filter(|count| {
+                [
+                    row(UsageTable::Loops, &["observation", "not_found"]),
+                    row(
+                        UsageTable::Recovery,
+                        &[
+                            "observation",
+                            "not_found",
+                            "3-5",
+                            "page.get_title",
+                            "page.get_url",
+                        ],
+                    ),
+                ]
+                .contains(count)
+            }));
+        }
+        assert_eq!(
+            vec![
+                row(UsageTable::Loops, &["observation", "not_found"]),
+                row(
+                    UsageTable::Recovery,
+                    &[
+                        "observation",
+                        "not_found",
+                        "3-5",
+                        "page.get_title",
+                        "page.get_url"
+                    ]
+                ),
+            ],
+            rolled
+        );
+        assert_eq!(
+            [CountBucket::None, CountBucket::Few, CountBucket::Most],
+            [count_bucket(0), count_bucket(5), count_bucket(31)]
+        );
     }
 }

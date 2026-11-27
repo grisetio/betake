@@ -330,9 +330,12 @@ fn requested_tab(command: &Command) -> Option<String> {
 
 fn requested_ref(command: &Command) -> Option<String> {
     match command {
-        Command::PageInspect { reference, .. } | Command::PageWaitRef { reference, .. } => {
-            reference.to_utf8()
-        }
+        Command::PageInspect { reference, .. }
+        | Command::PageWaitRef { reference, .. }
+        | Command::PageSnapshot {
+            scope: Some(reference),
+            ..
+        } => reference.to_utf8(),
         Command::RequestStatus { .. }
         | Command::LogsList(_)
         | Command::LogsExport(_)
@@ -1676,5 +1679,25 @@ pub mod tests {
                 codes
             );
         });
+    }
+
+    #[test]
+    fn a_scoped_snapshot_names_the_ref_it_was_given_for_usage() {
+        let scoped = Command::PageSnapshot {
+            tab: None,
+            scope: Some(JsonString::from("@e1")),
+            interactive: false,
+            full: false,
+        };
+        let whole = Command::PageSnapshot {
+            tab: None,
+            scope: None,
+            interactive: false,
+            full: false,
+        };
+        assert_eq!(
+            (Some("@e1".to_owned()), None),
+            (super::requested_ref(&scoped), super::requested_ref(&whole))
+        );
     }
 }

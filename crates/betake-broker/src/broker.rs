@@ -6,7 +6,7 @@ use std::sync::Arc;
 use betake_adapter_protocol::ops;
 use betake_classifier::PageClassifier;
 use betake_core::browser::{Browser, Lifecycle};
-use betake_core::refs::WorkspaceRefs;
+use betake_core::refs::{ObservationRefusal, WorkspaceRefs};
 use betake_core::tabs::Tabs;
 use betake_core::{
     AdmissionError, BrowserGeneration, Command, Deadline, ErrorCode, NotBuilt, OutcomeError,
@@ -30,6 +30,7 @@ use crate::failure::{EXECUTION_TIMEOUT, RequestFailure};
 use crate::identity::random_uuid;
 use crate::json::text;
 use crate::navigation::Pacing;
+use crate::observation::{At, FindAsk, InspectAsk, Pending, SnapshotAsk, Wait};
 use crate::race::{First, first};
 use crate::recorder::Recorder;
 use crate::reports::DetectionRequest;
@@ -45,7 +46,6 @@ use crate::{logs, reports};
 pub const MAX_CONNECTIONS: usize = 64;
 pub const MAX_REQUESTS_IN_FLIGHT: usize = 256;
 const MODAL_EXPLANATION: Span = Span::from_millis(1_500);
-const SNAPSHOT_UNBUILT: &str = "operation 'page.snapshot' is unavailable";
 
 const NODE_NOT_SET_UP: &str = "the live view opens only on betake's tailnet node, which is not \
     set up; the person must run betake setup once at a terminal to put the live view on their \
@@ -250,7 +250,12 @@ fn generation_value(generation: BrowserGeneration) -> Option<NonNegative> {
 }
 
 fn suspected_crash(failure: &RequestFailure) -> bool {
-    matches!(failure, RequestFailure::Engine(_)) && failure.code() == ErrorCode::BrowserCrashed
+    matches!(
+        failure,
+        RequestFailure::Engine(_)
+            | RequestFailure::Observation(_)
+            | RequestFailure::InspectionFailed
+    ) && failure.code() == ErrorCode::BrowserCrashed
 }
 
 fn action_may_have_started(operation: Operation) -> bool {
@@ -901,10 +906,17 @@ impl Broker {
         let next_ref = matches!(operation.command().audience, Audience::Model(_))
             .then(|| self.with_refs(session, |refs| refs.next_number().get()));
         let deadline = execution_timeout_ms.map(|ms| Deadline::new(self.clock.monotonic(), ms));
+        let mut pending = None;
         let executed = self
             .within(
                 deadline.as_ref(),
-                self.execute(session, command, &mut trace, deadline.as_ref()),
+                self.execute(
+                    session,
+                    command,
+                    &mut trace,
+                    deadline.as_ref(),
+                    &mut pending,
+                ),
             )
             .await;
         let mut unhealthy = None;
@@ -930,6 +942,14 @@ impl Broker {
                 }) = &failure
                 {
                     self.record_driver_failure(&base, operation, *stage, *cause);
+                } else if failure == RequestFailure::Observation(ObservationRefusal::NotObservable)
+                {
+                    self.record_driver_failure(
+                        &base,
+                        operation,
+                        DiagnosticStage::SnapshotCapture,
+                        SanitizedCause::EnginePageFailure,
+                    );
                 }
                 Err(unexpected_failure(operation, failure))
             }
@@ -952,10 +972,20 @@ impl Broker {
             }
         }
         let warnings = self.drain_warnings(session);
-        let concluded = conclude(request_id, outcome, &warnings)?;
+        let mut concluded = conclude(request_id, outcome, &warnings)?;
         if concluded.bounded {
             trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
             self.requeue_warnings(session, warnings);
+        }
+        let published = pending
+            .filter(|_| concluded.failure.is_none())
+            .map(|prepared| self.publish(prepared));
+        if let Some(Err(failure)) = published {
+            if suspected_crash(&failure) && unhealthy.is_none() {
+                unhealthy = self.confirm_suspect(&base, operation, &failure).await;
+            }
+            let warnings = concluded.sealed.terminal.warnings.clone();
+            concluded = conclude(request_id, Err(failure), &warnings)?;
         }
         let warning_codes = concluded
             .sealed
@@ -1038,9 +1068,12 @@ impl Broker {
         command: &Command,
         trace: &mut Trace<Running>,
         deadline: Option<&Deadline>,
+        pending: &mut Option<Pending>,
     ) -> Result<Object, RequestFailure> {
         if command.uses_browser() {
-            return self.browse(session, command, trace, deadline).await;
+            return self
+                .browse(session, command, trace, deadline, pending)
+                .await;
         }
         let now: Wall = self.clock.wall();
         match command {
@@ -1149,10 +1182,16 @@ impl Broker {
         command: &Command,
         trace: &mut Trace<Running>,
         deadline: Option<&Deadline>,
+        pending: &mut Option<Pending>,
     ) -> Result<Object, RequestFailure> {
         let (link, _in_use) = self.use_browser().await?;
         trace.admit_browser();
         let base = &trace.context().clone();
+        let at = At {
+            session,
+            link: &link,
+            deadline,
+        };
         let engine_tab = |tab: TabId| betake_adapter_protocol::TabId::new(tab.to_string());
         match command {
             Command::PageGetUrl { tab } => {
@@ -1202,39 +1241,82 @@ impl Broker {
                 )
                 .await
             }
-            Command::PageFind { .. }
-            | Command::PageInspect { .. }
-            | Command::PageWaitUrl { .. }
-            | Command::PageWaitText { .. }
-            | Command::PageWaitRef { .. } => Err(EngineFailure::Unexpected.into()),
-            Command::PageSnapshot { tab, .. } => {
-                let tab = self
-                    .resolve(session, tab.as_ref(), TabLoad::Restored, &link, deadline)
-                    .await?;
-                call(
-                    &link,
-                    ops::Inertness {
-                        tab_id: engine_tab(tab.id),
-                        dialogs: Vec::new(),
-                    },
-                    deadline,
-                )
-                .await?;
-                self.modal_checked.borrow_mut().insert(session, tab.id);
-                call(
-                    &link,
-                    ops::Capture {
-                        tab_id: engine_tab(tab.id),
-                        target: None,
-                    },
-                    deadline,
-                )
-                .await?;
-                Err(EngineFailure::Failed {
-                    code: ErrorCode::UnsupportedOperation,
-                    detail: SNAPSHOT_UNBUILT.to_owned(),
-                }
-                .into())
+            Command::PageSnapshot {
+                tab,
+                scope,
+                interactive,
+                full,
+            } => {
+                let ask = SnapshotAsk {
+                    tab: tab.as_ref(),
+                    scope: scope.as_ref(),
+                    interactive: *interactive,
+                    full: *full,
+                };
+                self.page_snapshot(at, ask, trace, pending).await
+            }
+            Command::PageFind {
+                tab,
+                lookup,
+                extent,
+                with_url,
+            } => {
+                let ask = FindAsk {
+                    tab: tab.as_ref(),
+                    lookup,
+                    extent: *extent,
+                    with_url: *with_url,
+                };
+                self.page_find(at, ask, trace, pending).await
+            }
+            Command::PageInspect {
+                tab,
+                reference,
+                inspection,
+                full,
+            } => {
+                let ask = InspectAsk {
+                    tab: tab.as_ref(),
+                    reference,
+                    inspection,
+                    full: *full,
+                };
+                self.page_inspect(at, ask, trace).await
+            }
+            Command::PageWaitUrl {
+                tab,
+                url_glob,
+                timeout_ms,
+            } => {
+                let wait = Wait::Url {
+                    glob: url_glob,
+                    timeout_ms: *timeout_ms,
+                };
+                self.page_wait(at, tab.as_ref(), wait).await
+            }
+            Command::PageWaitText {
+                tab,
+                text,
+                timeout_ms,
+            } => {
+                let wait = Wait::Text {
+                    text,
+                    timeout_ms: *timeout_ms,
+                };
+                self.page_wait(at, tab.as_ref(), wait).await
+            }
+            Command::PageWaitRef {
+                tab,
+                reference,
+                state,
+                timeout_ms,
+            } => {
+                let wait = Wait::Ref {
+                    reference,
+                    state: *state,
+                    timeout_ms: *timeout_ms,
+                };
+                self.page_wait(at, tab.as_ref(), wait).await
             }
             Command::TabList => self.list_tabs(session, &link, deadline).await,
             Command::TabNew { private, url } => {

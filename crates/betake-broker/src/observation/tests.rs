@@ -1,0 +1,356 @@
+use betake_core::{Command, Inspection, Lookup, WaitState};
+use betake_observation::{FindExtent, LookupKind};
+use betake_protocol::{JsonString, Object, Value as Wire};
+use serde_json::{Value, json};
+
+use crate::workspace::tests::{Scripted, ask, created, failed, scenario, session, succeeded, text};
+
+const ABLE: [&str; 2] = ["core", "observe"];
+
+fn script(name: &str, replies: Vec<Value>) -> Scripted {
+    let mut all = vec![
+        json!({"operation": "start", "result": null}),
+        created("tab-1"),
+    ];
+    all.extend(replies);
+    all.push(json!({"operation": "stop", "result": null}));
+    Scripted::able(name, &ABLE, &Value::Array(all))
+}
+
+fn inert() -> Value {
+    json!({"operation": "inertness", "result": {"dialogs": [], "inert_controls": 0}, "repeat": true})
+}
+
+fn page(entries: &Value) -> Value {
+    json!({"operation": "capture",
+           "result": {"url": "https://example.com/", "document": {"entries": entries}}})
+}
+
+fn button(target: &str, name: &str) -> Value {
+    json!({"kind": "node", "depth": 0, "role": "button", "name": name, "states": [],
+           "target": target, "interactive": true})
+}
+
+fn field(target: &str) -> Value {
+    json!({"kind": "node", "depth": 0, "role": "textbox", "name": "Email", "states": [],
+           "target": target, "interactive": true})
+}
+
+fn reference(value: &str) -> JsonString {
+    JsonString::from(value.to_owned())
+}
+
+fn snapshot() -> Command {
+    Command::PageSnapshot {
+        tab: None,
+        scope: None,
+        interactive: false,
+        full: false,
+    }
+}
+
+fn get(reference_text: &str, inspection: Inspection) -> Command {
+    Command::PageInspect {
+        tab: None,
+        reference: reference(reference_text),
+        inspection,
+        full: false,
+    }
+}
+
+fn find_role(name: Option<&str>) -> Command {
+    Command::PageFind {
+        tab: None,
+        lookup: Lookup {
+            kind: LookupKind::Role,
+            query: "button".to_owned(),
+            name: name.map(str::to_owned),
+        },
+        extent: FindExtent::Limit(std::num::NonZeroUsize::new(20).expect("a limit")),
+        with_url: false,
+    }
+}
+
+fn asked_arguments(script: &Scripted, operation: &str) -> Vec<Value> {
+    script
+        .asked()
+        .into_iter()
+        .filter(|request| request[0] == operation)
+        .map(|request| request[1].clone())
+        .collect()
+}
+
+fn rows(result: &Object) -> Vec<Object> {
+    match result.get("matches") {
+        Some(Wire::Array(rows)) => rows
+            .iter()
+            .filter_map(|row| {
+                if let Wire::Object(row) = row {
+                    Some(row.clone())
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        other => panic!("matches is {other:?}"),
+    }
+}
+
+fn texts(result: &Object, name: &str) -> Vec<String> {
+    match result.get(name) {
+        Some(Wire::Array(items)) => items
+            .iter()
+            .filter_map(|item| {
+                if let Wire::String(item) = item {
+                    item.to_utf8()
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        other => panic!("{name} is {other:?}"),
+    }
+}
+
+#[test]
+fn a_snapshot_publishes_refs_that_a_later_get_value_reads() {
+    let agent = session("agent");
+    let script = script(
+        "refs",
+        vec![
+            inert(),
+            page(&json!([field("t1")])),
+            json!({"operation": "inspect_element",
+                   "result": {"kind": "value", "input_type": "email", "value": "a@example.com"}}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let snapshotted = ask(&broker, agent, "r1", snapshot()).await;
+        let content = text(succeeded(&snapshotted), "content");
+        assert!(content.contains("[ref=e1]"), "{content}");
+        let read = ask(&broker, agent, "r2", get("@e1", Inspection::Value)).await;
+        assert_eq!("a@example.com", text(succeeded(&read), "value"));
+    });
+    assert_eq!(
+        vec![json!("t1")],
+        asked_arguments(&script, "inspect_element")
+            .iter()
+            .map(|arguments| arguments["target"].clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_ref_no_snapshot_issued_is_refused_before_the_adapter_is_asked() {
+    let agent = session("agent");
+    let script = script("unknown", vec![]);
+    scenario(&script, |broker| async move {
+        let refused = ask(&broker, agent, "r1", get("@e7", Inspection::Value)).await;
+        assert_eq!(
+            ("not_found".to_owned(), "ref was not found".to_owned()),
+            failed(&refused)
+        );
+    });
+    assert!(asked_arguments(&script, "inspect_element").is_empty());
+}
+
+#[test]
+fn a_password_value_is_refused_as_sensitive() {
+    let agent = session("agent");
+    let script = script(
+        "secret",
+        vec![
+            inert(),
+            page(&json!([field("t1")])),
+            json!({"operation": "inspect_element",
+                   "result": {"kind": "value", "input_type": "Password", "value": "hunter2"}}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        let refused = ask(&broker, agent, "r2", get("@e1", Inspection::Value)).await;
+        let (code, detail) = failed(&refused);
+        assert!(!detail.contains("hunter2"), "{detail}");
+        assert_eq!("sensitive_input", code, "{detail}");
+    });
+}
+
+#[test]
+fn a_named_find_without_matches_says_the_name_must_match_whole() {
+    let agent = session("agent");
+    let script = script(
+        "none",
+        vec![inert(), json!({"operation": "find", "result": []})],
+    );
+    scenario(&script, |broker| async move {
+        let refused = ask(&broker, agent, "r1", find_role(Some("Sav"))).await;
+        assert_eq!(
+            (
+                "not_found".to_owned(),
+                "no matches: --name must match the whole name, ignoring case".to_owned()
+            ),
+            failed(&refused)
+        );
+    });
+}
+
+#[test]
+fn repeated_find_rows_are_told_apart_by_the_text_around_them() {
+    let agent = session("agent");
+    let save = |target: &str| {
+        json!({"role": "button", "name": "Save", "target": target, "text": null,
+               "name_mismatch": false})
+    };
+    let script = script(
+        "twins",
+        vec![
+            inert(),
+            json!({"operation": "find", "result": [save("t1"), save("t2")]}),
+            json!({"operation": "row_texts", "result": ["Billing address", "Shipping address"]}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let found = ask(&broker, agent, "r1", find_role(None)).await;
+        let rows = rows(succeeded(&found));
+        assert_eq!(2, rows.len(), "{rows:?}");
+        assert!(
+            rows.iter().all(|row| row.get("within").is_some()),
+            "{rows:?}"
+        );
+    });
+    assert_eq!(
+        vec![json!(["t1", "t2"])],
+        asked_arguments(&script, "row_texts")
+            .iter()
+            .map(|arguments| arguments["targets"].clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_url_wait_passes_its_glob_and_timeout_to_the_adapter() {
+    let agent = session("agent");
+    let script = script(
+        "wait",
+        vec![
+            inert(),
+            json!({"operation": "wait_for_url", "result": null}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let waited = ask(
+            &broker,
+            agent,
+            "r1",
+            Command::PageWaitUrl {
+                tab: None,
+                url_glob: "**/done".to_owned(),
+                timeout_ms: 2_500,
+            },
+        )
+        .await;
+        assert!(succeeded(&waited).is_empty());
+    });
+    let waits = asked_arguments(&script, "wait_for_url");
+    assert_eq!(
+        vec![(json!("**/done"), json!(2_500))],
+        waits
+            .iter()
+            .map(|arguments| (
+                arguments["url_glob"].clone(),
+                arguments["timeout_ms"].clone()
+            ))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_hidden_ref_wait_is_refused_for_a_ref_never_issued() {
+    let agent = session("agent");
+    let script = script("hidden", vec![inert()]);
+    scenario(&script, |broker| async move {
+        let refused = ask(
+            &broker,
+            agent,
+            "r1",
+            Command::PageWaitRef {
+                tab: None,
+                reference: reference("@e3"),
+                state: WaitState::Hidden,
+                timeout_ms: 1_000,
+            },
+        )
+        .await;
+        assert_eq!("not_found", failed(&refused).0);
+    });
+    assert!(asked_arguments(&script, "wait_for_element").is_empty());
+}
+
+#[test]
+fn a_long_element_text_is_truncated_with_a_way_to_read_all_of_it() {
+    let agent = session("agent");
+    let long = "word ".repeat(40_000);
+    let script = script(
+        "long",
+        vec![
+            inert(),
+            page(&json!([button("t1", "Read")])),
+            json!({"operation": "inspect_element",
+                   "result": {"kind": "text", "input_type": null,
+                              "rendered_text": {"parts": [{"kind": "text", "text": long}]}}}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        let read = ask(&broker, agent, "r2", get("@e1", Inspection::Text)).await;
+        let result = succeeded(&read);
+        assert_eq!(Some(&Wire::Bool(true)), result.get("truncated"));
+        assert_eq!(
+            vec!["betake get text @REF --full".to_owned()],
+            texts(result, "recovery")
+        );
+    });
+}
+
+fn changed() -> Value {
+    json!({"event": "document_changed", "data": {"tab_id": "tab-1"}})
+}
+
+#[test]
+fn a_document_change_after_a_snapshot_makes_its_refs_stale() {
+    let agent = session("agent");
+    let script = script(
+        "changed",
+        vec![
+            inert(),
+            page(&json!([field("t1")])),
+            json!({"operation": "get_url", "send": [changed()], "result": "https://example.com/"}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        ask(&broker, agent, "r2", Command::PageGetUrl { tab: None }).await;
+        let refused = ask(&broker, agent, "r3", get("@e1", Inspection::Value)).await;
+        assert_eq!("stale_ref", failed(&refused).0, "{:?}", failed(&refused));
+    });
+    assert!(asked_arguments(&script, "inspect_element").is_empty());
+}
+
+#[test]
+fn a_document_change_while_a_snapshot_is_captured_withholds_its_refs() {
+    let agent = session("agent");
+    let mut captured = page(&json!([field("t1")]));
+    captured["send"] = json!([changed()]);
+    let script = script("racing", vec![inert(), captured]);
+    scenario(&script, |broker| async move {
+        let refused = ask(&broker, agent, "r1", snapshot()).await;
+        assert_eq!(
+            "browser_state_changed",
+            failed(&refused).0,
+            "{:?}",
+            failed(&refused)
+        );
+        let read = ask(&broker, agent, "r2", get("@e1", Inspection::Value)).await;
+        assert_eq!("not_found", failed(&read).0, "{:?}", failed(&read));
+    });
+}

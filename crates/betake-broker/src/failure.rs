@@ -42,6 +42,12 @@ pub enum RequestFailure {
     Ref(#[from] RefRefusal),
     #[error(transparent)]
     Observation(#[from] ObservationRefusal),
+    #[error("element inspection failed")]
+    InspectionFailed,
+    #[error("attribute was not found")]
+    AttributeMissing,
+    #[error("{0}")]
+    NoMatches(String),
     #[error("{}", EXECUTION_TIMEOUT)]
     Deadline,
     #[error("{0}")]
@@ -66,6 +72,8 @@ impl RequestFailure {
             Self::Page(error) => error.code(),
             Self::Ref(refusal) => refusal.code(),
             Self::Observation(refusal) => refusal.code(),
+            Self::InspectionFailed => ErrorCode::BrowserCrashed,
+            Self::AttributeMissing | Self::NoMatches(_) => ErrorCode::NotFound,
             Self::Deadline | Self::TimedOut(_) => ErrorCode::WaitTimeout,
         }
     }
@@ -86,6 +94,9 @@ impl RequestFailure {
             | Self::Page(_)
             | Self::Ref(_)
             | Self::Observation(_)
+            | Self::InspectionFailed
+            | Self::AttributeMissing
+            | Self::NoMatches(_)
             | Self::Deadline
             | Self::TimedOut(_) => EngineFailure::Failed {
                 code: self.code(),

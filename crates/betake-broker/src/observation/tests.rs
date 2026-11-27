@@ -1,9 +1,12 @@
-use betake_core::{Command, Inspection, Lookup, WaitState};
+use betake_core::{Command, ErrorCode, Inspection, Lookup, TabId, WaitState};
 use betake_observation::{FindExtent, LookupKind};
 use betake_protocol::{JsonString, Object, Value as Wire};
 use serde_json::{Value, json};
 
-use crate::workspace::tests::{Scripted, ask, created, failed, scenario, session, succeeded, text};
+use crate::broker::Broker;
+use crate::workspace::tests::{
+    Scripted, advance, ask, ask_within, created, failed, scenario, session, settle, succeeded, text,
+};
 
 const ABLE: [&str; 2] = ["core", "observe"];
 
@@ -353,4 +356,296 @@ fn a_document_change_while_a_snapshot_is_captured_withholds_its_refs() {
         let read = ask(&broker, agent, "r2", get("@e1", Inspection::Value)).await;
         assert_eq!("not_found", failed(&read).0, "{:?}", failed(&read));
     });
+}
+
+fn first_tab() -> TabId {
+    TabId::parse("tab-1").expect("a tab id")
+}
+
+fn active_refs(broker: &Broker, owner: betake_core::SessionId) -> usize {
+    broker.with_refs(owner, |refs| refs.active(first_tab()).count())
+}
+
+#[test]
+fn closing_a_tab_drops_its_refs_and_its_modal_check() {
+    let agent = session("agent");
+    let script = script(
+        "closed",
+        vec![
+            inert(),
+            page(&json!([field("t1")])),
+            json!({"operation": "close_tab", "result": null, "repeat": true}),
+            created("tab-2"),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        assert_eq!(1, active_refs(&broker, agent));
+        let closed = ask(
+            &broker,
+            agent,
+            "r2",
+            Command::TabClose {
+                tab: reference("tab-1"),
+            },
+        )
+        .await;
+        succeeded(&closed);
+        assert_eq!(0, active_refs(&broker, agent));
+        assert!(!broker.modal_checked.borrow().contains_key(&agent));
+    });
+}
+
+#[test]
+fn reclaiming_an_idle_session_drops_the_refs_of_the_tabs_it_unloads() {
+    let agent = session("agent");
+    let script = script(
+        "reclaimed",
+        vec![
+            inert(),
+            page(&json!([field("t1")])),
+            json!({"operation": "close_tab", "result": null, "repeat": true}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        assert_eq!(1, active_refs(&broker, agent));
+        broker.reclaim(agent).await;
+        assert_eq!(0, active_refs(&broker, agent));
+        assert!(!broker.modal_checked.borrow().contains_key(&agent));
+    });
+    assert!(
+        script
+            .asked()
+            .contains(&json!(["close_tab", {"tab_id": "tab-1"}]))
+    );
+}
+
+#[test]
+fn a_shown_file_viewer_fails_the_wait_as_unobservable_without_suspecting_a_crash() {
+    let agent = session("agent");
+    let script = script(
+        "viewer",
+        vec![
+            inert(),
+            json!({"operation": "wait_for_text", "error": {"kind": "viewer_shown"}}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let waited = ask(
+            &broker,
+            agent,
+            "r1",
+            Command::PageWaitText {
+                tab: None,
+                text: "Ready".to_owned(),
+                timeout_ms: 1_000,
+            },
+        )
+        .await;
+        assert_eq!(
+            (
+                "observation_failed".to_owned(),
+                betake_observation::VIEWER_DETAIL.to_owned()
+            ),
+            failed(&waited)
+        );
+    });
+    assert!(asked_arguments(&script, "check_health").is_empty());
+}
+
+#[test]
+fn refs_from_a_browser_that_restarted_during_the_snapshot_are_withheld() {
+    let agent = session("agent");
+    let mut captured = page(&json!([field("t1")]));
+    captured["await_sync"] = json!(true);
+    let script = script("restarted", vec![inert(), captured]);
+    scenario(&script, |broker| async move {
+        let snapshotting = ask(&broker, agent, "r1", snapshot());
+        let restarting = async {
+            while broker.lifecycle.borrow().in_use() == 0 {
+                tokio::task::yield_now().await;
+            }
+            let generation = broker.lifecycle.borrow().generation();
+            let effects = broker.mark_unhealthy(generation, ErrorCode::BrowserCrashed);
+            settle(&broker).await;
+            effects
+        };
+        let (snapshotted, effects) = tokio::join!(snapshotting, restarting);
+        assert_eq!(
+            (
+                "browser_state_changed".to_owned(),
+                "the browser stopped or restarted during the request; re-observe before acting"
+                    .to_owned()
+            ),
+            failed(&snapshotted)
+        );
+        assert_eq!(0, active_refs(&broker, agent));
+        broker.apply(effects, None).await;
+    });
+}
+
+#[test]
+fn a_scoped_snapshot_captures_its_ref_and_keeps_the_ref_it_already_held() {
+    let agent = session("agent");
+    let script = script(
+        "scoped",
+        vec![
+            inert(),
+            page(&json!([field("t1")])),
+            page(&json!([field("t1")])),
+            json!({"operation": "same_elements", "result": [0]}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        let scoped = ask(
+            &broker,
+            agent,
+            "r2",
+            Command::PageSnapshot {
+                tab: None,
+                scope: Some(reference("@e1")),
+                interactive: false,
+                full: false,
+            },
+        )
+        .await;
+        let content = text(succeeded(&scoped), "content");
+        assert!(content.contains("[ref=e1]"), "{content}");
+    });
+    assert_eq!(
+        vec![Value::Null, json!("t1")],
+        asked_arguments(&script, "capture")
+            .iter()
+            .map(|arguments| arguments["target"].clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_ref_pushed_out_by_a_later_snapshot_is_stale_and_says_what_replaced_it() {
+    let agent = session("agent");
+    let crowd: Vec<Value> = (1..=1_000)
+        .map(|index| button(&format!("t{index}"), "More"))
+        .collect();
+    let script = script(
+        "superseded",
+        vec![
+            inert(),
+            page(&json!([field("t0")])),
+            page(&Value::Array(crowd)),
+            json!({"operation": "same_elements", "result": vec![Value::Null; 1_000]}),
+            json!({"operation": "same_elements", "result": [null], "repeat": true}),
+            page(&json!([field("t0")])),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        let crowded = ask(
+            &broker,
+            agent,
+            "r2",
+            Command::PageSnapshot {
+                tab: None,
+                scope: None,
+                interactive: false,
+                full: true,
+            },
+        )
+        .await;
+        succeeded(&crowded);
+        let refused = ask(&broker, agent, "r3", get("@e1", Inspection::Value)).await;
+        assert_eq!(
+            (
+                "stale_ref".to_owned(),
+                "ref is stale: a later snapshot replaced it".to_owned()
+            ),
+            failed(&refused)
+        );
+    });
+    assert!(asked_arguments(&script, "inspect_element").is_empty());
+}
+
+#[test]
+fn another_session_cannot_use_refs_this_session_was_given() {
+    let agent = session("agent");
+    let other = session("other");
+    let script = script(
+        "isolated",
+        vec![inert(), page(&json!([field("t1")])), created("tab-2")],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        let refused = ask(&broker, other, "o1", get("@e1", Inspection::Value)).await;
+        assert_eq!("not_found", failed(&refused).0);
+        assert_eq!(1, active_refs(&broker, agent));
+    });
+    assert!(asked_arguments(&script, "inspect_element").is_empty());
+}
+
+#[test]
+fn a_ref_wait_passes_the_element_and_state_its_ref_names() {
+    let agent = session("agent");
+    let script = script(
+        "element",
+        vec![
+            inert(),
+            page(&json!([field("t1")])),
+            json!({"operation": "wait_for_element", "result": null}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", snapshot()).await;
+        let waited = ask(
+            &broker,
+            agent,
+            "r2",
+            Command::PageWaitRef {
+                tab: None,
+                reference: reference("@e1"),
+                state: WaitState::Visible,
+                timeout_ms: 1_500,
+            },
+        )
+        .await;
+        succeeded(&waited);
+    });
+    assert_eq!(
+        vec![json!({"tab_id": "tab-1", "target": "t1", "state": "visible", "timeout_ms": 1_500})],
+        asked_arguments(&script, "wait_for_element")
+    );
+}
+
+#[test]
+fn a_text_wait_its_deadline_cuts_off_times_out_and_cancels_the_adapter_wait() {
+    let agent = session("agent");
+    let script = script(
+        "silent",
+        vec![
+            inert(),
+            json!({"operation": "wait_for_text", "await_cancel": true}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let waiting = ask_within(
+            &broker,
+            agent,
+            "r1",
+            Command::PageWaitText {
+                tab: None,
+                text: "Ready".to_owned(),
+                timeout_ms: 1_000,
+            },
+            Some(1_000),
+        );
+        let alongside = async {
+            settle(&broker).await;
+            advance(&broker, 1_000_000).await;
+            settle(&broker).await;
+        };
+        let (waited, ()) = tokio::join!(waiting, alongside);
+        assert_eq!("wait_timeout", failed(&waited).0, "{:?}", failed(&waited));
+    });
+    assert_eq!(1, script.cancels());
 }

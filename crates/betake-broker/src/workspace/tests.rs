@@ -78,6 +78,16 @@ impl Scripted {
             .map(|request| json!([request["operation"], request["arguments"]]))
             .collect()
     }
+
+    pub fn cancels(&self) -> usize {
+        std::fs::read_to_string(self.directory.join("asked-1.jsonl"))
+            .expect("record")
+            .lines()
+            .filter(|line| {
+                serde_json::from_str::<Value>(line).expect("line")["received"]["type"] == "cancel"
+            })
+            .count()
+    }
 }
 
 impl Drop for Scripted {

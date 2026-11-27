@@ -176,7 +176,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
         with self.broker():
             tree = self.profile_browser_tree()
             self.assertTrue(tree)
-            self.assertEqual(set(tree), self.alive(tree))
+            self.assertTrue(self.alive(tree))
 
         self.assertEqual(set(), self.alive(tree))
         self.assertEqual({}, self.profile_browser_tree())

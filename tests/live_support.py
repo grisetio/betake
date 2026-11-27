@@ -34,6 +34,7 @@ from tests.broker_client import (
     tell_harness,
 )
 from tests.live_engines import (
+    ADAPTER_COMMAND_ENV,
     BROKER_BIN_ENV,
     BROWSER_DIR_ENVS,
     BrowsingSettings,
@@ -1596,6 +1597,11 @@ class LiveHarness(LiveEngineCase):
                 else {}
             ),
             "BETAKE_PRIVATE_IDLE_STOP_SECONDS": str(settings.idle_stop_seconds),
+            **(
+                {ADAPTER_COMMAND_ENV: os.environ[ADAPTER_COMMAND_ENV]}
+                if os.environ.get(ADAPTER_COMMAND_ENV)
+                else {}
+            ),
             **(
                 {RELEASE_LINE_ENV: os.environ[RELEASE_LINE_ENV]}
                 if os.environ.get(RELEASE_LINE_ENV)

@@ -1,12 +1,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use betake_adapter_protocol::types::{HistoryDirection, NavigationFailureReason};
-use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType};
-use betake_cdp::protocol::page::{self, FrameId, FrameTree, NavigationType};
-use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId};
+use betake_adapter_protocol::types::{
+    HistoryDirection, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
+};
+use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType, Response};
+use betake_cdp::protocol::page::{self, FrameId, NavigationType};
+use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId, ObjectGroup};
 use betake_cdp::protocol::target::{
-    self, AttachedToTarget, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
+    self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
 };
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_lab_adapter::{
@@ -17,10 +21,15 @@ use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::error::{is_context_gone, map_failure, navigation_reason};
+use crate::document::{self, Body, MainResponse, Shown};
+use crate::error::{is_context_gone, is_refusal, map_failure, navigation_reason};
+use crate::frames::{Listing, OwnerGroup, Sessions, World, Worlds, owner_objects};
 
 const ISOLATED_WORLD_NAME: &str = "betake";
+const OWNER_GROUP: &str = "betake-owners";
 const LOADER_RECORDS: usize = 32;
+const SHOWN_BODY_WAIT: Duration = Duration::from_secs(2);
+const SHOWN_BODY_POLL: Duration = Duration::from_millis(50);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -89,6 +98,7 @@ struct LoaderRecord {
     dom_content_loaded: bool,
     failed: Option<NavigationFailureReason>,
     load_emitted: bool,
+    document: Option<MainResponse>,
 }
 
 #[derive(Default)]
@@ -125,6 +135,13 @@ impl Loaders {
         self.records.entry(loader_id.clone()).or_default()
     }
 
+    fn document(&mut self, request_id: &RequestId) -> Option<&mut MainResponse> {
+        self.records
+            .values_mut()
+            .filter_map(|record| record.document.as_mut())
+            .find(|document| document.request == *request_id)
+    }
+
     fn mark(&self) -> u64 {
         self.next_seen
     }
@@ -138,7 +155,8 @@ struct PageState {
     loaders: Loaders,
     in_flight: HashSet<RequestId>,
     pending_documents: HashMap<RequestId, LoaderId>,
-    isolated_worlds: HashMap<FrameId, ExecutionContextId>,
+    isolated_worlds: Worlds,
+    hosts: HashMap<FrameId, SessionId>,
     waiter: Option<NavigationWaiter>,
     next_waiter: u64,
     ready_to_emit: bool,
@@ -162,7 +180,8 @@ impl PageState {
             loaders: Loaders::default(),
             in_flight: HashSet::new(),
             pending_documents: HashMap::new(),
-            isolated_worlds: HashMap::new(),
+            isolated_worlds: Worlds::default(),
+            hosts: HashMap::new(),
             waiter: None,
             next_waiter: 0,
             ready_to_emit,
@@ -275,16 +294,33 @@ impl PageState {
         &mut self,
         request_id: &RequestId,
         loader_id: Option<LoaderId>,
-        status: i64,
+        response: &Response,
     ) {
         if let Some(loader_id) =
             loader_id.or_else(|| self.pending_documents.get(request_id).cloned())
         {
-            self.loaders.record(&loader_id).status = Some(status);
+            let document = MainResponse::new(request_id.clone(), response);
+            let record = self.loaders.record(&loader_id);
+            record.status = Some(i64::from(response.status));
+            record.document = Some(document);
         }
     }
 
+    fn document_body(&mut self, request_id: &RequestId, body: Body) {
+        if let Some(document) = self.loaders.document(request_id) {
+            document.body = body;
+        }
+    }
+
+    fn shown(&self) -> Option<&MainResponse> {
+        self.loaders
+            .get(self.loader_id.as_ref()?)?
+            .document
+            .as_ref()
+    }
+
     fn document_failed(&mut self, request_id: &RequestId, error_text: &str) {
+        self.document_body(request_id, Body::Failed);
         if let Some(loader_id) = self.pending_documents.remove(request_id) {
             let reason = navigation_reason(error_text);
             self.loaders.record(&loader_id).failed = Some(reason);
@@ -350,6 +386,12 @@ struct Owner {
     events: EventSink,
     children: Arc<Mutex<JoinSet<()>>>,
     frames: Arc<Mutex<FrameSessions>>,
+    sessions: Arc<Mutex<Sessions>>,
+}
+
+enum Called {
+    Done(Value),
+    ContextGone,
 }
 
 pub(crate) struct ChromePage {
@@ -359,6 +401,9 @@ pub(crate) struct ChromePage {
     state: Arc<Mutex<PageState>>,
     children: Arc<Mutex<JoinSet<()>>>,
     frames: Arc<Mutex<FrameSessions>>,
+    sessions: Arc<Mutex<Sessions>>,
+    worlds: AsyncMutex<()>,
+    groups: AtomicU64,
     navigation: AsyncMutex<()>,
     set_up: watch::Sender<bool>,
     control: mpsc::UnboundedSender<PageControl>,
@@ -380,12 +425,14 @@ impl ChromePage {
         let (control, controls) = mpsc::unbounded_channel();
         let children = Arc::new(Mutex::new(JoinSet::new()));
         let frames = Arc::new(Mutex::new(FrameSessions::default()));
+        let sessions = Arc::new(Mutex::new(Sessions::default()));
         let owner = Owner {
             page_key,
             state: Arc::clone(&state),
             events: events.clone(),
             children: Arc::clone(&children),
             frames: Arc::clone(&frames),
+            sessions: Arc::clone(&sessions),
         };
         let handle = tokio::spawn(page_event_loop(Arc::clone(&cdp), stream, controls, owner));
         Ok(Arc::new(Self {
@@ -395,6 +442,9 @@ impl ChromePage {
             state,
             children,
             frames,
+            sessions,
+            worlds: AsyncMutex::new(()),
+            groups: AtomicU64::new(0),
             navigation: AsyncMutex::new(()),
             set_up: watch::Sender::new(false),
             control,
@@ -670,14 +720,32 @@ impl ChromePage {
 
     pub(crate) async fn frames(&self) -> Result<Vec<FrameInfo>, Failure> {
         self.until_set_up().await?;
-        let result = self
+        self.sync_events().await;
+        let tree = self
             .cdp
             .call(page::GetFrameTree {})
             .await
             .map_err(map_failure)?;
-        let mut frames = Vec::new();
-        collect_frames(&result.frame_tree, &mut frames);
-        Ok(frames)
+        let mut listing = Listing::default();
+        listing.add_page(&tree.frame_tree, self.cdp.session());
+        let sessions = lock(&self.sessions).all();
+        for session in sessions {
+            if let Ok(tree) = session.call(page::GetFrameTree {}).await {
+                listing.add_session(&tree.frame_tree, session.session());
+            }
+        }
+        lock(&self.state).hosts = listing.hosts;
+        Ok(listing.frames)
+    }
+
+    fn host(&self, frame_id: &FrameId) -> Result<Arc<CdpPage>, Failure> {
+        let host = lock(&self.state).hosts.get(frame_id).cloned();
+        match host {
+            Some(host) if host != *self.cdp.session() => {
+                lock(&self.sessions).get(&host).ok_or(Failure::Gone)
+            }
+            Some(_) | None => Ok(Arc::clone(&self.cdp)),
+        }
     }
 
     pub(crate) async fn evaluate(
@@ -687,32 +755,66 @@ impl ChromePage {
     ) -> Result<Value, EvaluateFailure> {
         self.until_set_up().await?;
         let frame_id = FrameId::new(frame.as_str());
-        let context_id = self.isolated_world(&frame_id).await?;
-        let mut arguments = Vec::with_capacity(1 + evaluation.owners.len());
-        arguments.push(CallArgument::value(evaluation.argument));
-        for _ in &evaluation.owners {
-            arguments.push(CallArgument::value(Value::Null));
+        let session = self.host(&frame_id)?;
+        let mut retried = false;
+        loop {
+            let context = self.isolated_world(&session, &frame_id).await?;
+            match self.call_in(&session, context, &evaluation).await? {
+                Called::Done(value) => return Ok(value),
+                Called::ContextGone if retried => return Err(Failure::Gone.into()),
+                Called::ContextGone => retried = true,
+            }
         }
-        let outcome = self
-            .cdp
+    }
+
+    async fn call_in(
+        &self,
+        session: &Arc<CdpPage>,
+        context: ExecutionContextId,
+        evaluation: &Evaluation,
+    ) -> Result<Called, EvaluateFailure> {
+        let mut arguments = vec![CallArgument::value(evaluation.argument.clone())];
+        let mut held = None;
+        if !evaluation.owners.is_empty() {
+            let group = OwnerGroup::new(
+                Arc::clone(session),
+                ObjectGroup::new(format!(
+                    "{OWNER_GROUP}-{}",
+                    self.groups.fetch_add(1, Ordering::Relaxed)
+                )),
+            );
+            let owners = owner_objects(session, &evaluation.owners, context, group.group()).await;
+            if owners.iter().any(Option::is_some) {
+                held = Some(group);
+            } else {
+                group.disarm();
+            }
+            arguments.extend(owners.into_iter().map(|owner| {
+                owner.map_or_else(|| CallArgument::value(Value::Null), CallArgument::object)
+            }));
+        }
+        let outcome = session
             .call(runtime::CallFunctionOn {
-                function_declaration: evaluation.function,
-                execution_context_id: Some(context_id),
+                function_declaration: evaluation.function.clone(),
+                execution_context_id: Some(context),
                 arguments: Some(arguments),
                 return_by_value: Some(true),
                 await_promise: Some(true),
                 silent: Some(false),
             })
             .await;
+        if let Some(group) = held {
+            group.release().await;
+        }
         let reply = match outcome {
             Ok(reply) => reply,
-            Err(error) => {
-                if is_context_gone(&error) {
-                    lock(&self.state).isolated_worlds.remove(&frame_id);
-                    return Err(EvaluateFailure::Failure(Failure::Gone));
-                }
-                return Err(EvaluateFailure::Failure(map_failure(error)));
+            Err(error) if is_context_gone(&error) => {
+                lock(&self.state)
+                    .isolated_worlds
+                    .destroyed(session.session(), context);
+                return Ok(Called::ContextGone);
             }
+            Err(error) => return Err(EvaluateFailure::Failure(map_failure(error))),
         };
         if let Some(details) = reply.exception_details {
             let message = details
@@ -721,15 +823,22 @@ impl ChromePage {
                 .unwrap_or(details.text);
             return Err(EvaluateFailure::Thrown(message));
         }
-        Ok(reply.result.value.unwrap_or(Value::Null))
+        Ok(Called::Done(reply.result.value.unwrap_or(Value::Null)))
     }
 
-    async fn isolated_world(&self, frame_id: &FrameId) -> Result<ExecutionContextId, Failure> {
-        if let Some(existing) = lock(&self.state).isolated_worlds.get(frame_id).copied() {
+    async fn isolated_world(
+        &self,
+        session: &Arc<CdpPage>,
+        frame_id: &FrameId,
+    ) -> Result<ExecutionContextId, Failure> {
+        let _creating = self.worlds.lock().await;
+        if let Some(existing) = lock(&self.state)
+            .isolated_worlds
+            .get(frame_id, session.session())
+        {
             return Ok(existing);
         }
-        let created = self
-            .cdp
+        let created = session
             .call(page::CreateIsolatedWorld {
                 frame_id: frame_id.clone(),
                 world_name: Some(ISOLATED_WORLD_NAME.to_owned()),
@@ -742,25 +851,63 @@ impl ChromePage {
                     map_failure(error)
                 }
             })?;
-        lock(&self.state)
-            .isolated_worlds
-            .insert(frame_id.clone(), created.execution_context_id);
+        lock(&self.state).isolated_worlds.insert(
+            frame_id.clone(),
+            World {
+                session: session.session().clone(),
+                context: created.execution_context_id,
+            },
+        );
         Ok(created.execution_context_id)
     }
-}
 
-fn collect_frames(tree: &FrameTree, out: &mut Vec<FrameInfo>) {
-    out.push(FrameInfo {
-        frame: FrameKey::new(tree.frame.id.as_str()),
-        parent: tree
-            .frame
-            .parent_id
-            .as_ref()
-            .map(|id| FrameKey::new(id.as_str())),
-        url: tree.frame.full_url(),
-    });
-    for child in &tree.child_frames {
-        collect_frames(child, out);
+    async fn shown_now(&self) -> Result<(String, Option<MainResponse>), Failure> {
+        self.sync_events().await;
+        let state = lock(&self.state);
+        if state.closed {
+            return Err(Failure::Gone);
+        }
+        Ok((state.url.clone(), state.shown().cloned()))
+    }
+
+    async fn shown_response(&self) -> Result<(String, Option<MainResponse>), Failure> {
+        self.until_set_up().await?;
+        let waited = tokio::time::Instant::now();
+        loop {
+            let (url, shown) = self.shown_now().await?;
+            if document::shown(shown.as_ref()) != Shown::Answered(ShownDocumentState::Loading)
+                || waited.elapsed() >= SHOWN_BODY_WAIT
+            {
+                return Ok((url, shown));
+            }
+            tokio::time::sleep(SHOWN_BODY_POLL).await;
+        }
+    }
+
+    pub(crate) async fn shown_document(&self) -> Result<ShownDocument, Failure> {
+        let (url, shown) = self.shown_response().await?;
+        let response = match document::shown(shown.as_ref()) {
+            Shown::Answered(state) => return Ok(document::answered(url, state)),
+            Shown::Read(response) => response,
+        };
+        let body = match self
+            .cdp
+            .call(network::GetResponseBody {
+                request_id: response.request.clone(),
+            })
+            .await
+        {
+            Ok(body) => body.bytes(),
+            Err(error) if is_refusal(&error) => None,
+            Err(error) => return Err(map_failure(error)),
+        };
+        Ok(document::read(url, response, body))
+    }
+
+    pub(crate) async fn shown_file(&self) -> Result<Option<ShownFile>, Failure> {
+        self.until_set_up().await?;
+        let (url, shown) = self.shown_now().await?;
+        Ok(document::file(url, shown.as_ref()))
     }
 }
 
@@ -777,16 +924,22 @@ fn attach_to_frames() -> SetSessionAutoAttach {
 }
 
 fn adopt_child(parent: &CdpPage, attached: AttachedToTarget, owner: &Owner) {
-    let Ok(child) = parent.attach_claimed(attached.target_info.target_id, attached.session_id)
+    let Ok(mut child) = parent.attach_claimed(attached.target_info.target_id, attached.session_id)
     else {
         return;
     };
+    let Some(stream) = child.take_events() else {
+        return;
+    };
+    let child = Arc::new(child);
+    lock(&owner.sessions).add(Arc::clone(&child));
     let (control, controls) = mpsc::unbounded_channel();
     lock(&owner.frames).add(control);
     let mut children = lock(&owner.children);
     while children.try_join_next().is_some() {}
     children.spawn(child_session_loop(
         child,
+        stream,
         attached.waiting_for_debugger,
         owner.clone(),
         controls,
@@ -818,24 +971,23 @@ fn handle_child_event(
         CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
             adopt_child(child, attached, owner);
         }
-        CdpEvent::Target(_)
-        | CdpEvent::Page(_)
-        | CdpEvent::Runtime(_)
-        | CdpEvent::Unrecognized(_) => {}
+        CdpEvent::Runtime(runtime_event) => {
+            handle_runtime_domain(runtime_event, &owner.state, child.session());
+        }
+        CdpEvent::Target(_) | CdpEvent::Page(_) | CdpEvent::Unrecognized(_) => {}
     }
 }
 
 async fn child_session_loop(
-    mut child: CdpPage,
+    child: Arc<CdpPage>,
+    mut stream: EventStream,
     waiting_for_debugger: bool,
     owner: Owner,
     mut controls: mpsc::UnboundedReceiver<PageControl>,
 ) {
-    let Some(mut stream) = child.take_events() else {
-        return;
-    };
     let enabled = tokio::try_join!(
         child.call(network::Enable {}),
+        child.call(runtime::Enable {}),
         child.call(attach_to_frames()),
     );
     if waiting_for_debugger && enabled.is_ok() {
@@ -854,7 +1006,7 @@ async fn child_session_loop(
                         Ok(Some(event)) => handle_child_event(&child, event, &owner, &mut requests),
                         Ok(None) => break,
                         Err(_) => {
-                            end_child_requests(&owner, requests);
+                            end_child_session(&child, &owner, requests);
                             done.send(()).ok();
                             return;
                         }
@@ -870,12 +1022,15 @@ async fn child_session_loop(
             }
         }
     }
-    end_child_requests(&owner, requests);
+    end_child_session(&child, &owner, requests);
 }
 
-fn end_child_requests(owner: &Owner, requests: HashSet<RequestId>) {
+fn end_child_session(child: &Arc<CdpPage>, owner: &Owner, requests: HashSet<RequestId>) {
+    lock(&owner.sessions).remove(child.session());
     let ended: Vec<RequestId> = {
         let mut state = lock(&owner.state);
+        state.isolated_worlds.cleared(child.session());
+        state.hosts.retain(|_, host| host != child.session());
         requests
             .into_iter()
             .filter(|request| state.in_flight.remove(request))
@@ -965,7 +1120,9 @@ async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
         CdpEvent::Network(network_event) => {
             handle_network_domain(owner, SessionRole::Page, network_event);
         }
-        CdpEvent::Runtime(runtime_event) => handle_runtime_domain(runtime_event, &owner.state),
+        CdpEvent::Runtime(runtime_event) => {
+            handle_runtime_domain(runtime_event, &owner.state, cdp.session());
+        }
         CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
             adopt_child(cdp, attached, owner);
         }
@@ -992,7 +1149,7 @@ async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
             let is_main = navigated.frame.parent_id.is_none();
             let emit = {
                 let mut guard = lock(&owner.state);
-                guard.isolated_worlds.remove(&frame_id);
+                guard.isolated_worlds.navigated(&frame_id);
                 if is_main {
                     guard.main_frame_navigated(frame_id, navigated.frame.loader_id, &url);
                     if navigated.kind == Some(NavigationType::BackForwardCacheRestore) {
@@ -1088,7 +1245,7 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
                     guard.document_answered(
                         &received.request_id,
                         received.loader_id,
-                        i64::from(received.response.status),
+                        &received.response,
                     );
                 }
             }
@@ -1096,6 +1253,9 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
         network::Event::LoadingFinished(finished) => {
             let emit = {
                 let mut guard = lock(&owner.state);
+                if tracks_documents {
+                    guard.document_body(&finished.request_id, Body::Finished);
+                }
                 guard.pending_documents.remove(&finished.request_id);
                 guard.in_flight.remove(&finished.request_id)
             };
@@ -1126,15 +1286,15 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
     }
 }
 
-fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>) {
+fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>, session: &SessionId) {
     match event {
         runtime::Event::ExecutionContextDestroyed(destroyed) => {
             lock(state)
                 .isolated_worlds
-                .retain(|_, context_id| *context_id != destroyed.execution_context_id);
+                .destroyed(session, destroyed.execution_context_id);
         }
         runtime::Event::ExecutionContextsCleared(_) => {
-            lock(state).isolated_worlds.clear();
+            lock(state).isolated_worlds.cleared(session);
         }
         runtime::Event::ConsoleApiCalled(_) | runtime::Event::ExceptionThrown(_) => {}
     }
@@ -1142,10 +1302,12 @@ fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>) {
 
 #[cfg(test)]
 mod tests {
-    use betake_cdp::protocol::network::{LoaderId, RequestId};
+    use betake_adapter_protocol::types::ShownDocumentState;
+    use betake_cdp::protocol::network::{LoaderId, RequestId, Response};
     use betake_cdp::protocol::page::FrameId;
 
-    use super::{LOADER_RECORDS, PageState};
+    use super::{Body, LOADER_RECORDS, PageState};
+    use crate::document::{self, Shown};
 
     fn loader(index: usize) -> LoaderId {
         serde_json::from_value(serde_json::json!(format!("L{index}"))).unwrap()
@@ -1155,9 +1317,22 @@ mod tests {
         serde_json::from_value(serde_json::json!(format!("R{index}"))).unwrap()
     }
 
-    fn navigated(state: &mut PageState, index: usize) {
+    fn response(mime_type: &str) -> Response {
+        serde_json::from_value(serde_json::json!({
+            "url": "http://lab/",
+            "status": 200,
+            "mimeType": mime_type,
+        }))
+        .unwrap()
+    }
+
+    fn answered(state: &mut PageState, index: usize, mime_type: &str) {
         state.document_requested(&request(index), &loader(index));
-        state.document_answered(&request(index), Some(loader(index)), 200);
+        state.document_answered(&request(index), Some(loader(index)), &response(mime_type));
+    }
+
+    fn navigated(state: &mut PageState, index: usize) {
+        answered(state, index, "text/html");
         state.main_frame_navigated(FrameId::new("main"), loader(index), "http://lab/");
         state.content_loaded(&loader(index));
         state.take_load(&loader(index));
@@ -1203,5 +1378,39 @@ mod tests {
         state.document_requested(&request(1), &loader(1));
         state.content_loaded(&loader(1));
         assert_eq!(Ok(Ok(())), second.try_recv());
+    }
+
+    #[test]
+    fn a_response_that_never_commits_leaves_the_shown_document_in_place() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        answered(&mut state, 1, "application/pdf");
+        state.main_frame_navigated(FrameId::new("main"), loader(1), "http://lab/a.pdf");
+        state.document_body(&request(1), Body::Finished);
+
+        answered(&mut state, 2, "application/zip");
+        state.document_body(&request(2), Body::Failed);
+
+        let shown = state.shown().unwrap();
+        assert_eq!(request(1), shown.request);
+        assert_eq!("application/pdf", shown.media_type);
+        assert_eq!(Shown::Read(shown), document::shown(Some(shown)));
+    }
+
+    #[test]
+    fn a_main_document_whose_body_fails_is_shown_unkept() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        answered(&mut state, 1, "application/json");
+        state.main_frame_navigated(FrameId::new("main"), loader(1), "http://lab/data.json");
+        assert_eq!(
+            Shown::Answered(ShownDocumentState::Loading),
+            document::shown(state.shown())
+        );
+
+        state.document_failed(&request(1), "net::ERR_CONNECTION_RESET");
+
+        assert_eq!(
+            Shown::Answered(ShownDocumentState::Unkept),
+            document::shown(state.shown())
+        );
     }
 }

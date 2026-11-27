@@ -35,16 +35,42 @@ pub struct Evaluate {
     pub await_promise: Option<bool>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RemoteObjectId(String);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct ObjectGroup(String);
+
+impl ObjectGroup {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self(name.into())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallArgument {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object_id: Option<RemoteObjectId>,
 }
 
 impl CallArgument {
     pub fn value(value: Value) -> Self {
-        Self { value: Some(value) }
+        Self {
+            value: Some(value),
+            object_id: None,
+        }
+    }
+
+    pub fn object(object_id: RemoteObjectId) -> Self {
+        Self {
+            value: None,
+            object_id: Some(object_id),
+        }
     }
 }
 
@@ -74,6 +100,14 @@ pub struct EvaluationResult {
 
 command!(Evaluate => "Runtime.evaluate", PageScope, EvaluationResult);
 command!(CallFunctionOn => "Runtime.callFunctionOn", PageScope, EvaluationResult);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseObjectGroup {
+    pub object_group: ObjectGroup,
+}
+
+command!(ReleaseObjectGroup => "Runtime.releaseObjectGroup", PageScope, Empty);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +145,8 @@ pub struct RemoteObject {
     pub kind: RemoteObjectType,
     pub value: Option<Value>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub object_id: Option<RemoteObjectId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::{PageScope, command};
 use crate::protocol::input::Point;
+use crate::protocol::page::FrameId;
+use crate::protocol::runtime::{ExecutionContextId, ObjectGroup, RemoteObject};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -41,3 +43,58 @@ pub struct BoxModelResult {
 }
 
 command!(GetBoxModel => "DOM.getBoxModel", PageScope, BoxModelResult);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetFrameOwner {
+    pub frame_id: FrameId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameOwner {
+    pub backend_node_id: BackendNodeId,
+}
+
+command!(GetFrameOwner => "DOM.getFrameOwner", PageScope, FrameOwner);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveNode {
+    pub backend_node_id: BackendNodeId,
+    pub execution_context_id: ExecutionContextId,
+    pub object_group: ObjectGroup,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ResolvedNode {
+    pub object: RemoteObject,
+}
+
+command!(ResolveNode => "DOM.resolveNode", PageScope, ResolvedNode);
+
+#[cfg(test)]
+mod tests {
+    use super::{BackendNodeId, ResolveNode};
+    use crate::protocol::runtime::{CallArgument, ObjectGroup, RemoteObjectId};
+
+    #[test]
+    fn a_frame_owner_is_resolved_into_a_named_world_and_passed_by_object() {
+        let node: BackendNodeId = serde_json::from_value(serde_json::json!(41)).unwrap();
+        let context = serde_json::from_value(serde_json::json!(7)).unwrap();
+        let request = ResolveNode {
+            backend_node_id: node,
+            execution_context_id: context,
+            object_group: ObjectGroup::new("owners-1"),
+        };
+        assert_eq!(
+            serde_json::json!({"backendNodeId": 41, "executionContextId": 7, "objectGroup": "owners-1"}),
+            serde_json::to_value(request).unwrap()
+        );
+        let object: RemoteObjectId = serde_json::from_value(serde_json::json!("O1")).unwrap();
+        assert_eq!(
+            serde_json::json!({"objectId": "O1"}),
+            serde_json::to_value(CallArgument::object(object)).unwrap()
+        );
+    }
+}

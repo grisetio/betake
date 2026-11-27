@@ -1,0 +1,118 @@
+page form.html {origin}/form.html
+  document
+    heading "Sign up" [level=1] ref
+    generic
+      text "Full name"
+      textbox "Full name" ref interactive
+      generic
+        text "Email"
+        textbox "Email" ref interactive
+      generic
+        checkbox "Send me news" [checked] ref interactive
+        text "Send me news"
+      group "Plan"
+        generic
+          radio "Free" [checked] ref interactive
+          text "Free"
+        generic
+          radio "Pro" ref interactive
+          text "Pro"
+      text "Country"
+      combobox "Country" ref interactive
+        option "France" interactive
+        option "Japan" [selected] interactive
+      text "Notes"
+      textbox "Notes" ref interactive
+      button "Create account" ref interactive
+      button "Cancel" [disabled] ref interactive
+    paragraph
+      text "Read the"
+      link "terms" ref interactive
+      text "first."
+find role "textbox"
+  textbox "Full name" ref
+  textbox "Email" ref
+  textbox "Notes" ref
+find role "checkbox"
+  checkbox "Send me news" ref
+find label "Email"
+  textbox "Email" ref
+find text "terms"
+  link "terms" text="terms" ref
+find role "button" name "create"
+  button "Create account" name-mismatch
+  button "Cancel" name-mismatch
+page nested.html {origin}/nested.html
+  document
+    heading "Outer page" [level=1] ref
+    button "Outer button" ref interactive
+    frame loaded {origin}/nested-child.html ref
+      heading "Child page" [level=2] ref
+      link "Child link" ref interactive
+      frame loaded {origin}/nested-grandchild.html ref
+        heading "Grandchild page" [level=3] ref
+        generic
+          text "Search"
+          searchbox "Search" ref interactive
+        button "Grandchild button" ref interactive
+find role "button"
+  button "Outer button" ref
+  button "Grandchild button" ref
+find role "heading"
+  heading "Outer page" ref
+  heading "Child page" ref
+  heading "Grandchild page" ref
+find text "Grandchild"
+  heading "Grandchild page" text="Grandchild page" ref
+  button "Grandchild button" text="Grandchild button" ref
+find label "Search"
+  searchbox "Search" ref
+page cross.html {origin}/cross.html
+  document
+    heading "Host page" [level=1] ref
+    paragraph
+      text "Before the frame."
+    frame loaded {cross}/cross-child.html ref
+      heading "Other site" [level=2] ref
+      generic
+        text "Coupon"
+        textbox "Coupon" ref interactive
+      button "Apply coupon" ref interactive
+      frame loaded {cross}/cross-grandchild.html ref
+        paragraph
+          text "Deep in the other site."
+        link "Back up" ref interactive
+    button "Host button" ref interactive
+find role "button"
+  button "Apply coupon" ref
+  button "Host button" ref
+find label "Coupon"
+  textbox "Coupon" ref
+find text "Deep in"
+  paragraph text="Deep in the other site." ref
+find role "link"
+  link "Back up" ref
+page dialog.html {origin}/dialog.html
+  document
+    heading "Account" [level=1] ref
+    button "Delete account" ref interactive
+    link "Edit profile" ref interactive
+    dialog ref
+      heading "Delete your account?" [level=2] ref
+      paragraph
+        text "This cannot be undone."
+      generic
+        checkbox "I understand" ref interactive
+        text "I understand"
+      button "Keep it" ref interactive
+      button "Delete" ref interactive
+find role "button"
+  button "Delete account" ref
+  button "Keep it" ref
+  button "Delete" ref
+find role "dialog"
+  dialog ref
+find label "I understand"
+  checkbox "I understand" ref
+find text "undone"
+  paragraph text="This cannot be undone." ref

@@ -192,6 +192,18 @@ pub fn is_context_gone(error: &CdpError) -> bool {
     }
 }
 
+pub fn is_refusal(error: &CdpError) -> bool {
+    match error {
+        CdpError::Refused { message, .. } => !is_target_closed_message(message),
+        CdpError::Detached
+        | CdpError::Disconnected(_)
+        | CdpError::Executable { .. }
+        | CdpError::Launch(_)
+        | CdpError::UnexpectedReply { .. }
+        | CdpError::Unencodable { .. } => false,
+    }
+}
+
 fn is_target_closed_message(message: &str) -> bool {
     message.contains("Target closed")
         || message.contains("Session closed")

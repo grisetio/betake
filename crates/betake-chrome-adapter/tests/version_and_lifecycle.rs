@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     AdapterError, BrowserMode, Capabilities, Capability, LaunchConfiguration, LaunchFailureCause,
-    LoadState, Tab,
+    LoadState, ObservationFailed, ObservationFailure, SnapshotEntry, Tab,
 };
 use betake_adapter_protocol::{Event, FromAdapter, Outcome, TabId, ops};
 use betake_cdp::EXECUTABLE_IN_DIRECTORY;
@@ -73,7 +73,11 @@ exec sleep 1000
     assert_eq!(welcome.engine.version, pinned_version());
     assert_eq!(
         Some(welcome.capabilities),
-        Capabilities::new([Capability::Core])
+        Capabilities::new([
+            Capability::Core,
+            Capability::Observe,
+            Capability::PageScript
+        ])
     );
     assert_eq!(
         adapter.next().await,
@@ -181,12 +185,19 @@ impl Scripted {
         Self { fake }
     }
 
-    fn sent(&self, method: &str) -> Vec<serde_json::Value> {
-        std::fs::read_to_string(self.fake.root.join("log"))
-            .unwrap_or_default()
+    fn logged(&self, method: &str) -> Vec<serde_json::Value> {
+        let log = std::fs::read_to_string(self.fake.root.join("log")).unwrap_or_default();
+        let written = log.rsplit_once('\n').map_or("", |(written, _)| written);
+        written
             .lines()
             .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
             .filter(|logged| logged["method"] == method)
+            .collect()
+    }
+
+    fn sent(&self, method: &str) -> Vec<serde_json::Value> {
+        self.logged(method)
+            .into_iter()
             .map(|logged| logged["params"].clone())
             .collect()
     }
@@ -498,5 +509,186 @@ async fn a_popup_reloaded_as_it_opens_waits_for_its_setup_and_loads() {
     );
     let (_, reloaded) = adapter.finish(&reload).await;
     assert_eq!(reloaded.unwrap().title, "Reload 1");
+    assert!(adapter.wait_exit().await.success());
+}
+
+fn outline(entries: &[SnapshotEntry]) -> Vec<(i64, String)> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            SnapshotEntry::Node(node) => (
+                node.depth,
+                format!("{} {}", node.role, node.name.clone().unwrap_or_default()),
+            ),
+            SnapshotEntry::Frame(frame) => (
+                frame.depth,
+                format!("frame {}", frame.url.clone().unwrap_or_default()),
+            ),
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn each_frame_is_read_in_its_own_session_and_joined_under_its_owner_and_a_replaced_document_is_stale()
+ {
+    let scripted = Scripted::new("frames");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "framed").await;
+
+    let (_, captured) = adapter
+        .call(ops::Capture {
+            tab_id: tab.clone(),
+            target: None,
+        })
+        .await;
+    let entries = captured.unwrap().document.entries.into_entries();
+    let joined = vec![
+        (0, "document ".to_owned()),
+        (1, "heading Scripted top".to_owned()),
+        (1, "frame http://same.test/".to_owned()),
+        (2, "button Same process".to_owned()),
+        (1, "frame http://S1-remote.test/".to_owned()),
+        (2, "button Other process".to_owned()),
+    ];
+    assert_eq!(joined, outline(&entries));
+
+    let calls = scripted.logged("Runtime.callFunctionOn");
+    let remote_calls = calls
+        .iter()
+        .filter(|call| call["sessionId"] == "S1-frame")
+        .count();
+    assert!(
+        remote_calls > 0,
+        "the cross-origin frame was not read in its session"
+    );
+    let owners: Vec<(serde_json::Value, serde_json::Value)> = scripted
+        .logged("DOM.getFrameOwner")
+        .into_iter()
+        .map(|asked| {
+            (
+                asked["sessionId"].clone(),
+                asked["params"]["frameId"].clone(),
+            )
+        })
+        .collect();
+    assert!(
+        owners.contains(&(serde_json::json!("S1"), serde_json::json!("same"))),
+        "{owners:?}"
+    );
+    assert!(
+        owners.contains(&(serde_json::json!("S1"), serde_json::json!("S1-remote"))),
+        "{owners:?}"
+    );
+    assert!(!scripted.sent("Runtime.releaseObjectGroup").is_empty());
+    let worlds = scripted.logged("Page.createIsolatedWorld");
+    assert_eq!(3, worlds.len(), "one world per frame: {worlds:?}");
+
+    let same = entries
+        .iter()
+        .find_map(|entry| match entry {
+            SnapshotEntry::Node(node) if node.name.as_deref() == Some("Same process") => {
+                node.target.clone()
+            }
+            SnapshotEntry::Node(_) | SnapshotEntry::Frame(_) => None,
+        })
+        .unwrap();
+    let (_, kept) = adapter
+        .call(ops::Capture {
+            tab_id: tab.clone(),
+            target: Some(same.clone()),
+        })
+        .await;
+    assert_eq!(
+        vec![(0, "button Same process".to_owned())],
+        outline(&kept.unwrap().document.entries.into_entries())
+    );
+    assert_eq!(
+        3,
+        scripted.logged("Page.createIsolatedWorld").len(),
+        "a world is kept while its document is shown"
+    );
+
+    let (_, reloaded) = adapter
+        .call(ops::Reload {
+            tab_id: tab.clone(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await;
+    assert!(reloaded.is_ok(), "{reloaded:?}");
+    let (_, stale) = adapter
+        .call(ops::Capture {
+            tab_id: tab.clone(),
+            target: Some(same),
+        })
+        .await;
+    assert_eq!(
+        Err(AdapterError::ObservationFailed(ObservationFailed {
+            failure: ObservationFailure::TargetDetached,
+        })),
+        stale
+    );
+    let (_, again) = adapter
+        .call(ops::Capture {
+            tab_id: tab.clone(),
+            target: None,
+        })
+        .await;
+    assert_eq!(
+        joined,
+        outline(&again.unwrap().document.entries.into_entries())
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_read_abandoned_while_its_frame_owners_are_held_still_lets_them_go() {
+    let scripted = Scripted::new("frames-stall");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "framed").await;
+
+    let capture = adapter.send(
+        ops::Capture {
+            tab_id: tab.clone(),
+            target: None,
+        },
+        1_000,
+    );
+    let (_, abandoned) = adapter.finish(&capture).await;
+    assert_eq!(Err(AdapterError::DeadlineExpired), abandoned.map(|_| ()));
+    let stalled = scripted
+        .logged("Runtime.callFunctionOn")
+        .into_iter()
+        .filter(|call| {
+            call["params"]["arguments"]
+                .as_array()
+                .is_some_and(|arguments| {
+                    arguments
+                        .iter()
+                        .any(|argument| argument.get("objectId").is_some())
+                })
+        })
+        .count();
+    assert!(stalled > 0, "the read never reached its frame owners");
+
+    let groups = |method: &str| -> std::collections::BTreeSet<String> {
+        scripted
+            .sent(method)
+            .into_iter()
+            .filter_map(|params| params["objectGroup"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let held = groups("DOM.resolveNode");
+    assert!(held.len() > 1, "{held:?}");
+    let released = tokio::time::timeout(Duration::from_secs(5), async {
+        while !groups("Runtime.releaseObjectGroup").is_superset(&held) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(
+        released.is_ok(),
+        "the abandoned read kept its frame owners' object group: held {held:?}, released {:?}",
+        groups("Runtime.releaseObjectGroup")
+    );
     assert!(adapter.wait_exit().await.success());
 }

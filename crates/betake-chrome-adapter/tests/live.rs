@@ -235,7 +235,11 @@ async fn chrome_adapter_drives_two_tabs_navigation_history_reload_settle_popup_a
     assert_eq!(welcome.engine.version, pinned_version());
     assert_eq!(
         Some(welcome.capabilities),
-        Capabilities::new([Capability::Core])
+        Capabilities::new([
+            Capability::Core,
+            Capability::Observe,
+            Capability::PageScript
+        ])
     );
     assert_eq!(
         adapter.next().await,

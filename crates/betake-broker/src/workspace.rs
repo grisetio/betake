@@ -784,3 +784,6 @@ impl Broker {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

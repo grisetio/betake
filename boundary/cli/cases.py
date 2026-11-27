@@ -42,6 +42,12 @@ CASE_KEYS: Final = frozenset(
     }
 )
 STEP_KEYS: Final = frozenset({"receive", "send", "chunks", "hang"})
+TERMINAL_STREAMS: Final = {
+    True: ("stdin", "stdout"),
+    False: (),
+    "stdin": ("stdin",),
+    "stdout": ("stdout",),
+}
 FILE_KEYS: Final = frozenset({"text", "bytes", "size", "kind", "symlink"})
 CASE_FILES: Final = frozenset(
     {
@@ -92,7 +98,7 @@ class Case:
     exit: int | str
     runs_from: date | None = None
     issue: int | None = None
-    terminal: bool = False
+    terminal: tuple[str, ...] = ()
     signal: int | None = None
 
     def stream_path(self, stream: str) -> Path:
@@ -308,11 +314,19 @@ def load(name: str) -> Case:
         and 0 < cast("float", timeout) <= MAX_TIMEOUT_SECONDS,
         f"timeout must be seconds above 0 and at most {MAX_TIMEOUT_SECONDS:g}",
     )
-    terminal = fields.get("terminal", False)
-    reader.require(type(terminal) is bool, "terminal must be true or false")
+    named_terminal = fields.get("terminal", False)
     reader.require(
-        not terminal or (stdin == "" and streams.get("stdout", "pipe") == "pipe"),
-        "a terminal case has no stdin and a piped stdout",
+        type(named_terminal) in (bool, str) and named_terminal in TERMINAL_STREAMS,
+        'terminal must be true, false, "stdin" or "stdout"',
+    )
+    terminal = TERMINAL_STREAMS.get(cast("bool | str", named_terminal), ())
+    reader.require(
+        "stdin" not in terminal or stdin == "",
+        "a case with stdin on the terminal has no stdin",
+    )
+    reader.require(
+        "stdout" not in terminal or streams.get("stdout", "pipe") == "pipe",
+        "a case with stdout on the terminal has a piped stdout",
     )
     signal = fields.get("signal")
     reader.require(
@@ -368,7 +382,7 @@ def load(name: str) -> Case:
         exit=cast("int | str", exit_code),
         runs_from=runs_from,
         issue=cast("int | None", issue),
-        terminal=cast("bool", terminal),
+        terminal=terminal,
         signal=cast("int | None", signal),
     )
 

@@ -3186,6 +3186,9 @@ fn h264_backpressure_drops_delta_units_and_requests_a_keyframe() {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
         h.written.resume();
+        while h.adapter.stream_queued(stream) > 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
 
         let close_events = h.close_stream(stream).await;
         let mut composites = Vec::new();

@@ -543,12 +543,14 @@ mod tests {
      {
         use std::os::unix::fs::PermissionsExt;
 
-        let tmp = std::fs::canonicalize("/tmp").expect("system temporary directory");
-        let root = tmp.join(format!("betake-settings-isolated-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("isolated root");
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))
+        let raw_root = std::path::PathBuf::from("/tmp")
+            .join(format!("betake-settings-isolated-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raw_root);
+        std::fs::create_dir_all(&raw_root).expect("isolated root");
+        std::fs::set_permissions(&raw_root, std::fs::Permissions::from_mode(0o700))
             .expect("private root");
+        let root = std::fs::canonicalize(&raw_root).expect("canonical root");
+        let tmp = root.parent().expect("parent");
         let root_str = root.to_str().expect("UTF-8");
         let socket = root.join("broker.sock");
         let data = root.join("data");
@@ -566,16 +568,15 @@ mod tests {
             ],
             &[],
         );
-        let expected_root = root.canonicalize().expect("canonical root");
         let _ = std::fs::remove_dir_all(&root);
         let settings = settings.expect("settings");
-        assert_eq!(Some(expected_root.clone()), settings.isolated_test_root);
+        assert_eq!(Some(root.clone()), settings.isolated_test_root);
         assert_eq!(None, settings.running);
         let config = settings.launcher.config.expect("launch config");
         let written: serde_json::Value = serde_json::from_slice(&config.contents).expect("JSON");
         assert_eq!("firefox-signed", written["engine"]);
         assert_eq!(
-            serde_json::json!(expected_root.to_string_lossy()),
+            serde_json::json!(root.to_string_lossy()),
             written["isolated_test_root"]
         );
     }

@@ -993,13 +993,15 @@ mod tests {
     fn an_isolated_test_root_admits_signed_firefox_and_resolves_its_paths() {
         use std::os::unix::fs::{PermissionsExt, symlink};
 
-        let base = std::fs::canonicalize(super::SYSTEM_TEMPORARY_DIR)
-            .expect("system temporary directory")
+        let raw_base = PathBuf::from(super::SYSTEM_TEMPORARY_DIR)
             .join(format!("betake-isolated-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&raw_base);
+        let raw_root = raw_base.join("root");
+        std::fs::create_dir_all(&raw_root).expect("root");
+        std::fs::set_permissions(&raw_root, std::fs::Permissions::from_mode(0o700))
+            .expect("private");
+        let base = std::fs::canonicalize(&raw_base).expect("canonical base");
         let root = base.join("root");
-        std::fs::create_dir_all(&root).expect("root");
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).expect("private");
         let resolved_root = std::fs::canonicalize(&root).expect("resolved");
         let tmp = resolved_root.parent().expect("parent").to_path_buf();
 

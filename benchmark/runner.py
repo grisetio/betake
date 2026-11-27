@@ -5,7 +5,7 @@ import os
 import shutil
 import signal
 import subprocess
-import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
@@ -13,26 +13,24 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from benchmark.binaries import Binaries
 from benchmark.broker import IsolatedBroker
-from benchmark.broker_main import broker_command
 from benchmark.checks import Evidence, judge_all
 from benchmark.claude_stream import parse_claude_events
 from benchmark.fixtures import Submission
 from benchmark.friction import measure_friction
+from benchmark.isolation import PATCHED_ENGINE
 from benchmark.person import Attendant
 from benchmark.pi_stream import PiRun, parse_events
 from benchmark.pick_fixtures import LAYOUT_SEED, PICKS_FIELD, wrong_picks
 from benchmark.server import FixtureServer
-from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
+from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from benchmark.tasks import Task
 from benchmark.timeline import timeline
 from benchmark.trace import read_rows, summarize
-from betake.installation import BrokerEngine
 
 DEFAULT_TIMEOUT_SECONDS = 900
-NOTICE_PREFIX = "lwb-notice-"
-HANDOFF_NOTICE = "handoff.json"
-VIEWER_NOTICE = "viewer.json"
+STREAM_END_SECONDS = 5.0
 
 
 class MissingUsageError(RuntimeError):
@@ -47,7 +45,7 @@ class RunConfig:
     results_dir: Path
     browser_dir: Path
     addon_path: str | None
-    executable_dir: Path
+    binaries: Binaries
     agent_executable: str = "pi"
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     include_public: bool = False
@@ -147,6 +145,7 @@ def run_pi(
     timeout: float,
     parse: Callable[[Iterable[str]], PiRun] = parse_events,
     transcript: Path | None = None,
+    heard: Callable[[str], None] = lambda _line: None,
 ) -> tuple[PiRun, float, int | None, bool]:
     started = time.monotonic()
     process = subprocess.Popen(
@@ -159,17 +158,31 @@ def run_pi(
         text=True,
         start_new_session=True,
     )
+    assert process.stdout is not None
+    lines: list[str] = []
+
+    def listen(stream: Iterable[str]) -> None:
+        for line in stream:
+            lines.append(line)
+            heard(line)
+
+    listener = threading.Thread(target=listen, args=(process.stdout,), daemon=True)
+    listener.start()
     timed_out = False
     try:
-        stdout, _ = process.communicate(timeout=timeout)
+        process.wait(timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        stdout, _ = process.communicate()
+        process.wait()
+    listener.join(STREAM_END_SECONDS)
+    if not listener.is_alive():
+        process.stdout.close()
     elapsed = time.monotonic() - started
+    stdout = "".join(tuple(lines))
     if transcript is not None:
         transcript.write_text(stdout, encoding="utf-8")
     return parse(stdout.splitlines()), elapsed, process.returncode, timed_out
@@ -183,24 +196,18 @@ def run_task(
 ) -> dict[str, object]:
     server.site.reset()
     with (
-        tempfile.TemporaryDirectory(prefix=NOTICE_PREFIX) as notices,
         IsolatedBroker(
             browser_dir=config.browser_dir,
             addon_path=config.addon_path,
-            executable_dir=config.executable_dir,
-            machine_identity=SYNTHETIC_IDENTITY,
+            binaries=config.binaries,
+            machine_identity=SYNTHETIC_IDENTITY_RECORD,
             phishing_list=config.phishing_list,
-            broker_command=broker_command(
-                Path(notices) / HANDOFF_NOTICE,
-                viewer_file=Path(notices) / VIEWER_NOTICE,
-            ),
         ) as broker,
         nullcontext()
         if task.person is None
-        else Attendant(
-            task.person, server.site, Path(notices) / VIEWER_NOTICE
-        ) as attendant,
+        else Attendant(task.person, server.site) as attendant,
     ):
+        heard = (lambda _line: None) if attendant is None else attendant.notice
         started = time.time()
         prompt = task.render_prompt(server.base_url)
         for name, content in task.files:
@@ -215,6 +222,7 @@ def run_task(
                 config.timeout_seconds,
                 parse_claude_events,
                 transcript,
+                heard,
             )
         else:
             run, elapsed, exit_code, timed_out = run_pi(
@@ -225,8 +233,9 @@ def run_task(
                 broker.work_dir,
                 config.timeout_seconds,
                 transcript=transcript,
+                heard=heard,
             )
-        rows = read_rows(Path(broker.variables["BETAKE_DATA_DIR"]))
+        rows = read_rows(broker.data_dir)
         trace = summarize(rows)
     if run.model_calls and not run.saw_usage:
         raise MissingUsageError(f"Pi reported no token usage for {task.id}")
@@ -272,7 +281,7 @@ def run_suite(
         "started_at": started.isoformat(timespec="seconds"),
         "model": config.model,
         "agent": config.agent,
-        "engine": BrokerEngine.FIREFOX_PATCHED.value,
+        "engine": PATCHED_ENGINE,
         "skill": {
             "path": str(config.skill_dir),
             "revision": skill_revision(config.skill_dir),

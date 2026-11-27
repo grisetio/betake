@@ -6,16 +6,22 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use betake_adapter_protocol::Bytes;
+use betake_firefox::wire::command::{Command as FirefoxCommand, Request as FirefoxRequest};
 use betake_firefox::wire::error::ExtensionError;
-use betake_protocol::{Object, Value};
+use betake_firefox::wire::event::Event as FirefoxEvent;
+use betake_firefox::wire::ids::RequestId as FirefoxRequestId;
+use betake_firefox::wire::json::{Json as WireJson, Object as WireObject};
+use betake_protocol::Object;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixSocket, UnixStream};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::extension_wire::{
-    CHANNEL_NAME, ExtensionEvent, Frame, FrameDecoder, FromExtension, HelloRefusal, WireError,
-    decode_message, decode_object, encode_request, negotiate_version, refused, welcome,
+    CHANNEL_NAME, Frame, FrameDecoder, FromExtension, HelloRefusal, WireError,
+    decode_binary_header, decode_message, decode_object, encode_request, negotiate_version,
+    refused, welcome,
 };
 
 const UNIX_PATH_LIMIT: usize = 104;
@@ -23,6 +29,16 @@ const DIRECTORY_ATTEMPTS: usize = 16;
 const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
 const ACCEPTED_CONNECTIONS: u32 = 1;
+const SOCKET_SUFFIX_BYTES: usize = "/betake-00000000/".len() + CHANNEL_NAME.len();
+
+pub fn default_channel_parent() -> PathBuf {
+    let preferred = std::env::temp_dir();
+    if preferred.as_os_str().len() + SOCKET_SUFFIX_BYTES < UNIX_PATH_LIMIT {
+        preferred
+    } else {
+        PathBuf::from("/tmp")
+    }
+}
 
 #[derive(Debug)]
 pub struct ChannelListener {
@@ -92,6 +108,24 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerFailure {
+    Unidentified,
+    WrongPeer,
+}
+
+pub fn verify_peer(stream: &UnixStream, expected_pid: Option<u32>) -> Result<(), PeerFailure> {
+    let cred = stream.peer_cred().map_err(|_| PeerFailure::Unidentified)?;
+    let Some(peer_pid) = cred.pid().and_then(|pid| u32::try_from(pid).ok()) else {
+        return Err(PeerFailure::Unidentified);
+    };
+    let expected_uid = rustix::process::geteuid().as_raw();
+    if cred.uid() != expected_uid || Some(peer_pid) != expected_pid {
+        return Err(PeerFailure::WrongPeer);
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HandshakeFailure {
     Malformed,
     NoValidHello,
@@ -126,7 +160,7 @@ pub async fn handshake(stream: &mut UnixStream) -> Result<FrameDecoder, Handshak
     outcome
 }
 
-pub type Reply = Result<Value, ExtensionError>;
+pub type Reply = Result<WireJson, ExtensionError>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {
@@ -152,6 +186,12 @@ impl Pending {
 
     pub fn abandon(&self) {
         self.channel.forget(self.id);
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.abandon();
     }
 }
 
@@ -196,6 +236,37 @@ impl ExtensionChannel {
     pub fn request(self: &Rc<Self>, method: &str, params: Object) -> Result<Pending, CallError> {
         let id = self.last_id.get() + 1;
         let frame = encode_request(id, method, params).map_err(CallError::Wire)?;
+        self.send_frame(id, frame)
+    }
+
+    pub fn request_command(
+        self: &Rc<Self>,
+        command: &FirefoxCommand,
+    ) -> Result<Pending, CallError> {
+        self.request_command_with_timeout(command, None)
+    }
+
+    pub fn request_command_with_timeout(
+        self: &Rc<Self>,
+        command: &FirefoxCommand,
+        timeout_ms: Option<u64>,
+    ) -> Result<Pending, CallError> {
+        let id = self.last_id.get() + 1;
+        let request_id = u64::try_from(id)
+            .ok()
+            .and_then(FirefoxRequestId::new)
+            .ok_or(CallError::Wire(WireError::TooLarge))?;
+        let frame = FirefoxRequest {
+            id: request_id,
+            command: command.clone(),
+            timeout_ms,
+        }
+        .encode()
+        .map_err(|_| CallError::Wire(WireError::TooLarge))?;
+        self.send_frame(id, frame)
+    }
+
+    fn send_frame(self: &Rc<Self>, id: i64, frame: Vec<u8>) -> Result<Pending, CallError> {
         let frames = self.frames.borrow();
         let frames = frames.as_ref().ok_or(CallError::Lost)?;
         let (resolve, reply) = oneshot::channel();
@@ -244,16 +315,18 @@ impl ChannelReader {
     pub async fn run(
         mut self,
         channel: &ExtensionChannel,
-        mut on_event: impl FnMut(ExtensionEvent),
+        mut on_event: impl FnMut(FirefoxEvent),
+        mut on_binary: impl FnMut(WireObject, Bytes),
     ) {
-        self.pump(channel, &mut on_event).await;
+        self.pump(channel, &mut on_event, &mut on_binary).await;
         channel.close();
     }
 
     async fn pump(
         &mut self,
         channel: &ExtensionChannel,
-        on_event: &mut impl FnMut(ExtensionEvent),
+        on_event: &mut impl FnMut(FirefoxEvent),
+        on_binary: &mut impl FnMut(WireObject, Bytes),
     ) {
         loop {
             loop {
@@ -264,7 +337,12 @@ impl ChannelReader {
                         Ok(FromExtension::Ignored) => {}
                         Err(_) => return,
                     },
-                    Ok(Some(Frame::Binary { .. })) => {}
+                    Ok(Some(Frame::Binary { header, payload })) => {
+                        match decode_binary_header(&header) {
+                            Ok(header) => on_binary(header, payload),
+                            Err(_) => return,
+                        }
+                    }
                     Ok(None) => break,
                     Err(_) => return,
                 }

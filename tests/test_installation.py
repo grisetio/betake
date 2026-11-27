@@ -62,6 +62,7 @@ from betake.installation import (
     serve_installation_from_environment,
     setup_firefox_installation,
 )
+from betake.journal import JournalError
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from betake.machine_identity import (
     IdentityField,
@@ -911,6 +912,32 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             self.assertFalse(harness.root.is_relative_to(sandbox))
             self.assertEqual(harness.data_dir, paths.data_dir)
             self.assertEqual(harness.socket_path, paths.socket_path)
+
+    def test_the_harness_launches_an_esr_build_s_broker_on_esr(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            browser_dir = make_patched_build(
+                Path(directory), "140.5.0", "FIREFOX_140_5_0esr_RELEASE"
+            )
+
+            class EsrHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_PATCHED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_PATCHED],
+                )
+
+            with mock.patch.dict(os.environ, {RELEASE_LINE_ENV: ReleaseLine.ESR.value}):
+                harness = EsrHarness()
+                harness.setUp()
+                self.addCleanup(harness.doCleanups)
+                environment = harness.launch_environment()
+
+        self.assertIs(
+            ReleaseLine.ESR,
+            InstallationPaths.from_environment(environment).release_line,
+        )
 
     def test_the_harness_ignores_temp_and_tmp_without_tmpdir(self) -> None:
         with (
@@ -1789,6 +1816,110 @@ class LeftoverCredentialTests(unittest.TestCase):
                 stderr.getvalue(),
             )
             serve.assert_not_called()
+
+    def test_a_data_directory_another_user_owns_is_refused_before_it_is_touched(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir(mode=0o700)
+            for name in LEFTOVER_CREDENTIAL_FILES:
+                (data_dir / name).write_text("leftover\n", encoding="utf-8")
+            environment = {
+                "BETAKE_DATA_DIR": str(data_dir),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            }
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch("betake.installation._serve_broker") as serve,
+                mock.patch(
+                    "betake.installation.os.geteuid", return_value=os.geteuid() + 1
+                ),
+                contextlib.redirect_stderr(stderr),
+            ):
+                status = serve_installation_from_environment(())
+
+            self.assertEqual(1, status)
+            self.assertEqual(
+                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker "
+                f"can write: {data_dir}\n",
+                stderr.getvalue(),
+            )
+            serve.assert_not_called()
+            self.assertEqual(
+                sorted(LEFTOVER_CREDENTIAL_FILES),
+                sorted(path.name for path in data_dir.iterdir()),
+            )
+
+    def test_a_linked_data_directory_is_refused_before_its_target_is_touched(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "elsewhere"
+            target.mkdir(mode=0o700)
+            for name in LEFTOVER_CREDENTIAL_FILES:
+                (target / name).write_text("leftover\n", encoding="utf-8")
+            data_link = root / "data"
+            data_link.symlink_to(target)
+            environment = {
+                "BETAKE_DATA_DIR": str(data_link),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            }
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch("betake.installation._serve_broker") as serve,
+                contextlib.redirect_stderr(stderr),
+            ):
+                status = serve_installation_from_environment(())
+
+            self.assertEqual(1, status)
+            self.assertEqual(
+                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker "
+                f"can write: {data_link}\n",
+                stderr.getvalue(),
+            )
+            serve.assert_not_called()
+            self.assertEqual(
+                sorted(LEFTOVER_CREDENTIAL_FILES),
+                sorted(path.name for path in target.iterdir()),
+            )
+
+
+class JournalStartupTests(unittest.TestCase):
+    def test_a_journal_that_cannot_open_escapes_startup_as_a_traceback_835(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir(mode=0o700)
+            (data_dir / "journal").write_text("", encoding="utf-8")
+            environment = {
+                "BETAKE_DATA_DIR": str(data_dir),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            }
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaisesRegex(
+                    JournalError,
+                    "^journal directory has unsafe type, ownership, or permissions$",
+                ),
+            ):
+                serve_installation_from_environment(())
+
+            self.assertEqual("", stderr.getvalue())
 
 
 class ClockRoleLaunchTests(unittest.TestCase):

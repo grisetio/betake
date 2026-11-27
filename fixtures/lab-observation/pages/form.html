@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Form</title></head>
+<body>
+<h1>Sign up</h1>
+<form>
+  <label for="name">Full name</label>
+  <input id="name" type="text" placeholder="Ada Lovelace">
+  <label>Email <input type="email" value="ada@example.test"></label>
+  <label><input type="checkbox" checked> Send me news</label>
+  <fieldset>
+    <legend>Plan</legend>
+    <label><input type="radio" name="plan" value="free" checked> Free</label>
+    <label><input type="radio" name="plan" value="pro"> Pro</label>
+  </fieldset>
+  <label for="country">Country</label>
+  <select id="country"><option>France</option><option selected>Japan</option></select>
+  <label for="notes">Notes</label>
+  <textarea id="notes">Nothing yet</textarea>
+  <button type="submit">Create account</button>
+  <button type="button" disabled>Cancel</button>
+</form>
+<p>Read the <a href="/terms">terms</a> first.</p>
+</body>
+</html>

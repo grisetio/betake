@@ -1,3 +1,5 @@
+use betake_protocol::{Object, Value};
+
 use super::python_json::{Json, dumps_indented_with_sorted_keys, units};
 use super::python_text::repr;
 
@@ -10,10 +12,35 @@ const MAX_LIST_INDEX: usize = 65_535;
 pub struct Policies(Json);
 
 impl Policies {
+    pub fn from_launch_object(object: &Object) -> Self {
+        Self(from_protocol_object(object))
+    }
+
     pub fn payload(&self) -> Vec<u8> {
         let mut payload = dumps_indented_with_sorted_keys(&self.0);
         payload.push('\n');
         payload.into_bytes()
+    }
+}
+
+fn from_protocol_object(object: &Object) -> Json {
+    Json::Dict(
+        object
+            .iter()
+            .map(|(key, value)| (key.units().to_vec(), from_protocol_value(value)))
+            .collect(),
+    )
+}
+
+fn from_protocol_value(value: &Value) -> Json {
+    match value {
+        Value::Null => Json::Null,
+        Value::Bool(flag) => Json::Bool(*flag),
+        Value::Integer(integer) => Json::Integer(integer.as_str().to_owned()),
+        Value::Float(float) => Json::Float(float.get()),
+        Value::String(text) => Json::Text(text.units().to_vec()),
+        Value::Array(items) => Json::List(items.iter().map(from_protocol_value).collect()),
+        Value::Object(object) => from_protocol_object(object),
     }
 }
 

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Dialog</title></head>
+<body>
+<h1>Account</h1>
+<button type="button">Delete account</button>
+<a href="/form.html">Edit profile</a>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Delete your account?</h2>
+  <p>This cannot be undone.</p>
+  <label><input type="checkbox"> I understand</label>
+  <button type="button">Keep it</button>
+  <button type="button">Delete</button>
+</dialog>
+<script>document.getElementById("confirm").showModal();</script>
+</body>
+</html>

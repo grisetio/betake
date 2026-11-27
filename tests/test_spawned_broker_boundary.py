@@ -17,7 +17,7 @@ from tests.live_support import START_BROWSER_ENV, BrokerProcess
 TESTS = Path(__file__).resolve().parent
 BROKER_MODULES = frozenset({"betake.broker", "betake.journal"})
 IN_PROCESS_MODULES = frozenset(
-    {"tests.in_process_broker", "tests.handoff_live_support", "benchmark.broker_main"}
+    {"tests.in_process_broker", "tests.handoff_live_support", "tests.site_lock"}
 )
 WALL_CLOCK = (
     "moves the broker's wall clock during the case and shortens the challenge "
@@ -48,6 +48,11 @@ IN_PROCESS_SUPPORT: Mapping[str, str] = {
     ),
     "handoff_live_support.py": HANDOFF_DRIVER,
     "in_process_broker.py": "runs the broker in the test process for IN_PROCESS_CASES",
+    "site_lock.py": (
+        "patches a site lock into the broker in the test process; no benchmark "
+        "harness uses the lock, and it goes with the Python broker unless a "
+        "launch setting replaces it"
+    ),
 }
 IN_PROCESS_CASES: Mapping[str, str] = {
     "test_live_challenges.py": (
@@ -68,9 +73,8 @@ IN_PROCESS_CASES: Mapping[str, str] = {
     "test_live_handoff_stream.py": HANDOFF_DRIVER,
     "test_live_handoff_touch.py": HANDOFF_DRIVER,
     "test_live_site_lock_popups.py": (
-        "trips the benchmark's site lock, which benchmark.broker_main patches "
-        "into the broker in the test process; it judges the benchmark harness, "
-        "not the broker"
+        "trips the site lock that tests.site_lock patches into the broker in "
+        "the test process; it judges that lock, not the broker"
     ),
     "test_live_handoff_wheel.py": (
         "times the driver's forwarded input by patching the in-process driver"

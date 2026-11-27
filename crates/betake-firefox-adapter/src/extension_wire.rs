@@ -1,6 +1,8 @@
 use betake_adapter_protocol::{Bytes, BytesMut};
 use betake_firefox::wire::error::ExtensionError;
-use betake_firefox::wire::json::Json;
+use betake_firefox::wire::event::Event as FirefoxEvent;
+use betake_firefox::wire::incoming::Incoming;
+use betake_firefox::wire::json::{Json, Object as WireObject};
 use betake_protocol::{Integer, JsonString, Object, Value, decode_payload, encode_frame};
 
 use crate::failure::Failure;
@@ -167,6 +169,14 @@ pub fn decode_object(body: &[u8]) -> Result<Object, WireError> {
     decode_payload(body).map_err(|_| WireError::NotAnObject)
 }
 
+pub fn decode_binary_header(header: &[u8]) -> Result<WireObject, WireError> {
+    let text = std::str::from_utf8(header).map_err(|_| WireError::NotAnObject)?;
+    Json::parse(text)
+        .ok()
+        .and_then(Json::into_object)
+        .ok_or(WireError::NotAnObject)
+}
+
 pub fn negotiate_version(hello: &Object) -> Result<i64, HelloRefusal> {
     let offered = match hello.get("versions") {
         Some(Value::Array(offered))
@@ -208,19 +218,12 @@ pub fn refused() -> Result<Vec<u8>, WireError> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ExtensionEvent {
-    pub name: String,
-    pub tab: String,
-    pub fields: Object,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub enum FromExtension {
     Response {
         id: i64,
-        outcome: Result<Value, ExtensionError>,
+        outcome: Result<Json, ExtensionError>,
     },
-    Event(ExtensionEvent),
+    Event(FirefoxEvent),
     Ignored,
 }
 
@@ -244,43 +247,21 @@ pub fn failure(error: &ExtensionError) -> Failure {
     }
 }
 
-fn extension_error(body: &[u8]) -> ExtensionError {
-    let message = std::str::from_utf8(body)
-        .ok()
-        .and_then(|text| Json::parse(text).ok());
-    message
-        .as_ref()
-        .and_then(Json::as_object)
-        .and_then(|message| message.get("error"))
-        .map_or_else(
-            || ExtensionError::Other(String::new()),
-            ExtensionError::decode,
-        )
-}
-
 pub fn decode_message(body: &[u8]) -> Result<FromExtension, WireError> {
-    let message = decode_object(body)?;
-    let kind = field_text(&message, "type");
-    Ok(match kind.as_deref() {
-        Some("response") => match message.get("id").and_then(integer) {
-            Some(id) => FromExtension::Response {
+    let text = std::str::from_utf8(body).map_err(|_| WireError::NotAnObject)?;
+    let message = Json::parse(text)
+        .map_err(|_| WireError::NotAnObject)?
+        .into_object()
+        .ok_or(WireError::NotAnObject)?;
+    Ok(match Incoming::decode(message) {
+        Incoming::Response { id, outcome } => {
+            i64::try_from(id.get()).map_or(FromExtension::Ignored, |id| FromExtension::Response {
                 id,
-                outcome: match message.get("error") {
-                    Some(_) => Err(extension_error(body)),
-                    None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
-                },
-            },
-            None => FromExtension::Ignored,
-        },
-        Some("event") => match (field_text(&message, "name"), field_text(&message, "tab")) {
-            (Some(name), Some(tab)) => FromExtension::Event(ExtensionEvent {
-                name,
-                tab,
-                fields: message,
-            }),
-            (Some(_) | None, Some(_) | None) => FromExtension::Ignored,
-        },
-        Some(_) | None => FromExtension::Ignored,
+                outcome,
+            })
+        }
+        Incoming::Event(Ok(event)) => FromExtension::Event(event),
+        Incoming::Event(Err(_)) | Incoming::Ignored => FromExtension::Ignored,
     })
 }
 
@@ -349,6 +330,65 @@ mod tests {
             panic!("not a response");
         };
         assert_eq!(id, 3);
-        assert_eq!(text(&outcome.unwrap()).as_deref(), Some("a\u{fffd}b"));
+        assert_eq!(outcome.unwrap().as_str(), Some("a\u{fffd}b"));
+    }
+
+    #[test]
+    fn deeply_nested_json_from_a_page_decodes_without_overflow() {
+        let depth = 5_000;
+        let payload = format!(
+            r#"{{"type":"response","id":9,"result":{}"ok"{}}}"#,
+            "[".repeat(depth),
+            "]".repeat(depth),
+        );
+        let decoded = decode_message(payload.as_bytes()).unwrap();
+        let FromExtension::Response { id, outcome } = decoded else {
+            panic!("not a response");
+        };
+        assert_eq!(id, 9);
+        let mut current = &outcome.unwrap();
+        for _ in 0..depth {
+            current = &current.as_array().unwrap()[0];
+        }
+        assert_eq!(current.as_str(), Some("ok"));
+    }
+
+    #[test]
+    fn events_decode_through_the_firefox_wire_event_rules() {
+        let opened = decode_message(
+            br#"{"type":"event","name":"tab_opened","tab":"2","opener":"1","url":"https://a.test/","title":"a\ud800b"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            opened,
+            FromExtension::Event(FirefoxEvent::TabOpened {
+                tab: betake_firefox::wire::ids::TabHandle::new("2"),
+                url: "https://a.test/".into(),
+                title: "a\u{fffd}b".into(),
+                opener: Some(betake_firefox::wire::ids::TabHandle::new("1")),
+                jar: None,
+            })
+        );
+        let loaded = decode_message(
+            br#"{"type":"event","name":"page_load","tab":"1","url":"https://a.test/","status":200}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            loaded,
+            FromExtension::Event(FirefoxEvent::PageLoad {
+                tab: betake_firefox::wire::ids::TabHandle::new("1"),
+                url: "https://a.test/".into(),
+                status: 200,
+            })
+        );
+        for ignored in [
+            &br#"{"type":"event","name":"page_load","tab":"1","url":"https://a.test/","status":200.0}"#[..],
+            &br#"{"type":"event","name":"page_load","tab":"1","url":"https://a.test/","status":true}"#[..],
+            &br#"{"type":"event","name":"external_app_requested","tab":"1","scheme":"Mailto"}"#[..],
+            &br#"{"type":"event","name":"data_request","tab":"1","request":5}"#[..],
+            &br#"{"type":"event","name":"unknown","tab":"1"}"#[..],
+        ] {
+            assert_eq!(decode_message(ignored).unwrap(), FromExtension::Ignored);
+        }
     }
 }

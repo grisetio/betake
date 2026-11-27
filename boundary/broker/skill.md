@@ -17,6 +17,8 @@ Copy a neighbour such as `boundary/broker/cases/request-status/case.json`. Keys:
 - `steps`: the list below. Required.
 - `launch`: `{"clock": true}` to start the broker with its controllable clock; set and move it with `clock` role connections, as `boundary/broker/cases/capture-expires-on-the-clock/case.json` does.
 - `launch.adapter`: a list of scripts for the fake adapter, as under "Browser cases" below. Only a case with one may send an operation that needs the browser.
+- `launch.arguments`: arguments after the binary and its clock flag, as `boundary/broker/cases/argument-refused/case.json` passes `--help`.
+- `launch.environment`: `BETAKE_` variables to set in the broker's environment, `<root>` becoming the root, or null to unset one, as `boundary/broker/cases/missing-socket-path-refused/case.json` does.
 - `place`: files to create before the launch, by path under `data/`, `runtime/`, `run/` or `home/`. A string is a 0600 file with that text; an object takes `text`, `kind` (`file`, `directory`, `dead-socket`, `live-socket`, the last held open by the runner) and `mode` such as `"0700"`.
 - `timeout`: seconds each `receive`, `closed` and `exit` waits; 15 by default.
 
@@ -33,10 +35,11 @@ Each step has one action:
 | `{"adapter": [[...], ...]}` | Compares what each adapter process was asked, one list of messages per launch. It comes after an `exit` step, since an adapter has read everything only once the broker has stopped. |
 | `{"signal": "TERM"}` | Sends that signal to the broker. |
 | `{"exit": 0}` | Waits for the broker to exit with that status, or `"signal N"`. |
+| `{"output": "..."}` | Compares everything the broker has written to stdout and stderr so far, the root written as `<root>`. |
 
 ## Record it
 
-Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"exit": null}`. Then run `devenv shell -- uv run python -m boundary.broker.record <case>`. It runs the case twice on the Python broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
+Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"exit": null}`, `{"output": null}`. Then run `devenv shell -- uv run python -m boundary.broker.record <case>`. It runs the case twice on the Python broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
 
 Review the diff. It is what every broker must reproduce. An expectation that looks wrong is a Python bug: report it, and keep the case pinning what Python does.
 

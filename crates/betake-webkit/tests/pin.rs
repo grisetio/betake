@@ -48,7 +48,7 @@ fn parse_pin(raw: &str) -> Result<Pin, Box<dyn std::error::Error>> {
 }
 
 fn load_pin() -> Result<Pin, Box<dyn std::error::Error>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/webkit/pin.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/pin.json");
     let raw = fs::read_to_string(&path)?;
     parse_pin(&raw)
 }

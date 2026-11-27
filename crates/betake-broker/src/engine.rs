@@ -64,7 +64,10 @@ impl From<EngineError> for EngineFailure {
             EngineError::Adapter(error) => Self::from(error),
             EngineError::Unsupported(operation) => Self::Failed {
                 code: ErrorCode::UnsupportedOperation,
-                detail: format!("the browser engine does not support {}", operation.as_str()),
+                detail: format!(
+                    "the browser adapter does not support {}",
+                    operation.as_str()
+                ),
             },
             EngineError::Backpressure => Self::Failed {
                 code: ErrorCode::BrowserUnavailable,

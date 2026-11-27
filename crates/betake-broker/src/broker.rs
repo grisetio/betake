@@ -1006,12 +1006,14 @@ impl Broker {
         command: &Command,
         mut candidate: Option<Vec<u8>>,
         deadline: Option<&Deadline>,
+        browsed: bool,
     ) {
         self.expire_capture();
         if !self.capture.borrow_mut().take_matching(operation) {
             return;
         }
         if candidate.is_none()
+            && browsed
             && command.uses_browser()
             && matches!(self.lifecycle.borrow().browser(), Browser::Running { .. })
         {
@@ -1275,7 +1277,7 @@ impl Broker {
             }
             Some(Ok(result)) => Ok(result),
             Some(Err(failure)) => {
-                if suspected_crash(&failure) {
+                if suspected_crash(&failure) && trace.browser_admitted() {
                     unhealthy = self.confirm_suspect(&base, operation, &failure).await;
                 } else if let RequestFailure::Engine(EngineFailure::Driver {
                     stage, cause, ..
@@ -1297,6 +1299,7 @@ impl Broker {
         let named = if matches!(&outcome, Err(failure) if failure.code() == ErrorCode::WaitTimeout)
             && unhealthy.is_none()
             && has_tab(operation)
+            && trace.browser_admitted()
         {
             self.name_blocking_modal(session).await
         } else {
@@ -1360,7 +1363,7 @@ impl Broker {
             .filter(|_| concluded.failure.is_none())
             .map(|prepared| self.publish(prepared));
         if let Some(Err(failure)) = published {
-            if suspected_crash(&failure) && unhealthy.is_none() {
+            if suspected_crash(&failure) && unhealthy.is_none() && trace.browser_admitted() {
                 unhealthy = self.confirm_suspect(&base, operation, &failure).await;
             }
             concluded = conclude(request_id, Err(failure), &warnings)?;
@@ -1373,6 +1376,7 @@ impl Broker {
                 command,
                 capture_candidate,
                 deadline.as_ref(),
+                trace.browser_admitted(),
             )
             .await;
         }

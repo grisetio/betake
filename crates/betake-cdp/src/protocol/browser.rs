@@ -152,6 +152,8 @@ pub enum DownloadState {
 pub struct DownloadProgress {
     pub guid: DownloadGuid,
     pub received_bytes: f64,
+    #[serde(default)]
+    pub total_bytes: f64,
     pub state: DownloadState,
 }
 
@@ -190,9 +192,20 @@ mod tests {
             panic!("the progress did not decode");
         };
         assert_eq!(
-            (4.0, DownloadState::Completed),
-            (progress.received_bytes, progress.state)
+            (4.0, 4.0, DownloadState::Completed),
+            (
+                progress.received_bytes,
+                progress.total_bytes,
+                progress.state
+            )
         );
+        let Some(Ok(Event::DownloadProgress(untotalled))) = Event::decode(
+            "Browser.downloadProgress",
+            serde_json::json!({"guid": "g-1", "receivedBytes": 0, "state": "inProgress"}),
+        ) else {
+            panic!("a progress without its total did not decode");
+        };
+        assert_eq!(0.0, untotalled.total_bytes);
     }
 
     #[test]

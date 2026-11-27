@@ -297,7 +297,7 @@ impl Chrome {
                         );
                         self.emit(
                             "Browser.downloadProgress",
-                            json!({"guid": "G2", "totalBytes": LARGE_BYTES, "receivedBytes": LARGE_BYTES, "state": "inProgress"}),
+                            json!({"guid": "G2", "totalBytes": LARGE_BYTES, "receivedBytes": 0, "state": "inProgress"}),
                             None,
                         );
                     }

@@ -1,6 +1,7 @@
 mod backend;
 mod capture;
 mod document;
+mod download_folder;
 mod error;
 mod frames;
 mod loads;

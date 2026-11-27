@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::fs::{DirBuilder, File, OpenOptions};
-use std::io::{self, Read as _, Write as _};
+use std::fs::{DirBuilder, OpenOptions};
+use std::io::{self, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,11 +29,11 @@ use betake_lab_adapter::{
     EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
     MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
-use rustix::fs::{Mode, OFlags};
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use crate::download_folder::DownloadFolder;
 use crate::error::{launch_failed, map_failure};
 use crate::page::ChromePage;
 use crate::pin::{EMPTY_IDENTITY_DIGEST, pinned_version, verify_version};
@@ -45,7 +45,6 @@ const UPLOADS: &str = "betake-uploads";
 const UNWRITTEN: &str = "the file could not be written for the browser";
 const DOWNLOADS: &str = "betake-downloads";
 const UNREAD: &str = "the download could not be read";
-const PARTIAL: &str = "crdownload";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -152,7 +151,7 @@ impl BrowserState {
 struct Running {
     browser: Arc<Browser>,
     scratch: PathBuf,
-    downloads: PathBuf,
+    downloads: Arc<DownloadFolder>,
     uploads: AtomicU64,
     events: EventSink,
     state: Arc<Mutex<BrowserState>>,
@@ -187,14 +186,6 @@ impl Running {
             .await
             .map(drop)
             .map_err(map_failure)
-    }
-
-    fn download_file(&self, guid: &str) -> Option<PathBuf> {
-        let named = !guid.is_empty()
-            && guid
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
-        named.then(|| self.downloads.join(guid))
     }
 
     async fn sync_browser_events(&self) {
@@ -596,7 +587,8 @@ fn handle_download_event(
             });
         }
         browser::Event::DownloadProgress(progress) => {
-            let past_limit = progress.received_bytes > DOWNLOAD_MAX_BYTES as f64;
+            let past_limit =
+                progress.received_bytes.max(progress.total_bytes) > DOWNLOAD_MAX_BYTES as f64;
             let (end, cancel) = {
                 let mut guard = lock(state);
                 let Some(download) = guard.downloads.get_mut(progress.guid.as_str()) else {
@@ -671,14 +663,16 @@ impl Backend for ChromeBackend {
                 return Err(mismatch);
             }
         };
-        let downloads = browser.profile().join(DOWNLOADS);
-        if let Err(error) = DirBuilder::new().mode(0o700).create(&downloads) {
-            browser.close().await;
-            return Err(LaunchFailed {
-                cause: LaunchFailureCause::Unclassified,
-                detail: format!("the download folder could not be made: {error}"),
-            });
-        }
+        let downloads = match DownloadFolder::create(browser.profile().join(DOWNLOADS)) {
+            Ok(downloads) => Arc::new(downloads),
+            Err(error) => {
+                browser.close().await;
+                return Err(LaunchFailed {
+                    cause: LaunchFailureCause::Unclassified,
+                    detail: format!("the download folder could not be made: {error}"),
+                });
+            }
+        };
         let setup = async {
             browser.call(SetDiscoverTargets { discover: true }).await?;
             browser
@@ -784,7 +778,7 @@ impl Backend for ChromeBackend {
             .call(SetDownloadBehavior {
                 behavior: DownloadBehavior::AllowAndName,
                 browser_context_id: context_id.clone(),
-                download_path: running.downloads.clone(),
+                download_path: running.downloads.path().to_owned(),
                 events_enabled: true,
             })
             .await
@@ -1102,11 +1096,12 @@ impl Backend for ChromeBackend {
         let known = lock(&running.state)
             .downloads
             .contains_key(download.as_str());
-        let path = running
-            .download_file(download.as_str())
-            .filter(|_| known)
-            .ok_or(Failure::Gone)?;
-        match tokio::task::spawn_blocking(move || read_bounded(&path, DOWNLOAD_MAX_BYTES)).await {
+        if !known {
+            return Err(Failure::Gone);
+        }
+        let folder = Arc::clone(&running.downloads);
+        let guid = download.as_str().to_owned();
+        match tokio::task::spawn_blocking(move || folder.read(&guid, DOWNLOAD_MAX_BYTES)).await {
             Ok(Ok(content)) => Ok(content),
             Ok(Err(_)) | Err(_) => Err(Failure::Engine(UNREAD.to_owned())),
         }
@@ -1172,29 +1167,10 @@ impl Backend for ChromeBackend {
                     .await,
             );
         }
-        if let Some(path) = running.download_file(download.as_str()) {
-            drop(
-                tokio::task::spawn_blocking(move || {
-                    drop(std::fs::remove_file(path.with_extension(PARTIAL)));
-                    drop(std::fs::remove_file(path));
-                })
-                .await,
-            );
-        }
+        let folder = Arc::clone(&running.downloads);
+        let guid = download.as_str().to_owned();
+        drop(tokio::task::spawn_blocking(move || folder.remove(&guid)).await);
     }
-}
-
-fn read_bounded(path: &Path, limit: usize) -> io::Result<Option<Bytes>> {
-    let descriptor = rustix::fs::open(
-        path,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?;
-    let mut content = Vec::new();
-    File::from(descriptor)
-        .take(limit as u64 + 1)
-        .read_to_end(&mut content)?;
-    Ok((content.len() <= limit).then(|| Bytes::from(content)))
 }
 
 fn write_upload(folder: &Path, path: &Path, content: &[u8]) -> io::Result<()> {

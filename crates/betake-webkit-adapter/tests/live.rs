@@ -45,7 +45,7 @@ mod linux {
     const LAUNCHER_VARIABLE: &str = "BETAKE_BUBBLEWRAP";
     const REQUIRED_VARIABLE: &str = "BETAKE_LAB_SANDBOX_REQUIRED";
     const IDLE_SECONDS_VARIABLE: &str = "BETAKE_LAB_BLOCK_IDLE_SECS";
-    const DEFAULT_IDLE_SECONDS: u64 = 2;
+    const DEFAULT_IDLE_SECONDS: u64 = 60;
     const SYSTEM_DIRECTORIES: [&str; 5] = ["/nix/store", "/usr", "/lib", "/lib64", "/bin"];
     const EVENT_WAIT: Duration = Duration::from_secs(15);
     const REPORT: &[u8] = b"%PDF-1.4 webkit lab";
@@ -1025,6 +1025,46 @@ mod linux {
       }} catch (_) {{}}
       setTimeout(() => {{ record('webrtc', 'attempted'); res(); }}, 500);
     }}),
+    new Promise(res => {{
+      let settled = false;
+      const done = value => {{ if (!settled) {{ settled = true; record('sw', value); res(); }} }};
+      const timer = setTimeout(() => done('timeout'), 4000);
+      if (!('serviceWorker' in navigator)) {{
+        clearTimeout(timer);
+        done('unavailable');
+        return;
+      }}
+      navigator.serviceWorker.addEventListener('message', event => {{
+        if (event.data && event.data.sw) {{
+          clearTimeout(timer);
+          done(event.data.sw);
+        }}
+      }});
+      navigator.serviceWorker.register('/sw.js').then(reg => {{
+        const worker = reg.active || reg.waiting || reg.installing;
+        if (!worker) {{
+          clearTimeout(timer);
+          done('no-worker');
+          return;
+        }}
+        const ask = () => {{
+          if (settled) return;
+          const ch = new MessageChannel();
+          ch.port1.onmessage = ev => {{ clearTimeout(timer); done(ev.data); }};
+          try {{ worker.postMessage('probe', [ch.port2]); }} catch (_) {{}}
+        }};
+        if (worker.state === 'installed' || worker.state === 'activated') {{
+          ask();
+        }} else {{
+          worker.addEventListener('statechange', () => {{
+            if (worker.state === 'installed' || worker.state === 'activated') ask();
+          }});
+        }}
+      }}, err => {{
+        clearTimeout(timer);
+        done('register-error:' + String((err && err.name) || err));
+      }});
+    }}),
   ]).then(() => {{
     sync();
     out.dataset.done = '1';
@@ -1033,6 +1073,26 @@ mod linux {
 </script>
 </body></html>"#
         );
+        let sw_js: &'static str = r#"self.addEventListener('install', event => {
+  event.waitUntil(
+    fetch('http://sw-canary.invalid/probe')
+      .then(
+        response => self.clients.matchAll({ includeUncontrolled: true }).then(cs => cs.forEach(c => c.postMessage({ sw: response.ok ? 'ok' : 'failed' }))),
+        () => self.clients.matchAll({ includeUncontrolled: true }).then(cs => cs.forEach(c => c.postMessage({ sw: 'failed' }))),
+      )
+      .catch(() => {})
+      .then(() => self.skipWaiting())
+  );
+});
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('message', event => {
+  const port = event.ports && event.ports[0];
+  fetch('http://sw-canary.invalid/probe').then(
+    response => { if (port) port.postMessage(response.ok ? 'ok' : 'failed'); },
+    () => { if (port) port.postMessage('failed'); },
+  );
+});
+"#;
         let block_html = Arc::new(block_html);
         tokio::spawn(async move {
             while let Ok((mut stream, _)) = allowed_listener.accept().await {
@@ -1053,6 +1113,12 @@ mod linux {
                         .unwrap_or("/");
                     let response = if path == "/redirect-canary" {
                         "HTTP/1.1 302 Found\r\nLocation: http://redirect-canary.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+                    } else if path == "/sw.js" {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nService-Worker-Allowed: /\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                            sw_js.len(),
+                            sw_js
+                        )
                     } else {
                         format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1154,6 +1220,9 @@ mod linux {
         assert_eq!(results["loopback_canary"], json!("failed"), "{results:?}");
         assert_eq!(results["ws"], json!("failed"), "{results:?}");
         assert_eq!(results["es"], json!("failed"), "{results:?}");
+        assert_ne!(results["sw"], json!("ok"), "{results:?}");
+        let sw_ran = results["sw"] == json!("failed");
+        eprintln!("block test probe results: {results}");
 
         let popup_button = adapter
             .call(ops::Find {
@@ -1181,29 +1250,24 @@ mod linux {
         assert_eq!(clicked, Ok(()));
         let mut popup_tabs: Vec<TabId> = popup_events
             .into_iter()
-            .filter_map(|event| match event {
-                Event::PageOpened { opened } => Some(opened.tab.tab_id),
-                Event::LaunchConfiguration { .. }
-                | Event::MachineReport { .. }
-                | Event::TabNavigated { .. }
-                | Event::DocumentChanged { .. }
-                | Event::PageClosed { .. }
-                | Event::PageLoaded { .. }
-                | Event::NetworkRequestStarted { .. }
-                | Event::NetworkRequestEnded { .. }
-                | Event::InputVisible { .. }
-                | Event::PointerHeld { .. }
-                | Event::DialogOpened { .. }
-                | Event::DialogClosed { .. }
-                | Event::DownloadStarted { .. }
-                | Event::FileChooserOpened { .. }
-                | Event::ExternalAppRequested { .. }
-                | Event::PrintRequested { .. }
-                | Event::StreamFrame { .. }
-                | Event::StreamEncoded { .. }
-                | Event::StreamEnded { .. } => None,
+            .filter_map(|event| {
+                if let Event::PageOpened { opened } = event {
+                    Some(opened.tab.tab_id)
+                } else {
+                    None
+                }
             })
             .collect();
+
+        drop(
+            adapter
+                .call(ops::RunPageScript {
+                    tab_id: tab.clone(),
+                    script: "() => navigator.serviceWorker ? navigator.serviceWorker.getRegistrations().then(rs => Promise.all(rs.map(r => r.unregister()))).then(() => true, () => true) : true".to_owned(),
+                    argument: Json::Null,
+                })
+                .await,
+        );
 
         drop(
             adapter
@@ -1248,7 +1312,7 @@ mod linux {
 
         assert_eq!(canary.hits(), (0, 0), "canary received direct traffic!");
         let blocked: BTreeSet<String> = proxy.blocked_hosts().into_iter().collect();
-        let required_canaries: BTreeSet<String> = [
+        let mut required_canaries: BTreeSet<String> = [
             "fetch-canary.invalid",
             "img-canary.invalid",
             "script-canary.invalid",
@@ -1263,11 +1327,15 @@ mod linux {
         .into_iter()
         .map(str::to_owned)
         .collect();
+        if sw_ran {
+            required_canaries.insert("sw-canary.invalid".to_owned());
+        }
         let mut allowed_canaries = required_canaries.clone();
         for optional in [
             "127.0.0.1",
             "preconnect-canary.invalid",
             "dns-canary.invalid",
+            "sw-canary.invalid",
         ] {
             allowed_canaries.insert(optional.to_owned());
         }

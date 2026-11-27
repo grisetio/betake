@@ -51,6 +51,7 @@ const FILE_CHOOSER_WAIT: Duration = Duration::from_secs(3);
 const DOWNLOAD_START_GRACE: Duration = Duration::from_millis(50);
 const WORLD_WAIT: Duration = Duration::from_secs(3);
 const TITLE_WAIT: Duration = Duration::from_secs(2);
+const SCALE_RESTORE_WAIT: Duration = Duration::from_secs(2);
 const DEFAULT_WIDTH: i64 = 1280;
 const DEFAULT_HEIGHT: i64 = 800;
 const VIEWPORT_FUNCTION: &str =
@@ -1368,7 +1369,7 @@ impl ScaleRestore {
         let mut metrics =
             SetDeviceMetricsOverride::new(self.viewport.width, self.viewport.height, false);
         metrics.device_scale_factor = Some(1.0);
-        drop(self.webkit.call_proxy(metrics).await);
+        drop(tokio::time::timeout(SCALE_RESTORE_WAIT, self.webkit.call_proxy(metrics)).await);
     }
 }
 
@@ -1386,7 +1387,7 @@ impl Drop for ScaleRestore {
                 let mut metrics =
                     SetDeviceMetricsOverride::new(viewport.width, viewport.height, false);
                 metrics.device_scale_factor = Some(1.0);
-                drop(webkit.call_proxy(metrics).await);
+                drop(tokio::time::timeout(SCALE_RESTORE_WAIT, webkit.call_proxy(metrics)).await);
             });
         }
     }

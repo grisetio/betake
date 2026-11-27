@@ -203,10 +203,17 @@ impl Harness {
                     |event| {
                         reader_adapter.extension_event(crate::private::BrowserKind::Main, event);
                     },
-                    |header, payload| reader_adapter.extension_binary(header, payload),
+                    |header, payload| {
+                        reader_adapter.extension_binary(
+                            crate::private::BrowserKind::Main,
+                            &channel,
+                            header,
+                            payload,
+                        );
+                    },
                 )
                 .await;
-            reader_adapter.channel_closed(&channel);
+            reader_adapter.channel_closed(crate::private::BrowserKind::Main, &channel);
         });
         let log = Log::default();
         tokio::task::spawn_local(serve(peer, Rc::new(answer), Rc::clone(&log)));

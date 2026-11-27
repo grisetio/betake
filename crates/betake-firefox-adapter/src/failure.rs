@@ -212,6 +212,11 @@ impl Failure {
             | Self::Unsupported(_)
             | Self::InvalidTarget(_)
             | Self::Detached
+            | Self::UnsupportedCodec
+            | Self::BitrateTooLow
+            | Self::EncodedStreamRunning
+            | Self::NoEncodedStream
+            | Self::NotPasted
             | Self::Unexpected(_)
             | Self::Wire(_) => false,
         }

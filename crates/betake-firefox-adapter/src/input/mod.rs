@@ -305,6 +305,14 @@ impl Input {
         }
     }
 
+    pub(crate) fn browser(&self) -> BrowserKind {
+        self.browser
+    }
+
+    pub(crate) fn channel(&self) -> &Rc<ExtensionChannel> {
+        &self.channel
+    }
+
     pub(crate) fn tab(&self) -> &TabHandle {
         &self.tab
     }

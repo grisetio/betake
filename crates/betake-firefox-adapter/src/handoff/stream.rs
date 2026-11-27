@@ -24,11 +24,12 @@ use super::{
 use crate::adapter::{Adapter, admitted};
 use crate::channel::ExtensionChannel;
 use crate::clock::within;
-use crate::extension_wire::value_to_wire_json;
 use crate::failure::Failure;
 use crate::input::whole;
 use crate::outbox::STREAM_LANE_MESSAGES;
+use crate::private::BrowserKind;
 use crate::request::Request;
+use crate::tabs::TabBinding;
 
 const SCREEN_WIDTH: u32 = 1920;
 const SCREEN_HEIGHT: u32 = 1080;
@@ -239,9 +240,14 @@ fn request_keyframe(channel: &Rc<ExtensionChannel>, stream: ExtensionStreamId) {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "stream opening threads browser, tab binding, channel, and wire start request directly"
+)]
 async fn open_stream(
     adapter: Rc<Adapter>,
     request: Rc<Request>,
+    browser: BrowserKind,
     tab_id: betake_adapter_protocol::TabId,
     handle: TabHandle,
     channel: Rc<ExtensionChannel>,
@@ -249,14 +255,15 @@ async fn open_stream(
     start: StreamStart,
 ) -> Result<(), Failure> {
     admitted(&request)?;
-    if adapter.handoff.borrow().is_stopping() {
+    if adapter.handoff.borrow().is_stopping(browser) {
         return Err(Failure::NotRunning);
     }
     let ext_stream = adapter.handoff.borrow_mut().next_stream_id()?;
     let protocol_stream = ProtocolStreamId::from(request.id);
     adapter.handoff.borrow_mut().opening.insert(
-        ext_stream,
+        (browser, ext_stream),
         OpeningStream {
+            browser,
             protocol_stream,
             ext_stream,
             tab_id: tab_id.clone(),
@@ -280,12 +287,16 @@ async fn open_stream(
             if answered.is_err() {
                 pending.abandon();
             }
-            answered.map(|value| value_to_wire_json(&value))
+            answered
         }
         Err(error) => Err(Failure::from(error)),
     };
 
-    let opening = adapter.handoff.borrow_mut().opening.remove(&ext_stream);
+    let opening = adapter
+        .handoff
+        .borrow_mut()
+        .opening
+        .remove(&(browser, ext_stream));
     let Some(opening) = opening else {
         teardown_stream(
             &adapter,
@@ -325,15 +336,16 @@ async fn open_stream(
     let cancelled = request.cancel.observe()
         || adapter.is_request_cancelled(request.id)
         || adapter.is_closing();
-    let stopping = adapter.handoff.borrow().is_stopping();
-    let still_bound = adapter.is_active_channel(&opening.channel)
+    let stopping = adapter.handoff.borrow().is_stopping(opening.browser);
+    let still_bound = adapter.is_active_channel_for(opening.browser, &opening.channel)
         && adapter
             .tabs
             .borrow()
-            .handle(&opening.tab_id)
+            .binding(&opening.tab_id)
             .ok()
-            .as_deref()
-            == Some(opening.handle.as_str());
+            .is_some_and(|binding| {
+                binding.browser == opening.browser && binding.handle == opening.handle.as_str()
+            });
     let abort = if cancelled {
         Some(Failure::Cancelled)
     } else if let Some(reason) = opening.ended {
@@ -378,8 +390,9 @@ async fn open_stream(
                 .insert(request.id, opening.buffered.into_iter().collect());
         }
         handoff.active.insert(
-            opening.ext_stream,
+            (opening.browser, opening.ext_stream),
             ActiveStream {
+                browser: opening.browser,
                 protocol_stream: opening.protocol_stream,
                 ext_stream: opening.ext_stream,
                 tab_id: opening.tab_id,
@@ -401,31 +414,37 @@ pub async fn stream_frames_open(
     request: Rc<Request>,
     call: ops::StreamFramesOpen,
 ) -> Result<(), Failure> {
-    let channel = adapter.channel()?;
-    let handle = TabHandle::new(adapter.tabs.borrow().handle(&call.tab_id)?);
-    let quality = Finite::new(STREAM_FRAME_QUALITY).ok_or(Failure::Unexpected("ValueError"))?;
-    let interval_ms =
-        Finite::new(1000.0 / STREAM_FRAMES_PER_SECOND).ok_or(Failure::Unexpected("ValueError"))?;
-    let start = StreamStart::Frames {
-        size: WireSize {
-            width: SCREEN_WIDTH,
-            height: SCREEN_HEIGHT,
-        },
-        quality,
-        interval_ms,
-        snapshot_spacing: STREAM_SNAPSHOT_SPACING,
-        source: adapter.stream_source(),
-    };
-    open_stream(
-        adapter,
-        request,
-        call.tab_id,
-        handle,
-        channel,
-        StreamKind::Frames,
-        start,
-    )
-    .await
+    let TabBinding { browser, handle } = adapter.tabs.borrow().binding(&call.tab_id)?;
+    adapter
+        .run_for_browser(browser, async {
+            let channel = adapter.channel_for(browser)?;
+            let quality =
+                Finite::new(STREAM_FRAME_QUALITY).ok_or(Failure::Unexpected("ValueError"))?;
+            let interval_ms = Finite::new(1000.0 / STREAM_FRAMES_PER_SECOND)
+                .ok_or(Failure::Unexpected("ValueError"))?;
+            let start = StreamStart::Frames {
+                size: WireSize {
+                    width: SCREEN_WIDTH,
+                    height: SCREEN_HEIGHT,
+                },
+                quality,
+                interval_ms,
+                snapshot_spacing: STREAM_SNAPSHOT_SPACING,
+                source: adapter.stream_source_for(browser),
+            };
+            open_stream(
+                Rc::clone(&adapter),
+                Rc::clone(&request),
+                browser,
+                call.tab_id,
+                TabHandle::new(handle),
+                channel,
+                StreamKind::Frames,
+                start,
+            )
+            .await
+        })
+        .await
 }
 
 pub async fn stream_encoded_open(
@@ -433,37 +452,42 @@ pub async fn stream_encoded_open(
     request: Rc<Request>,
     call: ops::StreamEncodedOpen,
 ) -> Result<(), Failure> {
-    let channel = adapter.channel()?;
-    let handle = TabHandle::new(adapter.tabs.borrow().handle(&call.tab_id)?);
-    if adapter.stream_source() != FrameSource::Compositor {
-        return Err(Failure::UnsupportedCodec);
-    }
-    let bitrate = optional_bitrate(call.bitrate)?;
-    if adapter.handoff.borrow().has_encoded(&call.tab_id) {
-        return Err(Failure::EncodedStreamRunning);
-    }
-    let codec = wire_codec(call.codec);
-    let start = StreamStart::Encoded {
-        codec,
-        stills: call.stills,
-        profile: wire_profile(call.profile),
-        tuning: StreamTuning {
-            bitrate,
-            max_fps: optional_positive_u32(call.max_fps)?,
-            width: optional_positive_u32(call.width)?,
-            height: optional_positive_u32(call.height)?,
-        },
-    };
-    open_stream(
-        adapter,
-        request,
-        call.tab_id,
-        handle,
-        channel,
-        StreamKind::Encoded(codec),
-        start,
-    )
-    .await
+    let TabBinding { browser, handle } = adapter.tabs.borrow().binding(&call.tab_id)?;
+    adapter
+        .run_for_browser(browser, async {
+            let channel = adapter.channel_for(browser)?;
+            if adapter.stream_source_for(browser) != FrameSource::Compositor {
+                return Err(Failure::UnsupportedCodec);
+            }
+            let bitrate = optional_bitrate(call.bitrate)?;
+            if adapter.handoff.borrow().has_encoded(&call.tab_id) {
+                return Err(Failure::EncodedStreamRunning);
+            }
+            let codec = wire_codec(call.codec);
+            let start = StreamStart::Encoded {
+                codec,
+                stills: call.stills,
+                profile: wire_profile(call.profile),
+                tuning: StreamTuning {
+                    bitrate,
+                    max_fps: optional_positive_u32(call.max_fps)?,
+                    width: optional_positive_u32(call.width)?,
+                    height: optional_positive_u32(call.height)?,
+                },
+            };
+            open_stream(
+                Rc::clone(&adapter),
+                Rc::clone(&request),
+                browser,
+                call.tab_id,
+                TabHandle::new(handle),
+                channel,
+                StreamKind::Encoded(codec),
+                start,
+            )
+            .await
+        })
+        .await
 }
 
 pub async fn stream_control(
@@ -471,33 +495,46 @@ pub async fn stream_control(
     request: Rc<Request>,
     call: ops::StreamControl,
 ) -> Result<StreamApplied, Failure> {
-    let _channel = adapter.channel()?;
-    let ext_stream = adapter
-        .handoff
+    let browser = adapter
+        .tabs
         .borrow()
-        .encoded_stream(&call.tab_id)
-        .ok_or(Failure::NoEncodedStream)?;
-    let bitrate = optional_bitrate(call.bitrate)?;
-    let change = StreamChange {
-        tuning: StreamTuning {
-            bitrate,
-            max_fps: optional_positive_u32(call.max_fps)?,
-            width: optional_positive_u32(call.width)?,
-            height: optional_positive_u32(call.height)?,
-        },
-        crop: wire_crop_change(call.crop)?,
-        keyframe: call.keyframe,
-    };
-    let reply = adapter
-        .call_command(
-            &request,
-            &Command::StreamControl {
-                stream: ext_stream,
-                change,
-            },
-        )
-        .await?;
-    Ok(stream_applied_of(&reply))
+        .binding(&call.tab_id)
+        .map_or(BrowserKind::Main, |binding| binding.browser);
+    adapter
+        .run_for_browser(browser, async {
+            let _channel = adapter.channel_for(browser)?;
+            let (channel, ext_stream) = adapter
+                .handoff
+                .borrow()
+                .encoded_stream(browser, &call.tab_id)
+                .ok_or(Failure::NoEncodedStream)?;
+            let bitrate = optional_bitrate(call.bitrate)?;
+            let change = StreamChange {
+                tuning: StreamTuning {
+                    bitrate,
+                    max_fps: optional_positive_u32(call.max_fps)?,
+                    width: optional_positive_u32(call.width)?,
+                    height: optional_positive_u32(call.height)?,
+                },
+                crop: wire_crop_change(call.crop)?,
+                keyframe: call.keyframe,
+            };
+            if !adapter.is_active_channel_for(browser, &channel) {
+                return Err(Failure::NotRunning);
+            }
+            let reply = adapter
+                .call_command_on_channel(
+                    &channel,
+                    &request,
+                    &Command::StreamControl {
+                        stream: ext_stream,
+                        change,
+                    },
+                )
+                .await?;
+            Ok(stream_applied_of(&reply))
+        })
+        .await
 }
 
 pub async fn stream_close(
@@ -565,7 +602,13 @@ fn buffer_opening_encoded(opening: &mut OpeningStream, message: EncodedMessage) 
 }
 
 impl Adapter {
-    pub(crate) fn extension_binary(&self, header_object: WireObject, payload: Bytes) {
+    pub(crate) fn extension_binary(
+        &self,
+        browser: BrowserKind,
+        channel: &Rc<ExtensionChannel>,
+        header_object: WireObject,
+        payload: Bytes,
+    ) {
         let Some(classified) = classify_header(header_object, payload.len()) else {
             return;
         };
@@ -585,8 +628,11 @@ impl Adapter {
                 };
                 let target = {
                     let mut handoff = self.handoff.borrow_mut();
-                    if let Some(opening) = handoff.opening.get_mut(&stream) {
-                        if opening.kind.is_frames() && opening.ended.is_none() {
+                    if let Some(opening) = handoff.opening.get_mut(&(browser, stream)) {
+                        if opening.kind.is_frames()
+                            && opening.ended.is_none()
+                            && Rc::ptr_eq(&opening.channel, channel)
+                        {
                             opening.buffered.clear();
                             opening.buffered.push_back(BufferedFrame::Jpeg(frame));
                         }
@@ -594,8 +640,10 @@ impl Adapter {
                     }
                     handoff
                         .active
-                        .get(&stream)
-                        .filter(|active| active.kind.is_frames())
+                        .get(&(browser, stream))
+                        .filter(|active| {
+                            active.kind.is_frames() && Rc::ptr_eq(&active.channel, channel)
+                        })
                         .map(|active| active.protocol_stream)
                 };
                 if let Some(protocol_stream) = target {
@@ -627,16 +675,19 @@ impl Adapter {
                 };
                 let action = {
                     let mut handoff = self.handoff.borrow_mut();
-                    if let Some(opening) = handoff.opening.get_mut(&stream) {
-                        if opening.kind.is_encoded() && opening.ended.is_none() {
+                    if let Some(opening) = handoff.opening.get_mut(&(browser, stream)) {
+                        if opening.kind.is_encoded()
+                            && opening.ended.is_none()
+                            && Rc::ptr_eq(&opening.channel, channel)
+                        {
                             buffer_opening_encoded(opening, message);
                         }
                         return;
                     }
-                    let Some(active) = handoff
-                        .active
-                        .get_mut(&stream)
-                        .filter(|active| active.kind.is_encoded())
+                    let Some(active) =
+                        handoff.active.get_mut(&(browser, stream)).filter(|active| {
+                            active.kind.is_encoded() && Rc::ptr_eq(&active.channel, channel)
+                        })
                     else {
                         return;
                     };

@@ -559,22 +559,25 @@ where
                 .run(
                     &reader_channel,
                     |event| {
-                        if reader_adapter
-                            .is_active_channel_for(BrowserKind::Main, &reader_channel)
+                        if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
                         {
                             reader_adapter.extension_event(BrowserKind::Main, event);
                         }
                     },
                     |header, payload| {
-                        if reader_adapter
-                            .is_active_channel_for(BrowserKind::Main, &reader_channel)
+                        if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
                         {
-                            reader_adapter.extension_binary(header, payload);
+                            reader_adapter.extension_binary(
+                                BrowserKind::Main,
+                                &reader_channel,
+                                header,
+                                payload,
+                            );
                         }
                     },
                 )
                 .await;
-            reader_adapter.channel_closed(&reader_channel);
+            reader_adapter.channel_closed(BrowserKind::Main, &reader_channel);
         });
 
         let report =
@@ -1425,12 +1428,17 @@ impl Adapter {
                             |header, payload| {
                                 if adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
                                 {
-                                    adapter.extension_binary(header, payload);
+                                    adapter.extension_binary(
+                                        BrowserKind::Main,
+                                        &reader_channel,
+                                        header,
+                                        payload,
+                                    );
                                 }
                             },
                         )
                         .await;
-                    adapter.channel_closed(&reader_channel);
+                    adapter.channel_closed(BrowserKind::Main, &reader_channel);
                 });
                 Ok(())
             }
@@ -1460,26 +1468,10 @@ pub async fn start(
     adapter.start_browser(&request, turn).await
 }
 
-struct StoppingGuard<'a> {
-    adapter: &'a Adapter,
-}
-
-impl<'a> StoppingGuard<'a> {
-    fn enter(adapter: &'a Adapter) -> Self {
-        adapter.handoff.borrow_mut().set_stopping(true);
-        Self { adapter }
-    }
-}
-
-impl Drop for StoppingGuard<'_> {
-    fn drop(&mut self) {
-        self.adapter.handoff.borrow_mut().set_stopping(false);
-    }
-}
-
 pub async fn stop(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Stop) -> Result<(), Failure> {
     let turn = lifecycle_turn(&adapter, &request).await?;
-    let _stopping = StoppingGuard::enter(&adapter);
+    let _stopping_main = adapter.enter_stopping(BrowserKind::Main);
+    let _stopping_private = adapter.enter_stopping(BrowserKind::Private);
     adapter
         .end_all_streams(StreamEndReason::EngineStopped)
         .await;
@@ -1503,7 +1495,8 @@ pub async fn recover(
     _: ops::Recover,
 ) -> Result<(), Failure> {
     let turn = lifecycle_turn(&adapter, &request).await?;
-    let stopping = StoppingGuard::enter(&adapter);
+    let stopping_main = adapter.enter_stopping(BrowserKind::Main);
+    let _stopping_private = adapter.enter_stopping(BrowserKind::Private);
     adapter
         .end_all_streams(StreamEndReason::EngineStopped)
         .await;
@@ -1513,7 +1506,7 @@ pub async fn recover(
     });
     let main = async {
         let turn = adapter.close_within(&request, turn, true).await?;
-        drop(stopping);
+        drop(stopping_main);
         adapter.start_browser(&request, turn).await
     }
     .await;

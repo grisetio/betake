@@ -866,7 +866,14 @@ impl Adapter {
         tab_id: &TabId,
         was_creating: bool,
     ) {
+        let closing = self.detach_tab_streams(tab_id, StreamEndReason::TabClosed);
         self.handoff.borrow_mut().forget_tab(tab_id);
+        if !closing.is_empty() {
+            let adapter = Rc::clone(self);
+            tokio::task::spawn_local(async move {
+                adapter.finish_closing_streams(closing).await;
+            });
+        }
         if browser == BrowserKind::Private {
             let to_close = self.private_jars.borrow_mut().forget_tab(tab_id);
             if let Some(context) = to_close {
@@ -1381,12 +1388,17 @@ mod tests {
                             if reader_adapter
                                 .is_active_channel_for(BrowserKind::Main, &reader_channel)
                             {
-                                reader_adapter.extension_binary(header, payload);
+                                reader_adapter.extension_binary(
+                                    BrowserKind::Main,
+                                    &reader_channel,
+                                    header,
+                                    payload,
+                                );
                             }
                         },
                     )
                     .await;
-                reader_adapter.channel_closed(&reader_channel);
+                reader_adapter.channel_closed(BrowserKind::Main, &reader_channel);
             });
             let mut broker = BrokerSession::new(MINORS.to_vec()).unwrap();
             let mut hello = Vec::new();

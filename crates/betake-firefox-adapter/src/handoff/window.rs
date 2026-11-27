@@ -14,6 +14,7 @@ use crate::clock::Stopwatch;
 use crate::failure::Failure;
 use crate::input::{Input, number, whole};
 use crate::request::Request;
+use crate::tabs::TabBinding;
 
 const WINDOW_SETTLE_TIMEOUT: Duration = Duration::from_secs(2);
 const WINDOW_POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -95,12 +96,21 @@ pub async fn window_room(
     request: Rc<Request>,
     call: ops::WindowRoom,
 ) -> Result<Option<WindowRoom>, Failure> {
-    let _channel = adapter.channel()?;
-    let handle = TabHandle::new(adapter.tabs.borrow().handle(&call.tab_id)?);
-    let reply = adapter
-        .call_command(&request, &Command::WindowRoom { tab: handle })
-        .await?;
-    Ok(window_room_of(&reply))
+    let TabBinding { browser, handle } = adapter.tabs.borrow().binding(&call.tab_id)?;
+    adapter
+        .run_for_browser(browser, async {
+            let reply = adapter
+                .call_command_on(
+                    browser,
+                    &request,
+                    &Command::WindowRoom {
+                        tab: TabHandle::new(handle),
+                    },
+                )
+                .await?;
+            Ok(window_room_of(&reply))
+        })
+        .await
 }
 
 pub async fn size_window(

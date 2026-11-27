@@ -8,21 +8,21 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
 
-use betake_adapter_protocol::types::LaunchFailureCause;
+use betake_adapter_protocol::types::{LaunchFailureCause, StreamEndReason};
 use betake_adapter_protocol::{Event, Operation, TabId};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_core::supervision::SupervisionPolicy;
 use betake_core::time::Span;
 use betake_firefox::addon_files::read_addons;
 use betake_firefox::launch::{
-    Build, LaunchConfig, LaunchError, PatchedBuild, Platform as LaunchPlatform,
-    check_patched_build, check_startup_report, plan_launch, read_release,
+    Build, FRAME_CAPTURE_GATE, LaunchConfig, LaunchError, PatchedBuild, Platform as LaunchPlatform,
+    check_patched_build, check_startup_report, plan_launch, read_release, stream_source,
 };
 use betake_firefox::lifecycle::{EXIT_REAP_LIMIT, QUIT_LIMIT};
 use betake_firefox::preparation::{
     Platform as PreparePlatform, PreparedInstallation, Scratch, experiment_path, prepare,
 };
-use betake_firefox::wire::command::{Command as FirefoxCommand, DataWatch};
+use betake_firefox::wire::command::{Command as FirefoxCommand, DataWatch, FrameSource};
 use betake_profile_guard::{
     BrowserProcesses, Clock as GuardClock, CloseOutcome, ProcessTable, PsProcessTable, SystemClock,
 };
@@ -433,7 +433,7 @@ pub(crate) trait PrivateLifecycle {
         &'a mut self,
         adapter: Rc<Adapter>,
         request: Rc<Request>,
-    ) -> LocalBoxFuture<'a, Result<Rc<ExtensionChannel>, Failure>>;
+    ) -> LocalBoxFuture<'a, Result<(Rc<ExtensionChannel>, FrameSource), Failure>>;
     fn stop<'a>(&'a mut self) -> LocalBoxFuture<'a, Result<(), Failure>>;
     fn abort_exit_watch(&mut self);
     fn has_instance(&self) -> bool;
@@ -442,6 +442,7 @@ pub(crate) trait PrivateLifecycle {
 pub(crate) struct PrivateBrowser {
     driver: Option<Box<dyn PrivateLifecycle>>,
     channel: Option<Rc<ExtensionChannel>>,
+    stream_source: FrameSource,
     generation: u64,
     scratch: Rc<RefCell<ScratchSlot>>,
     #[cfg(test)]
@@ -477,6 +478,7 @@ impl PrivateBrowser {
                     exit_watch: None,
                 })),
                 channel: None,
+                stream_source: FrameSource::Snapshot,
                 generation: 0,
                 scratch,
                 #[cfg(test)]
@@ -521,6 +523,7 @@ impl PrivateBrowser {
                 exit_watch: None,
             })),
             channel: None,
+            stream_source: FrameSource::Snapshot,
             generation: 0,
             scratch,
             #[cfg(test)]
@@ -540,6 +543,7 @@ impl PrivateBrowser {
         Self {
             driver: Some(driver),
             channel: None,
+            stream_source: FrameSource::Snapshot,
             generation: 0,
             scratch,
             running_override: Some(running_override),
@@ -549,6 +553,14 @@ impl PrivateBrowser {
 
     pub(crate) fn channel(&self) -> Option<Rc<ExtensionChannel>> {
         self.channel.clone()
+    }
+
+    pub(crate) fn stream_source(&self) -> FrameSource {
+        self.stream_source
+    }
+
+    pub(crate) fn set_stream_source(&mut self, stream_source: FrameSource) {
+        self.stream_source = stream_source;
     }
 
     pub(crate) fn is_running(&self) -> bool {
@@ -590,6 +602,8 @@ impl PrivateBrowser {
     pub(crate) fn set_channel(&mut self, channel: Option<Rc<ExtensionChannel>>) {
         if channel.is_some() {
             self.generation = self.generation.saturating_add(1);
+        } else {
+            self.stream_source = FrameSource::Snapshot;
         }
         self.channel = channel;
     }
@@ -713,7 +727,7 @@ impl PrivateLifecycle for ScriptedPrivateLifecycle {
         &'a mut self,
         adapter: Rc<Adapter>,
         request: Rc<Request>,
-    ) -> LocalBoxFuture<'a, Result<Rc<ExtensionChannel>, Failure>> {
+    ) -> LocalBoxFuture<'a, Result<(Rc<ExtensionChannel>, FrameSource), Failure>> {
         Box::pin(async move {
             let scratch = (self.scratch_factory)()?;
             let persistent_profile_dir = self.config.profile_dir();
@@ -757,25 +771,50 @@ impl PrivateLifecycle for ScriptedPrivateLifecycle {
                     let reader_adapter = Rc::clone(&adapter);
                     tokio::task::spawn_local(async move {
                         reader
-                            .run(&reader_channel, |event| {
-                                if reader_adapter
-                                    .is_active_channel_for(BrowserKind::Private, &reader_channel)
-                                {
-                                    reader_adapter.extension_event(BrowserKind::Private, event);
-                                }
-                            })
+                            .run(
+                                &reader_channel,
+                                |event| {
+                                    if reader_adapter.is_active_channel_for(
+                                        BrowserKind::Private,
+                                        &reader_channel,
+                                    ) {
+                                        reader_adapter.extension_event(BrowserKind::Private, event);
+                                    }
+                                },
+                                |header, payload| {
+                                    if reader_adapter.is_active_channel_for(
+                                        BrowserKind::Private,
+                                        &reader_channel,
+                                    ) {
+                                        reader_adapter.extension_binary(
+                                            BrowserKind::Private,
+                                            &reader_channel,
+                                            header,
+                                            payload,
+                                        );
+                                    }
+                                },
+                            )
                             .await;
+                        reader_adapter.channel_closed(BrowserKind::Private, &reader_channel);
                     });
                     if let Some(old_watch) = self.exit_watch.take() {
                         old_watch.abort();
                     }
                     let watch = spawn_exit_watch(process, Rc::clone(&self.scratch), generation);
+                    let source = if self.config.is_patched()
+                        && self.config.patch_gates.get(FRAME_CAPTURE_GATE) == Some("1")
+                    {
+                        FrameSource::Compositor
+                    } else {
+                        FrameSource::Snapshot
+                    };
                     self.channel = Some(Rc::clone(&channel));
                     self.child_pid = watch.pid;
                     self.exit_rx = Some(watch.exit_rx);
                     self.exit_watch = Some(watch.task);
                     scratch_guard.disarm();
-                    Ok(channel)
+                    Ok((channel, source))
                 }
                 Err(failure) => {
                     let _ = process.start_kill();
@@ -994,7 +1033,7 @@ where
         &'a mut self,
         adapter: Rc<Adapter>,
         request: Rc<Request>,
-    ) -> LocalBoxFuture<'a, Result<Rc<ExtensionChannel>, Failure>> {
+    ) -> LocalBoxFuture<'a, Result<(Rc<ExtensionChannel>, FrameSource), Failure>> {
         Box::pin(async move {
             admitted(&request)?;
             if let Some(stuck_processes) = self.processes.take() {
@@ -1278,14 +1317,30 @@ where
             let reader_adapter = Rc::clone(&adapter);
             tokio::task::spawn_local(async move {
                 reader
-                    .run(&reader_channel, |event| {
-                        if reader_adapter
-                            .is_active_channel_for(BrowserKind::Private, &reader_channel)
-                        {
-                            reader_adapter.extension_event(BrowserKind::Private, event);
-                        }
-                    })
+                    .run(
+                        &reader_channel,
+                        |event| {
+                            if reader_adapter
+                                .is_active_channel_for(BrowserKind::Private, &reader_channel)
+                            {
+                                reader_adapter.extension_event(BrowserKind::Private, event);
+                            }
+                        },
+                        |header, payload| {
+                            if reader_adapter
+                                .is_active_channel_for(BrowserKind::Private, &reader_channel)
+                            {
+                                reader_adapter.extension_binary(
+                                    BrowserKind::Private,
+                                    &reader_channel,
+                                    header,
+                                    payload,
+                                );
+                            }
+                        },
+                    )
                     .await;
+                reader_adapter.channel_closed(BrowserKind::Private, &reader_channel);
             });
 
             let report = match launch_rpc(
@@ -1323,20 +1378,27 @@ where
                     .await);
             };
             let report = wire_to_protocol_value(&report);
-            if let Err(error) =
-                check_startup_report(&report, &build, &release, expected_pid, launch.web_serial)
-            {
-                scratch_guard.disarm();
-                return Err(self
-                    .release_failed_launch(
-                        from_launch_error(&error),
-                        Some(child),
-                        Some(channel),
-                        Some(processes),
-                        generation,
-                    )
-                    .await);
-            }
+            let patches = match check_startup_report(
+                &report,
+                &build,
+                &release,
+                expected_pid,
+                launch.web_serial,
+            ) {
+                Ok(patches) => patches,
+                Err(error) => {
+                    scratch_guard.disarm();
+                    return Err(self
+                        .release_failed_launch(
+                            from_launch_error(&error),
+                            Some(child),
+                            Some(channel),
+                            Some(processes),
+                            generation,
+                        )
+                        .await);
+                }
+            };
 
             let download_limit = FirefoxCommand::DownloadLimit {
                 max_bytes: u64::try_from(DOWNLOAD_MAX_BYTES).unwrap_or(u64::MAX),
@@ -1385,13 +1447,18 @@ where
                 old_watch.abort();
             }
             let watch = spawn_exit_watch(child, Rc::clone(&self.scratch), generation);
+            let source = if self.config.is_patched() {
+                stream_source(patches.as_ref(), &self.config.patch_gates)
+            } else {
+                FrameSource::Snapshot
+            };
             self.channel = Some(Rc::clone(&channel));
             self.processes = Some(processes);
             self.child_pid = watch.pid;
             self.exit_rx = Some(watch.exit_rx);
             self.exit_watch = Some(watch.task);
             scratch_guard.disarm();
-            Ok(channel)
+            Ok((channel, source))
         })
     }
 
@@ -1765,6 +1832,7 @@ impl Adapter {
     }
 
     async fn retire_private_locked(self: &Rc<Self>, caller: PrivateCaller) {
+        let _stopping = self.enter_stopping(BrowserKind::Private);
         let lost = self.forget_all_private_tabs();
         for tab_id in lost {
             self.emit(Event::PageClosed { tab_id });
@@ -1775,7 +1843,6 @@ impl Adapter {
 
     pub(crate) async fn stop_private(self: &Rc<Self>) -> Result<(), Failure> {
         let _guard = self.private_lock.lock().await;
-        self.reset_browser_tabs(BrowserKind::Private);
         self.stop_private_locked(PrivateCaller::External).await
     }
 
@@ -1798,7 +1865,10 @@ impl Adapter {
         self: &Rc<Self>,
         caller: PrivateCaller,
     ) -> Result<(), Failure> {
+        let _stopping = self.enter_stopping(BrowserKind::Private);
         self.cancel_private_tasks(caller);
+        self.end_browser_streams(BrowserKind::Private, StreamEndReason::EngineStopped)
+            .await;
         self.reset_browser_tabs(BrowserKind::Private);
         let closing_jars = self.private_jars.borrow_mut().take_closing();
         for handle in &closing_jars {
@@ -1868,10 +1938,11 @@ impl Adapter {
         };
         guard.restore();
         match started {
-            Ok(channel) => {
+            Ok((channel, source)) => {
                 let generation = {
                     let mut private = self.private.borrow_mut();
                     private.set_channel(Some(channel));
+                    private.set_stream_source(source);
                     private.generation()
                 };
                 let adapter = Rc::clone(self);

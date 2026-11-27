@@ -198,8 +198,11 @@ impl Adapter {
         active.is_some_and(|active| Rc::ptr_eq(&active, channel))
     }
 
-    pub(crate) fn stream_source(&self) -> FrameSource {
-        self.browser.borrow().stream_source()
+    pub(crate) fn stream_source_for(&self, browser: BrowserKind) -> FrameSource {
+        match browser {
+            BrowserKind::Main => self.browser.borrow().stream_source(),
+            BrowserKind::Private => self.private.borrow().stream_source(),
+        }
     }
 
     pub(crate) fn is_closing(&self) -> bool {
@@ -348,13 +351,6 @@ impl Adapter {
         } else {
             self.handoff.borrow_mut().discard_pending_open_frames(id);
         }
-    }
-
-    pub(crate) fn refuse<C: Call>(&self, incoming: Incoming<C>) {
-        self.finish(
-            incoming.responder,
-            Err(AdapterError::from(Failure::Unsupported(C::OPERATION))),
-        );
     }
 
     pub(crate) fn run_now<C: Call>(
@@ -575,6 +571,7 @@ impl Adapter {
     }
 
     pub(crate) fn reset_browser_tabs(&self, browser: BrowserKind) {
+        let _ = self.detach_browser_streams(browser, StreamEndReason::EngineStopped);
         let removed = self.tabs.borrow_mut().clear_browser(browser);
         {
             let mut input = self.input.borrow_mut();

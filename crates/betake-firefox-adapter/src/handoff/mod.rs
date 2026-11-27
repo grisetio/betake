@@ -19,6 +19,7 @@ use crate::adapter::Adapter;
 use crate::channel::ExtensionChannel;
 use crate::failure::Failure;
 use crate::outbox::STREAM_LANE_MESSAGES;
+use crate::private::BrowserKind;
 
 pub use self::input::{focused_field, forward_input};
 pub use self::stream::{stream_close, stream_control, stream_encoded_open, stream_frames_open};
@@ -51,6 +52,7 @@ pub(super) enum BufferedFrame {
 }
 
 pub(super) struct OpeningStream {
+    pub(super) browser: BrowserKind,
     pub(super) protocol_stream: ProtocolStreamId,
     pub(super) ext_stream: ExtensionStreamId,
     pub(super) tab_id: TabId,
@@ -63,6 +65,7 @@ pub(super) struct OpeningStream {
 }
 
 pub(super) struct ActiveStream {
+    pub(super) browser: BrowserKind,
     pub(super) protocol_stream: ProtocolStreamId,
     pub(super) ext_stream: ExtensionStreamId,
     pub(super) tab_id: TabId,
@@ -92,13 +95,25 @@ impl ActiveStream {
     }
 }
 
+pub(crate) struct StoppingGuard<'a> {
+    adapter: &'a Adapter,
+    browser: BrowserKind,
+}
+
+impl Drop for StoppingGuard<'_> {
+    fn drop(&mut self) {
+        self.adapter.handoff.borrow_mut().end_stopping(self.browser);
+    }
+}
+
 pub struct HandoffState {
     next_stream: u64,
     next_aim: u64,
     editing: Editing,
-    stopping: bool,
-    opening: BTreeMap<ExtensionStreamId, OpeningStream>,
-    active: BTreeMap<ExtensionStreamId, ActiveStream>,
+    stopping_main: usize,
+    stopping_private: usize,
+    opening: BTreeMap<(BrowserKind, ExtensionStreamId), OpeningStream>,
+    active: BTreeMap<(BrowserKind, ExtensionStreamId), ActiveStream>,
     pending_open_frames: BTreeMap<RequestId, Vec<BufferedFrame>>,
     views: BTreeMap<TabId, View>,
     sources: BTreeMap<TabId, FrameSource>,
@@ -113,7 +128,8 @@ impl Default for HandoffState {
             next_stream: 0,
             next_aim: 0,
             editing: Editing::of(Platform::current()),
-            stopping: false,
+            stopping_main: 0,
+            stopping_private: 0,
             opening: BTreeMap::new(),
             active: BTreeMap::new(),
             pending_open_frames: BTreeMap::new(),
@@ -131,12 +147,27 @@ impl HandoffState {
         self.editing
     }
 
-    pub(crate) fn set_stopping(&mut self, stopping: bool) {
-        self.stopping = stopping;
+    fn stopping_count(&mut self, browser: BrowserKind) -> &mut usize {
+        match browser {
+            BrowserKind::Main => &mut self.stopping_main,
+            BrowserKind::Private => &mut self.stopping_private,
+        }
     }
 
-    pub(crate) fn is_stopping(&self) -> bool {
-        self.stopping
+    pub(crate) fn begin_stopping(&mut self, browser: BrowserKind) {
+        *self.stopping_count(browser) += 1;
+    }
+
+    pub(crate) fn end_stopping(&mut self, browser: BrowserKind) {
+        let count = self.stopping_count(browser);
+        *count = count.saturating_sub(1);
+    }
+
+    pub(crate) fn is_stopping(&self, browser: BrowserKind) -> bool {
+        match browser {
+            BrowserKind::Main => self.stopping_main > 0,
+            BrowserKind::Private => self.stopping_private > 0,
+        }
     }
 
     #[cfg(test)]
@@ -163,11 +194,17 @@ impl HandoffState {
             })
     }
 
-    pub(super) fn encoded_stream(&self, tab_id: &TabId) -> Option<ExtensionStreamId> {
+    pub(super) fn encoded_stream(
+        &self,
+        browser: BrowserKind,
+        tab_id: &TabId,
+    ) -> Option<(Rc<ExtensionChannel>, ExtensionStreamId)> {
         self.active
             .values()
-            .find(|stream| stream.tab_id == *tab_id && stream.kind.is_encoded())
-            .map(|stream| stream.ext_stream)
+            .find(|stream| {
+                stream.browser == browser && stream.tab_id == *tab_id && stream.kind.is_encoded()
+            })
+            .map(|stream| (Rc::clone(&stream.channel), stream.ext_stream))
     }
 
     pub(super) fn remove_active_by_protocol(
@@ -195,22 +232,17 @@ impl HandoffState {
             aim.stop.ask();
         }
     }
-
-    pub(crate) fn reset(&mut self) {
-        self.opening.clear();
-        self.active.clear();
-        self.pending_open_frames.clear();
-        self.views.clear();
-        self.sources.clear();
-        self.keys.clear();
-        self.pans.clear();
-        for (_, aim) in std::mem::take(&mut self.aims) {
-            aim.stop.ask();
-        }
-    }
 }
 
 impl Adapter {
+    pub(crate) fn enter_stopping(&self, browser: BrowserKind) -> StoppingGuard<'_> {
+        self.handoff.borrow_mut().begin_stopping(browser);
+        StoppingGuard {
+            adapter: self,
+            browser,
+        }
+    }
+
     pub(crate) fn flush_opening_frames(&self, id: RequestId) {
         let Some(frames) = self.handoff.borrow_mut().pending_open_frames.remove(&id) else {
             return;
@@ -244,7 +276,15 @@ impl Adapter {
         tab_id: &TabId,
         reason: StreamEndReason,
     ) -> Vec<ClosingStream> {
-        self.detach_streams(|stream_tab, _| stream_tab == tab_id, reason)
+        self.detach_streams(|_, stream_tab, _| stream_tab == tab_id, reason)
+    }
+
+    pub(crate) fn detach_browser_streams(
+        &self,
+        browser: BrowserKind,
+        reason: StreamEndReason,
+    ) -> Vec<ClosingStream> {
+        self.detach_streams(|stream_browser, _, _| stream_browser == browser, reason)
     }
 
     pub(crate) async fn end_tab_streams(self: &Rc<Self>, tab_id: &TabId, reason: StreamEndReason) {
@@ -252,17 +292,28 @@ impl Adapter {
         self.finish_closing_streams(closing).await;
     }
 
-    pub(crate) async fn end_all_streams(self: &Rc<Self>, reason: StreamEndReason) {
-        let closing = self.detach_streams(|_, _| true, reason);
+    pub(crate) async fn end_browser_streams(
+        self: &Rc<Self>,
+        browser: BrowserKind,
+        reason: StreamEndReason,
+    ) {
+        let closing = self.detach_browser_streams(browser, reason);
         self.finish_closing_streams(closing).await;
     }
 
-    pub(crate) fn channel_closed(&self, channel: &Rc<ExtensionChannel>) {
-        if !self.is_active_channel(channel) {
+    pub(crate) async fn end_all_streams(self: &Rc<Self>, reason: StreamEndReason) {
+        let closing = self.detach_streams(|_, _, _| true, reason);
+        self.finish_closing_streams(closing).await;
+    }
+
+    pub(crate) fn channel_closed(&self, browser: BrowserKind, channel: &Rc<ExtensionChannel>) {
+        if !self.is_active_channel_for(browser, channel) {
             return;
         }
         let closing = self.detach_streams(
-            |_, stream_channel| Rc::ptr_eq(stream_channel, channel),
+            |stream_browser, _, stream_channel| {
+                stream_browser == browser && Rc::ptr_eq(stream_channel, channel)
+            },
             StreamEndReason::EngineStopped,
         );
         let mut handoff = self.handoff.borrow_mut();
@@ -281,15 +332,15 @@ impl Adapter {
 
     pub(crate) fn detach_streams(
         &self,
-        matches: impl Fn(&TabId, &Rc<ExtensionChannel>) -> bool,
+        matches: impl Fn(BrowserKind, &TabId, &Rc<ExtensionChannel>) -> bool,
         reason: StreamEndReason,
     ) -> Vec<ClosingStream> {
         let (ended, closing) = {
             let mut handoff = self.handoff.borrow_mut();
-            let keys: Vec<ExtensionStreamId> = handoff
+            let keys: Vec<(BrowserKind, ExtensionStreamId)> = handoff
                 .active
                 .iter()
-                .filter(|(_, stream)| matches(&stream.tab_id, &stream.channel))
+                .filter(|(_, stream)| matches(stream.browser, &stream.tab_id, &stream.channel))
                 .map(|(key, _)| *key)
                 .collect();
             let mut ended = Vec::with_capacity(keys.len());
@@ -301,7 +352,9 @@ impl Adapter {
                 }
             }
             for opening in handoff.opening.values_mut() {
-                if opening.ended.is_none() && matches(&opening.tab_id, &opening.channel) {
+                if opening.ended.is_none()
+                    && matches(opening.browser, &opening.tab_id, &opening.channel)
+                {
                     opening.ended = Some(reason);
                     opening.buffered.clear();
                 }

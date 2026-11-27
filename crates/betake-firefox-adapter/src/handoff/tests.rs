@@ -40,6 +40,7 @@ use crate::extension_wire::{Frame as WireFrame, FrameDecoder, encode_binary, enc
 use crate::input::InputState;
 use crate::lifecycle::Browser;
 use crate::outbox::{Outbox, STREAM_LANE_MESSAGES};
+use crate::private::BrowserKind;
 
 struct Middle;
 
@@ -373,6 +374,7 @@ impl Harness {
             refuse_nonlocal_connections: false,
             machine_identity: None,
             browser_output: None,
+            private_idle_stop: crate::config::DEFAULT_PRIVATE_IDLE_STOP,
             firefox_app_copy_dir: None,
             isolated_test_root: None,
             profile_dir: None,
@@ -400,11 +402,18 @@ impl Harness {
             reader
                 .run(
                     &channel,
-                    |event| reader_adapter.extension_event(event),
-                    |header, payload| reader_adapter.extension_binary(header, payload),
+                    |event| reader_adapter.extension_event(BrowserKind::Main, event),
+                    |header, payload| {
+                        reader_adapter.extension_binary(
+                            BrowserKind::Main,
+                            &channel,
+                            header,
+                            payload,
+                        );
+                    },
                 )
                 .await;
-            reader_adapter.channel_closed(&channel);
+            reader_adapter.channel_closed(BrowserKind::Main, &channel);
         });
         let log = Log::default();
         let (peer, outgoing) = mpsc::unbounded_channel();
@@ -415,7 +424,10 @@ impl Harness {
             peer.clone(),
             outgoing,
         ));
-        adapter.tabs.borrow_mut().bind(tab(), "7".to_owned());
+        adapter
+            .tabs
+            .borrow_mut()
+            .bind(BrowserKind::Main, tab(), "7".to_owned());
         let mut harness = Self {
             adapter,
             written,
@@ -952,7 +964,10 @@ fn tab_closed_and_channel_loss_end_streams_and_emit_nothing_after() {
         assert!(h.drain_now().is_empty());
         assert_eq!(h.close_stream(stream).await, Vec::new());
 
-        h.adapter.tabs.borrow_mut().bind(tab(), "8".to_owned());
+        h.adapter
+            .tabs
+            .borrow_mut()
+            .bind(BrowserKind::Main, tab(), "8".to_owned());
         let second_stream = h.open_frames().await;
         h.drop_channel();
         assert_eq!(
@@ -3522,5 +3537,468 @@ fn negative_tap_clicks_do_not_glide_and_huge_keystroke_count_does_not_overflow()
         );
         let (outcome, _) = h.finish(&ticket).await;
         assert_eq!(outcome, Err(AdapterError::DeadlineExpired));
+    });
+}
+
+struct PrivatePeer {
+    log: Log,
+    peer: mpsc::UnboundedSender<Vec<u8>>,
+}
+
+impl PrivatePeer {
+    fn attach(
+        adapter: &Rc<Adapter>,
+        source: FrameSource,
+        answer: impl Fn(&str, &Value) -> Option<Reply> + 'static,
+    ) -> Self {
+        let (ours, peer_stream) = UnixStream::pair().unwrap();
+        let (channel, reader) = ExtensionChannel::establish(ours, FrameDecoder::default());
+        {
+            let mut private = adapter.private.borrow_mut();
+            private.set_channel(Some(Rc::clone(&channel)));
+            private.set_stream_source(source);
+        }
+        let reader_channel = Rc::clone(&channel);
+        let reader_adapter = Rc::clone(adapter);
+        tokio::task::spawn_local(async move {
+            reader
+                .run(
+                    &reader_channel,
+                    |event| {
+                        if reader_adapter
+                            .is_active_channel_for(BrowserKind::Private, &reader_channel)
+                        {
+                            reader_adapter.extension_event(BrowserKind::Private, event);
+                        }
+                    },
+                    |header, payload| {
+                        if reader_adapter
+                            .is_active_channel_for(BrowserKind::Private, &reader_channel)
+                        {
+                            reader_adapter.extension_binary(
+                                BrowserKind::Private,
+                                &reader_channel,
+                                header,
+                                payload,
+                            );
+                        }
+                    },
+                )
+                .await;
+            reader_adapter.channel_closed(BrowserKind::Private, &reader_channel);
+        });
+        let log = Log::default();
+        let (peer, outgoing) = mpsc::unbounded_channel();
+        tokio::task::spawn_local(serve(
+            peer_stream,
+            Rc::new(answer),
+            Rc::clone(&log),
+            peer.clone(),
+            outgoing,
+        ));
+        Self { log, peer }
+    }
+
+    fn push_binary(&self, header: &Value, payload: &[u8]) {
+        let bytes = encode_binary(&serde_json::to_vec(header).unwrap(), payload).unwrap();
+        let _ = self.peer.send(bytes);
+    }
+
+    fn drop_channel(&self) {
+        let _ = self.peer.send(Vec::new());
+    }
+
+    fn methods(&self) -> Vec<String> {
+        self.log
+            .borrow()
+            .iter()
+            .map(|(method, _)| method.clone())
+            .collect()
+    }
+
+    fn sent(&self, method: &str) -> Vec<Value> {
+        self.log
+            .borrow()
+            .iter()
+            .filter(|(name, _)| name == method)
+            .map(|(_, params)| params.clone())
+            .collect()
+    }
+}
+
+#[test]
+fn private_tab_streams_handoff_input_focused_field_and_window_ops_route_to_private_browser() {
+    local(async {
+        let mut h = Harness::compositor(|_, _| None).await;
+        let private =
+            PrivatePeer::attach(
+                &h.adapter,
+                FrameSource::Compositor,
+                |method, params| match (method, params["name"].as_str()) {
+                    ("field_focused", _) => Some(Reply::Done(json!({
+                        "rect": [10, 20, 120, 28],
+                        "password": true,
+                        "login": "current-password",
+                        "paired": true,
+                    }))),
+                    ("window_room", _) => Some(Reply::Done(json!({
+                        "normal": {"width": 1200, "height": 800},
+                        "chrome": {"width": 0, "height": 80},
+                        "available_height": 900,
+                    }))),
+                    ("window_size", _) => Some(Reply::Done(json!({"width": 640, "height": 480}))),
+                    ("input_read", Some("viewport")) => {
+                        Some(Reply::Done(json!({"value": viewport(640, 480)})))
+                    }
+                    ("stream_control", _) => Some(Reply::Done(json!({"bitrate": 500_000}))),
+                    _ => None,
+                },
+            );
+        let ptab = TabId::new("private-1");
+        h.adapter
+            .tabs
+            .borrow_mut()
+            .bind(BrowserKind::Private, ptab.clone(), "p1".to_owned());
+
+        let open_ticket = h.send(
+            ops::StreamFramesOpen {
+                tab_id: ptab.clone(),
+            },
+            30_000,
+        );
+        let (outcome, _) = h.finish(&open_ticket).await;
+        outcome.unwrap();
+        let private_stream = StreamId::from(open_ticket.id());
+        let started = private.sent("stream_start");
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0]["tab"], "p1");
+        assert_eq!(started[0]["source"], "compositor");
+        assert!(h.methods().is_empty());
+
+        let ext_id = started[0]["stream"].as_u64().unwrap();
+        h.push_binary(&jpeg_header(ext_id, 99, 99), JPEG);
+        h.settle().await;
+        assert!(h.drain_now().is_empty());
+
+        private.push_binary(&jpeg_header(ext_id, 640, 480), JPEG);
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamFrame {
+                stream: private_stream,
+                frame: Frame {
+                    jpeg: Bytes::from_static(JPEG),
+                    width: 640,
+                    height: 480,
+                },
+            })
+        );
+
+        let (outcome, _) = h
+            .call(ops::ForwardInput {
+                tab_id: ptab.clone(),
+                event: ForwardedInput::PointerMove(PointerMove {
+                    point: pt(120.0, 80.0),
+                }),
+            })
+            .await;
+        outcome.unwrap();
+        let (field_outcome, _) = h
+            .call(ops::FocusedField {
+                tab_id: ptab.clone(),
+            })
+            .await;
+        let field = field_outcome.unwrap();
+        assert!(field.editable);
+        assert!(field.password);
+        assert_eq!(field.login, LoginRole::CurrentPassword);
+
+        let (room_outcome, _) = h
+            .call(ops::WindowRoom {
+                tab_id: ptab.clone(),
+            })
+            .await;
+        assert_eq!(
+            room_outcome.unwrap(),
+            Some(WindowRoom {
+                normal: WindowSize {
+                    width: 1200,
+                    height: 800,
+                },
+                chrome: WindowSize {
+                    width: 0,
+                    height: 80,
+                },
+                available_height: 900,
+            })
+        );
+
+        let (size_outcome, _) = h
+            .call(ops::SizeWindow {
+                tab_id: ptab.clone(),
+                size: Some(WindowSize {
+                    width: 640,
+                    height: 480,
+                }),
+            })
+            .await;
+        size_outcome.unwrap();
+
+        let encoded_ticket = h.send(
+            ops::StreamEncodedOpen {
+                tab_id: ptab.clone(),
+                codec: EncodedCodec::H264,
+                stills: true,
+                profile: EncodedProfile::ConstrainedBaseline,
+                bitrate: Some(400_000),
+                max_fps: Some(30),
+                width: None,
+                height: None,
+            },
+            30_000,
+        );
+        let (outcome, _) = h.finish(&encoded_ticket).await;
+        outcome.unwrap();
+        let encoded_stream = StreamId::from(encoded_ticket.id());
+        let encoded_ext = private.sent("stream_start")[1]["stream"].as_u64().unwrap();
+
+        let (ctrl_outcome, _) = h
+            .call(ops::StreamControl {
+                tab_id: ptab.clone(),
+                bitrate: Some(500_000),
+                max_fps: None,
+                width: None,
+                height: None,
+                crop: CropChange::Keep,
+                keyframe: true,
+            })
+            .await;
+        assert_eq!(ctrl_outcome.unwrap().bitrate, Some(500_000));
+
+        h.push_binary(&unit_header(encoded_ext, 1, true), ANNEX_B);
+        h.settle().await;
+        assert!(h.drain_now().is_empty());
+
+        private.push_binary(&unit_header(encoded_ext, 2, true), ANNEX_B);
+        assert!(matches!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamEncoded {
+                stream,
+                message: EncodedMessage {
+                    header: EncodedHeader::Frame(EncodedUnit { composite: 2, .. }),
+                    ..
+                },
+            }) if stream == encoded_stream
+        ));
+
+        let (close_frames, _) = h
+            .call(ops::StreamClose {
+                stream: private_stream,
+            })
+            .await;
+        close_frames.unwrap();
+        let (close_encoded, _) = h
+            .call(ops::StreamClose {
+                stream: encoded_stream,
+            })
+            .await;
+        close_encoded.unwrap();
+
+        assert!(
+            h.methods().is_empty(),
+            "main browser received {:?}",
+            h.methods()
+        );
+        assert!(private.methods().iter().any(|m| m == "input_run"));
+        assert!(private.methods().iter().any(|m| m == "field_focused"));
+        assert!(private.methods().iter().any(|m| m == "window_room"));
+        assert!(private.methods().iter().any(|m| m == "window_size"));
+        assert!(private.methods().iter().any(|m| m == "stream_control"));
+        assert_eq!(private.sent("stream_stop").len(), 2);
+        assert_eq!(private.sent("input_release").len(), 2);
+    });
+}
+
+#[test]
+fn retiring_or_stopping_private_browser_closes_private_streams_without_disrupting_main_stream() {
+    local(async {
+        let mut h = Harness::new(|_, _| None).await;
+        let main_stream = h.open_frames().await;
+        let main_ext = h.sent("stream_start")[0]["stream"].as_u64().unwrap();
+
+        let private_one = PrivatePeer::attach(&h.adapter, FrameSource::Snapshot, |_, _| None);
+        let ptab_one = TabId::new("private-1");
+        h.adapter
+            .tabs
+            .borrow_mut()
+            .bind(BrowserKind::Private, ptab_one.clone(), "p1".to_owned());
+        let p_ticket_one = h.send(
+            ops::StreamFramesOpen {
+                tab_id: ptab_one.clone(),
+            },
+            30_000,
+        );
+        h.finish(&p_ticket_one).await.0.unwrap();
+        let private_stream_one = StreamId::from(p_ticket_one.id());
+
+        h.adapter
+            .retire_private(crate::private::PrivateCaller::Watchdog)
+            .await;
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamEnded {
+                stream: private_stream_one,
+                reason: StreamEndReason::TabClosed,
+            })
+        );
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::PageClosed { tab_id: ptab_one })
+        );
+
+        h.push_binary(&jpeg_header(main_ext, 100, 50), JPEG);
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamFrame {
+                stream: main_stream,
+                frame: Frame {
+                    jpeg: Bytes::from_static(JPEG),
+                    width: 100,
+                    height: 50,
+                },
+            })
+        );
+        drop(private_one);
+
+        let private_two = PrivatePeer::attach(&h.adapter, FrameSource::Snapshot, |_, _| None);
+        let ptab_two = TabId::new("private-2");
+        h.adapter
+            .tabs
+            .borrow_mut()
+            .bind(BrowserKind::Private, ptab_two.clone(), "p2".to_owned());
+        let p_ticket_two = h.send(ops::StreamFramesOpen { tab_id: ptab_two }, 30_000);
+        h.finish(&p_ticket_two).await.0.unwrap();
+        let private_stream_two = StreamId::from(p_ticket_two.id());
+
+        h.adapter.stop_private().await.unwrap();
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamEnded {
+                stream: private_stream_two,
+                reason: StreamEndReason::EngineStopped,
+            })
+        );
+        assert_eq!(private_two.sent("stream_stop").len(), 1);
+        assert_eq!(private_two.sent("input_release").len(), 1);
+        assert!(h.sent("stream_stop").is_empty());
+
+        h.push_binary(&jpeg_header(main_ext, 200, 120), JPEG);
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamFrame {
+                stream: main_stream,
+                frame: Frame {
+                    jpeg: Bytes::from_static(JPEG),
+                    width: 200,
+                    height: 120,
+                },
+            })
+        );
+
+        let private_three = PrivatePeer::attach(&h.adapter, FrameSource::Snapshot, |_, _| None);
+        let ptab_three = TabId::new("private-3");
+        h.adapter
+            .tabs
+            .borrow_mut()
+            .bind(BrowserKind::Private, ptab_three.clone(), "p3".to_owned());
+        let p_ticket_three = h.send(ops::StreamFramesOpen { tab_id: ptab_three }, 30_000);
+        h.finish(&p_ticket_three).await.0.unwrap();
+        let private_stream_three = StreamId::from(p_ticket_three.id());
+
+        h.adapter.reset_browser_tabs(BrowserKind::Private);
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamEnded {
+                stream: private_stream_three,
+                reason: StreamEndReason::EngineStopped,
+            })
+        );
+        drop(private_three);
+
+        h.push_binary(&jpeg_header(main_ext, 320, 240), JPEG);
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamFrame {
+                stream: main_stream,
+                frame: Frame {
+                    jpeg: Bytes::from_static(JPEG),
+                    width: 320,
+                    height: 240,
+                },
+            })
+        );
+    });
+}
+
+#[test]
+fn forgetting_a_private_tab_or_dropping_private_channel_ends_only_private_streams() {
+    local(async {
+        let mut h = Harness::new(|_, _| None).await;
+        let main_stream = h.open_frames().await;
+        let main_ext = h.sent("stream_start")[0]["stream"].as_u64().unwrap();
+
+        let private = PrivatePeer::attach(&h.adapter, FrameSource::Snapshot, |_, _| None);
+        let ptab_one = TabId::new("private-1");
+        let ptab_two = TabId::new("private-2");
+        {
+            let mut tabs = h.adapter.tabs.borrow_mut();
+            tabs.bind(BrowserKind::Private, ptab_one.clone(), "p1".to_owned());
+            tabs.bind(BrowserKind::Private, ptab_two.clone(), "p2".to_owned());
+        }
+        let p_ticket_one = h.send(
+            ops::StreamFramesOpen {
+                tab_id: ptab_one.clone(),
+            },
+            30_000,
+        );
+        h.finish(&p_ticket_one).await.0.unwrap();
+        let private_stream_one = StreamId::from(p_ticket_one.id());
+
+        let p_ticket_two = h.send(ops::StreamFramesOpen { tab_id: ptab_two }, 30_000);
+        h.finish(&p_ticket_two).await.0.unwrap();
+        let private_stream_two = StreamId::from(p_ticket_two.id());
+
+        h.adapter
+            .forget_bound_tab(BrowserKind::Private, &ptab_one, "p1");
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamEnded {
+                stream: private_stream_one,
+                reason: StreamEndReason::TabClosed,
+            })
+        );
+        h.settle().await;
+        assert_eq!(private.sent("stream_stop").len(), 1);
+
+        private.drop_channel();
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamEnded {
+                stream: private_stream_two,
+                reason: StreamEndReason::EngineStopped,
+            })
+        );
+
+        h.push_binary(&jpeg_header(main_ext, 150, 90), JPEG);
+        assert_eq!(
+            h.next().await,
+            FromAdapter::Event(Event::StreamFrame {
+                stream: main_stream,
+                frame: Frame {
+                    jpeg: Bytes::from_static(JPEG),
+                    width: 150,
+                    height: 90,
+                },
+            })
+        );
     });
 }

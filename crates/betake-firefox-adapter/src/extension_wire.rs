@@ -2,7 +2,7 @@ use betake_adapter_protocol::{Bytes, BytesMut};
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::event::Event as FirefoxEvent;
 use betake_firefox::wire::incoming::Incoming;
-use betake_firefox::wire::json::Json;
+use betake_firefox::wire::json::{Json, Object as WireObject};
 use betake_protocol::{Integer, JsonString, Object, Value, decode_payload, encode_frame};
 
 use crate::failure::Failure;

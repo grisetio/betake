@@ -9,7 +9,7 @@ use betake_adapter_protocol::types::{
 use betake_adapter_protocol::{FiniteF64, TabId, ops};
 use betake_firefox::keys::Key as NamedKey;
 use betake_firefox::plan::{
-    self, Button, KEY_GAP, KeyEdge, PanPhase, PanTurn, PathSample, Plan, Point, Stroke,
+    self, Button, KEY_GAP, KeyEdge, PacedPlans, PanPhase, PanTurn, PathSample, Plan, Point, Stroke,
     TYPED_BUDGET_SHARE, View, admitted_ms, same_point,
 };
 use betake_firefox::wire::command::{Command, InputRun};
@@ -18,10 +18,13 @@ use betake_firefox::wire::json::Json;
 use tokio::sync::{Notify, oneshot};
 
 use crate::adapter::Adapter;
+use crate::channel::ExtensionChannel;
 use crate::clock::{wall_ms, within};
 use crate::failure::Failure;
 use crate::input::{Input, InputTurn, client_point, finite, number, step_object, wire_point};
+use crate::private::BrowserKind;
 use crate::request::Request;
+use crate::tabs::TabBinding;
 
 const AIM_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -63,6 +66,8 @@ impl AimStop {
 }
 
 pub(super) struct ActiveAim {
+    browser: BrowserKind,
+    channel: Rc<ExtensionChannel>,
     pub(super) stop: Rc<AimStop>,
     done: oneshot::Receiver<()>,
 }
@@ -115,8 +120,9 @@ pub(super) async fn finish_aim(adapter: &Rc<Adapter>, tab_id: &TabId, stop: bool
     };
     if stop {
         aim.stop.ask();
-        if let Ok(channel) = adapter.channel()
-            && let Ok(mut pending) = channel.request_command_with_timeout(
+        if aim.channel.is_open()
+            && adapter.is_active_channel_for(aim.browser, &aim.channel)
+            && let Ok(mut pending) = aim.channel.request_command_with_timeout(
                 &Command::InputStop {
                     token: StopToken::new(aim.stop.token.clone()),
                 },
@@ -241,7 +247,7 @@ async fn type_strokes(
     adapter: &Rc<Adapter>,
     input: &Input,
     tab_id: &TabId,
-    mut strokes: impl Iterator<Item = Stroke>,
+    strokes: impl Iterator<Item = Stroke>,
     modifiers: &[NamedKey],
 ) -> Result<(), Failure> {
     let mut plan = Plan::new();
@@ -250,25 +256,8 @@ async fn type_strokes(
     }
     let editing = adapter.handoff.borrow().editing();
     let budget_ms = (input.remaining_ms() as f64) * TYPED_BUDGET_SHARE;
-    loop {
-        let next = input.draw(|draws| {
-            for stroke in strokes.by_ref() {
-                if !plan.is_empty() {
-                    plan.wait(KEY_GAP.sample(draws));
-                }
-                match stroke {
-                    Stroke::Character(character) => plan.character(character, &editing, draws),
-                    Stroke::Chord(keys) => plan.chord(&keys, draws),
-                }
-                if admitted_ms(&plan) >= budget_ms {
-                    return Some(std::mem::take(&mut plan));
-                }
-            }
-            (!plan.is_empty()).then(|| std::mem::take(&mut plan))
-        })?;
-        let Some(typed) = next else {
-            break;
-        };
+    let mut paced = PacedPlans::new(strokes, plan, budget_ms);
+    while let Some(typed) = input.draw(|draws| paced.next_plan(&editing, draws))? {
         forward_plan(adapter, input, tab_id, &typed, None).await?;
     }
     restore_modifiers(adapter, input, tab_id, modifiers).await
@@ -519,6 +508,8 @@ pub async fn forward_input(
                 let number = adapter.handoff.borrow_mut().next_aim_number();
                 let stop = AimStop::new(format!("aim-{number}"));
                 let (finish, done) = oneshot::channel();
+                let browser = input.browser();
+                let channel = Rc::clone(input.channel());
                 let bg_adapter = Rc::clone(&adapter);
                 let bg_tab = tab_id.clone();
                 let bg_stop = Rc::clone(&stop);
@@ -526,11 +517,15 @@ pub async fn forward_input(
                     let _ = forward_plan(&bg_adapter, &input, &bg_tab, &plan, Some(&bg_stop)).await;
                     let _ = finish.send(());
                 });
-                adapter
-                    .handoff
-                    .borrow_mut()
-                    .aims
-                    .insert(tab_id, ActiveAim { stop, done });
+                adapter.handoff.borrow_mut().aims.insert(
+                    tab_id,
+                    ActiveAim {
+                        browser,
+                        channel,
+                        stop,
+                        done,
+                    },
+                );
             }
             Ok(())
         }
@@ -647,10 +642,19 @@ pub async fn focused_field(
     request: Rc<Request>,
     call: ops::FocusedField,
 ) -> Result<FocusedField, Failure> {
-    let _channel = adapter.channel()?;
-    let handle = TabHandle::new(adapter.tabs.borrow().handle(&call.tab_id)?);
-    let reply = adapter
-        .call_command(&request, &Command::FieldFocused { tab: handle })
-        .await?;
-    Ok(focused_field_of(&reply))
+    let TabBinding { browser, handle } = adapter.tabs.borrow().binding(&call.tab_id)?;
+    adapter
+        .run_for_browser(browser, async {
+            let reply = adapter
+                .call_command_on(
+                    browser,
+                    &request,
+                    &Command::FieldFocused {
+                        tab: TabHandle::new(handle),
+                    },
+                )
+                .await?;
+            Ok(focused_field_of(&reply))
+        })
+        .await
 }

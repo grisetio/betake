@@ -408,8 +408,7 @@ fn protocol_to_wire(value: &Wire) -> WireJson {
 
 #[test]
 fn broker_frames_match_helpers_golden_frames() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tailnet/internal/pipe/testdata/frames.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/tailnet/frames.json");
     let raw = std::fs::read_to_string(path).expect("golden frames");
     let wrapped = format!(r#"{{"cases":{raw}}}"#);
     let mut framed = Vec::with_capacity(4 + wrapped.len());

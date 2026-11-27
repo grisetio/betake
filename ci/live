@@ -3,4 +3,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
+if [ -z "${BETAKE_BIN-}" ]; then
+  cargo build --quiet --locked --bin betake
+  export BETAKE_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake"
+fi
 exec python -m tests.live "$@"

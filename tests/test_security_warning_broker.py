@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import dataclasses
-import io
 import tempfile
 import threading
 import unittest
@@ -14,8 +13,6 @@ from typing import cast
 from unittest import mock
 
 from betake.broker import _EncodedTerminal
-from betake.cli import main
-from betake.client import ClientResult
 from betake.firefox_driver import (
     APPLICATION_INI_IN_APP,
     EXECUTABLE_IN_APP,
@@ -823,57 +820,6 @@ class SecurityStatusTests(_SecurityWarningTestCase):
             status = self.security_status()
 
         self.assertEqual({"applies": False}, status)
-
-    def test_the_cli_renders_each_status_field(self) -> None:
-        status = {
-            "applies": True,
-            "line": "rapid",
-            "running_version": RUNNING,
-            "newest_version": "159.0.1",
-            "behind_since": NEXT_AT.isoformat(),
-            "hours_behind": 2.0,
-            "tolerance_hours_left": 166.0,
-            "warning": True,
-            "warning_reason": "exploited_in_the_wild",
-            "exploited": ["CVE-2026-0001"],
-            "unknown": [],
-            "checked_at": None,
-        }
-        for result, expected in (
-            (
-                status,
-                (
-                    "line: rapid\n"
-                    "running_version: 159.0\n"
-                    "newest_version: 159.0.1\n"
-                    "behind_since: 2026-10-30T00:00:00+00:00\n"
-                    "hours_behind: 2.0\n"
-                    "tolerance_hours_left: 166.0\n"
-                    "warning: yes\n"
-                    "warning_reason: exploited_in_the_wild\n"
-                    "exploited: CVE-2026-0001\n"
-                    "unknown: -\n"
-                    "checked_at: unknown\n"
-                ),
-            ),
-            (
-                {"applies": False},
-                "the security warning applies only to the patched Firefox engine\n",
-            ),
-        ):
-            with self.subTest(applies=result["applies"]):
-                stdout = io.StringIO()
-                code = main(
-                    ["security", "status"],
-                    dispatch=lambda _parsed, result=result: ClientResult(
-                        "request-1", result
-                    ),
-                    stdout=stdout,
-                    stderr=io.StringIO(),
-                )
-
-                self.assertEqual(0, code)
-                self.assertEqual(expected, stdout.getvalue())
 
 
 class PromotionTests(_SecurityWarningTestCase):

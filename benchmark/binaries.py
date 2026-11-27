@@ -23,18 +23,35 @@ class Binaries:
     broker: Path
 
 
-def _binary(environ: Mapping[str, str], variable: str, name: str) -> Path:
+def _named(environ: Mapping[str, str], variable: str) -> Path | None:
     named = environ.get(variable)
-    if named:
-        path = Path(named).absolute()
-        if not path.is_file():
-            raise BinaryMissing(f"{variable} names no file: {path}")
-        return path
-    entry_point = Path(sys.executable).parent / name
+    if not named:
+        return None
+    path = Path(named).absolute()
+    if not path.is_file():
+        raise BinaryMissing(f"{variable} names no file: {path}")
+    return path
+
+
+def _cli(environ: Mapping[str, str]) -> Path:
+    named = _named(environ, CLI_ENV)
+    if named is None:
+        raise BinaryMissing(
+            f"{CLI_ENV} is unset; build betake with devenv shell -- cargo build "
+            f"--locked --bin betake and set {CLI_ENV} to target/debug/betake"
+        )
+    return named
+
+
+def _broker(environ: Mapping[str, str]) -> Path:
+    named = _named(environ, BROKER_ENV)
+    if named is not None:
+        return named
+    entry_point = Path(sys.executable).parent / BROKER_NAME
     if not entry_point.is_file():
         raise BinaryMissing(
-            f"{variable} is unset and the project's {name} is not at {entry_point}; "
-            f"set {variable} or run through devenv shell -- uv run"
+            f"{BROKER_ENV} is unset and the project's {BROKER_NAME} is not at "
+            f"{entry_point}; set {BROKER_ENV} or run through devenv shell -- uv run"
         )
     return entry_point
 
@@ -42,6 +59,6 @@ def _binary(environ: Mapping[str, str], variable: str, name: str) -> Path:
 def binaries(environ: Mapping[str, str] | None = None) -> Binaries:
     source = os.environ if environ is None else environ
     return Binaries(
-        cli=_binary(source, CLI_ENV, CLI_NAME),
-        broker=_binary(source, BROKER_ENV, BROKER_NAME),
+        cli=_cli(source),
+        broker=_broker(source),
     )

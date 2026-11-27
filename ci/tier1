@@ -3,6 +3,13 @@ set -euo pipefail
 
 export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
 
+rust_betake() {
+  if [ -z "${BETAKE_BIN-}" ]; then
+    cargo build --quiet --locked --bin betake
+    export BETAKE_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake"
+  fi
+}
+
 step=${1:?usage: ci/tier1 lint|typecheck|unit|boundary|broker-boundary|go|rust-lint|rust-test|package|advisories [arguments]}
 shift
 case "$step" in
@@ -17,9 +24,11 @@ typecheck)
   ;;
 unit)
   python -c "import betake"
+  rust_betake
   python -m tests.unit_runner "$@"
   ;;
 boundary)
+  rust_betake
   python -m unittest -q -b boundary.test_isolation boundary.cli.test_cases "$@"
   ;;
 broker-boundary)

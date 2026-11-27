@@ -16,7 +16,6 @@ from uuid import UUID
 
 from betake._journal_failure import FailurePlan, _FailureInjectionJournal
 from betake.broker import Broker
-from betake.cli import parse_command
 from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
@@ -43,6 +42,7 @@ from betake.journal import (
     SQLiteJournal,
     _decode,
 )
+from tests.broker_client import sent_request
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FIRST_RESTART_ONLY,
@@ -1512,7 +1512,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertIn("next_before", bounded_export_result)
         continuation = cast("list[str]", bounded_export_result["recovery"])[0]
         self.assertEqual(
-            "logs.export", parse_command(shlex.split(continuation)[1:]).operation
+            "logs.export", sent_request(shlex.split(continuation)[1:]).operation
         )
         self.assertIn("--before", continuation)
         self.assertEqual(
@@ -1604,7 +1604,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         recovery = cast("list[str]", export_result["recovery"])[0]
         self.assertEqual(
-            "logs.export", parse_command(shlex.split(recovery)[1:]).operation
+            "logs.export", sent_request(shlex.split(recovery)[1:]).operation
         )
         self.assertIn("--before", recovery)
 
@@ -1746,7 +1746,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         ):
             result = result_of(response)
             recovery = cast("list[str]", result["recovery"])[0]
-            command = parse_command(shlex.split(recovery)[1:])
+            command = sent_request(shlex.split(recovery)[1:])
             self.assertEqual(operation, command.operation)
             self.assertIs(command.arguments["failed"], True)
             self.assertEqual(86_400_000, command.arguments["since_ms"])

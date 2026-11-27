@@ -602,6 +602,7 @@ class TailnetBrokerTests(unittest.TestCase):
             status = self.view_status()
             printed = run_cli(self.root, ("view", "status"))
             logs = run_cli(self.root, ("logs", "export"), session="agent")
+            wait_until(lambda: marker.exists() and marker.read_text().count("ran") >= 2)
         self.assertEqual(0, handoff.returncode, handoff.stderr)
         self.assertIn(f"unavailable: {NODE_NEEDS_LOGIN}\n", handoff.stdout)
         self.assertEqual(NODE_NEEDS_LOGIN, status["unavailable"])

@@ -21,7 +21,6 @@ from urllib.parse import (
 )
 
 from betake.capture_store import ARTIFACT_NAME
-from betake.cli import _told_apart
 from betake.downloads import DOWNLOAD_MAX_BYTES, download_name, download_type
 from betake.driver import (
     PAGE_ORIGIN,
@@ -1465,25 +1464,7 @@ TOLD: tuple[ToldCase, ...] = (
     ),
     (buttons("Edit", "Edit"), None, ["a" * 60, "a" * 61], "raise", None, (0, 0)),
 )
-SUFFIX_ROWS = (
-    {},
-    {"within": "Designer at Acme"},
-    {"within": 'say "hi" \\ é\n\x00\x7f '},
-    {"within": ""},
-    {"within": None},
-    {"within": None, "box": None},
-    {"box": [12, 34, 56, 18]},
-    {"box": [-1, 0, 99999999999999999999, 2]},
-    {"within": "x", "box": [1, 2, 3, 4]},
-    {"within": "x", "box": "bad"},
-    {"within": 5},
-    {"within": None, "box": [1, 2, 3]},
-    {"box": [1, 2, 3, 4.0]},
-    {"box": [1, 2, 3, True]},
-    {"box": "1,2,3,4"},
-    {"box": {"x": 1}},
-)
-SURROGATE_SUFFIX_ROWS = ({"within": "row \ud800"},)
+RECORDED_TOLD_APART = ("told_apart_suffix", "told_apart_suffix_wire")
 
 
 def number(value: Side) -> float:
@@ -1546,6 +1527,11 @@ def told_vector(
     ]
 
 
+def recorded_sections(name: str, keys: Sequence[str]) -> dict[str, Json]:
+    recorded = json.loads((VECTORS_DIRECTORY / name).read_text(encoding="utf-8"))
+    return {key: recorded[key] for key in keys}
+
+
 def told_apart_vectors() -> dict[str, Json]:
     return {
         "clip_words": [
@@ -1559,17 +1545,7 @@ def told_apart_vectors() -> dict[str, Json]:
             for viewport in VIEWPORTS
         ],
         "tell_apart": [told_vector(*case) for case in TOLD],
-        "told_apart_suffix": [
-            [
-                wire(row),
-                outcome(lambda row=row: _told_apart(json.loads(wire(row))["raw"])),
-            ]
-            for row in SUFFIX_ROWS
-        ],
-        "told_apart_suffix_wire": [
-            [wire(row), payload({"suffix": _told_apart(json.loads(wire(row))["raw"])})]
-            for row in SURROGATE_SUFFIX_ROWS
-        ],
+        **recorded_sections("told-apart.json", RECORDED_TOLD_APART),
     }
 
 

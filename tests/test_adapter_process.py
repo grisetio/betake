@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
+from benchmark.binaries import CLI_ENV
 from betake.adapter.bindings import BROWSER_UNAVAILABLE_DETAIL, PYTHON_BINDINGS
 from betake.adapter.codec import (
     AdapterCodec,
@@ -88,7 +89,7 @@ from tests.adapter_loopback import (
     loopback_proxy,
     serving,
 )
-from tests.broker_test_support import FakeDriver, run_cli
+from tests.broker_test_support import FakeDriver, project_cli, run_cli
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 FAKE_ADAPTER = Path(__file__).resolve().parents[1] / "boundary" / "fake_adapter.py"
@@ -297,6 +298,7 @@ class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):
             "BETAKE_RUNTIME_DIR": str(runtime_dir),
             "BETAKE_SOCKET_PATH": str(self.root / "broker.sock"),
             ADAPTER_COMMAND_ENV: json.dumps(command),
+            CLI_ENV: str(project_cli()),
         }
         listed: list[subprocess.CompletedProcess[str]] = []
 

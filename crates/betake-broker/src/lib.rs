@@ -66,7 +66,11 @@ fn open_artifact_stores(data_dir: &DataDir, clock: &Clock) {
 }
 
 async fn serve(settings: &Settings) -> Result<(), ServeError> {
-    let clock = Clock::system();
+    let clock = if settings.controllable_clock {
+        Clock::controllable()
+    } else {
+        Clock::system()
+    };
     let data_dir = settings.data_dir.path();
     remove_leftover_credentials(&settings.data_dir)?;
     socket::claim(&settings.socket_path)?;

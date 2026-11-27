@@ -9,9 +9,10 @@ use betake_core::{
 };
 use betake_journal::SkillHash;
 use betake_protocol::{
-    Accepted, ErrorReply, Failure, FrameDecoder, Hello, Message, Minor, NonEmptyText, Object,
-    ProtocolRange, Refusal, Request, RequestError, SessionError, Welcome, admit, encode_frame,
-    ensure_operation_available, negotiate,
+    Accepted, Admission, ClockCommand, ErrorReply, Failure, FrameDecoder, Hello, Message, Minor,
+    NonEmptyText, Object, Outcome, ProtocolRange, ProtocolVersion, Refusal, Request, RequestError,
+    SessionError, TerminalResult, Welcome, admit, encode_frame, ensure_operation_available,
+    negotiate,
 };
 use betake_registry::{ArgumentName, CommonOption};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -149,19 +150,15 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
         return Err(Refusal::PeerNotAccepted.into());
     }
     let hello = Hello::parse(&peer.receive().await?)?;
-    admit(hello.role, false)?;
+    let admission = admit(hello.role, broker.clock.controls().is_some())?;
     let session = session_of(&hello)?;
+    if let Admission::Clock = admission {
+        return serve_clock(broker, peer, &hello, session).await;
+    }
     broker.enter(session);
     let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
     let minor = version.minor.clone();
-    let name = |words: String| NonEmptyText::new(words).ok_or(Stop::PeerGone);
-    let welcome = Welcome::new(
-        version,
-        name(broker.instance.to_string())?,
-        name(session.to_string())?,
-        name(session.to_string())?,
-    );
-    peer.send(&welcome).await?;
+    peer.send(&welcome(broker, version, session)?).await?;
 
     let request = Request::parse(&peer.receive().await?)?;
     let _presence = broker.begin(session);
@@ -210,6 +207,38 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
         .and_then(|progress| progress.terminal().cloned())
         .ok_or(Stop::PeerGone)?;
     peer.write(&terminal_frame(&recorded, request.debug)).await
+}
+
+fn welcome(broker: &Broker, version: ProtocolVersion, session: SessionId) -> Result<Welcome, Stop> {
+    let name = |words: String| NonEmptyText::new(words).ok_or(Stop::PeerGone);
+    Ok(Welcome::new(
+        version,
+        name(broker.instance.to_string())?,
+        name(session.to_string())?,
+        name(session.to_string())?,
+    ))
+}
+
+async fn serve_clock<Stream: AsyncRead + AsyncWrite + Unpin>(
+    broker: &Rc<Broker>,
+    peer: &mut Peer<Stream>,
+    hello: &Hello,
+    session: SessionId,
+) -> Result<(), Stop> {
+    let Some(clock) = broker.clock.controls().cloned() else {
+        return Err(Stop::PeerGone);
+    };
+    let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
+    peer.send(&welcome(broker, version, session)?).await?;
+    let request = Request::parse(&peer.receive().await?)?;
+    let command = ClockCommand::parse(&request)?;
+    let mut gone = [0; 1];
+    let answered = first(clock.answer(command), peer.stream.read(&mut gone)).await;
+    let First::Left(reading) = answered else {
+        return Err(Stop::PeerGone);
+    };
+    let terminal = TerminalResult::new(request.request_id, Outcome::Succeeded(reading.to_result()));
+    peer.send(&terminal).await
 }
 
 fn failure_reply(failure: &AdmissionError) -> Option<ErrorReply> {

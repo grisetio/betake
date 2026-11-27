@@ -1,6 +1,14 @@
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use betake_core::{Monotonic, MonotonicSource, Wall};
+use betake_protocol::{ClockCommand, ClockReading, Integer};
+use tokio::sync::{Notify, Semaphore, oneshot};
+
+use crate::adapter_client::EngineLink;
+use crate::tasks::polls;
 
 const MICROS_PER_SECOND: f64 = 1_000_000.0;
 const MILLIS_PER_SECOND: f64 = 1_000.0;
@@ -46,9 +54,10 @@ pub struct Reading {
     pub monotonic: Monotonic,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Clock {
     System(SystemClock),
+    Controllable(Rc<ControllableClock>),
 }
 
 impl Clock {
@@ -56,15 +65,28 @@ impl Clock {
         Self::System(SystemClock::start())
     }
 
+    pub fn controllable() -> Self {
+        Self::Controllable(Rc::new(ControllableClock::new(SystemClock::wall())))
+    }
+
+    pub fn controls(&self) -> Option<&Rc<ControllableClock>> {
+        match self {
+            Self::System(_) => None,
+            Self::Controllable(clock) => Some(clock),
+        }
+    }
+
     pub fn monotonic(&self) -> Monotonic {
         match self {
             Self::System(clock) => clock.monotonic(),
+            Self::Controllable(clock) => clock.monotonic(),
         }
     }
 
     pub fn wall(&self) -> Wall {
         match self {
             Self::System(_) => SystemClock::wall(),
+            Self::Controllable(clock) => clock.wall(),
         }
     }
 
@@ -81,6 +103,7 @@ impl Clock {
                 let remaining = at.saturating_since(clock.monotonic());
                 tokio::time::sleep(Duration::from_micros(remaining.as_micros())).await;
             }
+            Self::Controllable(clock) => clock.sleep_until(at).await,
         }
     }
 }
@@ -88,6 +111,181 @@ impl Clock {
 impl MonotonicSource for Clock {
     fn now(&self) -> Monotonic {
         self.monotonic()
+    }
+}
+
+const CALM_PASSES: u32 = 2;
+
+pub struct ControllableClock {
+    monotonic_us: Cell<u64>,
+    wall_base_us: Cell<i64>,
+    wall_since_us: Cell<u64>,
+    waits: RefCell<BTreeMap<(u64, u64), oneshot::Sender<()>>>,
+    order: Cell<u64>,
+    waits_changed: Notify,
+    serving: Semaphore,
+    busy: Cell<usize>,
+    calm: Notify,
+    links: RefCell<Vec<EngineLink>>,
+}
+
+impl std::fmt::Debug for ControllableClock {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ControllableClock")
+            .field("monotonic_us", &self.monotonic_us.get())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ControllableClock {
+    fn new(wall: Wall) -> Self {
+        Self {
+            monotonic_us: Cell::new(0),
+            wall_base_us: Cell::new(wall.as_micros()),
+            wall_since_us: Cell::new(0),
+            waits: RefCell::new(BTreeMap::new()),
+            order: Cell::new(0),
+            waits_changed: Notify::new(),
+            serving: Semaphore::new(1),
+            busy: Cell::new(0),
+            calm: Notify::new(),
+            links: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn monotonic(&self) -> Monotonic {
+        Monotonic::from_micros(self.monotonic_us.get())
+    }
+
+    fn wall(&self) -> Wall {
+        let since = self
+            .monotonic_us
+            .get()
+            .saturating_sub(self.wall_since_us.get());
+        Wall::from_micros(
+            self.wall_base_us
+                .get()
+                .saturating_add(i64::try_from(since).unwrap_or(i64::MAX)),
+        )
+    }
+
+    async fn sleep_until(&self, at: Monotonic) {
+        let now = self.monotonic_us.get();
+        if at.as_micros() <= now {
+            tokio::task::yield_now().await;
+            return;
+        }
+        let (sender, receiver) = oneshot::channel();
+        let order = self.order.get();
+        self.order.set(order.wrapping_add(1));
+        self.waits
+            .borrow_mut()
+            .insert((at.as_micros().max(now), order), sender);
+        self.waits_changed.notify_waiters();
+        let _ = receiver.await;
+    }
+
+    fn pending_us(&self) -> Vec<u64> {
+        self.waits
+            .borrow()
+            .iter()
+            .filter(|(_, sender)| !sender.is_closed())
+            .map(|((deadline, _), _)| *deadline)
+            .collect()
+    }
+
+    fn unsynced(&self) -> Option<EngineLink> {
+        let mut links = self.links.borrow_mut();
+        links.retain(|link| link.ended().is_none());
+        links.iter().find(|link| !link.synced()).cloned()
+    }
+
+    async fn settle(&self) {
+        let mut calm = 0;
+        while calm < CALM_PASSES {
+            if self.busy.get() > 0 {
+                self.calm.notified().await;
+                calm = 0;
+                continue;
+            }
+            if let Some(link) = self.unsynced() {
+                link.sync().await;
+                calm = 0;
+                continue;
+            }
+            let before = polls();
+            tokio::task::yield_now().await;
+            let others = polls().wrapping_sub(before).saturating_sub(1);
+            let quiet = others == 0 && self.busy.get() == 0 && self.unsynced().is_none();
+            calm = if quiet { calm + 1 } else { 0 };
+        }
+    }
+
+    fn fire_next(&self, target_us: u64) -> bool {
+        let mut waits = self.waits.borrow_mut();
+        waits.retain(|_, sender| !sender.is_closed());
+        let Some(deadline_us) = waits
+            .keys()
+            .next()
+            .map(|(deadline, _)| *deadline)
+            .filter(|deadline| *deadline <= target_us)
+        else {
+            return false;
+        };
+        self.monotonic_us
+            .set(self.monotonic_us.get().max(deadline_us));
+        let due: Vec<(u64, u64)> = waits
+            .keys()
+            .take_while(|(deadline, _)| *deadline == deadline_us)
+            .copied()
+            .collect();
+        for key in due {
+            if let Some(sender) = waits.remove(&key) {
+                let _ = sender.send(());
+            }
+        }
+        true
+    }
+
+    async fn advance(&self, target_us: u64) {
+        while self.fire_next(target_us) {
+            self.settle().await;
+        }
+        self.monotonic_us.set(target_us);
+    }
+
+    pub async fn answer(&self, command: ClockCommand) -> ClockReading {
+        let mut serving = self.serving.acquire().await.ok();
+        self.settle().await;
+        match command {
+            ClockCommand::Read { until_wait_us } => {
+                while let Some(until) = until_wait_us
+                    && !self.pending_us().contains(&until.get())
+                {
+                    drop(serving.take());
+                    self.waits_changed.notified().await;
+                    serving = self.serving.acquire().await.ok();
+                    self.settle().await;
+                }
+            }
+            ClockCommand::Advance { us } => {
+                self.advance(self.monotonic_us.get().saturating_add(us.get()))
+                    .await;
+            }
+            ClockCommand::SetWall { wall_us } => {
+                self.wall_base_us
+                    .set(i64::try_from(wall_us.get()).unwrap_or(i64::MAX));
+                self.wall_since_us.set(self.monotonic_us.get());
+            }
+        }
+        let reading = ClockReading {
+            monotonic_us: Integer::from(self.monotonic_us.get()),
+            wall_us: Integer::from(self.wall().as_micros()),
+            waits_us: self.pending_us().into_iter().map(Integer::from).collect(),
+        };
+        drop(serving);
+        reading
     }
 }
 

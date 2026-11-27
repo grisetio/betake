@@ -31,16 +31,13 @@ pub enum SettingsError {
     AdapterCommand,
     #[error("{variable} must hold a patched Firefox build: {detail}")]
     FirefoxBuild { variable: Variable, detail: String },
-    #[error(
-        "{CONTROLLABLE_CLOCK_FLAG} is not built into this broker yet; launch it without the flag"
-    )]
-    ControllableClock,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub socket_path: PathBuf,
     pub data_dir: DataDir,
+    pub controllable_clock: bool,
 }
 
 impl Settings {
@@ -101,12 +98,10 @@ impl Settings {
                     detail: error.to_string(),
                 })?;
         }
-        if !arguments.is_empty() {
-            return Err(SettingsError::ControllableClock);
-        }
         Ok(Self {
             socket_path: broker.socket_path,
             data_dir: broker.data_dir,
+            controllable_clock: !arguments.is_empty(),
         })
     }
 }

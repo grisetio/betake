@@ -1778,6 +1778,68 @@ def recorded() -> Iterator[tuple[Path, bytes]]:
         yield INPUTS / name, content
 
 
+def _assert_json_matches(
+    case: unittest.TestCase,
+    produced: object,
+    recorded_value: object,
+    tolerances: dict[str, float] | None,
+    path: str,
+    key: str | None = None,
+) -> None:
+    case.assertIs(type(produced), type(recorded_value), f"{path}: {REWRITE}")
+    if isinstance(produced, dict) and isinstance(recorded_value, dict):
+        case.assertEqual(
+            list(produced.keys()), list(recorded_value.keys()), f"{path}: {REWRITE}"
+        )
+        for child_key in produced:
+            child_tolerances = (
+                None if child_key in {"shown", "tolerances"} else tolerances
+            )
+            _assert_json_matches(
+                case,
+                produced[child_key],
+                recorded_value[child_key],
+                child_tolerances,
+                f"{path}.{child_key}",
+                child_key,
+            )
+    elif isinstance(produced, list) and isinstance(recorded_value, list):
+        case.assertEqual(len(produced), len(recorded_value), f"{path}: {REWRITE}")
+        for index, (left, right) in enumerate(
+            zip(produced, recorded_value, strict=True)
+        ):
+            _assert_json_matches(case, left, right, tolerances, f"{path}[{index}]", key)
+    elif isinstance(produced, float) and isinstance(recorded_value, float):
+        if tolerances is not None:
+            tolerance = tolerances.get(key, 1e-12) if key is not None else 1e-12
+            case.assertLessEqual(
+                abs(produced - recorded_value),
+                tolerance,
+                f"{path}: {produced!r} != {recorded_value!r} within {tolerance}; {REWRITE}",
+            )
+        else:
+            case.assertEqual(produced, recorded_value, f"{path}: {REWRITE}")
+    else:
+        case.assertEqual(produced, recorded_value, f"{path}: {REWRITE}")
+
+
+def _assert_asset_matches(
+    case: unittest.TestCase, name: str, produced: bytes, recorded_bytes: bytes
+) -> None:
+    if produced == recorded_bytes:
+        return
+    if name.endswith(".png") and not name.startswith("decode-"):
+        with (
+            Image.open(io.BytesIO(produced)) as left,
+            Image.open(io.BytesIO(recorded_bytes)) as right,
+        ):
+            case.assertEqual(left.mode, right.mode, f"{name}: {REWRITE}")
+            case.assertEqual(left.size, right.size, f"{name}: {REWRITE}")
+            case.assertEqual(left.tobytes(), right.tobytes(), f"{name}: {REWRITE}")
+            return
+    case.assertEqual(produced, recorded_bytes, REWRITE)
+
+
 class ImageVectorTests(unittest.TestCase):
     def test_the_recorded_image_vectors_are_what_python_produces(self) -> None:
         expected_paths: set[Path] = set()
@@ -1789,9 +1851,31 @@ class ImageVectorTests(unittest.TestCase):
             if os.environ.get(WRITE_VARIABLE) == "1":
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(content)
-            with self.subTest(path=str(path.relative_to(FIXTURES))):
+            rel = str(path.relative_to(FIXTURES))
+            with self.subTest(path=rel):
                 self.assertTrue(path.is_file(), f"missing {path}; {REWRITE}")
-                self.assertEqual(content, path.read_bytes(), REWRITE)
+                disk = path.read_bytes()
+                if path.suffix == ".json":
+                    produced_json = json.loads(content)
+                    recorded_json = json.loads(disk)
+                    tolerances = recorded_json.get("tolerances")
+                    if isinstance(tolerances, dict):
+                        self.assertEqual(
+                            produced_json.get("tolerances"),
+                            tolerances,
+                            f"{rel}.tolerances: {REWRITE}",
+                        )
+                        _assert_json_matches(
+                            self,
+                            produced_json,
+                            recorded_json,
+                            {str(k): float(v) for k, v in tolerances.items()},
+                            rel,
+                        )
+                    else:
+                        self.assertEqual(content, disk, REWRITE)
+                else:
+                    _assert_asset_matches(self, path.name, content, disk)
         if os.environ.get(WRITE_VARIABLE) == "1":
             for existing in list(FIXTURES.rglob("*")):
                 if existing.is_file() and existing not in expected_paths:

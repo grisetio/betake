@@ -16,6 +16,8 @@ use serde_json::{Map, Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
 const SCRIPT_ENV: &str = "BETAKE_FAKE_BROWSER_SCRIPT";
+const PRIVATE_SCRIPT_ENV: &str = "BETAKE_FAKE_BROWSER_PRIVATE_SCRIPT";
+const MAIN_PROFILE_ENV: &str = "BETAKE_FAKE_BROWSER_MAIN_PROFILE";
 const RECORD_ENV: &str = "BETAKE_FAKE_BROWSER_RECORD";
 const PEER_HELPER_ENV: &str = "BETAKE_FAKE_BROWSER_PEER_HELPER";
 const REQUEST_ID: &str = "$id";
@@ -301,7 +303,18 @@ fn play() -> Result<u8, Failure> {
     if std::env::var_os(PEER_HELPER_ENV).is_some() {
         return run_peer_helper(&path);
     }
-    let script: Value = match std::env::var_os(SCRIPT_ENV) {
+    let profile = profile_argument();
+    let use_private_script = std::env::var_os(PRIVATE_SCRIPT_ENV).is_some()
+        && match (profile.as_ref(), std::env::var_os(MAIN_PROFILE_ENV)) {
+            (Some(found), Some(main)) => found.as_os_str() != main,
+            _ => false,
+        };
+    let script_path = if use_private_script {
+        std::env::var_os(PRIVATE_SCRIPT_ENV)
+    } else {
+        std::env::var_os(SCRIPT_ENV)
+    };
+    let script: Value = match script_path {
         Some(script) => serde_json::from_slice(&std::fs::read(script)?)?,
         None => json!({}),
     };
@@ -332,10 +345,15 @@ fn play() -> Result<u8, Failure> {
         }
         append_record(&mut record, &json!({"env": captured}))?;
     }
-    append_record(
-        &mut record,
-        &json!({"started": {"pid": std::process::id()}}),
-    )?;
+    let mut started = Map::new();
+    started.insert("pid".into(), Value::from(std::process::id()));
+    if let Some(profile) = &profile {
+        started.insert(
+            "profile".into(),
+            Value::String(profile.to_string_lossy().into_owned()),
+        );
+    }
+    append_record(&mut record, &json!({"started": started}))?;
 
     if let Some(code) = script
         .get("exit_before_connect")

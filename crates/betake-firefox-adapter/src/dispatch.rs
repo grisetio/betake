@@ -3,7 +3,7 @@ use std::rc::Rc;
 use betake_adapter_protocol::Received;
 
 use crate::adapter::Adapter;
-use crate::{input, lifecycle, reading, tabs};
+use crate::{dialogs, downloads, input, lifecycle, reading, tabs};
 
 impl Adapter {
     pub(crate) fn dispatch(self: &Rc<Self>, received: Received) {
@@ -68,12 +68,14 @@ impl Adapter {
             Received::Press(incoming) => self.run(incoming, input::press),
             Received::Select(incoming) => self.run(incoming, input::select),
             Received::Scroll(incoming) => self.run(incoming, input::scroll),
-            Received::Upload(incoming) => self.refuse(incoming),
-            Received::HoldDialogs(incoming) => self.refuse(incoming),
-            Received::ReleaseDialogs(incoming) => self.refuse(incoming),
-            Received::AnswerDialog(incoming) => self.refuse(incoming),
-            Received::TakeDownloads(incoming) => self.refuse(incoming),
-            Received::AwaitDownload(incoming) => self.refuse(incoming),
+            Received::Upload(incoming) => self.run(incoming, input::upload),
+            Received::HoldDialogs(incoming) => self.run_now(incoming, dialogs::hold_dialogs),
+            Received::ReleaseDialogs(incoming) => {
+                self.run_now(incoming, dialogs::release_dialogs);
+            }
+            Received::AnswerDialog(incoming) => self.run(incoming, dialogs::answer_dialog),
+            Received::TakeDownloads(incoming) => self.run(incoming, downloads::take_downloads),
+            Received::AwaitDownload(incoming) => self.run(incoming, downloads::await_download),
             Received::StreamFramesOpen(incoming) => self.refuse(incoming),
             Received::StreamEncodedOpen(incoming) => self.refuse(incoming),
             Received::StreamControl(incoming) => self.refuse(incoming),

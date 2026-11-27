@@ -5,6 +5,7 @@ mod reply;
 mod scroll;
 #[cfg(test)]
 mod tests;
+mod upload;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::pin;
@@ -44,6 +45,7 @@ pub use pointer::{
     release_drag, uncheck,
 };
 pub use scroll::scroll;
+pub use upload::upload;
 
 const COVERED_KIND: &str = "uncovered";
 const REVEAL_ROUNDS: usize = 8;

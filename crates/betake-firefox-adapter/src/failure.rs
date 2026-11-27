@@ -34,6 +34,8 @@ pub enum Failure {
     ProbeFailed,
     #[error("tab was not found")]
     TabNotFound,
+    #[error("no dialog is open")]
+    NoDialog,
     #[error("the tab ID is already in use")]
     TabIdInUse,
     #[error("the browser tab could not be created")]
@@ -317,7 +319,7 @@ impl From<Failure> for AdapterError {
             | Failure::ExitedWhileStarting
             | Failure::StartLeftAProcess
             | Failure::DidNotExit => ErrorCode::BrowserCrashed,
-            Failure::TabNotFound => ErrorCode::NotFound,
+            Failure::TabNotFound | Failure::NoDialog => ErrorCode::NotFound,
             Failure::TabIdInUse => ErrorCode::BrowserStateChanged,
             Failure::Unsupported(_) => ErrorCode::UnsupportedOperation,
         };

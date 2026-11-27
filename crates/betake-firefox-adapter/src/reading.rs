@@ -8,6 +8,7 @@ use betake_adapter_protocol::types::{
 };
 use betake_adapter_protocol::{Bytes, Json as PageJson, TabId, ops};
 use betake_firefox::page::{Host as PageHost, PAGE_DATA_WAIT_MS, Page, Target as PageTarget};
+use betake_firefox::state::dialogs::DialogWatch;
 use betake_firefox::state::responses::CaptureWait;
 use betake_firefox::state::standin::TabId as StateTabId;
 use betake_firefox::wire::command::Command as FirefoxCommand;
@@ -179,9 +180,36 @@ pub async fn settle(
     request: Rc<Request>,
     call: ops::Settle,
 ) -> Result<(), Failure> {
-    page_operation!(adapter, request, call.tab_id, |page| {
+    let watch = adapter.dialog_watch(&call.tab_id);
+    if watch == DialogWatch::Open {
+        return Ok(());
+    }
+    let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
+    let channel = adapter.channel()?;
+    let tab_id = call.tab_id.clone();
+    let mut host = AdapterPageHost::new(
+        Rc::clone(&adapter),
+        Rc::clone(&request),
+        channel,
+        call.tab_id,
+        handle.clone(),
+    );
+    let settling = adapter.bounded(&request, async move {
+        let mut page = Page::new(&mut host, TabHandle::new(handle));
         page.settle(call.quiet_ms, call.timeout_ms)
-    })
+            .await
+            .map_err(Failure::Page)
+    });
+    match watch {
+        DialogWatch::Unwatched | DialogWatch::Open => settling.await,
+        DialogWatch::Waiting => {
+            tokio::select! {
+                biased;
+                settled = settling => settled,
+                () = adapter.dialog_held(&tab_id) => Ok(()),
+            }
+        }
+    }
 }
 
 pub async fn capture(

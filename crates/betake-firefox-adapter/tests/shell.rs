@@ -826,10 +826,7 @@ async fn from_tokio_the_largest_frames_pass_each_way() {
         .await;
     assert_eq!(
         uploaded,
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support upload"
-        ))
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
     );
 
     let created = adapter

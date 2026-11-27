@@ -18,7 +18,7 @@ pub enum Unavailable {
     ProfileRefused { reason: String },
 }
 
-pub fn start_check() -> SandboxedCommand {
+pub fn start_check() -> SandboxedCommand<'static> {
     SandboxedCommand::new(
         LAUNCHER,
         vec![

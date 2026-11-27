@@ -29,7 +29,7 @@ impl LabSandbox {
         profile::text(self)
     }
 
-    pub fn command(&self) -> SandboxedCommand {
+    pub fn command(&self) -> SandboxedCommand<'static> {
         let mut arguments = vec![
             OsString::from("-p"),
             OsString::from(self.profile()),

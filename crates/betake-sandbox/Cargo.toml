@@ -8,5 +8,12 @@ publish.workspace = true
 [dependencies]
 thiserror.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+command-fds = "0.3"
+rustix = { workspace = true, features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = "0.2"
+
 [lints]
 workspace = true

@@ -153,11 +153,15 @@ impl Lab {
         }
     }
 
-    fn sandbox(&self, routes: &[Route]) -> io::Result<SandboxedCommand> {
+    fn sandbox(&self, routes: &[Route]) -> io::Result<SandboxedCommand<'static>> {
         self.sandbox_in(&self.scratch, routes)
     }
 
-    fn sandbox_in(&self, scratch: &Path, routes: &[Route]) -> io::Result<SandboxedCommand> {
+    fn sandbox_in(
+        &self,
+        scratch: &Path,
+        routes: &[Route],
+    ) -> io::Result<SandboxedCommand<'static>> {
         Ok(self.lab_sandbox(scratch, routes)?.command())
     }
 
@@ -332,7 +336,15 @@ impl Route {
 type Report = BTreeMap<String, (String, String)>;
 
 fn report(command: &mut Command) -> io::Result<Report> {
-    let output = command.env_clear().output()?;
+    report_with_env(command, &[])
+}
+
+fn report_with_env(command: &mut Command, variables: &[(&str, &str)]) -> io::Result<Report> {
+    command.env_clear();
+    for (name, value) in variables {
+        command.env(name, value);
+    }
+    let output = command.output()?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     println!(
         "{text}{}{}",
@@ -555,6 +567,11 @@ fn public_hosts_are_denied_inside_the_sandbox() {
             &[],
         ),
     ];
-    let report = sandboxed(&lab, &routes).unwrap();
+    let command = lab.sandbox(&routes).unwrap();
+    let report = report_with_env(
+        Command::new(command.program()).args(command.arguments()),
+        &[("BETAKE_PUBLIC_SANDBOX_PROBE", "1")],
+    )
+    .unwrap();
     assert_eq!(unexpected(&routes, &report, inside), Vec::<String>::new());
 }

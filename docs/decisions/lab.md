@@ -1,6 +1,6 @@
 # Lab
 
-How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). The proxy and macOS sandbox are built; the rest is not yet. Each entry not marked user was decided by the orchestrator under #552, on the user's delegation of 2026-11-20, from the design for #544.
+How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). The proxy and both sandboxes (`crates/betake-sandbox` and `crates/betake-lab-init`) are built; the broker does not start them yet, and the rest is not built. Each entry not marked user was decided by the orchestrator under #552, on the user's delegation of 2026-11-20, from the design for #544.
 
 ## A lab target is an origin the user declared theirs (2026-11-20, orchestrator under #552)
 
@@ -55,9 +55,15 @@ The engine runs under bubblewrap in fresh namespaces, with a root that holds onl
 
 Without unprivileged user namespaces there is no airtight route, and the lab is then unavailable rather than weaker.
 
+Accepted risk: every mount is the object the check opened, not whatever its path names later, but what a directory holds can still change after the check. A directory under the shared temporary directory is therefore trusted to be the lab's own. The check refuses that directory itself and the socket directories the display server keeps in it, not another program's directory beside the lab's.
+
+The shared temporary directory is /tmp, or the one TMPDIR names. All of /var is refused, its temporary directory included, because the rest of it holds daemons' state and sockets, and a list of its safe parts would never be complete.
+
 Rejected:
 
 - Landlock as the wall, because on the network it covers TCP and UDP ports only.
+- Checking that every parent of a mount is private instead of pinning it, because the engine runs as the user, so ownership cannot tell its writes from the broker's.
+- Clearing close-on-exec on the pinned descriptors, because every program the broker starts meanwhile, another lab included, would inherit them.
 - A container runtime, because it needs a daemon and privileges for what one unprivileged tool does.
 
 ## macOS: Seatbelt through the system's sandbox command, failing closed (2026-11-20, orchestrator under #552)

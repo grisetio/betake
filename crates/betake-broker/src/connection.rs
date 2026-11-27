@@ -22,7 +22,6 @@ use tokio::sync::watch;
 use crate::broker::{Admitted, Broker, Submitted};
 use crate::failure::wire_code;
 use crate::race::{First, first};
-use crate::requests::Recorded;
 use crate::usage::ClientUsage;
 
 const READ_BYTES: usize = 64 * 1024;
@@ -135,15 +134,6 @@ fn admitted(broker: &Broker, request: &Request, minor: &Minor) -> Result<Admitte
     })
 }
 
-fn terminal_frame(recorded: &Recorded, debug: bool) -> Vec<u8> {
-    let with_trace = recorded.debug.as_ref().filter(|_| debug).and_then(|trace| {
-        let mut terminal = recorded.terminal.clone();
-        terminal.debug = Some(trace.clone());
-        encode_frame(&terminal.to_object()).ok()
-    });
-    with_trace.unwrap_or_else(|| recorded.frame.clone())
-}
-
 async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
     broker: &Rc<Broker>,
     peer: &mut Peer<Stream>,
@@ -209,7 +199,12 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
         .ok()
         .and_then(|progress| progress.terminal().cloned())
         .ok_or(Stop::PeerGone)?;
-    peer.write(&terminal_frame(&recorded, request.debug)).await
+    let delivery = broker.deliver(session, &recorded, request.debug);
+    peer.write(&delivery.frame).await?;
+    if let Some(claim) = delivery.claim {
+        claim.delivered();
+    }
+    Ok(())
 }
 
 fn welcome(broker: &Broker, version: ProtocolVersion, session: SessionId) -> Result<Welcome, Stop> {
@@ -387,6 +382,7 @@ mod tests {
                 terminal: TerminalResult::new(id, Outcome::Succeeded(Object::new())),
                 frame: vec![0; 16 * 1024 * 1024],
                 debug: None,
+                eligible_for_security_warning: false,
             })));
             let (mut client, server) = UnixStream::pair().expect("pair");
             broker.connections.spawn(serve(Rc::clone(&broker), server));
@@ -422,6 +418,7 @@ mod tests {
                 terminal: TerminalResult::new(id.clone(), Outcome::Succeeded(Object::new())),
                 frame: Vec::new(),
                 debug: None,
+                eligible_for_security_warning: false,
             })));
             let (mut client, server) = UnixStream::pair().expect("pair");
             broker.connections.spawn(serve(Rc::clone(&broker), server));

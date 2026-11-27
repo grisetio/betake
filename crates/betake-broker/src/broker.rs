@@ -31,7 +31,7 @@ use crate::race::{First, first};
 use crate::recorder::Recorder;
 use crate::reports::DetectionRequest;
 use crate::requests::{Progress, Recorded, RequestRegistry, SESSION_FORGET, SESSION_TABS_RECLAIM};
-use crate::security::Security;
+use crate::security::{Security, Token};
 use crate::tasks::Tasks;
 use crate::trace::{Queued, Running, Trace};
 use crate::turns::SessionTurns;
@@ -127,6 +127,40 @@ pub struct Submitted {
     pub written: Option<AcceptedWritten>,
 }
 
+pub struct Delivery<'broker> {
+    pub frame: Vec<u8>,
+    pub claim: Option<SecurityClaim<'broker>>,
+}
+
+pub struct SecurityClaim<'broker> {
+    broker: &'broker Broker,
+    session: SessionId,
+    token: Option<Token>,
+}
+
+impl SecurityClaim<'_> {
+    pub fn delivered(mut self) {
+        if let Some(token) = self.token.take() {
+            let now = self.broker.clock.wall();
+            self.broker
+                .security
+                .borrow_mut()
+                .delivered(self.session, token, now);
+        }
+    }
+}
+
+impl Drop for SecurityClaim<'_> {
+    fn drop(&mut self) {
+        if let Some(token) = self.token.take() {
+            self.broker
+                .security
+                .borrow_mut()
+                .release(self.session, &token);
+        }
+    }
+}
+
 pub struct Presence<'broker> {
     broker: &'broker Broker,
     session: SessionId,
@@ -189,7 +223,7 @@ fn conclude(
         }),
         Err(EncodeError::FrameTooLarge { .. } | EncodeError::NestingTooDeep { .. }) => {
             let failure = RequestFailure::from(OutcomeError::FrameTooLarge);
-            let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?), warnings).ok()?;
+            let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?), &[]).ok()?;
             Some(Concluded {
                 sealed,
                 failure: Some(failure),
@@ -636,6 +670,7 @@ impl Broker {
             terminal: concluded.sealed.terminal,
             frame: concluded.sealed.frame,
             debug,
+            eligible_for_security_warning: false,
         })
     }
 
@@ -677,6 +712,16 @@ impl Broker {
             .borrow_mut()
             .remove(&session)
             .unwrap_or_default()
+    }
+
+    fn requeue_warnings(&self, session: SessionId, mut warnings: Vec<Warning>) {
+        if warnings.is_empty() {
+            return;
+        }
+        let mut queued = self.warnings.borrow_mut();
+        let queue = queued.entry(session).or_default();
+        warnings.append(queue);
+        *queue = warnings;
     }
 
     async fn confirm_suspect(
@@ -801,15 +846,21 @@ impl Broker {
             self.name_blocking_modal(session).await;
         }
         let warnings = self.drain_warnings(session);
-        let warning_codes = warnings
+        let concluded = conclude(request_id, outcome, &warnings)?;
+        if concluded.bounded {
+            trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
+            self.requeue_warnings(session, warnings);
+        }
+        let warning_codes = concluded
+            .sealed
+            .terminal
+            .warnings
             .iter()
             .filter_map(|warning| warning.code.text().to_utf8())
             .collect();
         trace.note_usage(self.usage_tab(session, operation, command), warning_codes);
-        let concluded = conclude(request_id, outcome, &warnings)?;
-        if concluded.bounded {
-            trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
-        }
+        let eligible_for_security_warning =
+            command.uses_browser() && trace.browser_admitted() && !concluded.bounded;
         let failed_code = concluded.failure.as_ref().map(RequestFailure::code);
         let debug = trace.finish(
             &mut self.recorder.borrow_mut(),
@@ -823,21 +874,46 @@ impl Broker {
             self.apply(effects, Some(&base)).await;
             self.restart_now(&base, operation).await;
         }
-        let mut sealed = concluded.sealed;
-        if command.uses_browser()
-            && let Some(security) = self.security.borrow_mut().claim(session, self.clock.wall())
-        {
-            let mut terminal = sealed.terminal.clone();
-            terminal.warnings.push(security);
-            if let Ok(frame) = encode_frame(&terminal.to_object()) {
-                sealed = Sealed { terminal, frame };
+        Some(Recorded {
+            terminal: concluded.sealed.terminal,
+            frame: concluded.sealed.frame,
+            debug,
+            eligible_for_security_warning,
+        })
+    }
+
+    pub fn deliver(&self, session: SessionId, recorded: &Recorded, debug: bool) -> Delivery<'_> {
+        let mut terminal = recorded.terminal.clone();
+        let mut frame = recorded.frame.clone();
+        if let Some(trace) = recorded.debug.as_ref().filter(|_| debug) {
+            let mut traced = terminal.clone();
+            traced.debug = Some(trace.clone());
+            if let Ok(encoded) = encode_frame(&traced.to_object()) {
+                terminal = traced;
+                frame = encoded;
             }
         }
-        Some(Recorded {
-            terminal: sealed.terminal,
-            frame: sealed.frame,
-            debug,
-        })
+        let unclaimed = |frame| Delivery { frame, claim: None };
+        if !recorded.eligible_for_security_warning {
+            return unclaimed(frame);
+        }
+        let claimed = self.security.borrow_mut().claim(session, self.clock.wall());
+        let Some((token, warning)) = claimed else {
+            return unclaimed(frame);
+        };
+        let claim = SecurityClaim {
+            broker: self,
+            session,
+            token: Some(token),
+        };
+        terminal.warnings.push(warning);
+        match encode_frame(&terminal.to_object()) {
+            Ok(frame) => Delivery {
+                frame,
+                claim: Some(claim),
+            },
+            Err(_) => unclaimed(frame),
+        }
     }
 
     async fn execute(
@@ -947,11 +1023,12 @@ impl Broker {
         self: &Rc<Self>,
         session: SessionId,
         command: &Command,
-        trace: &Trace<Running>,
+        trace: &mut Trace<Running>,
         deadline: Option<&Deadline>,
     ) -> Result<Object, RequestFailure> {
         let (link, _in_use) = self.use_browser().await?;
-        let base = trace.context();
+        trace.admit_browser();
+        let base = &trace.context().clone();
         let engine_tab = |tab: TabId| betake_adapter_protocol::TabId::new(tab.to_string());
         match command {
             Command::PageGetUrl { tab } => {
@@ -1064,7 +1141,8 @@ pub mod tests {
 
     use betake_core::{Command, Deadline, ErrorCode, SessionId};
     use betake_protocol::{
-        JsonString, MAX_FRAME_BYTES, Minor, Outcome, RequestId, Status, ensure_operation_available,
+        ClockCommand, JsonString, MAX_FRAME_BYTES, Message, Microseconds, Minor, Object, Outcome,
+        RequestId, Status, TerminalResult, Value, encode_frame, ensure_operation_available,
     };
     use betake_registry::Operation;
     use tokio::runtime::Builder;
@@ -1081,18 +1159,26 @@ pub mod tests {
     use crate::race::{First, first};
     use crate::recorder::Recorder;
     use crate::requests::Recorded;
-    use crate::security::Security;
+    use crate::security::{self, Security};
     use crate::usage::ClientUsage;
+    use crate::workspace;
 
     pub fn on_broker<Done: Future<Output = ()>>(
         name: &str,
+        test: impl FnOnce(Rc<Broker>, PathBuf) -> Done,
+    ) {
+        on_broker_with(name, Clock::system(), test);
+    }
+
+    fn on_broker_with<Done: Future<Output = ()>>(
+        name: &str,
+        clock: Clock,
         test: impl FnOnce(Rc<Broker>, PathBuf) -> Done,
     ) {
         let directory =
             std::env::temp_dir().join(format!("betake-broker-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).expect("scratch directory");
-        let clock = Clock::system();
         let recorder = Recorder::open(
             &directory.join("journal"),
             random_uuid().expect("uuid"),
@@ -1261,6 +1347,98 @@ pub mod tests {
             assert_eq!(
                 Some(Status::Failed),
                 broker.requests.borrow().status(&(SessionId::DEFAULT, id))
+            );
+        });
+    }
+
+    fn browser_result(id: &str, result: Object, eligible: bool) -> Recorded {
+        let terminal = TerminalResult::new(request_id(id), Outcome::Succeeded(result));
+        Recorded {
+            frame: encode_frame(&terminal.to_object()).expect("a frame"),
+            terminal,
+            debug: None,
+            eligible_for_security_warning: eligible,
+        }
+    }
+
+    fn carries_warning(frame: &[u8]) -> bool {
+        String::from_utf8_lossy(frame).contains("security_update_pending")
+    }
+
+    #[test]
+    fn a_security_warning_rides_on_a_written_browser_result_that_has_room_for_it() {
+        on_broker_with(
+            "security-delivery",
+            Clock::controllable(),
+            |broker, directory| async move {
+                *broker.security.borrow_mut() = security::tests::behind(&directory);
+                let wall_us =
+                    Microseconds::new(security::tests::WARNS_AT.as_micros().unsigned_abs())
+                        .expect("a wall time");
+                broker
+                    .clock
+                    .controls()
+                    .expect("a controllable clock")
+                    .answer(ClockCommand::SetWall { wall_us })
+                    .await;
+                let session = SessionId::DEFAULT;
+                let small = browser_result("small", Object::new(), true);
+                let maintenance = browser_result("maintenance", Object::new(), false);
+                assert!(!carries_warning(
+                    &broker.deliver(session, &maintenance, false).frame
+                ));
+                let mut full = Object::new();
+                full.insert(
+                    "text",
+                    Value::String(JsonString::from("x".repeat(MAX_FRAME_BYTES - 200))),
+                );
+                let full = browser_result("full", full, true);
+                let crowded = broker.deliver(session, &full, false);
+                assert!(crowded.claim.is_none());
+                assert!(!carries_warning(&crowded.frame));
+                let unwritten = broker.deliver(session, &small, false);
+                assert!(carries_warning(&unwritten.frame));
+                drop(unwritten);
+                let written = broker.deliver(session, &small, false);
+                assert!(carries_warning(&written.frame));
+                written.claim.expect("a claim").delivered();
+                assert!(!carries_warning(
+                    &broker.deliver(session, &small, false).frame
+                ));
+            },
+        );
+    }
+
+    #[test]
+    fn warnings_on_a_result_too_large_for_a_frame_wait_for_the_next_one_in_order() {
+        on_broker("requeued", |broker, _| async move {
+            let warning = |code: &str| {
+                workspace::warning(code, format!("{code} happened"), Vec::new()).expect("warning")
+            };
+            let mut huge = Object::new();
+            huge.insert(
+                "text",
+                Value::String(JsonString::from("x".repeat(MAX_FRAME_BYTES))),
+            );
+            let warnings = vec![warning("browser_restarted"), warning("tabs_reclaimed")];
+            let concluded =
+                super::conclude(&request_id("huge"), Ok(huge), &warnings).expect("concluded");
+            assert!(concluded.bounded);
+            assert!(concluded.sealed.terminal.warnings.is_empty());
+            broker.queue_warning(SessionId::DEFAULT, warning("popup_closed_tab_limit"));
+            broker.requeue_warnings(SessionId::DEFAULT, warnings);
+            let codes: Vec<String> = broker
+                .drain_warnings(SessionId::DEFAULT)
+                .iter()
+                .filter_map(|warning| warning.code.text().to_utf8())
+                .collect();
+            assert_eq!(
+                vec![
+                    "browser_restarted",
+                    "tabs_reclaimed",
+                    "popup_closed_tab_limit"
+                ],
+                codes
             );
         });
     }

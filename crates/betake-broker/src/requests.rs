@@ -20,6 +20,7 @@ pub struct Recorded {
     pub terminal: TerminalResult,
     pub frame: Vec<u8>,
     pub debug: Option<DebugTrace>,
+    pub eligible_for_security_warning: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -221,6 +222,7 @@ mod tests {
             terminal: TerminalResult::new(id.clone(), Outcome::Succeeded(Object::new())),
             frame: Vec::new(),
             debug: None,
+            eligible_for_security_warning: false,
         }))
     }
 

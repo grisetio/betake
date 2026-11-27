@@ -34,6 +34,7 @@ pub struct Trace<Stage> {
     events: Vec<DebugEvent>,
     tab: Option<String>,
     warning_codes: Vec<String>,
+    browser_admitted: bool,
     stage: Stage,
 }
 
@@ -44,6 +45,10 @@ fn duration(micros: i64) -> Option<NonNegative> {
 impl<Stage> Trace<Stage> {
     pub const fn context(&self) -> &Context {
         &self.context
+    }
+
+    pub const fn browser_admitted(&self) -> bool {
+        self.browser_admitted
     }
 
     pub fn note_usage(&mut self, tab: Option<String>, warning_codes: Vec<String>) {
@@ -195,6 +200,7 @@ impl Trace<Queued> {
             ],
             tab: None,
             warning_codes: Vec::new(),
+            browser_admitted: false,
             stage: Queued,
         };
         if trace.journaled
@@ -231,6 +237,7 @@ impl Trace<Queued> {
             events: self.events,
             tab: self.tab,
             warning_codes: self.warning_codes,
+            browser_admitted: false,
             stage: Running {
                 started_at: now.monotonic,
                 queue_duration_us,
@@ -251,6 +258,10 @@ impl Trace<Queued> {
 }
 
 impl Trace<Running> {
+    pub const fn admit_browser(&mut self) {
+        self.browser_admitted = true;
+    }
+
     pub fn warn(&self, recorder: &mut Recorder, kind: betake_journal::WarningKind, now: Wall) {
         let _ = recorder.append(self.context.clone(), Kind::Warning(kind), &[], now);
     }

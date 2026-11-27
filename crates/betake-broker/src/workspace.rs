@@ -690,6 +690,11 @@ impl Broker {
                 match event {
                     PageEvent::Opened(opened) => self.page_opened(opened).await,
                     PageEvent::Closed(tab) => self.page_closed(&tab),
+                    PageEvent::Navigated { tab, url } => {
+                        if let Some(tab) = TabId::parse(tab.as_str()) {
+                            self.tabs.borrow_mut().navigated(tab, &url);
+                        }
+                    }
                 }
             }
             if let First::Right(_) = first(

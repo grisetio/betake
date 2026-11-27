@@ -217,6 +217,10 @@ fn connect_error(error: &ConnectError) -> LaunchError {
 pub enum PageEvent {
     Opened(betake_adapter_protocol::types::PageOpened),
     Closed(betake_adapter_protocol::TabId),
+    Navigated {
+        tab: betake_adapter_protocol::TabId,
+        url: String,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -243,6 +247,8 @@ impl EngineEvents for Forward {
             PageEvent::Opened(opened)
         } else if let Event::PageClosed { tab_id } = event {
             PageEvent::Closed(tab_id)
+        } else if let Event::TabNavigated { tab_id, url } = event {
+            PageEvent::Navigated { tab: tab_id, url }
         } else {
             return;
         };

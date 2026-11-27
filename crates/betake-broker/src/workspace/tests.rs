@@ -606,3 +606,47 @@ fn a_close_that_meets_an_outside_close_of_its_tab_waits_without_holding_tab_crea
         );
     });
 }
+
+#[test]
+fn a_tab_that_navigated_on_its_own_is_refreshed_when_listed() {
+    let agent = session("agent");
+    let script = Scripted::new(
+        "navigated",
+        &json!([
+            {"operation": "start", "result": null},
+            created("tab-1"),
+            {"operation": "get_url", "result": "about:blank",
+             "send": [{"event": "tab_navigated",
+                       "data": {"tab_id": "tab-1", "url": "https://example.com/next"}}]},
+            {"operation": "get_url", "result": "https://example.com/next"},
+            {"operation": "get_title", "result": "Next"},
+            {"operation": "stop", "result": null},
+        ]),
+    );
+    scenario(&script, |broker| async move {
+        let _ = succeeded(&*ask(&broker, agent, "r1", Command::PageGetUrl { tab: None }).await);
+        settle(&broker).await;
+        let tabs = ask(&broker, agent, "r2", Command::TabList).await;
+        let Some(Wire::Array(shown)) = succeeded(&tabs).get("tabs") else {
+            panic!("no tabs");
+        };
+        let Some(Wire::Object(tab)) = shown.first() else {
+            panic!("no tab");
+        };
+        assert_eq!(
+            ("https://example.com/next".to_owned(), "Next".to_owned()),
+            (text(tab, "url"), text(tab, "title"))
+        );
+    });
+    assert_eq!(
+        vec![
+            json!(["start", {}]),
+            json!(["create_tab", {"url": null, "tab_id": null, "jar": null}]),
+            json!(["get_url", {"tab_id": "tab-1"}]),
+            json!(["get_url", {"tab_id": "tab-1"}]),
+            json!(["get_title", {"tab_id": "tab-1"}]),
+            json!(["stop", {}]),
+        ],
+        script.asked()
+    );
+}

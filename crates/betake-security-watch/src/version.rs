@@ -37,7 +37,7 @@ impl ReleaseLine {
         }
     }
 
-#[cfg(feature = "fetch")]
+    #[cfg(feature = "fetch")]
     pub(crate) fn product(self) -> &'static str {
         match self {
             Self::Rapid => "Firefox",

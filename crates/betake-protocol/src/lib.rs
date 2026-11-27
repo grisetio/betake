@@ -5,6 +5,7 @@ mod decode;
 mod encode;
 mod framing;
 mod handshake;
+mod harness;
 mod message;
 mod python;
 mod reply;
@@ -34,8 +35,9 @@ pub use framing::{
 };
 pub use handshake::{
     Admission, CommandHello, ConnectionRole, HandshakeError, Hello, HelloError, MAX_SESSION_BYTES,
-    Session, SessionError, SkillHash, Welcome, admit,
+    Session, SessionError, SkillHash, Welcome, admit, admit_with,
 };
+pub use harness::{HarnessError, HarnessOperation};
 pub use message::Message;
 pub use reply::{
     ErrorReply, InvalidMessage, Refusal, Reply, ReplyError, accepted_reply, result_reply,

@@ -11,6 +11,7 @@ mod downloads;
 mod engine;
 mod failure;
 mod handoff;
+mod harness;
 mod identity;
 mod input;
 mod json;
@@ -21,12 +22,15 @@ mod machine_setup;
 mod modals;
 mod navigation;
 mod observation;
+mod page_data;
+mod page_read;
 mod race;
 mod recorder;
 mod refs;
 mod reports;
 mod requests;
 mod retention;
+mod save;
 mod security;
 mod settings;
 mod socket;
@@ -36,13 +40,13 @@ mod tasks;
 mod trace;
 mod turns;
 mod usage;
+mod web_reader;
 mod workspace;
 
 use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use betake_artifacts::{ArtifactStore, Captures, Downloads, Looks, Wall as StoreWall};
 use betake_installation::{IdentitySource, LeftoverError, remove_leftover_credentials};
 use betake_journal::JournalError;
 use betake_machine::{MachineSetup, Platform, SystemHost, measure_machine};
@@ -85,24 +89,6 @@ pub enum ServeError {
     Classifier(#[from] betake_classifier::LoadError),
 }
 
-fn open_artifact_stores(settings: &Settings, clock: &Clock) -> (bool, ArtifactStores) {
-    let data_dir = &settings.data_dir;
-    let now = StoreWall::from_micros(clock.wall().as_micros());
-    let captures = ArtifactStore::<Captures>::open(data_dir.capture_dir(), now).is_ok();
-    let stores = ArtifactStores {
-        looks: ArtifactStore::<Looks>::open(data_dir.look_dir(), now).ok(),
-        downloads: ArtifactStore::<Downloads>::open(data_dir.download_dir(), now).ok(),
-        protected: vec![
-            data_dir.capture_dir(),
-            data_dir.look_dir(),
-            data_dir.download_dir(),
-            data_dir.path().to_owned(),
-            settings.runtime_dir.clone(),
-        ],
-    };
-    (captures, stores)
-}
-
 async fn serve(settings: &Settings) -> Result<(), ServeError> {
     let clock = if settings.controllable_clock {
         Clock::controllable()
@@ -135,7 +121,7 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
             return Err(error.into());
         }
     };
-    let (capture_storage, stores) = open_artifact_stores(settings, &clock);
+    let stores = ArtifactStores::open(&settings.data_dir, &settings.runtime_dir, clock.wall());
     let mut interrupted = signal(SignalKind::interrupt())?;
     let mut terminated = signal(SignalKind::terminate())?;
     let (listener, socket_file) = match Listening::bind(&settings.socket_path) {
@@ -169,13 +155,14 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
                 .as_ref()
                 .map(|running| (running.version.as_str(), running.line)),
         ),
-        capture_storage,
         policy: SupervisionPolicy::default(),
         start_browser: settings.start_browser,
         classifier,
         account_sites: settings.account_sites.clone(),
         handoff_view,
         machine_setup,
+        search_engines: settings.search_engines.clone(),
+        harness_control: settings.isolated_test_root.is_some(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, breakers, setup));
     broker.start_housekeeping();

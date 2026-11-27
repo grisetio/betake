@@ -6,6 +6,7 @@ use betake_core::{
     AdmissionError, ErrorCode, NotBuilt, OutcomeError, PageError, SiteRefusal, TabError,
 };
 use betake_protocol::{ErrorCode as WireCode, Failure, JsonString, NonEmptyText, OperationError};
+use betake_registry::Operation;
 use thiserror::Error;
 
 use crate::capture::CaptureRefusal;
@@ -22,6 +23,8 @@ pub enum RequestFailure {
     UnknownOperation(#[from] OperationError),
     #[error(transparent)]
     NotBuilt(#[from] NotBuilt),
+    #[error("operation {} is not implemented", Repr::of(.0.name()))]
+    NotImplemented(Operation),
     #[error(transparent)]
     Outcome(#[from] OutcomeError),
     #[error("operation {} is unavailable", Repr::of(.0))]
@@ -50,6 +53,14 @@ pub enum RequestFailure {
     AttributeMissing,
     #[error("{0}")]
     NoMatches(String),
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    StorageUnavailable(String),
+    #[error("{0} did not answer within the search limit")]
+    SearchEngineTimedOut(&'static str),
+    #[error("no search engine answered: {detail}")]
+    NoSearchEngineAnswered { code: ErrorCode, detail: String },
     #[error("{}", EXECUTION_TIMEOUT)]
     Deadline,
     #[error(transparent)]
@@ -86,9 +97,11 @@ impl RequestFailure {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Admission(error) => error.code(),
-            Self::UnknownOperation(_) | Self::UnknownLogOperation(_) | Self::ViewRefused(_) => {
-                ErrorCode::UnsupportedOperation
-            }
+            Self::UnknownOperation(_)
+            | Self::UnknownLogOperation(_)
+            | Self::NotImplemented(_)
+            | Self::StorageUnavailable(_)
+            | Self::ViewRefused(_) => ErrorCode::UnsupportedOperation,
             Self::NotBuilt(error) => error.code(),
             Self::Outcome(error) => error.code(),
             Self::OutputCeiling => ErrorCode::OutputTooLarge,
@@ -101,12 +114,15 @@ impl RequestFailure {
             Self::Ref(refusal) => refusal.code(),
             Self::Observation(refusal) => refusal.code(),
             Self::InspectionFailed => ErrorCode::BrowserCrashed,
-            Self::AttributeMissing | Self::NoMatches(_) => ErrorCode::NotFound,
+            Self::AttributeMissing | Self::NoMatches(_) | Self::NotFound(_) => ErrorCode::NotFound,
             Self::HandoffStart(refusal) => refusal.code(),
             Self::HandoffCommand(refusal) => refusal.code(),
             Self::HandoffTakeBack(refusal) => refusal.code(),
             Self::MachineSetup(_) => ErrorCode::IdentityIncompatible,
-            Self::Deadline | Self::TimedOut(_) => ErrorCode::WaitTimeout,
+            Self::NoSearchEngineAnswered { code, .. } => *code,
+            Self::SearchEngineTimedOut(_) | Self::Deadline | Self::TimedOut(_) => {
+                ErrorCode::WaitTimeout
+            }
             Self::Input(refusal) => refusal.code(),
             Self::InvalidUpload(_) => ErrorCode::InvalidRequest,
             Self::Noted { failure, .. } => failure.code(),
@@ -140,6 +156,7 @@ impl RequestFailure {
             Self::Admission(_)
             | Self::UnknownOperation(_)
             | Self::NotBuilt(_)
+            | Self::NotImplemented(_)
             | Self::Outcome(_)
             | Self::UnknownLogOperation(_)
             | Self::OutputCeiling
@@ -153,6 +170,10 @@ impl RequestFailure {
             | Self::InspectionFailed
             | Self::AttributeMissing
             | Self::NoMatches(_)
+            | Self::NotFound(_)
+            | Self::StorageUnavailable(_)
+            | Self::SearchEngineTimedOut(_)
+            | Self::NoSearchEngineAnswered { .. }
             | Self::Deadline
             | Self::HandoffStart(_)
             | Self::HandoffCommand(_)

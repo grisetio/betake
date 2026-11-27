@@ -926,7 +926,6 @@ fn tailnet_broker_view_status_reflects_live_node_state() {
         stores: crate::broker::ArtifactStores::default(),
         launcher: Some(launcher),
         security: Security::new(&directory, None),
-        capture_storage: false,
         policy: SupervisionPolicy::default(),
         start_browser: false,
         classifier: betake_classifier::PageClassifier::load().expect("classifier"),
@@ -936,6 +935,8 @@ fn tailnet_broker_view_status_reflects_live_node_state() {
             caps: BitrateCaps::PRODUCTION,
         },
         machine_setup: None,
+        search_engines: Vec::new(),
+        harness_control: false,
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     run_local(async {

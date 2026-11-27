@@ -14,10 +14,12 @@ use betake_core::navigation::{
     Route, Settled, World,
 };
 use betake_core::shown_documents::shown_file_entry;
-use betake_core::site_pacing::{BreakerLevel, SiteBreaker, SitePacer, Step, Ticket, UnixSeconds};
+use betake_core::site_pacing::{
+    Admission, BreakerLevel, PacingError, SiteBreaker, SitePacer, Step, Ticket, UnixSeconds,
+};
 use betake_core::tab_slot::Page as TabPage;
 use betake_core::tabs::ShownTab;
-use betake_core::{Deadline, ErrorCode, SessionId, TabId, TabKind, Wall};
+use betake_core::{Deadline, ErrorCode, SessionId, SiteRefusal, TabId, TabKind, UtcSecond, Wall};
 use betake_journal::{
     ChallengeOutcome, Context, FlagName, Kind, LaunchId, Match, OwnershipKind, PageClass,
     PageLoad as JournalLoad, PageLoadParts, RuleName, Site, Vendor,
@@ -128,7 +130,7 @@ struct Journey<'a> {
 
 type Asked<'a> = Pin<Box<dyn Future<Output = Answer<RequestFailure, ShownFile>> + 'a>>;
 
-struct Turn<'broker> {
+pub(crate) struct Turn<'broker> {
     broker: &'broker Broker,
     ticket: Option<Ticket>,
 }
@@ -223,6 +225,36 @@ fn ending_failure(
         Ending::TimedOut => Err(RequestFailure::Deadline),
         Ending::Broken(_) => Err(EngineFailure::Unexpected.into()),
     }
+}
+
+fn pacing_refusal(error: PacingError) -> RequestFailure {
+    let reopen = |at: UnixSeconds| {
+        UtcSecond::new(at.get()).ok_or(RequestFailure::Engine(EngineFailure::Unexpected))
+    };
+    let refusal = match error {
+        PacingError::CoolingDown { site, reopens_at } => match reopen(reopens_at) {
+            Ok(reopens_at) => SiteRefusal::CoolingDown {
+                site,
+                reopens_at,
+                caused_by_this_load: false,
+            },
+            Err(failure) => return failure,
+        },
+        PacingError::CooledByThisLoad { site, reopens_at } => match reopen(reopens_at) {
+            Ok(reopens_at) => SiteRefusal::CoolingDown {
+                site,
+                reopens_at,
+                caused_by_this_load: true,
+            },
+            Err(failure) => return failure,
+        },
+        PacingError::Blocked { site, reopens_at } => match reopen(reopens_at) {
+            Ok(reopens_at) => SiteRefusal::Blocked { site, reopens_at },
+            Err(failure) => return failure,
+        },
+        PacingError::Timeout { site } => SiteRefusal::PacingTimeout { site },
+    };
+    RequestFailure::Site(refusal)
 }
 
 fn milliseconds(value: u64) -> i64 {
@@ -540,6 +572,144 @@ impl Broker {
         Ok(())
     }
 
+    pub(crate) async fn pace_url(
+        &self,
+        url: &str,
+        deadline: Option<&Deadline>,
+    ) -> Result<Turn<'_>, RequestFailure> {
+        let Some(site) = self
+            .pacing
+            .borrow()
+            .classifier
+            .registrable_site(url)
+            .map(|site| site.as_str().to_owned())
+        else {
+            return Ok(Turn {
+                broker: self,
+                ticket: None,
+            });
+        };
+        let timeout_ms = deadline.map_or(
+            betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS,
+            |deadline| deadline.remaining_ms(self.clock.monotonic()),
+        );
+        let (sender, mut receiver) = unbounded_channel();
+        let admission = {
+            let now = self.moment();
+            self.pacing
+                .borrow_mut()
+                .pacer
+                .navigate(&site, timeout_ms, now.for_pacer())
+        }
+        .map_err(pacing_refusal)?;
+        let Admission::Paced(decision) = admission else {
+            return Ok(Turn {
+                broker: self,
+                ticket: None,
+            });
+        };
+        let ticket = decision.ticket;
+        let mut step = decision.step;
+        let mut turn = Turn {
+            broker: self,
+            ticket: Some(ticket),
+        };
+        self.pacing.borrow_mut().waiting.insert(ticket, sender);
+        loop {
+            match step {
+                Step::Go { waited_ms } => {
+                    if let Some(waited_ms) = waited_ms {
+                        self.record_pacing_wait(&site, waited_ms);
+                    }
+                    self.pacing.borrow_mut().waiting.remove(&ticket);
+                    return Ok(turn);
+                }
+                Step::Refuse { error, waited_ms } => {
+                    if let Some(waited_ms) = waited_ms {
+                        self.record_pacing_wait(&site, waited_ms);
+                    }
+                    self.pacing.borrow_mut().waiting.remove(&ticket);
+                    turn.ticket = None;
+                    return Err(pacing_refusal(error));
+                }
+                Step::Withdrawn { waited_ms } => {
+                    if let Some(waited_ms) = waited_ms {
+                        self.record_pacing_wait(&site, waited_ms);
+                    }
+                    self.pacing.borrow_mut().waiting.remove(&ticket);
+                    turn.ticket = None;
+                    return Err(RequestFailure::Deadline);
+                }
+                Step::WaitUntil {
+                    start_at,
+                    give_up_at,
+                } => {
+                    let start = betake_core::Monotonic::from_micros(start_at.as_micros());
+                    let give_up = betake_core::Monotonic::from_micros(give_up_at.as_micros());
+                    let wake = start.min(give_up);
+                    match first(receiver.recv(), self.clock.sleep_until(wake)).await {
+                        First::Left(Some(next)) => step = next,
+                        First::Left(None) => {
+                            turn.ticket = None;
+                            return Err(RequestFailure::Deadline);
+                        }
+                        First::Right(()) => {
+                            let now = self.moment();
+                            let decisions = if start <= give_up {
+                                self.pacing.borrow_mut().pacer.wake(ticket, now.for_pacer())
+                            } else {
+                                self.pacing
+                                    .borrow_mut()
+                                    .pacer
+                                    .give_up(ticket, now.for_pacer())
+                            };
+                            let mut own = None;
+                            for decision in decisions {
+                                if decision.ticket == ticket {
+                                    own = Some(decision.step);
+                                } else {
+                                    self.deliver_pacing(decision.ticket, decision.step);
+                                }
+                            }
+                            if let Some(next) = own {
+                                step = next;
+                            }
+                        }
+                    }
+                }
+                Step::WaitForTurn { give_up_at } => {
+                    let give_up = betake_core::Monotonic::from_micros(give_up_at.as_micros());
+                    match first(receiver.recv(), self.clock.sleep_until(give_up)).await {
+                        First::Left(Some(next)) => step = next,
+                        First::Left(None) => {
+                            turn.ticket = None;
+                            return Err(RequestFailure::Deadline);
+                        }
+                        First::Right(()) => {
+                            let now = self.moment();
+                            let decisions = self
+                                .pacing
+                                .borrow_mut()
+                                .pacer
+                                .give_up(ticket, now.for_pacer());
+                            let mut own = None;
+                            for decision in decisions {
+                                if decision.ticket == ticket {
+                                    own = Some(decision.step);
+                                } else {
+                                    self.deliver_pacing(decision.ticket, decision.step);
+                                }
+                            }
+                            if let Some(next) = own {
+                                step = next;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub async fn navigation_result(
         &self,
         session: SessionId,
@@ -630,13 +800,55 @@ impl Broker {
         self.navigation_result(session, key, reached, link).await
     }
 
+    pub(crate) fn ensure_site_open(&self, url: &str) -> Result<(), RequestFailure> {
+        let site = self
+            .pacing
+            .borrow()
+            .classifier
+            .registrable_site(url)
+            .map(|site| site.as_str().to_owned());
+        let Some(site) = site else {
+            return Ok(());
+        };
+        let wall = self.moment().pacer_wall();
+        self.pacing
+            .borrow()
+            .pacer
+            .ensure_open(&site, wall)
+            .map_err(pacing_refusal)
+    }
+
+    pub(crate) async fn clear_challenge(
+        &self,
+        session: SessionId,
+        tab: TabId,
+        page: Page,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+        base: Option<&Context>,
+    ) -> Result<Page, RequestFailure> {
+        let reached = self
+            .navigate(
+                session,
+                Route::SettleChallenge {
+                    tab,
+                    page: Box::new(page),
+                },
+                TabKind::SignedIn,
+                link,
+                deadline,
+                base,
+            )
+            .await?;
+        Ok(reached.page)
+    }
+
     pub async fn record_page_loads(&self, session: SessionId, base: &Context, link: &EngineLink) {
         let owned: BTreeSet<TabId> = self
             .tabs
             .borrow()
-            .workspace_tab_ids(session)
-            .iter()
-            .copied()
+            .session_tab_ids(session)
+            .into_iter()
             .collect();
         self.absorb_page_loads(link);
         let now = self.moment();

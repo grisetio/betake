@@ -117,6 +117,7 @@ fn scenario<Done: std::future::Future<Output = ()>>(
     let now = betake_artifacts::Wall::from_micros(clock.wall().as_micros());
     let setup = BrowserSetup {
         stores: crate::broker::ArtifactStores {
+            captures: None,
             looks: betake_artifacts::ArtifactStore::open(script.directory.join("looks"), now).ok(),
             downloads: betake_artifacts::ArtifactStore::open(
                 script.directory.join("downloads"),
@@ -127,13 +128,14 @@ fn scenario<Done: std::future::Future<Output = ()>>(
         },
         launcher: Some(script.launcher()),
         security: Security::new(&script.directory, None),
-        capture_storage: false,
         policy: SupervisionPolicy::default(),
         start_browser: false,
         classifier: betake_classifier::PageClassifier::load().expect("classifier"),
         account_sites: Vec::new(),
         handoff_view,
         machine_setup: None,
+        search_engines: Vec::new(),
+        harness_control: false,
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     run_local(async {
@@ -171,6 +173,11 @@ async fn ask(
         Command::PageGetUrl { .. } => Operation::PageGetUrl,
         Command::PageGetTitle { .. } => Operation::PageGetTitle,
         Command::PageSnapshot { .. } => Operation::PageSnapshot,
+        Command::PageRead { .. } => Operation::PageRead,
+        Command::PageData { .. } => Operation::PageData,
+        Command::PageSave { .. } => Operation::PageSave,
+        Command::WebSearch { .. } => Operation::WebSearch,
+        Command::WebFetch { .. } => Operation::WebFetch,
         Command::PageOpen { .. } => Operation::PageOpen,
         Command::PageReload { .. } => Operation::PageReload,
         Command::PageTraverse {
@@ -213,6 +220,8 @@ async fn ask(
         | Command::CaptureStart { .. }
         | Command::CaptureStop
         | Command::CaptureStatus
+        | Command::CapturePurge
+        | Command::ViewSetup
         | Command::SecurityStatus
         | Command::MachineSetup => panic!("unexpected test command"),
     };
@@ -2036,4 +2045,200 @@ fn a_tab_handed_back_by_timeout_keeps_its_modal_and_forgets_its_dialog_baseline(
         },
     );
     assert_eq!(1, view_asked(&script, "press"));
+}
+
+#[test]
+fn returning_from_handoff_forgets_recent_fetches_and_only_whole_page_read_lifts_the_guard() {
+    let entries = json!([
+        {"kind": "node", "depth": 0, "role": "button", "name": "Continue", "states": [],
+         "target": "t-continue", "interactive": true}
+    ]);
+    let long_article = "Article text for recent fetch cache verification. ".repeat(15);
+    let script = Scripted::able(
+        "return-forgets-fetches-and-read-lifts",
+        &[
+            "core",
+            "observe",
+            "input",
+            "dialogs",
+            "downloads",
+            "page_script",
+            "page_signals",
+        ],
+        &json!([
+            {"operation": "start", "result": null},
+            created("tab-1", SIGN_IN_URL, "Sign in"),
+            created("tab-2", "about:blank", ""),
+            {"operation": "navigate", "result": {"tab_id": "tab-2", "url": "https://example.org/post", "title": "Post"}},
+            {"operation": "read_current_page_signals", "repeat": true,
+             "result": {"url": "https://example.org/post", "title": "Post", "status": 200,
+                        "frame_urls": [], "cookie_names": [], "abck_state": "absent",
+                        "body_prefix": "Article", "body_length": 500, "link_count": 1,
+                        "control_count": 0, "content_type": "text/html"}},
+            {"operation": "run_page_script",
+             "result": {"title": "Post", "text": long_article, "coverage": 0.9}},
+            {"operation": "get_title", "result": "Post"},
+            {"operation": "get_url", "result": "https://example.org/post"},
+            {"operation": "close_tab", "result": null},
+            {"operation": "get_url", "result": SIGN_IN_URL},
+            {"operation": "get_url", "result": "https://accounts.example.com/home"},
+            {"operation": "get_title", "result": "Account"},
+            created("tab-3", "about:blank", ""),
+            {"operation": "navigate", "result": {"tab_id": "tab-3", "url": "https://example.org/post", "title": "Post"}},
+            {"operation": "run_page_script",
+             "result": {"title": "Post", "text": long_article, "coverage": 0.9}},
+            {"operation": "get_title", "result": "Post"},
+            {"operation": "get_url", "result": "https://example.org/post"},
+            {"operation": "close_tab", "result": null},
+            {"operation": "inertness", "result": {"dialogs": [], "inert_controls": 0}, "repeat": true},
+            {"operation": "find", "repeat": true,
+             "result": [{"role": "button", "name": "Continue", "target": "t-continue",
+                         "text": null, "name_mismatch": false}]},
+            {"operation": "capture", "repeat": true,
+             "result": {"url": "https://accounts.example.com/home", "document": {"entries": entries}}},
+            {"operation": "read_rendered_text", "repeat": true,
+             "result": {"parts": [{"kind": "text", "text": "Account dashboard"}]}},
+            {"operation": "run_page_script", "repeat": true,
+             "result": {"text": 17, "main": 17, "complete": true, "changed": false,
+                        "loading": false, "loadedMs": 100}},
+            {"operation": "reload",
+             "result": {"tab_id": "tab-1", "url": "https://accounts.example.com/home", "title": "Account"}},
+            {"operation": "settle", "result": null, "repeat": true},
+            {"operation": "shown_file", "result": null, "repeat": true},
+            {"operation": "take_downloads", "result": [], "repeat": true},
+            {"operation": "stop", "result": null}
+        ]),
+    );
+    let view = Rc::new(StubView::default());
+    let fetch_url = betake_values::CanonicalUrl::parse("https://example.org/post").expect("url");
+    scenario(
+        &script,
+        HandoffViewSetup::Custom(Rc::clone(&view) as Rc<dyn HandoffView>),
+        |broker| async move {
+            let agent = session("agent");
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "t1",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                )
+                .await,
+            );
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "f1",
+                    Command::WebFetch {
+                        urls: vec![fetch_url.clone()],
+                        from_byte: 0,
+                        full: false,
+                        find: None,
+                        private: false,
+                    },
+                )
+                .await,
+            );
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "h1",
+                    Command::TabHandoff {
+                        tab: None,
+                        reason: JsonString::from("Sign in"),
+                        timeout_ms: Integer::from(60_000_i64),
+                    },
+                )
+                .await,
+            );
+            ok_result(&ask(&broker, agent, "tb1", Command::TabTakeBack { tab: None }).await);
+
+            let refetched = ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "f2",
+                    Command::WebFetch {
+                        urls: vec![fetch_url],
+                        from_byte: 0,
+                        full: false,
+                        find: None,
+                        private: false,
+                    },
+                )
+                .await,
+            );
+            let Some(betake_protocol::Value::Array(pages)) = refetched.get("pages") else {
+                panic!("pages");
+            };
+            let betake_protocol::Value::Object(page) = &pages[0] else {
+                panic!("page");
+            };
+            assert_eq!(None, page.get("loaded_seconds_ago"));
+
+            let blocked = ask(&broker, agent, "reload1", Command::PageReload { tab: None }).await;
+            assert_eq!("browser_state_changed", err_code(&blocked).0);
+
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "find1",
+                    Command::PageFind {
+                        tab: None,
+                        lookup: betake_core::Lookup {
+                            kind: LookupKind::Role,
+                            query: "button".to_owned(),
+                            name: None,
+                        },
+                        extent: betake_observation::FindExtent::Full,
+                        with_url: false,
+                    },
+                )
+                .await,
+            );
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "read-scoped",
+                    Command::PageRead {
+                        tab: None,
+                        scope: Some(JsonString::from("@e1")),
+                        full: false,
+                    },
+                )
+                .await,
+            );
+            let still_blocked = ask(
+                &broker,
+                agent,
+                "reload-still",
+                Command::PageReload { tab: None },
+            )
+            .await;
+            assert_eq!("browser_state_changed", err_code(&still_blocked).0);
+
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "read1",
+                    Command::PageRead {
+                        tab: None,
+                        scope: None,
+                        full: false,
+                    },
+                )
+                .await,
+            );
+            ok_result(&ask(&broker, agent, "reload2", Command::PageReload { tab: None }).await);
+        },
+    );
+    assert_eq!(1, view_asked(&script, "reload"));
 }

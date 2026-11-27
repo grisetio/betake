@@ -235,13 +235,14 @@ mod tests {
             stores: crate::broker::ArtifactStores::default(),
             launcher: Some(launcher),
             security: Security::new(&directory, None),
-            capture_storage: false,
             policy: SupervisionPolicy::default(),
             start_browser: false,
             classifier: betake_classifier::PageClassifier::load().expect("classifier"),
             account_sites: Vec::new(),
             handoff_view: HandoffViewSetup::NotSetUp,
             machine_setup,
+            search_engines: Vec::new(),
+            harness_control: false,
         };
         let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
         let runtime = Builder::new_current_thread()

@@ -55,6 +55,7 @@ PACKAGE_PATHS = (
     "crates/*",
     "fixtures/firefox/scripts/*",
     "src/betake/firefox_experiment/*",
+    "src/betake/readability.js",
     "tailnet/*",
 )
 UNPACKAGED_PATHS = (

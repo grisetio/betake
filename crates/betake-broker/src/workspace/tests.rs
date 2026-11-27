@@ -73,9 +73,18 @@ impl Scripted {
         self.directory.join("protected")
     }
 
-    fn stores(&self, clock: &Clock) -> crate::broker::ArtifactStores {
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    fn stores(&self, clock: &Clock, open_captures: bool) -> crate::broker::ArtifactStores {
         let now = betake_artifacts::Wall::from_micros(clock.wall().as_micros());
         crate::broker::ArtifactStores {
+            captures: open_captures
+                .then(|| {
+                    betake_artifacts::ArtifactStore::open(self.directory.join("capture"), now).ok()
+                })
+                .flatten(),
             looks: betake_artifacts::ArtifactStore::open(self.directory.join("looks"), now).ok(),
             downloads: betake_artifacts::ArtifactStore::open(self.directory.join("downloads"), now)
                 .ok(),
@@ -139,21 +148,46 @@ pub fn scenario_starting<Done: std::future::Future<Output = ()>>(
     start_browser: bool,
     test: impl FnOnce(Rc<Broker>) -> Done,
 ) {
+    scenario_with(script, start_browser, false, false, test);
+}
+
+pub fn scenario_harness<Done: std::future::Future<Output = ()>>(
+    script: &Scripted,
+    test: impl FnOnce(Rc<Broker>) -> Done,
+) {
+    scenario_with(script, false, true, false, test);
+}
+
+pub fn scenario_with_stores<Done: std::future::Future<Output = ()>>(
+    script: &Scripted,
+    test: impl FnOnce(Rc<Broker>) -> Done,
+) {
+    scenario_with(script, false, false, true, test);
+}
+
+fn scenario_with<Done: std::future::Future<Output = ()>>(
+    script: &Scripted,
+    start_browser: bool,
+    harness_control: bool,
+    open_stores: bool,
+    test: impl FnOnce(Rc<Broker>) -> Done,
+) {
     let journal = script.directory.join("journal");
     let clock = Clock::controllable();
     let recorder =
         Recorder::open(&journal, random_uuid().expect("uuid"), clock.wall()).expect("journal");
     let setup = BrowserSetup {
         launcher: Some(script.launcher()),
-        stores: script.stores(&clock),
+        stores: script.stores(&clock, open_stores),
         security: Security::new(&script.directory, None),
-        capture_storage: false,
         policy: SupervisionPolicy::default(),
         start_browser,
         classifier: betake_classifier::PageClassifier::load().expect("classifier"),
         account_sites: Vec::new(),
         handoff_view: crate::broker::HandoffViewSetup::NotSetUp,
         machine_setup: None,
+        search_engines: Vec::new(),
+        harness_control,
     };
     let broker = Rc::new(Broker::new(clock, recorder, script.breakers.clone(), setup));
     let runtime = Builder::new_current_thread()
@@ -206,6 +240,9 @@ pub async fn ask_within(
         Command::PageGetUrl { .. } => Operation::PageGetUrl,
         Command::PageGetTitle { .. } => Operation::PageGetTitle,
         Command::PageSnapshot { .. } => Operation::PageSnapshot,
+        Command::PageRead { .. } => Operation::PageRead,
+        Command::PageData { .. } => Operation::PageData,
+        Command::PageSave { .. } => Operation::PageSave,
         Command::PageOpen { .. } => Operation::PageOpen,
         Command::PageReload { .. } => Operation::PageReload,
         Command::PageTraverse {
@@ -236,19 +273,23 @@ pub async fn ask_within(
         Command::TabHandoff { .. } => Operation::TabHandoff,
         Command::TabTakeBack { .. } => Operation::TabTakeBack,
         Command::MachineSetup => Operation::MachineSetup,
+        Command::WebSearch { .. } => Operation::WebSearch,
+        Command::WebFetch { .. } => Operation::WebFetch,
         Command::ViewStatus => Operation::ViewStatus,
         Command::PageInput { input, .. } => input.operation(),
         Command::DialogAnswer { answer, .. } => answer.operation(),
         Command::PageImage { imaging, .. } => imaging.operation(),
         Command::PageWaitDownload => Operation::PageWaitDownload,
+        Command::ViewSetup => Operation::ViewSetup,
+        Command::CaptureStart { .. } => Operation::DiagnosticsCaptureStart,
+        Command::CaptureStop => Operation::DiagnosticsCaptureStop,
+        Command::CaptureStatus => Operation::DiagnosticsCaptureStatus,
+        Command::CapturePurge => Operation::DiagnosticsCapturePurge,
         Command::RequestStatus { .. }
         | Command::LogsList(_)
         | Command::LogsExport(_)
         | Command::UsageReport(_)
         | Command::DetectionReport { .. }
-        | Command::CaptureStart { .. }
-        | Command::CaptureStop
-        | Command::CaptureStatus
         | Command::SecurityStatus => panic!("not a scripted command"),
     };
     broker.enter(session);

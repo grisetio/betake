@@ -90,6 +90,7 @@ pub enum Command {
         full: bool,
     },
     ViewStatus,
+    ViewSetup,
     CaptureStart {
         operation: JsonString,
         duration_ms: Integer,
@@ -97,6 +98,7 @@ pub enum Command {
     },
     CaptureStatus,
     CaptureStop,
+    CapturePurge,
     SecurityStatus,
     PageGetUrl {
         tab: Option<JsonString>,
@@ -109,6 +111,22 @@ pub enum Command {
         scope: Option<JsonString>,
         interactive: bool,
         full: bool,
+    },
+    PageRead {
+        tab: Option<JsonString>,
+        scope: Option<JsonString>,
+        full: bool,
+    },
+    PageData {
+        tab: Option<JsonString>,
+        source: Option<String>,
+        find: Option<String>,
+        path: Option<String>,
+        full: bool,
+    },
+    PageSave {
+        tab: Option<JsonString>,
+        reference: Option<JsonString>,
     },
     PageOpen {
         tab: Option<JsonString>,
@@ -182,6 +200,18 @@ pub enum Command {
         tab: Option<JsonString>,
         imaging: Imaging,
     },
+    WebSearch {
+        query: String,
+        limit: i64,
+        private: bool,
+    },
+    WebFetch {
+        urls: Vec<CanonicalUrl>,
+        from_byte: usize,
+        full: bool,
+        find: Option<String>,
+        private: bool,
+    },
 }
 
 impl Command {
@@ -190,6 +220,9 @@ impl Command {
             Self::PageGetUrl { .. }
             | Self::PageGetTitle { .. }
             | Self::PageSnapshot { .. }
+            | Self::PageRead { .. }
+            | Self::PageData { .. }
+            | Self::PageSave { .. }
             | Self::PageOpen { .. }
             | Self::PageReload { .. }
             | Self::PageTraverse { .. }
@@ -205,7 +238,9 @@ impl Command {
             | Self::TabHandoff { .. }
             | Self::PageInput { .. }
             | Self::DialogAnswer { .. }
-            | Self::PageImage { .. } => true,
+            | Self::PageImage { .. }
+            | Self::WebSearch { .. }
+            | Self::WebFetch { .. } => true,
             Self::PageWaitDownload
             | Self::RequestStatus { .. }
             | Self::LogsList(_)
@@ -213,9 +248,11 @@ impl Command {
             | Self::UsageReport(_)
             | Self::DetectionReport { .. }
             | Self::ViewStatus
+            | Self::ViewSetup
             | Self::CaptureStart { .. }
             | Self::CaptureStatus
             | Self::CaptureStop
+            | Self::CapturePurge
             | Self::SecurityStatus
             | Self::TabTakeBack { .. }
             | Self::MachineSetup => false,
@@ -262,6 +299,26 @@ fn milliseconds(arguments: &CheckedArguments, name: ArgumentName) -> u64 {
 
 fn address(arguments: &CheckedArguments) -> Option<CanonicalUrl> {
     utf8(arguments, ArgumentName::Url).and_then(|url| CanonicalUrl::parse(&url).ok())
+}
+
+fn addresses(arguments: &CheckedArguments) -> Option<Vec<CanonicalUrl>> {
+    let Some(betake_protocol::Value::Array(items)) = arguments.get(ArgumentName::Urls) else {
+        return None;
+    };
+    items
+        .iter()
+        .map(|item| match item {
+            betake_protocol::Value::String(text) => text
+                .to_utf8()
+                .and_then(|url| CanonicalUrl::parse(&url).ok()),
+            betake_protocol::Value::Null
+            | betake_protocol::Value::Bool(_)
+            | betake_protocol::Value::Integer(_)
+            | betake_protocol::Value::Float(_)
+            | betake_protocol::Value::Array(_)
+            | betake_protocol::Value::Object(_) => None,
+        })
+        .collect()
 }
 
 fn find(arguments: &CheckedArguments, kind: LookupKind, query: ArgumentName) -> Command {
@@ -318,6 +375,7 @@ impl Command {
                 full: arguments.is_true(ArgumentName::Full),
             }),
             Operation::ViewStatus => Ok(Self::ViewStatus),
+            Operation::ViewSetup => Ok(Self::ViewSetup),
             Operation::DiagnosticsCaptureStart => Ok(Self::CaptureStart {
                 operation: arguments
                     .text(ArgumentName::Operation)
@@ -331,6 +389,7 @@ impl Command {
             }),
             Operation::DiagnosticsCaptureStatus => Ok(Self::CaptureStatus),
             Operation::DiagnosticsCaptureStop => Ok(Self::CaptureStop),
+            Operation::DiagnosticsCapturePurge => Ok(Self::CapturePurge),
             Operation::SecurityStatus => Ok(Self::SecurityStatus),
             Operation::PageGetUrl => Ok(Self::PageGetUrl {
                 tab: arguments.text(ArgumentName::TabId).cloned(),
@@ -343,6 +402,22 @@ impl Command {
                 scope: arguments.text(ArgumentName::Ref).cloned(),
                 interactive: arguments.is_true(ArgumentName::Interactive),
                 full: arguments.is_true(ArgumentName::Full),
+            }),
+            Operation::PageRead => Ok(Self::PageRead {
+                tab: tab(),
+                scope: arguments.text(ArgumentName::Ref).cloned(),
+                full: arguments.is_true(ArgumentName::Full),
+            }),
+            Operation::PageData => Ok(Self::PageData {
+                tab: tab(),
+                source: utf8(arguments, ArgumentName::Source),
+                find: utf8(arguments, ArgumentName::Find),
+                path: utf8(arguments, ArgumentName::Path),
+                full: arguments.is_true(ArgumentName::Full),
+            }),
+            Operation::PageSave => Ok(Self::PageSave {
+                tab: tab(),
+                reference: arguments.text(ArgumentName::Ref).cloned(),
             }),
             Operation::PageOpen => match address(arguments) {
                 Some(url) => Ok(Self::PageOpen { tab: tab(), url }),
@@ -419,6 +494,25 @@ impl Command {
                 tab: arguments.text(ArgumentName::TabId).cloned(),
             }),
             Operation::MachineSetup => Ok(Self::MachineSetup),
+            Operation::WebSearch => Ok(Self::WebSearch {
+                query: required_text(arguments, ArgumentName::Query),
+                limit: arguments
+                    .integer(ArgumentName::Limit)
+                    .and_then(Integer::as_i64)
+                    .unwrap_or(8),
+                private: arguments.is_true(ArgumentName::Private),
+            }),
+            Operation::WebFetch => match addresses(arguments) {
+                Some(urls) => Ok(Self::WebFetch {
+                    urls,
+                    from_byte: usize::try_from(milliseconds(arguments, ArgumentName::FromByte))
+                        .unwrap_or(0),
+                    full: arguments.is_true(ArgumentName::Full),
+                    find: utf8(arguments, ArgumentName::Find),
+                    private: arguments.is_true(ArgumentName::Private),
+                }),
+                None => Err(NotBuilt(operation)),
+            },
             Operation::PageClick
             | Operation::PageHover
             | Operation::PageCheck
@@ -452,14 +546,7 @@ impl Command {
                     imaging,
                 })
                 .ok_or(NotBuilt(operation)),
-            Operation::WebSearch
-            | Operation::WebFetch
-            | Operation::PageRead
-            | Operation::PageSave
-            | Operation::PageData
-            | Operation::ViewSetup
-            | Operation::DiagnosticsCapturePurge
-            | Operation::LabOpen => Err(NotBuilt(operation)),
+            Operation::LabOpen => Err(NotBuilt(operation)),
         }
     }
 }
@@ -502,12 +589,6 @@ mod tests {
             [since(1), since(86_400_000), since(86_400_001)]
         );
         assert_eq!(Some(7), days(&[]));
-    }
-
-    #[test]
-    fn an_operation_without_a_handler_is_refused_by_name() {
-        let refusal = parsed(Operation::PageRead, &[]).expect_err("page.read has no handler");
-        assert_eq!("operation 'page.read' is unavailable", refusal.to_string());
     }
 
     #[test]

@@ -80,6 +80,10 @@ pub enum Route {
         tab: TabId,
         url: CanonicalUrl,
     },
+    SettleChallenge {
+        tab: TabId,
+        page: Box<Page>,
+    },
 }
 
 impl Route {
@@ -89,13 +93,14 @@ impl Route {
                 url.as_str()
             }
             Self::Reload { showing, .. } | Self::Traverse { showing, .. } => showing,
+            Self::SettleChallenge { page, .. } => &page.url,
         }
     }
 
     pub const fn address_key(&self) -> &'static str {
         match self {
             Self::Open { .. } | Self::Reload { .. } | Self::Traverse { .. } => "final_url",
-            Self::NewTab { .. } | Self::Restore { .. } => "url",
+            Self::NewTab { .. } | Self::Restore { .. } | Self::SettleChallenge { .. } => "url",
         }
     }
 
@@ -104,7 +109,8 @@ impl Route {
             Self::Open { tab, .. }
             | Self::Reload { tab, .. }
             | Self::Traverse { tab, .. }
-            | Self::Restore { tab, .. } => Some(*tab),
+            | Self::Restore { tab, .. }
+            | Self::SettleChallenge { tab, .. } => Some(*tab),
             Self::NewTab { .. } => None,
         }
     }

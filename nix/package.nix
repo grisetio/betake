@@ -53,6 +53,7 @@ rustPlatform.buildRustPackage {
       ../src/betake/handoff_viewer.css
       ../src/betake/handoff_viewer.html
       ../src/betake/handoff_viewer.js
+      ../src/betake/readability.js
       (lib.fileset.difference ../src/betake/firefox_experiment ../src/betake/firefox_experiment/AGENTS.md)
     ];
   };

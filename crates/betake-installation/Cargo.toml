@@ -11,6 +11,7 @@ betake-firefox = { path = "../betake-firefox" }
 betake-machine = { path = "../betake-machine" }
 betake-private-fs = { path = "../betake-private-fs" }
 betake-protocol = { path = "../betake-protocol" }
+nix = { version = "0.30", default-features = false, features = ["user"] }
 rustix = { workspace = true, features = ["fs", "process"] }
 thiserror.workspace = true
 

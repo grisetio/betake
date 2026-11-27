@@ -137,6 +137,7 @@ pub fn launch_failed(error: CdpError) -> LaunchFailed {
             ..
         } => LaunchFailureCause::OsError,
         CdpError::Launch(kind) => launch_io_cause(kind),
+        CdpError::LabProxy { .. } => LaunchFailureCause::OsError,
         CdpError::Refused { .. }
         | CdpError::UnexpectedReply { .. }
         | CdpError::Unencodable { .. }
@@ -169,6 +170,7 @@ pub fn map_failure(error: CdpError) -> Failure {
         CdpError::Refused { message, .. } if is_target_closed_message(&message) => Failure::Gone,
         CdpError::Executable { .. }
         | CdpError::Launch(_)
+        | CdpError::LabProxy { .. }
         | CdpError::Refused { .. }
         | CdpError::UnexpectedReply { .. }
         | CdpError::Unencodable { .. } => Failure::Engine(error.to_string()),
@@ -186,6 +188,7 @@ pub fn is_context_gone(error: &CdpError) -> bool {
         }
         CdpError::Executable { .. }
         | CdpError::Launch(_)
+        | CdpError::LabProxy { .. }
         | CdpError::UnexpectedReply { .. }
         | CdpError::Unencodable { .. }
         | CdpError::Disconnected(_) => false,
@@ -199,6 +202,7 @@ pub fn is_refusal(error: &CdpError) -> bool {
         | CdpError::Disconnected(_)
         | CdpError::Executable { .. }
         | CdpError::Launch(_)
+        | CdpError::LabProxy { .. }
         | CdpError::UnexpectedReply { .. }
         | CdpError::Unencodable { .. } => false,
     }

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
+use std::net::{SocketAddr, TcpStream};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -34,6 +35,8 @@ enum Scenario {
     ViewAndInput,
     ViewScale2,
     Activity,
+    Proxied,
+    Silent,
 }
 
 impl Scenario {
@@ -53,6 +56,8 @@ impl Scenario {
             "view-and-input" => Self::ViewAndInput,
             "view-scale-2" => Self::ViewScale2,
             "activity" => Self::Activity,
+            "proxied" => Self::Proxied,
+            "silent" => Self::Silent,
             _ => return None,
         })
     }
@@ -108,6 +113,39 @@ const STALLED_URL: &str = "https://lab.test/stalled.png";
 const PICTURE_BODY: &str = "iVBORw==";
 const LOAD_MEDIA_CALL: &str = "const image = new Image();";
 const LARGE_BYTES: i64 = 30 * 1024 * 1024;
+const PROXY_FLAG: &str = "--proxy-server=http://";
+const PROXY_WAIT: Duration = Duration::from_secs(5);
+const UNREACHED: &str = "net::ERR_TUNNEL_CONNECTION_FAILED";
+
+fn through_proxy(proxy: SocketAddr, url: &str) -> Option<String> {
+    let rest = url.strip_prefix("http://")?;
+    let host = rest.split('/').next()?;
+    let mut stream = TcpStream::connect_timeout(&proxy, PROXY_WAIT).ok()?;
+    stream.set_read_timeout(Some(PROXY_WAIT)).ok()?;
+    write!(
+        stream,
+        "GET {url} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    let (head, body) = response.split_once("\r\n\r\n")?;
+    head.starts_with("HTTP/1.1 200").then(|| body.to_owned())
+}
+
+fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let start = text.find(open)? + open.len();
+    let length = text.get(start..)?.find(close)?;
+    text.get(start..start + length)
+}
+
+fn embedded(page: &str) -> Vec<String> {
+    page.split("src=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .map(str::to_owned)
+        .collect()
+}
 
 type Deferred = Box<dyn FnOnce(&mut Chrome) + Send>;
 
@@ -132,6 +170,7 @@ struct Chrome {
     windows: HashMap<i64, (i64, i64)>,
     download_path: Option<String>,
     stale_clicks: bool,
+    proxy: Option<SocketAddr>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -196,6 +235,35 @@ impl Chrome {
 
     fn later(&mut self, after: Duration, action: impl FnOnce(&mut Self) + Send + 'static) {
         self.deferred.push((after, Box::new(action)));
+    }
+
+    fn proxied_navigation(&mut self, message: &Value, target_id: &str) {
+        let url = message["params"]["url"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let frame = self
+            .targets
+            .get(target_id)
+            .map(|target| target.frame.clone())
+            .unwrap_or_default();
+        let page = self.proxy.and_then(|proxy| through_proxy(proxy, &url));
+        let Some(page) = page else {
+            self.answer(message, json!({"frameId": frame, "errorText": UNREACHED}));
+            return;
+        };
+        if let Some(proxy) = self.proxy {
+            for embed in embedded(&page) {
+                drop(through_proxy(proxy, &embed));
+            }
+        }
+        if let Some(target) = self.targets.get_mut(target_id) {
+            target.url.clone_from(&url);
+        }
+        let loader = format!("L{}", self.loaders + 1);
+        self.answer(message, json!({"frameId": frame, "loaderId": loader}));
+        let title = between(&page, "<title>", "</title>").unwrap_or_default();
+        self.load(target_id, title.to_owned());
     }
 
     fn window(&self, window: i64) -> (i64, i64) {
@@ -977,6 +1045,9 @@ impl Chrome {
             return;
         }
         match method {
+            "Page.navigate" if self.scenario == Scenario::Proxied => {
+                self.proxied_navigation(message, &target_id);
+            }
             "Page.enable" => {
                 let message = message.clone();
                 let session = session.to_owned();
@@ -1093,6 +1164,9 @@ impl Chrome {
     }
 
     fn command(&mut self, message: &Value) {
+        if self.scenario == Scenario::Silent {
+            return;
+        }
         let method = message["method"].as_str().unwrap_or_default().to_owned();
         if message.get("sessionId").is_some() {
             self.page_command(message, &method);
@@ -1204,10 +1278,14 @@ async fn run(chrome: Chrome, mut log: File) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [pinned, scenario, log_path] = arguments.as_slice() else {
-        eprintln!("usage: betake-scripted-chrome PINNED SCENARIO LOG");
+    let [pinned, scenario, log_path, flags @ ..] = arguments.as_slice() else {
+        eprintln!("usage: betake-scripted-chrome PINNED SCENARIO LOG [FLAG...]");
         return ExitCode::FAILURE;
     };
+    let proxy = flags
+        .iter()
+        .find_map(|flag| flag.strip_prefix(PROXY_FLAG))
+        .and_then(|address| address.parse().ok());
     let Some(scenario) = Scenario::named(scenario) else {
         eprintln!("betake-scripted-chrome: unknown scenario {scenario}");
         return ExitCode::FAILURE;
@@ -1240,6 +1318,7 @@ fn main() -> ExitCode {
         windows: HashMap::new(),
         download_path: None,
         stale_clicks: false,
+        proxy,
     };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -12,6 +12,8 @@ use thiserror::Error;
 use crate::capture::CaptureRefusal;
 use crate::engine::EngineFailure;
 use crate::input::InputRefusal;
+use crate::lab::LabFailure;
+use crate::tabs::{Gated, ReserveError};
 
 pub const EXECUTION_TIMEOUT: &str = "request exceeded its execution timeout";
 
@@ -37,6 +39,12 @@ pub enum RequestFailure {
     Engine(#[from] EngineFailure),
     #[error(transparent)]
     Tab(#[from] TabError),
+    #[error(transparent)]
+    TabKind(#[from] Gated),
+    #[error(transparent)]
+    TabSlot(#[from] ReserveError),
+    #[error(transparent)]
+    Lab(#[from] LabFailure),
     #[error(transparent)]
     Capture(#[from] CaptureRefusal),
     #[error(transparent)]
@@ -108,6 +116,9 @@ impl RequestFailure {
             Self::Gate(refusal) => refusal.code(),
             Self::Engine(failure) => failure.code(),
             Self::Tab(error) => error.code(),
+            Self::TabKind(gated) => gated.code(),
+            Self::TabSlot(error) => error.code(),
+            Self::Lab(failure) => failure.code(),
             Self::Capture(refusal) => refusal.code(),
             Self::Site(refusal) => refusal.code(),
             Self::Page(error) => error.code(),
@@ -162,6 +173,9 @@ impl RequestFailure {
             | Self::OutputCeiling
             | Self::Gate(_)
             | Self::Tab(_)
+            | Self::TabKind(_)
+            | Self::TabSlot(_)
+            | Self::Lab(_)
             | Self::Capture(_)
             | Self::Site(_)
             | Self::Page(_)

@@ -15,6 +15,7 @@ mod harness;
 mod identity;
 mod input;
 mod json;
+mod lab;
 mod launch_config;
 mod logs;
 mod look;
@@ -163,6 +164,7 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
         machine_setup,
         search_engines: settings.search_engines.clone(),
         harness_control: settings.isolated_test_root.is_some(),
+        lab: settings.lab.clone(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, breakers, setup));
     broker.start_housekeeping();

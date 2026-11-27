@@ -86,24 +86,33 @@ pub struct EngineDriver {
     waits: Waits,
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
-)]
 pub async fn connect(
     command: &AdapterCommand,
     clock: Rc<dyn MonotonicSource>,
     events: Box<dyn EngineEvents>,
 ) -> Result<(EngineLink, EngineDriver), ConnectError> {
-    let mut child = Command::new(&command.program)
-        .args(&command.arguments)
+    let mut process = std::process::Command::new(&command.program);
+    process.args(&command.arguments);
+    connect_process(process, command.waits, clock, events).await
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
+)]
+pub async fn connect_process(
+    process: std::process::Command,
+    waits: Waits,
+    clock: Rc<dyn MonotonicSource>,
+    events: Box<dyn EngineEvents>,
+) -> Result<(EngineLink, EngineDriver), ConnectError> {
+    let mut child = Command::from(process)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true)
         .spawn()
         .map_err(ConnectError::Spawn)?;
-    let waits = command.waits;
     let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
         stop(&mut child, waits.exit).await;
         return Err(ConnectError::NoWelcome);

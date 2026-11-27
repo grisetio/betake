@@ -277,11 +277,11 @@ fn landing_classification(
 
 impl Journey {
     fn at<E, F>(self, state: State) -> Progress<E, F> {
-        Progress::Running(Navigation {
+        Progress::Running(Box::new(Navigation {
             journey: self,
             state,
             answers: PhantomData,
-        })
+        }))
     }
 
     fn ask(&mut self, ask: Ask, run: &mut Run<'_, '_>) -> CallId {

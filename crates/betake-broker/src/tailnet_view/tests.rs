@@ -937,6 +937,7 @@ fn tailnet_broker_view_status_reflects_live_node_state() {
         machine_setup: None,
         search_engines: Vec::new(),
         harness_control: false,
+        lab: crate::lab::LabSettings::signed_in_only(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     run_local(async {

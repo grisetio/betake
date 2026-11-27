@@ -56,7 +56,7 @@ pub use date_keys::{DateKeyError, Segment, SegmentFacts, SegmentedKind, segment_
 pub use deadline::{Deadline, DeadlineExpired, DeadlinePause, MonotonicSource};
 pub use error_code::{Coded, ErrorCode};
 pub use handoff_refusal::{HandoffError, RequestedTab};
-pub use ids::{ArtifactId, BrowserGeneration, RequestId, RequestIdError, TabId, TraceId};
+pub use ids::{ArtifactId, BrowserGeneration, RequestId, RequestIdError, TabId, TabSpace, TraceId};
 pub use launch_failure::LaunchFailureCause;
 pub use outcome::OutcomeError;
 pub use page::{NavigationFailureReason, PageError};

@@ -136,6 +136,7 @@ fn scenario<Done: std::future::Future<Output = ()>>(
         machine_setup: None,
         search_engines: Vec::new(),
         harness_control: false,
+        lab: crate::lab::LabSettings::signed_in_only(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     run_local(async {
@@ -223,6 +224,7 @@ async fn ask(
         | Command::CapturePurge
         | Command::ViewSetup
         | Command::SecurityStatus
+        | Command::LabOpen { .. }
         | Command::MachineSetup => panic!("unexpected test command"),
     };
     broker.enter(session);

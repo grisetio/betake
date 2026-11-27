@@ -237,6 +237,7 @@ pub fn launch(
         .arg(executable.path())
         .env_clear()
         .env("HOME", &path)
+        .env("TMPDIR", &parent)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

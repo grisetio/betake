@@ -59,6 +59,8 @@ pub const OPERATIONS: &[&str] = &[
     "web.search",
 ];
 
+pub const LAB_OPERATIONS: &[&str] = &["lab.open"];
+
 pub const ERROR_CODES: &[&str] = &[
     "browser_cannot_start",
     "browser_crashed",

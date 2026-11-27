@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use betake_core::{ErrorCode, SessionId, TabError, TabId, TabLimit};
+use betake_core::{ErrorCode, SessionId, TabError, TabId, TabLimit, TabSpace};
 use betake_protocol::{Object, Value};
 use betake_registry::{Installed, Operation, TabUse};
 use thiserror::Error;
@@ -93,6 +93,7 @@ impl Entry {
 
 pub struct TabTable {
     installed: Installed,
+    space: TabSpace,
     limit: TabLimit,
     issued: u64,
     entries: Vec<Entry>,
@@ -106,8 +107,13 @@ impl TabTable {
     }
 
     pub fn limited(installed: Installed, limit: TabLimit) -> Self {
+        Self::issuing(installed, TabSpace::Browser, limit)
+    }
+
+    pub fn issuing(installed: Installed, space: TabSpace, limit: TabLimit) -> Self {
         Self {
             installed,
+            space,
             limit,
             issued: 0,
             entries: Vec::new(),
@@ -147,7 +153,7 @@ impl TabTable {
             .insert(owner, pending.saturating_add(1));
         Ok(Reservation {
             owner,
-            id: TabId::numbered(number),
+            id: TabId::in_space(self.space, number),
             pending: Rc::clone(&self.pending),
         })
     }
@@ -168,6 +174,17 @@ impl TabTable {
         self.current.insert(owner, id);
         drop(reservation);
         Ok(id)
+    }
+
+    pub fn current(&self, owner: SessionId) -> Option<TabId> {
+        self.current_of(owner)
+    }
+
+    pub fn shown_of(&self, id: TabId) -> Option<(String, String)> {
+        self.entries
+            .iter()
+            .find(|entry| entry.live() && entry.tab.id() == id)
+            .map(|entry| (entry.url.clone(), entry.title.clone()))
     }
 
     pub fn find(&self, owner: SessionId, requested: Option<TabId>) -> Result<&AnyTab, TabError> {
@@ -217,6 +234,19 @@ impl TabTable {
         let entry = self.entries.remove(index);
         self.settle_current(owner);
         Ok(entry.tab)
+    }
+
+    pub fn forget(&mut self, owner: SessionId) -> Vec<AnyTab> {
+        let (forgotten, kept): (Vec<Entry>, Vec<Entry>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| entry.owner == owner);
+        self.entries = kept;
+        self.current.remove(&owner);
+        forgotten
+            .into_iter()
+            .filter(Entry::live)
+            .map(|entry| entry.tab)
+            .collect()
     }
 
     pub fn drop_adapter<K: Kind>(&mut self, adapter: &Rc<Adapter<K>>) -> Vec<TabId> {

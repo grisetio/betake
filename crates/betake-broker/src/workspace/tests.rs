@@ -188,6 +188,7 @@ fn scenario_with<Done: std::future::Future<Output = ()>>(
         machine_setup: None,
         search_engines: Vec::new(),
         harness_control,
+        lab: crate::lab::LabSettings::signed_in_only(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, script.breakers.clone(), setup));
     let runtime = Builder::new_current_thread()
@@ -273,6 +274,7 @@ pub async fn ask_within(
         Command::TabHandoff { .. } => Operation::TabHandoff,
         Command::TabTakeBack { .. } => Operation::TabTakeBack,
         Command::MachineSetup => Operation::MachineSetup,
+        Command::LabOpen { .. } => Operation::LabOpen,
         Command::WebSearch { .. } => Operation::WebSearch,
         Command::WebFetch { .. } => Operation::WebFetch,
         Command::ViewStatus => Operation::ViewStatus,

@@ -501,7 +501,7 @@ impl Broker {
                     }
                     return ending_failure(ending);
                 }
-                Progress::Running(navigation) => navigation,
+                Progress::Running(navigation) => *navigation,
             };
             let held = navigation.ticket();
             if held != turn.ticket {

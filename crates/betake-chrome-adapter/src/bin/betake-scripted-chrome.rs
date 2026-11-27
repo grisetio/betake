@@ -36,6 +36,7 @@ enum Scenario {
     ViewScale2,
     Activity,
     Proxied,
+    Silent,
 }
 
 impl Scenario {
@@ -56,6 +57,7 @@ impl Scenario {
             "view-scale-2" => Self::ViewScale2,
             "activity" => Self::Activity,
             "proxied" => Self::Proxied,
+            "silent" => Self::Silent,
             _ => return None,
         })
     }
@@ -1162,6 +1164,9 @@ impl Chrome {
     }
 
     fn command(&mut self, message: &Value) {
+        if self.scenario == Scenario::Silent {
+            return;
+        }
         let method = message["method"].as_str().unwrap_or_default().to_owned();
         if message.get("sessionId").is_some() {
             self.page_command(message, &method);

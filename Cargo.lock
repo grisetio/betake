@@ -95,6 +95,9 @@ dependencies = [
  "betake-cdp",
  "betake-core",
  "betake-lab-adapter",
+ "betake-page-data",
+ "betake-protocol",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",
@@ -229,7 +232,10 @@ name = "betake-lab-adapter"
 version = "0.1.0"
 dependencies = [
  "betake-adapter-protocol",
+ "betake-core",
  "betake-page",
+ "betake-page-data",
+ "betake-protocol",
  "serde_json",
  "thiserror",
  "tokio",

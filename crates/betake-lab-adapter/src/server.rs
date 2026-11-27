@@ -19,16 +19,19 @@ use crate::input::VisibleInput;
 use crate::mirror::{Answer, Charge, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
-use crate::{input, lifecycle, observe, reads, view};
+use crate::{files, input, lifecycle, media, observe, reads, view};
 
 pub const SERVED: &[Capability] = &[
     Capability::Core,
     Capability::Observe,
     Capability::PageScript,
+    Capability::PageData,
     Capability::PageActivity,
     Capability::View,
     Capability::Input,
+    Capability::Uploads,
     Capability::Dialogs,
+    Capability::Downloads,
     Capability::FrameStream,
     Capability::Window,
 ];
@@ -400,10 +403,10 @@ impl<B: Backend> Server<B> {
             Received::StreamClose(incoming) => self.run(incoming, lifecycle::stream_close),
             Received::WindowRoom(incoming) => self.run(incoming, lifecycle::window_room),
             Received::SizeWindow(incoming) => self.run(incoming, lifecycle::size_window),
-            Received::PageData(incoming) => self.unserved(incoming),
-            Received::FindMedia(incoming) => self.unserved(incoming),
-            Received::ReceivedMedia(incoming) => self.unserved(incoming),
-            Received::RequestMedia(incoming) => self.unserved(incoming),
+            Received::PageData(incoming) => self.run(incoming, media::page_data),
+            Received::FindMedia(incoming) => self.run(incoming, media::find_media),
+            Received::ReceivedMedia(incoming) => self.run(incoming, media::received_media),
+            Received::RequestMedia(incoming) => self.run(incoming, media::request_media),
             Received::ReadPageSignals(incoming) => self.unserved(incoming),
             Received::ReadCurrentPageSignals(incoming) => self.unserved(incoming),
             Received::ClickChallengeCheckbox(incoming) => self.unserved(incoming),
@@ -423,9 +426,9 @@ impl<B: Backend> Server<B> {
             Received::Press(incoming) => self.run_input(incoming, input::press),
             Received::Select(incoming) => self.run_input(incoming, input::select),
             Received::Scroll(incoming) => self.run_input(incoming, input::scroll),
-            Received::Upload(incoming) => self.unserved(incoming),
-            Received::TakeDownloads(incoming) => self.unserved(incoming),
-            Received::AwaitDownload(incoming) => self.unserved(incoming),
+            Received::Upload(incoming) => self.run_input(incoming, files::upload),
+            Received::TakeDownloads(incoming) => self.run(incoming, files::take_downloads),
+            Received::AwaitDownload(incoming) => self.run(incoming, files::await_download),
             Received::StreamEncodedOpen(incoming) => self.unserved(incoming),
             Received::StreamControl(incoming) => self.unserved(incoming),
             Received::ForwardInput(incoming) => self.unserved(incoming),
@@ -436,12 +439,18 @@ impl<B: Backend> Server<B> {
     fn timeline(&mut self, item: Timeline) {
         match item {
             Timeline::Emit(event) => self.queue(Out::Event(event)),
-            Timeline::Dismiss(page) => {
+            Timeline::Dismiss(page, key) => {
                 self.core.mirror.delivered(Charge::default());
                 let core = Arc::clone(&self.core);
                 self.requests.spawn(async move {
-                    drop(core.backend.answer_dialog(page, false, None).await);
+                    drop(core.backend.answer_dialog(page, key, false, None).await);
                 });
+            }
+            Timeline::Discard(download) => {
+                self.core.mirror.delivered(Charge::default());
+                let core = Arc::clone(&self.core);
+                self.core
+                    .clean_up(async move { core.backend.discard_download(&download).await });
             }
             Timeline::Answer {
                 id,

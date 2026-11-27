@@ -858,10 +858,18 @@ impl Broker {
         let Some(tab) = checked else {
             return;
         };
-        let link = self.lifecycle.borrow().engine().cloned();
-        let Some(link) = link else {
+        let running = if let Browser::Running { engine, .. } = self.lifecycle.borrow().browser() {
+            Some(engine.clone())
+        } else {
+            None
+        };
+        let Some(link) = running else {
             return;
         };
+        let engine_tab = betake_adapter_protocol::TabId::new(tab.to_string());
+        if link.with_mirrors(|mirrors| mirrors.open_dialog(&engine_tab).is_some()) {
+            return;
+        }
         let deadline = Deadline::new(
             self.clock.monotonic(),
             MODAL_EXPLANATION.as_micros() / 1_000,
@@ -869,7 +877,7 @@ impl Broker {
         let inspected = call(
             &link,
             ops::Inertness {
-                tab_id: betake_adapter_protocol::TabId::new(tab.to_string()),
+                tab_id: engine_tab,
                 dialogs: Vec::new(),
             },
             Some(&deadline),

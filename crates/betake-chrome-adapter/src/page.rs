@@ -3,19 +3,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     HistoryDirection, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
 };
+use betake_cdp::protocol::dom::{self, Node};
+use betake_cdp::protocol::input::{self, KeyEventType, MouseEventType};
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType, Response};
-use betake_cdp::protocol::page::{self, FrameId, NavigationType};
+use betake_cdp::protocol::page::{self, FrameId, ImageFormat, NavigationType, Viewport};
 use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId, ObjectGroup};
 use betake_cdp::protocol::target::{
     self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
 };
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_lab_adapter::{
-    BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    NavigateFailure, PageKey,
+    BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent,
+    KeyEventKind, MouseButton, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
@@ -801,6 +804,7 @@ impl ChromePage {
                 return_by_value: Some(true),
                 await_promise: Some(true),
                 silent: Some(false),
+                object_group: None,
             })
             .await;
         if let Some(group) = held {
@@ -908,6 +912,295 @@ impl ChromePage {
         self.until_set_up().await?;
         let (url, shown) = self.shown_now().await?;
         Ok(document::file(url, shown.as_ref()))
+    }
+
+    pub(crate) async fn capture_screenshot(&self, clip: ScreenshotClip) -> Result<Bytes, Failure> {
+        self.until_set_up().await?;
+        let metrics = self
+            .cdp
+            .call(page::GetLayoutMetrics {})
+            .await
+            .map_err(map_failure)?;
+        let page_x = metrics.css_layout_viewport.page_x as f64;
+        let page_y = metrics.css_layout_viewport.page_y as f64;
+        let device_scale = metrics
+            .layout_viewport
+            .filter(|viewport| {
+                viewport.client_width > 0 && metrics.css_layout_viewport.client_width > 0
+            })
+            .map_or(1.0, |viewport| {
+                f64::from(viewport.client_width)
+                    / f64::from(metrics.css_layout_viewport.client_width)
+            });
+        let scale = if device_scale.is_finite() && device_scale > 0.0 {
+            clip.scale / device_scale
+        } else {
+            clip.scale
+        };
+        let screenshot = self
+            .cdp
+            .call(page::CaptureScreenshot {
+                format: ImageFormat::Png,
+                clip: Some(Viewport {
+                    x: page_x + clip.x,
+                    y: page_y + clip.y,
+                    width: clip.width,
+                    height: clip.height,
+                    scale,
+                }),
+            })
+            .await
+            .map_err(map_failure)?;
+        Ok(Bytes::from(screenshot.data))
+    }
+
+    pub(crate) async fn dispatch_mouse(&self, events: Vec<MouseEvent>) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        let mut pending_moves = Vec::new();
+        for event in events {
+            let command = cdp_mouse_event(event);
+            if matches!(event, MouseEvent::Move { .. }) {
+                pending_moves.push(self.cdp.send(&command).map_err(map_failure)?);
+            } else {
+                for pending in pending_moves.drain(..) {
+                    pending.wait().await.map_err(map_failure)?;
+                }
+                self.cdp.call(command).await.map_err(map_failure)?;
+            }
+        }
+        for pending in pending_moves {
+            pending.wait().await.map_err(map_failure)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn dispatch_key(&self, event: KeyEvent) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        let vk = u32::from(chromium_vk(&event.code, event.key_code));
+        let kind = match event.kind {
+            KeyEventKind::Down => KeyEventType::Down,
+            KeyEventKind::RawDown => KeyEventType::RawDown,
+            KeyEventKind::Up => KeyEventType::Up,
+        };
+        self.cdp
+            .call(input::DispatchKeyEvent {
+                kind,
+                modifiers: (event.modifiers != 0).then_some(event.modifiers),
+                text: event.text,
+                unmodified_text: event.unmodified_text,
+                key: event.key,
+                code: Some(event.code),
+                windows_virtual_key_code: Some(vk),
+                native_virtual_key_code: None,
+                location: (event.location != 0).then_some(u32::from(event.location)),
+                commands: (!event.commands.is_empty()).then_some(event.commands),
+            })
+            .await
+            .map_err(map_failure)?;
+        Ok(())
+    }
+
+    pub(crate) async fn insert_text(&self, text: &str) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        self.cdp
+            .call(input::InsertText {
+                text: text.to_owned(),
+            })
+            .await
+            .map_err(map_failure)?;
+        Ok(())
+    }
+
+    pub(crate) async fn laid_out_segments(
+        &self,
+        frame: &FrameKey,
+        document: &str,
+        handle: &str,
+    ) -> Result<Option<Vec<String>>, Failure> {
+        self.until_set_up().await?;
+        let frame_id = FrameId::new(frame.as_str());
+        let session = self.host(&frame_id)?;
+        let context = self.isolated_world(&session, &frame_id).await?;
+        let group = OwnerGroup::new(
+            Arc::clone(&session),
+            ObjectGroup::new(format!(
+                "{OWNER_GROUP}-{}",
+                self.groups.fetch_add(1, Ordering::Relaxed)
+            )),
+        );
+        let outcome = session
+            .call(runtime::CallFunctionOn {
+                function_declaration: r#"(marker) => {
+  if (typeof betakePage !== "object") {
+    return null;
+  }
+  let found = null;
+  betakePage.run(el => { found = el; }, marker, null);
+  return found;
+}"#
+                .to_owned(),
+                execution_context_id: Some(context),
+                arguments: Some(vec![CallArgument::value(serde_json::json!({
+                    "$element": handle,
+                    "$document": document,
+                }))]),
+                return_by_value: Some(false),
+                await_promise: Some(false),
+                silent: Some(true),
+                object_group: Some(group.group().clone()),
+            })
+            .await;
+        let fields = match outcome {
+            Ok(reply) if reply.exception_details.is_none() => match reply.result.object_id {
+                Some(object_id) => match session
+                    .call(dom::DescribeNode {
+                        object_id: Some(object_id),
+                        depth: Some(-1),
+                        pierce: Some(true),
+                    })
+                    .await
+                {
+                    Ok(described) => {
+                        let mut found = Vec::new();
+                        collect_segment_fields(&described.node, &mut found);
+                        Ok((!found.is_empty()).then_some(found))
+                    }
+                    Err(error) if is_refusal(&error) || is_context_gone(&error) => Ok(None),
+                    Err(error) => Err(map_failure(error)),
+                },
+                None => Ok(None),
+            },
+            Ok(_) => Ok(None),
+            Err(error) if is_context_gone(&error) || is_refusal(&error) => Ok(None),
+            Err(error) => Err(map_failure(error)),
+        };
+        group.release().await;
+        fields
+    }
+}
+
+fn segment_field_name(pseudo: &str) -> Option<&'static str> {
+    match pseudo {
+        "-webkit-datetime-edit-year-field" => Some("year"),
+        "-webkit-datetime-edit-month-field" => Some("month"),
+        "-webkit-datetime-edit-day-field" => Some("day"),
+        "-webkit-datetime-edit-hour-field" => Some("hour"),
+        "-webkit-datetime-edit-minute-field" => Some("minute"),
+        "-webkit-datetime-edit-second-field" => Some("second"),
+        "-webkit-datetime-edit-millisecond-field" => Some("millisecond"),
+        "-webkit-datetime-edit-ampm-field" => Some("dayPeriod"),
+        _ => None,
+    }
+}
+
+fn collect_segment_fields(node: &Node, found: &mut Vec<String>) {
+    for pair in node.attributes.chunks_exact(2) {
+        if let [name, value] = pair
+            && name == "pseudo"
+            && let Some(segment) = segment_field_name(value)
+        {
+            found.push(segment.to_owned());
+        }
+    }
+    for shadow in &node.shadow_roots {
+        collect_segment_fields(shadow, found);
+    }
+    for child in &node.children {
+        collect_segment_fields(child, found);
+    }
+}
+
+fn cdp_mouse_button(button: MouseButton) -> input::MouseButton {
+    match button {
+        MouseButton::None => input::MouseButton::None,
+        MouseButton::Left => input::MouseButton::Left,
+        MouseButton::Middle => input::MouseButton::Middle,
+        MouseButton::Right => input::MouseButton::Right,
+    }
+}
+
+fn cdp_mouse_event(event: MouseEvent) -> input::DispatchMouseEvent {
+    match event {
+        MouseEvent::Move {
+            x,
+            y,
+            buttons,
+            modifiers,
+        } => input::DispatchMouseEvent {
+            kind: MouseEventType::Moved,
+            at: input::Point { x, y },
+            button: input::MouseButton::None,
+            buttons: Some(buttons),
+            modifiers: (modifiers != 0).then_some(modifiers),
+            force: (buttons != 0).then_some(0.5),
+            click_count: 0,
+            delta_x: None,
+            delta_y: None,
+        },
+        MouseEvent::Press {
+            x,
+            y,
+            button,
+            buttons,
+            click_count,
+            modifiers,
+        } => input::DispatchMouseEvent {
+            kind: MouseEventType::Pressed,
+            at: input::Point { x, y },
+            button: cdp_mouse_button(button),
+            buttons: Some(buttons),
+            modifiers: (modifiers != 0).then_some(modifiers),
+            force: (buttons != 0).then_some(0.5),
+            click_count: u32::try_from(click_count).unwrap_or(1),
+            delta_x: None,
+            delta_y: None,
+        },
+        MouseEvent::Release {
+            x,
+            y,
+            button,
+            buttons,
+            click_count,
+            modifiers,
+        } => input::DispatchMouseEvent {
+            kind: MouseEventType::Released,
+            at: input::Point { x, y },
+            button: cdp_mouse_button(button),
+            buttons: Some(buttons),
+            modifiers: (modifiers != 0).then_some(modifiers),
+            force: None,
+            click_count: u32::try_from(click_count).unwrap_or(1),
+            delta_x: None,
+            delta_y: None,
+        },
+        MouseEvent::Wheel {
+            x,
+            y,
+            delta_x,
+            delta_y,
+            modifiers,
+        } => input::DispatchMouseEvent {
+            kind: MouseEventType::Wheel,
+            at: input::Point { x, y },
+            button: input::MouseButton::None,
+            buttons: None,
+            modifiers: (modifiers != 0).then_some(modifiers),
+            force: None,
+            click_count: 0,
+            delta_x: Some(delta_x),
+            delta_y: Some(delta_y),
+        },
+    }
+}
+
+fn chromium_vk(code: &str, key_code: u16) -> u16 {
+    match code {
+        "MetaLeft" => 91,
+        "MetaRight" => 92,
+        "Minus" => 189,
+        "Equal" => 187,
+        "Semicolon" => 186,
+        _ => key_code,
     }
 }
 
@@ -1412,5 +1705,45 @@ mod tests {
             Shown::Answered(ShownDocumentState::Unkept),
             document::shown(state.shown())
         );
+    }
+
+    #[test]
+    fn collect_segment_fields_walks_blink_shadow_tree_in_visual_order() {
+        use super::{Node, collect_segment_fields};
+
+        let leaf = |pseudo: &str| Node {
+            attributes: vec![
+                "role".to_owned(),
+                "spinbutton".to_owned(),
+                "pseudo".to_owned(),
+                pseudo.to_owned(),
+            ],
+            children: Vec::new(),
+            shadow_roots: Vec::new(),
+        };
+        let tree = Node {
+            attributes: vec!["type".to_owned(), "date".to_owned()],
+            children: Vec::new(),
+            shadow_roots: vec![Node {
+                attributes: Vec::new(),
+                children: vec![Node {
+                    attributes: vec![
+                        "pseudo".to_owned(),
+                        "-webkit-datetime-edit-fields-wrapper".to_owned(),
+                    ],
+                    children: vec![
+                        leaf("-webkit-datetime-edit-day-field"),
+                        leaf("-webkit-datetime-edit-text"),
+                        leaf("-webkit-datetime-edit-month-field"),
+                        leaf("-webkit-datetime-edit-year-field"),
+                    ],
+                    shadow_roots: Vec::new(),
+                }],
+                shadow_roots: Vec::new(),
+            }],
+        };
+        let mut found = Vec::new();
+        collect_segment_fields(&tree, &mut found);
+        assert_eq!(found, vec!["day", "month", "year"]);
     }
 }

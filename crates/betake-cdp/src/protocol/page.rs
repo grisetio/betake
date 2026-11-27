@@ -160,9 +160,21 @@ pub enum ImageFormat {
     Webp,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Viewport {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub scale: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CaptureScreenshot {
     pub format: ImageFormat,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Viewport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -192,10 +204,24 @@ pub struct LayoutViewport {
     pub client_height: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualViewport {
+    pub page_x: f64,
+    pub page_y: f64,
+    pub client_width: f64,
+    pub client_height: f64,
+    pub scale: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutMetrics {
+    #[serde(default)]
+    pub layout_viewport: Option<LayoutViewport>,
     pub css_layout_viewport: LayoutViewport,
+    #[serde(default)]
+    pub css_visual_viewport: Option<VisualViewport>,
 }
 
 command!(GetLayoutMetrics => "Page.getLayoutMetrics", PageScope, LayoutMetrics);
@@ -278,7 +304,55 @@ events! {
 
 #[cfg(test)]
 mod tests {
-    use super::{CreateIsolatedWorld, FrameId, NavigationHistory};
+    use super::{
+        CaptureScreenshot, CreateIsolatedWorld, FrameId, ImageFormat, LayoutMetrics,
+        NavigationHistory, Viewport,
+    };
+
+    #[test]
+    fn a_clipped_screenshot_serializes_its_viewport_and_layout_metrics_read_visual_viewport() {
+        let clipped = CaptureScreenshot {
+            format: ImageFormat::Png,
+            clip: Some(Viewport {
+                x: 10.0,
+                y: 20.0,
+                width: 300.0,
+                height: 200.0,
+                scale: 2.0,
+            }),
+        };
+        assert_eq!(
+            serde_json::json!({
+                "format": "png",
+                "clip": {
+                    "x": 10.0,
+                    "y": 20.0,
+                    "width": 300.0,
+                    "height": 200.0,
+                    "scale": 2.0,
+                },
+            }),
+            serde_json::to_value(clipped).unwrap()
+        );
+        let unclipped = CaptureScreenshot {
+            format: ImageFormat::Png,
+            clip: None,
+        };
+        assert_eq!(
+            serde_json::json!({"format": "png"}),
+            serde_json::to_value(unclipped).unwrap()
+        );
+        let metrics: LayoutMetrics = serde_json::from_value(serde_json::json!({
+            "layoutViewport": {"pageX": 0, "pageY": 1000, "clientWidth": 1600, "clientHeight": 1200},
+            "cssLayoutViewport": {"pageX": 0, "pageY": 500, "clientWidth": 800, "clientHeight": 600},
+            "cssVisualViewport": {"pageX": 1.5, "pageY": 500.5, "clientWidth": 800.0, "clientHeight": 600.0, "scale": 1.0},
+        }))
+        .unwrap();
+        let layout = metrics.layout_viewport.unwrap();
+        assert_eq!((layout.client_width, layout.client_height), (1600, 1200));
+        let visual = metrics.css_visual_viewport.unwrap();
+        assert_eq!((visual.page_x, visual.page_y), (1.5, 500.5));
+    }
 
     #[test]
     fn an_isolated_world_is_requested_without_universal_access() {

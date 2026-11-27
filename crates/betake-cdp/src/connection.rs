@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::io;
+use std::marker::PhantomData;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -336,6 +337,51 @@ impl Drop for Forget<'_> {
     }
 }
 
+#[derive(Debug)]
+pub struct Pending<C: Command> {
+    connection: Connection,
+    id: CallId,
+    reply: Option<oneshot::Receiver<Result<Value, ReplyError>>>,
+    command: PhantomData<fn() -> C>,
+}
+
+impl<C: Command> Pending<C> {
+    pub async fn wait(mut self) -> Result<C::Returns, Error> {
+        let Some(reply) = self.reply.take() else {
+            return Err(Disconnect::Closed.into());
+        };
+        let _forget = Forget {
+            state: &self.connection.state,
+            id: self.id,
+        };
+        let value = match reply.await {
+            Ok(Ok(value)) => value,
+            Ok(Err(refusal)) => {
+                return Err(Error::Refused {
+                    method: C::METHOD,
+                    code: refusal.code,
+                    message: refusal.message,
+                });
+            }
+            Err(_) => {
+                return Err(self.connection.ended().unwrap_or(Disconnect::Closed).into());
+            }
+        };
+        serde_json::from_value(value).map_err(|error| Error::UnexpectedReply {
+            method: C::METHOD,
+            detail: error.to_string(),
+        })
+    }
+}
+
+impl<C: Command> Drop for Pending<C> {
+    fn drop(&mut self) {
+        if self.reply.is_some() {
+            lock(&self.connection.state).pending.remove(&self.id);
+        }
+    }
+}
+
 impl Connection {
     pub(crate) fn start(
         commands: pipe::Sender,
@@ -400,11 +446,11 @@ impl Connection {
         Some(events)
     }
 
-    pub(crate) async fn call<C: Command>(
+    pub(crate) fn send<C: Command>(
         &self,
         session: Option<&SessionId>,
         command: &C,
-    ) -> Result<C::Returns, Error> {
+    ) -> Result<Pending<C>, Error> {
         let (id, reply) = {
             let mut state = lock(&self.state);
             if let Some(reason) = &state.ended {
@@ -416,31 +462,31 @@ impl Connection {
             state.pending.insert(id, sender);
             (id, reply)
         };
-        let _forget = Forget {
-            state: &self.state,
-            id,
-        };
-        let message =
-            frame::encode(id, C::METHOD, session, command).map_err(|error| Error::Unencodable {
-                method: C::METHOD,
-                detail: error.to_string(),
-            })?;
-        drop(self.outgoing.send(message));
-        let value = match reply.await {
-            Ok(Ok(value)) => value,
-            Ok(Err(refusal)) => {
-                return Err(Error::Refused {
+        let message = match frame::encode(id, C::METHOD, session, command) {
+            Ok(message) => message,
+            Err(error) => {
+                lock(&self.state).pending.remove(&id);
+                return Err(Error::Unencodable {
                     method: C::METHOD,
-                    code: refusal.code,
-                    message: refusal.message,
+                    detail: error.to_string(),
                 });
             }
-            Err(_) => return Err(self.ended().unwrap_or(Disconnect::Closed).into()),
         };
-        serde_json::from_value(value).map_err(|error| Error::UnexpectedReply {
-            method: C::METHOD,
-            detail: error.to_string(),
+        drop(self.outgoing.send(message));
+        Ok(Pending {
+            connection: self.clone(),
+            id,
+            reply: Some(reply),
+            command: PhantomData,
         })
+    }
+
+    pub(crate) async fn call<C: Command>(
+        &self,
+        session: Option<&SessionId>,
+        command: &C,
+    ) -> Result<C::Returns, Error> {
+        self.send(session, command)?.wait().await
     }
 }
 
@@ -815,5 +861,36 @@ mod tests {
             .unwrap();
         assert!(lock(&wired.peer).released);
         drop(page);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn send_pipelines_commands_and_dropping_pending_removes_its_slot() {
+        let mut wired = wire();
+        let first = wired.connection.send(None, &GetVersion {}).unwrap();
+        let second = wired.connection.send(None, &GetVersion {}).unwrap();
+        let dropped = wired.connection.send(None, &GetVersion {}).unwrap();
+        assert_eq!(3, lock(&wired.connection.state).pending.len());
+        drop(dropped);
+        assert_eq!(2, lock(&wired.connection.state).pending.len());
+
+        let mut received = Vec::new();
+        let mut chunk = [0u8; 512];
+        tokio::time::timeout(PROMPT, async {
+            while received.iter().filter(|&&b| b == 0).count() < 3 {
+                let n = wired.commands.read(&mut chunk).await.unwrap();
+                received.extend_from_slice(&chunk[..n]);
+            }
+        })
+        .await
+        .unwrap();
+
+        let mut replies = reply(1);
+        replies.extend(reply(2));
+        replies.extend(reply(3));
+        wired.browser.write_all(&replies).await.unwrap();
+
+        assert_eq!("Fake/1", first.wait().await.unwrap().product);
+        assert_eq!("Fake/1", second.wait().await.unwrap().product);
+        assert_eq!(0, lock(&wired.connection.state).pending.len());
     }
 }

@@ -203,6 +203,7 @@ name = "betake-lab-adapter"
 version = "0.1.0"
 dependencies = [
  "betake-adapter-protocol",
+ "betake-page",
  "serde_json",
  "thiserror",
  "tokio",

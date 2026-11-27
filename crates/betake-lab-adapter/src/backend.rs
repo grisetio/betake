@@ -2,6 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     Capability, Dialog, Frame, HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState,
     NavigationFailureReason, ShownDocument, ShownFile, WindowRoom, WindowSize,
@@ -9,6 +10,81 @@ use betake_adapter_protocol::types::{
 use serde_json::Value;
 
 use crate::mirror::Mirror;
+
+pub const MOD_ALT: u32 = 1;
+pub const MOD_CTRL: u32 = 2;
+pub const MOD_META: u32 = 4;
+pub const MOD_SHIFT: u32 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScreenshotClip {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub scale: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    None,
+    Left,
+    Middle,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MouseEvent {
+    Move {
+        x: f64,
+        y: f64,
+        buttons: u32,
+        modifiers: u32,
+    },
+    Press {
+        x: f64,
+        y: f64,
+        button: MouseButton,
+        buttons: u32,
+        click_count: i64,
+        modifiers: u32,
+    },
+    Release {
+        x: f64,
+        y: f64,
+        button: MouseButton,
+        buttons: u32,
+        click_count: i64,
+        modifiers: u32,
+    },
+    Wheel {
+        x: f64,
+        y: f64,
+        delta_x: f64,
+        delta_y: f64,
+        modifiers: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyEventKind {
+    Down,
+    RawDown,
+    Up,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyEvent {
+    pub kind: KeyEventKind,
+    pub key: String,
+    pub code: String,
+    pub key_code: u16,
+    pub location: u8,
+    pub modifiers: u32,
+    pub text: Option<String>,
+    pub unmodified_text: Option<String>,
+    pub commands: Vec<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PageKey(u64);
@@ -226,4 +302,38 @@ pub trait Backend: Send + Sync + 'static {
         page: PageKey,
         size: Option<WindowSize>,
     ) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    fn capture_screenshot(
+        &self,
+        page: PageKey,
+        clip: ScreenshotClip,
+    ) -> impl Future<Output = Result<Bytes, Failure>> + Send;
+
+    fn dispatch_mouse(
+        &self,
+        page: PageKey,
+        events: Vec<MouseEvent>,
+    ) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    fn dispatch_key(
+        &self,
+        page: PageKey,
+        event: KeyEvent,
+    ) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    fn insert_text(
+        &self,
+        page: PageKey,
+        text: &str,
+    ) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    fn laid_out_segments(
+        &self,
+        _page: PageKey,
+        _frame: &FrameKey,
+        _document: &str,
+        _handle: &str,
+    ) -> impl Future<Output = Result<Option<Vec<String>>, Failure>> + Send {
+        std::future::ready(Ok(None))
+    }
 }

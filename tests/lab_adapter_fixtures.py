@@ -8,7 +8,10 @@ from typing import Final
 from betake.aria_roles import ARIA_ROLES, LABEL_CONTROL_ROLES, VALUE_CARRYING_ROLES
 from betake.driver import DriverChildFrame, DriverRenderedText, DriverTextChunk
 from betake.firefox_page import (
+    BOX_SOURCE,
+    CLICKABLES_SOURCE,
     CONNECTED_SOURCE,
+    FRAME_BOXES_SOURCE,
     FRAME_ORIGIN_SOURCE,
     FRAME_READY_SECONDS,
     LIVE_SOURCE,
@@ -16,6 +19,7 @@ from betake.firefox_page import (
     RENDERED_BODY_SOURCE,
     RENDERED_ELEMENT_SOURCE,
     REPLACEMENT_POLL_SECONDS,
+    SCALE_SOURCE,
     WAIT_POLL_SECONDS,
 )
 from betake.observation import DIALOG_ROLES, INTERACTIVE_ROLES, NAMED_REF_ROLES
@@ -24,19 +28,31 @@ from betake.page_activity import SETTLE_REQUEST_HOLD_SECONDS
 from betake.page_scripts import (
     ATTRIBUTE_SCRIPT,
     BEHIND_DIALOG_SCRIPT,
+    CLICKABLE_SCAN_BUDGET,
     GEOMETRY_SCRIPT,
     INERT_SCAN_LIMIT,
     INERTNESS_SCRIPT,
     INPUT_TYPE_SCRIPT,
     LINK_URL_SCRIPT,
+    LOOK_FRAME_LIMIT,
+    LOOK_QUIET_MS,
+    LOOK_SETTLE_MS,
+    LOOK_SETTLE_SCRIPT,
+    MIN_MARK_SIDE,
     NEAR_ANIMATIONS_SCRIPT,
     ROW_TEXT_SCAN_CHARS,
     ROW_TEXT_SCRIPT,
+    SAME_ELEMENT_SCRIPT,
     SAME_ELEMENTS_SCRIPT,
+    SAVEABLE_MEDIA_SCRIPT,
+    SCROLL_SCRIPT,
     SETTLE_SCRIPT,
+    UNCOVERED_SCRIPT,
     VALUE_SCRIPT,
+    VIEWPORT_SCRIPT,
     VISIBILITY_SCRIPT,
 )
+from betake.registry import LOOK_CLICKABLE_LIMIT
 
 FIXTURE_ROOT: Final = Path(__file__).resolve().parents[1] / "fixtures" / "lab-adapter"
 REGENERATE: Final = "devenv shell -- uv run python -m tests.lab_adapter_fixtures"
@@ -44,21 +60,31 @@ REGENERATE: Final = "devenv shell -- uv run python -m tests.lab_adapter_fixtures
 SCRIPTS: Final = {
     "attribute": ATTRIBUTE_SCRIPT,
     "behind_dialog": BEHIND_DIALOG_SCRIPT,
+    "box": BOX_SOURCE,
+    "clickables": CLICKABLES_SOURCE,
     "connected": CONNECTED_SOURCE,
+    "frame_boxes": FRAME_BOXES_SOURCE,
     "frame_origin": FRAME_ORIGIN_SOURCE,
     "geometry": GEOMETRY_SCRIPT,
     "inertness": INERTNESS_SCRIPT,
     "input_type": INPUT_TYPE_SCRIPT,
     "link_url": LINK_URL_SCRIPT,
     "live": LIVE_SOURCE,
+    "look_settle": LOOK_SETTLE_SCRIPT,
     "near_animations": NEAR_ANIMATIONS_SCRIPT,
     "observe": OBSERVE_SOURCE,
     "rendered_body": RENDERED_BODY_SOURCE,
     "rendered_element": RENDERED_ELEMENT_SOURCE,
     "row_text": ROW_TEXT_SCRIPT,
+    "same_element": SAME_ELEMENT_SCRIPT,
     "same_elements": SAME_ELEMENTS_SCRIPT,
+    "saveable_media": SAVEABLE_MEDIA_SCRIPT,
+    "scale": SCALE_SOURCE,
+    "scroll": SCROLL_SCRIPT,
     "settle": SETTLE_SCRIPT,
+    "uncovered": UNCOVERED_SCRIPT,
     "value": VALUE_SCRIPT,
+    "viewport": VIEWPORT_SCRIPT,
     "visibility": VISIBILITY_SCRIPT,
 }
 
@@ -132,11 +158,17 @@ def _plain(parts: RenderedSpec) -> list[object]:
 
 VALUES: Final = {
     "aria_roles": sorted(ARIA_ROLES),
+    "clickable_scan_budget": CLICKABLE_SCAN_BUDGET,
     "dialog_roles": sorted(DIALOG_ROLES),
     "frame_ready_ms": round(FRAME_READY_SECONDS * 1000),
     "inert_scan_limit": INERT_SCAN_LIMIT,
     "interactive_roles": sorted(INTERACTIVE_ROLES),
     "label_control_roles": sorted(LABEL_CONTROL_ROLES),
+    "look_clickable_limit": LOOK_CLICKABLE_LIMIT,
+    "look_frame_limit": LOOK_FRAME_LIMIT,
+    "look_quiet_ms": LOOK_QUIET_MS,
+    "look_settle_ms": LOOK_SETTLE_MS,
+    "min_mark_side": MIN_MARK_SIDE,
     "named_ref_roles": sorted(NAMED_REF_ROLES),
     "rendered_texts": [
         {

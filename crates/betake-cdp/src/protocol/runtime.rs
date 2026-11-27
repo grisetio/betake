@@ -88,6 +88,8 @@ pub struct CallFunctionOn {
     pub await_promise: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub silent: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object_group: Option<ObjectGroup>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

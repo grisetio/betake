@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     BrowserMode, Capability, HistoryDirection, LaunchConfiguration, LaunchFailed,
     LaunchFailureCause, LoadState, ShownDocument, ShownFile, WindowRoom, WindowSize,
@@ -15,7 +16,7 @@ use betake_cdp::protocol::target::{
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
 use betake_lab_adapter::{
     Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    NavigateFailure, PageKey,
+    KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -481,6 +482,8 @@ impl Backend for ChromeBackend {
         Capability::Core,
         Capability::Observe,
         Capability::PageScript,
+        Capability::View,
+        Capability::Input,
     ];
 
     fn version(&self) -> String {
@@ -744,5 +747,47 @@ impl Backend for ChromeBackend {
         Err(Failure::Engine(
             "window capability is not declared".to_owned(),
         ))
+    }
+
+    async fn capture_screenshot(
+        &self,
+        page_key: PageKey,
+        clip: ScreenshotClip,
+    ) -> Result<Bytes, Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.capture_screenshot(clip).await
+    }
+
+    async fn dispatch_mouse(
+        &self,
+        page_key: PageKey,
+        events: Vec<MouseEvent>,
+    ) -> Result<(), Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.dispatch_mouse(events).await
+    }
+
+    async fn dispatch_key(&self, page_key: PageKey, event: KeyEvent) -> Result<(), Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.dispatch_key(event).await
+    }
+
+    async fn insert_text(&self, page_key: PageKey, text: &str) -> Result<(), Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.insert_text(text).await
+    }
+
+    async fn laid_out_segments(
+        &self,
+        page_key: PageKey,
+        frame: &FrameKey,
+        document: &str,
+        handle: &str,
+    ) -> Result<Option<Vec<String>>, Failure> {
+        let running = self.current()?;
+        running
+            .page(page_key)?
+            .laid_out_segments(frame, document, handle)
+            .await
     }
 }

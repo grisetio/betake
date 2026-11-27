@@ -140,8 +140,14 @@ pub(crate) const VALUE_CARRYING_ROLES: &[&str] = &[
     "textbox",
 ];
 
+pub(crate) const CLICKABLE_SCAN_BUDGET: u64 = 20000;
 pub(crate) const FRAME_READY_MS: u64 = 1000;
 pub(crate) const INERT_SCAN_LIMIT: i64 = 5000;
+pub(crate) const LOOK_CLICKABLE_LIMIT: usize = 60;
+pub(crate) const LOOK_FRAME_LIMIT: usize = 16;
+pub(crate) const LOOK_QUIET_MS: u64 = 120;
+pub(crate) const LOOK_SETTLE_MS: u64 = 1500;
+pub(crate) const MIN_MARK_SIDE: f64 = 4.0;
 pub(crate) const REPLACEMENT_POLL_MS: u64 = 20;
 pub(crate) const ROW_TEXT_SCAN_CHARS: i64 = 120;
 pub(crate) const SETTLE_REQUEST_HOLD_MS: u64 = 1500;
@@ -177,9 +183,15 @@ pub(crate) mod tests {
         let python = python();
         for (name, ours) in [
             ("aria_roles", json!(ARIA_ROLES)),
+            ("clickable_scan_budget", json!(CLICKABLE_SCAN_BUDGET)),
             ("dialog_roles", json!(DIALOG_ROLES)),
             ("interactive_roles", json!(INTERACTIVE_ROLES)),
             ("label_control_roles", json!(LABEL_CONTROL_ROLES)),
+            ("look_clickable_limit", json!(LOOK_CLICKABLE_LIMIT)),
+            ("look_frame_limit", json!(LOOK_FRAME_LIMIT)),
+            ("look_quiet_ms", json!(LOOK_QUIET_MS)),
+            ("look_settle_ms", json!(LOOK_SETTLE_MS)),
+            ("min_mark_side", json!(MIN_MARK_SIDE)),
             ("named_ref_roles", json!(NAMED_REF_ROLES)),
             ("value_carrying_roles", json!(VALUE_CARRYING_ROLES)),
             ("frame_ready_ms", json!(FRAME_READY_MS)),

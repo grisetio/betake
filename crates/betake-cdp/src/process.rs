@@ -3,9 +3,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 
 pub(crate) use betake_pipe::{Launched, Owner};
-use betake_sandbox::chrome::{
-    EngineSandbox, HostPlatform, launch_flags as sandbox_chrome_flags,
-};
+use betake_sandbox::chrome::{EngineSandbox, HostPlatform, launch_flags as sandbox_chrome_flags};
 use betake_sandbox::macos::LoopbackProxy;
 
 use crate::error::Error;
@@ -134,11 +132,7 @@ impl Default for LaunchConfig {
     }
 }
 
-fn arguments(
-    config: &LaunchConfig,
-    env_proxy: Option<LabProxy>,
-    profile: &Path,
-) -> Vec<OsString> {
+fn arguments(config: &LaunchConfig, env_proxy: Option<LabProxy>, profile: &Path) -> Vec<OsString> {
     if let Some(proxy) = config.proxy {
         return sandbox_chrome_flags(
             proxy,

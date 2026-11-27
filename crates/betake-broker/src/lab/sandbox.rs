@@ -103,7 +103,9 @@ pub async fn adapter_command(_: Ready, plan: &Plan<'_>) -> Result<Command, Sandb
         scratch: scratch.clone(),
         proxy: LoopbackProxy::at(*address).map_err(refused)?,
         services: Vec::new(),
-    };
+        rendezvous: Vec::new(),
+    }
+    .with_chrome_services();
     let mut command = sandbox.command().process().map_err(refused)?;
     command.env_clear().envs(variables(
         scratch.as_str().into(),

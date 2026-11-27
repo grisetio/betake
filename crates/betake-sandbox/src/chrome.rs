@@ -18,7 +18,6 @@ const COMMON_FLAGS: &[&str] = &[
     "--disable-sync",
     "--disable-domain-reliability",
     "--disable-breakpad",
-    "--disable-crashpad-for-testing",
     "--no-pings",
     "--disable-quic",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -31,7 +30,11 @@ const COMMON_FLAGS: &[&str] = &[
     "--mute-audio",
 ];
 
-const MACOS_FLAGS: &[&str] = &["--use-mock-keychain", "--disable-frame-rate-limit"];
+const MACOS_FLAGS: &[&str] = &[
+    "--disable-crashpad-for-testing",
+    "--use-mock-keychain",
+    "--disable-frame-rate-limit",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostPlatform {
@@ -129,7 +132,6 @@ mod tests {
             "--disable-sync",
             "--disable-domain-reliability",
             "--disable-breakpad",
-            "--disable-crashpad-for-testing",
             "--no-pings",
             "--disable-quic",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -145,6 +147,7 @@ mod tests {
             "--proxy-bypass-list=<-loopback>",
             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
             "--disable-features=MediaRouter,DialMediaRouteProvider,NetworkTimeServiceQuerying,PreconnectToSearch,SearchEnginePreconnect2,AimEnabled",
+            "--disable-crashpad-for-testing",
             "--use-mock-keychain",
             "--disable-frame-rate-limit",
             "--no-sandbox",
@@ -164,6 +167,7 @@ mod tests {
             HostPlatform::Linux,
             EngineSandbox::Enabled,
         );
+        assert!(!enabled.contains(&OsString::from("--disable-crashpad-for-testing")));
         assert!(!enabled.contains(&OsString::from("--use-mock-keychain")));
         assert!(!enabled.contains(&OsString::from("--disable-frame-rate-limit")));
         assert!(!enabled.contains(&OsString::from("--no-sandbox")));
@@ -175,6 +179,7 @@ mod tests {
             HostPlatform::Linux,
             EngineSandbox::Disabled,
         );
+        assert!(!disabled.contains(&OsString::from("--disable-crashpad-for-testing")));
         assert!(disabled.contains(&OsString::from("--no-sandbox")));
         assert_eq!(disabled.last(), Some(&OsString::from(INITIAL_URL)));
     }

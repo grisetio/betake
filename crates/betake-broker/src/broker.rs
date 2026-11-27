@@ -7,7 +7,7 @@ use std::sync::Arc;
 use betake_adapter_protocol::ops;
 use betake_artifacts::{ArtifactStore, Downloads, Looks};
 use betake_classifier::PageClassifier;
-use betake_core::actions::Imaging;
+use betake_core::actions::{Imaging, Input};
 use betake_core::browser::{Browser, Lifecycle};
 use betake_core::modal::{Modal, describe_modal};
 use betake_core::modal_notices::{modal_notice, unanswered_dialog_notice};
@@ -41,8 +41,8 @@ use crate::handoff::{HandoffManager, HandoffView};
 use crate::identity::random_uuid;
 use crate::input::{Acting, InputLocks, Registered};
 use crate::json::text;
-use crate::machine_setup::MachineManager;
 use crate::look::LookFrames;
+use crate::machine_setup::MachineManager;
 use crate::modals::ModalGuard;
 use crate::modals::Spot;
 use crate::navigation::Pacing;
@@ -394,6 +394,29 @@ fn requested_tab(command: &Command) -> Option<String> {
         | Command::TabList
         | Command::TabNew { .. }
         | Command::PageWaitDownload => None,
+    }
+}
+
+fn ref_without_point(command: &Command) -> bool {
+    let Command::PageInput { input, .. } = command else {
+        return false;
+    };
+    match input {
+        Input::Click { reference, at } => reference.is_some() && at.is_none(),
+        Input::Drag(drag) => {
+            (drag.reference.is_some() || drag.to_ref.is_some())
+                && drag.from_point.is_none()
+                && drag.to_point.is_none()
+        }
+        Input::Hover { .. }
+        | Input::Check { .. }
+        | Input::Uncheck { .. }
+        | Input::Fill { .. }
+        | Input::Type { .. }
+        | Input::Press { .. }
+        | Input::Select { .. }
+        | Input::Scroll { .. }
+        | Input::Upload { .. } => input.reference().is_some(),
     }
 }
 
@@ -1483,15 +1506,15 @@ impl Broker {
         let requested = requested_tab_ref(command);
         let target_tab = self.handoff_target_tab(session, operation, requested);
         self.check_handed_over(session, operation, requested)?;
-        if let Some(tab) = target_tab {
-            self.check_after_handoff(session, tab, operation, false)?;
-        }
         self.note_tab_action(session, command);
         if !matches!(command, Command::DialogAnswer { .. }) {
             let dismissed = self.dismiss_open_dialogs(session, &link).await;
             if let Some(acting) = self.acting(session) {
                 acting.dismissed.borrow_mut().extend(dismissed);
             }
+        }
+        if let Some(tab) = target_tab {
+            self.check_after_handoff(session, tab, operation, ref_without_point(command))?;
         }
         let base = &trace.context().clone();
         let acting = self.acting(session);
@@ -1716,7 +1739,20 @@ impl Broker {
             | Command::MachineSetup => Err(EngineFailure::Unexpected.into()),
         }?;
         if let Some(tab) = target_tab {
-            let partial_view = matches!(command, Command::PageSnapshot { scope: Some(_), .. });
+            let partial_view = matches!(
+                command,
+                Command::PageSnapshot { scope: Some(_), .. }
+                    | Command::PageImage {
+                        imaging: Imaging::Look {
+                            reference: Some(_),
+                            ..
+                        } | Imaging::Look {
+                            region: Some(_),
+                            ..
+                        },
+                        ..
+                    }
+            );
             self.note_page_seen(session, tab, operation, partial_view);
         }
         Ok(result)

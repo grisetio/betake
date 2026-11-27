@@ -260,6 +260,11 @@ impl Broker {
         {
             return Ok(ModalCheck::default());
         }
+        let dismissal = if self.handed_back(spot.session, spot.tab) {
+            Dismissal::Keep
+        } else {
+            dismissal
+        };
         match self.modal_before(spot, dismissal, acting_on).await {
             Ok(check) => Ok(check),
             Err(failure) if expired(&failure) => Err(failure),

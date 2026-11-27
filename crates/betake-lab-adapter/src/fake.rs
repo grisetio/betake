@@ -13,9 +13,9 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::backend::{
-    Backend, BackendEvent, CapturedJson, Chosen, DownloadEnd, DownloadKey, EvaluateFailure,
-    Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation,
-    MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
+    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
+    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use crate::scripts;
 
@@ -26,6 +26,8 @@ pub const REFUSES: &str = "https://fake.test/refused";
 pub const OPENS_A_PAGE: &str = "https://fake.test/popup";
 pub const OPENED_PAGE: &str = "https://fake.test/opened";
 pub const CONFIRMS: &str = "https://fake.test/confirm";
+pub const CONFIRMS_TWICE: &str = "https://fake.test/confirm-twice";
+pub const PROMPTS: &str = "https://fake.test/prompt";
 pub const FRAMED: &str = "https://fake.test/framed";
 pub const INNER: &str = "https://fake.test/inner";
 pub const NO_CHOOSER: &str = "https://fake.test/no-chooser";
@@ -62,6 +64,8 @@ struct State {
     downloads: HashMap<DownloadKey, Bytes>,
     media: Value,
     expected: Vec<String>,
+    dialogs: u64,
+    follow_ups: HashSet<PageKey>,
 }
 
 #[derive(Debug)]
@@ -318,15 +322,14 @@ impl FakeBackend {
                 title: String::new(),
             });
         }
-        if url == CONFIRMS {
-            events.send(BackendEvent::DialogOpened {
-                page,
-                dialog: Dialog {
-                    kind: DialogKind::Confirm,
-                    message: "Proceed?".to_owned(),
-                    default_value: String::new(),
-                },
-            });
+        if url == CONFIRMS || url == CONFIRMS_TWICE {
+            if url == CONFIRMS_TWICE {
+                self.state().follow_ups.insert(page);
+            }
+            self.confirm(events, page, "Proceed?");
+        }
+        if url == PROMPTS {
+            self.open_dialog(events, page, DialogKind::Prompt, "Name?", "Ada");
         }
         Ok(())
     }
@@ -361,6 +364,34 @@ impl FakeBackend {
             entries.push(json!({"depth": 1, "role": "iframe", "ref": "e4", "frame": child}));
         }
         json!({"ready": true, "document": document, "url": url, "entries": entries})
+    }
+
+    fn confirm(&self, events: &EventSink, page: PageKey, message: &str) {
+        self.open_dialog(events, page, DialogKind::Confirm, message, "");
+    }
+
+    fn open_dialog(
+        &self,
+        events: &EventSink,
+        page: PageKey,
+        kind: DialogKind,
+        message: &str,
+        default_value: &str,
+    ) {
+        let key = {
+            let mut state = self.state();
+            state.dialogs += 1;
+            DialogKey(state.dialogs)
+        };
+        events.send(BackendEvent::DialogOpened {
+            page,
+            key,
+            dialog: Dialog {
+                kind,
+                message: message.to_owned(),
+                default_value: default_value.to_owned(),
+            },
+        });
     }
 
     fn ran(
@@ -688,12 +719,18 @@ impl Backend for FakeBackend {
 
     async fn answer_dialog(
         &self,
-        _: PageKey,
+        page: PageKey,
+        key: DialogKey,
         accept: bool,
         text: Option<String>,
     ) -> Result<(), Failure> {
-        self.started(&format!("answer_dialog {accept} {text:?}"))
-            .map(drop)
+        let events = self.started(&format!("answer_dialog {} {accept} {text:?}", key.0))?;
+        self.pass("answer_dialog").await;
+        let follows = accept && self.state().follow_ups.remove(&page);
+        if follows {
+            self.confirm(&events, page, "Again?");
+        }
+        Ok(())
     }
 
     async fn start_frames(&self, page: PageKey) -> Result<(), Failure> {

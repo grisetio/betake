@@ -439,11 +439,11 @@ impl<B: Backend> Server<B> {
     fn timeline(&mut self, item: Timeline) {
         match item {
             Timeline::Emit(event) => self.queue(Out::Event(event)),
-            Timeline::Dismiss(page) => {
+            Timeline::Dismiss(page, key) => {
                 self.core.mirror.delivered(Charge::default());
                 let core = Arc::clone(&self.core);
                 self.requests.spawn(async move {
-                    drop(core.backend.answer_dialog(page, false, None).await);
+                    drop(core.backend.answer_dialog(page, key, false, None).await);
                 });
             }
             Timeline::Discard(download) => {

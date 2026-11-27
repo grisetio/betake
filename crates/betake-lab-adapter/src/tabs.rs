@@ -6,7 +6,7 @@ use betake_adapter_protocol::{HoldId, StreamId, TabId};
 use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
 
-use crate::backend::{DownloadEnd, DownloadKey, FrameInfo, FrameKey, PageKey};
+use crate::backend::{DialogKey, DownloadEnd, DownloadKey, FrameInfo, FrameKey, PageKey};
 use crate::refusal::Refusal;
 use crate::target::TOP_FRAME;
 use crate::values::SETTLE_REQUEST_HOLD;
@@ -75,7 +75,7 @@ pub(crate) struct TabState {
     pub(crate) title: String,
     pub(crate) frames: FrameTable,
     pub(crate) requests: HashMap<String, Instant>,
-    pub(crate) dialog: Option<Dialog>,
+    pub(crate) dialog: Option<(DialogKey, Dialog)>,
     pub(crate) holds: BTreeSet<HoldId>,
     pub(crate) streams: BTreeSet<StreamId>,
     pub(crate) pointer: Option<(f64, f64)>,

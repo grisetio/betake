@@ -22,14 +22,14 @@ use betake_adapter_protocol::{
     ops,
 };
 use betake_lab_adapter::fake::{
-    CACHED_PICTURE, CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS,
-    NO_CHOOSER, OPENED_PAGE, OPENS_A_PAGE, PICTURE, PNG, PNG_BYTES, REFUSES, SLOW_SCRIPT,
-    THROWING_SCRIPT, TITLE_SCRIPT,
+    CACHED_PICTURE, CONFIRMS, CONFIRMS_TWICE, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG,
+    NEVER_LOADS, NO_CHOOSER, OPENED_PAGE, OPENS_A_PAGE, PICTURE, PNG, PNG_BYTES, PROMPTS, REFUSES,
+    SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
 };
 use betake_lab_adapter::{
-    Backend, CapturedJson, Chosen, DownloadEnd, DownloadKey, EvaluateFailure, Evaluation,
-    EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation, MouseEvent,
-    NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
+    Backend, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey, EvaluateFailure,
+    Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation,
+    MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
 };
 use serde_json::Value;
 use tokio::io::{
@@ -1355,7 +1355,7 @@ async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
         .collect();
     assert_eq!(
         answers,
-        ["answer_dialog true None", "answer_dialog false None"]
+        ["answer_dialog 1 true None", "answer_dialog 2 false None"]
     );
 }
 
@@ -1470,10 +1470,11 @@ macro_rules! delegate_backend {
             async fn answer_dialog(
                 &self,
                 page: PageKey,
+                key: DialogKey,
                 accept: bool,
                 text: Option<String>,
             ) -> Result<(), Failure> {
-                self.0.answer_dialog(page, accept, text).await
+                self.0.answer_dialog(page, key, accept, text).await
             }
 
             async fn start_frames(&self, page: PageKey) -> Result<(), Failure> {
@@ -2765,5 +2766,83 @@ async fn media_is_read_from_the_engine_s_responses_or_loaded_by_the_page() {
             format!("expect_media {NEVER_LOADS}"),
             format!("media_arrival {NEVER_LOADS} false"),
         ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dialog_answered_is_claimed_once_and_the_one_it_opens_stays_held() {
+    let mut lab = Lab::started().await;
+    let confirm = |message: &str| Dialog {
+        kind: DialogKind::Confirm,
+        message: message.to_owned(),
+        default_value: String::new(),
+    };
+    let answer = || ops::AnswerDialog {
+        tab_id: tab(),
+        accept: true,
+        text: None,
+    };
+    let hold = lab.send(ops::HoldDialogs { tab_id: tab() }, 30_000);
+    assert_eq!(lab.finish(&hold).await, (Vec::new(), Ok(())));
+    let (events, _) = lab.navigate(CONFIRMS_TWICE).await;
+    assert_eq!(
+        events.last(),
+        Some(&Event::DialogOpened {
+            tab_id: tab(),
+            dialog: confirm("Proceed?"),
+            held: true,
+        })
+    );
+
+    let gate = lab.backend.gate("answer_dialog");
+    let first = lab.send(answer(), 30_000);
+    lab.flush().await;
+    let twice = lab.send(answer(), 30_000);
+    let (mut events, again) = lab.finish(&twice).await;
+    assert_eq!(again, Err(failed(ErrorCode::NotFound, "no dialog is open")));
+    gate.open();
+    let (more, answered) = lab.finish(&first).await;
+    events.extend(more);
+    assert_eq!(answered, Ok(()));
+    let (synced, _) = lab.call(ops::Sync {}).await;
+    events.extend(synced);
+    assert_eq!(
+        events,
+        [
+            Event::DialogClosed { tab_id: tab() },
+            Event::DialogOpened {
+                tab_id: tab(),
+                dialog: confirm("Again?"),
+                held: true,
+            },
+        ]
+    );
+    assert_eq!(
+        lab.call(answer()).await,
+        (vec![Event::DialogClosed { tab_id: tab() }], Ok(()))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unheld_prompt_is_reported_without_its_default_and_dismissed() {
+    let mut lab = Lab::started().await;
+    let (events, _) = lab.navigate(PROMPTS).await;
+    assert_eq!(
+        events.last(),
+        Some(&Event::DialogOpened {
+            tab_id: tab(),
+            dialog: Dialog {
+                kind: DialogKind::Prompt,
+                message: "Name?".to_owned(),
+                default_value: String::new(),
+            },
+            held: false,
+        })
+    );
+    lab.quiet().await;
+    assert!(
+        lab.backend
+            .calls()
+            .contains(&"answer_dialog 1 false None".to_owned())
     );
 }

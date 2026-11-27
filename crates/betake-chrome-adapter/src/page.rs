@@ -23,9 +23,9 @@ use betake_cdp::protocol::target::{
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
-    BackendEvent, CapturedJson, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo,
-    FrameKey, KeyEvent, KeyEventKind, MediaArrival, MediaExpectation, MouseButton, MouseEvent,
-    NavigateFailure, PageKey, ScreenshotClip,
+    BackendEvent, CapturedJson, Chosen, DialogKey, EvaluateFailure, Evaluation, EventSink, Failure,
+    FrameInfo, FrameKey, KeyEvent, KeyEventKind, MediaArrival, MediaExpectation, MouseButton,
+    MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
@@ -182,7 +182,8 @@ struct PageState {
     ready_to_emit: bool,
     unsettled: bool,
     closed: bool,
-    dialog_session: Option<SessionId>,
+    dialogs: Vec<(DialogKey, SessionId)>,
+    dialog_keys: u64,
     screencasting: bool,
     loads: Loads,
     capture: Capture,
@@ -211,7 +212,8 @@ impl PageState {
             ready_to_emit,
             unsettled: false,
             closed: false,
-            dialog_session: None,
+            dialogs: Vec::new(),
+            dialog_keys: 0,
             screencasting: false,
             loads: Loads::default(),
             capture: Capture::default(),
@@ -1015,12 +1017,20 @@ impl ChromePage {
 
     pub(crate) async fn answer_dialog(
         &self,
+        key: DialogKey,
         accept: bool,
         text: Option<String>,
     ) -> Result<(), Failure> {
         self.until_set_up().await?;
-        let session = lock(&self.state).dialog_session.clone();
-        let host = self.session(session.as_ref())?;
+        let session = lock(&self.state)
+            .dialogs
+            .iter()
+            .find(|(open, _)| *open == key)
+            .map(|(_, session)| session.clone());
+        let Some(session) = session else {
+            return Ok(());
+        };
+        let host = self.session(Some(&session))?;
         match host
             .call(page::HandleJavaScriptDialog {
                 accept,
@@ -1633,9 +1643,17 @@ async fn handle_activity(session: &CdpPage, event: page::Event, owner: &Owner) {
                     return;
                 }
             };
-            lock(&owner.state).dialog_session = Some(session.session().clone());
+            let key = {
+                let mut state = lock(&owner.state);
+                state.dialog_keys += 1;
+                let key = DialogKey(state.dialog_keys);
+                state.dialogs.retain(|(_, open)| open != session.session());
+                state.dialogs.push((key, session.session().clone()));
+                key
+            };
             owner.events.send(BackendEvent::DialogOpened {
                 page,
+                key,
                 dialog: Dialog {
                     kind,
                     message: opening.message,
@@ -1644,16 +1662,8 @@ async fn handle_activity(session: &CdpPage, event: page::Event, owner: &Owner) {
             });
         }
         page::Event::JavascriptDialogClosed(_) => {
-            let ours = {
-                let mut state = lock(&owner.state);
-                let ours = state.dialog_session.as_ref() == Some(session.session());
-                if ours {
-                    state.dialog_session = None;
-                }
-                ours
-            };
-            if ours {
-                owner.events.send(BackendEvent::DialogClosed { page });
+            for key in close_dialogs(&owner.state, session.session()) {
+                owner.events.send(BackendEvent::DialogClosed { page, key });
             }
         }
         page::Event::FileChooserOpened(opened) => {
@@ -1744,8 +1754,26 @@ async fn child_session_loop(
     end_child_session(&child, &owner, requests);
 }
 
+fn close_dialogs(state: &Mutex<PageState>, session: &SessionId) -> Vec<DialogKey> {
+    let mut state = lock(state);
+    let closed = state
+        .dialogs
+        .iter()
+        .filter(|(_, open)| open == session)
+        .map(|(key, _)| *key)
+        .collect();
+    state.dialogs.retain(|(_, open)| open != session);
+    closed
+}
+
 fn end_child_session(child: &Arc<CdpPage>, owner: &Owner, requests: HashSet<RequestId>) {
     lock(&owner.sessions).remove(child.session());
+    for key in close_dialogs(&owner.state, child.session()) {
+        owner.events.send(BackendEvent::DialogClosed {
+            page: owner.page_key,
+            key,
+        });
+    }
     let ended: Vec<RequestId> = {
         let mut state = lock(&owner.state);
         state.isolated_worlds.cleared(child.session());

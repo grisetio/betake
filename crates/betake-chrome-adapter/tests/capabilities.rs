@@ -701,6 +701,47 @@ async fn scripted_dialogs_are_held_and_answered_in_their_session_or_dismissed() 
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_scripted_dialog_held_in_a_frame_closes_when_the_frame_detaches() {
+    let mut lab = ScriptedLab::open().await;
+    let hold = lab.adapter.send(
+        ops::HoldDialogs {
+            tab_id: lab.tab.clone(),
+        },
+        30_000,
+    );
+    assert_eq!(lab.adapter.finish(&hold).await.1, Ok(()));
+    lab.visit("frame-dialog").await;
+    let opened = lab
+        .event(|event| matches!(event, Event::DialogOpened { .. }))
+        .await;
+    assert!(matches!(opened, Event::DialogOpened { held: true, .. }));
+    let closed = Event::DialogClosed {
+        tab_id: lab.tab.clone(),
+    };
+    assert_eq!(lab.event(|event| *event == closed).await, closed);
+    let (_, answered) = lab
+        .adapter
+        .call(ops::AnswerDialog {
+            tab_id: lab.tab.clone(),
+            accept: true,
+            text: None,
+        })
+        .await;
+    assert_eq!(
+        answered,
+        Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::NotFound,
+            detail: "no dialog is open".to_owned(),
+        }))
+    );
+    assert_eq!(
+        lab.scripted.sent("Page.handleJavaScriptDialog"),
+        Vec::<Value>::new()
+    );
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_scripted_file_chooser_no_upload_answered_is_reported_for_its_tab() {
     let mut lab = ScriptedLab::open().await;
     assert_eq!(

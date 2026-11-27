@@ -14,6 +14,8 @@ const LATE_RELOAD_LOAD: Duration = Duration::from_millis(300);
 const DISPOSE_STALL: Duration = Duration::from_millis(2000);
 const FRAME_NETWORK_STALL: Duration = Duration::from_millis(500);
 const POPUP_SETUP_STALL: Duration = Duration::from_millis(500);
+const FRAME_DIALOG: Duration = Duration::from_millis(100);
+const FRAME_DETACH: Duration = Duration::from_millis(400);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scenario {
@@ -223,6 +225,46 @@ impl Chrome {
                         dialog("prompt", "Name?"),
                         Some(session),
                     ),
+                    "frame-dialog" => {
+                        let child = format!("{session}-frame");
+                        let child_target = format!("{target_id}-frame");
+                        let context = self
+                            .targets
+                            .get(target_id)
+                            .map(|target| target.context.clone())
+                            .unwrap_or_default();
+                        self.frame_sessions.insert(child.clone());
+                        self.emit(
+                            "Target.attachedToTarget",
+                            json!({
+                                "sessionId": child,
+                                "targetInfo": {
+                                    "targetId": child_target,
+                                    "type": "iframe",
+                                    "title": "",
+                                    "url": "http://remote.test/",
+                                    "attached": true,
+                                    "browserContextId": context,
+                                },
+                                "waitingForDebugger": false,
+                            }),
+                            Some(session),
+                        );
+                        let inside = dialog("confirm", "Inside?");
+                        let opening = child.clone();
+                        self.later(FRAME_DIALOG, move |chrome| {
+                            chrome.emit("Page.javascriptDialogOpening", inside, Some(&opening));
+                        });
+                        let parent = session.to_owned();
+                        self.later(FRAME_DETACH, move |chrome| {
+                            chrome.frame_sessions.remove(&child);
+                            chrome.emit(
+                                "Target.detachedFromTarget",
+                                json!({"sessionId": child, "targetId": child_target}),
+                                Some(&parent),
+                            );
+                        });
+                    }
                     "chooser" => self.emit(
                         "Page.fileChooserOpened",
                         json!({"frameId": frame, "mode": "selectSingle", "backendNodeId": 7}),

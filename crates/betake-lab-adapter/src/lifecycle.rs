@@ -387,19 +387,33 @@ pub(crate) async fn answer_dialog<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::AnswerDialog,
 ) -> Result<(), Refusal> {
-    let (page, dialog) = {
-        let tabs = core.tabs();
-        let state = tabs.get(&call.tab_id)?;
-        (state.page, state.dialog.clone())
+    let (page, key, dialog) = {
+        let mut tabs = core.tabs();
+        let state = tabs.get_mut(&call.tab_id)?;
+        let kind = state
+            .dialog
+            .as_ref()
+            .ok_or(Refusal::NotFound("no dialog is open"))?
+            .1
+            .kind;
+        if call.text.is_some() && kind != DialogKind::Prompt {
+            return Err(Refusal::InvalidTarget("only a prompt dialog takes text"));
+        }
+        let (key, dialog) = state
+            .dialog
+            .take()
+            .ok_or(Refusal::NotFound("no dialog is open"))?;
+        state.touch();
+        core.mirror.emit(Event::DialogClosed {
+            tab_id: call.tab_id.clone(),
+        });
+        (state.page, key, dialog)
     };
-    let dialog = dialog.ok_or(Refusal::NotFound("no dialog is open"))?;
-    if call.text.is_some() && dialog.kind != DialogKind::Prompt {
-        return Err(Refusal::InvalidTarget("only a prompt dialog takes text"));
-    }
     let text = (call.accept && dialog.kind == DialogKind::Prompt)
         .then(|| call.text.unwrap_or(dialog.default_value));
-    core.backend.answer_dialog(page, call.accept, text).await?;
-    core.mirror.dialog_closed(page);
+    core.backend
+        .answer_dialog(page, key, call.accept, text)
+        .await?;
     Ok(())
 }
 

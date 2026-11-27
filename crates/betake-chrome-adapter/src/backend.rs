@@ -25,9 +25,9 @@ use betake_cdp::protocol::target::{
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
-    Backend, BackendEvent, CapturedJson, Chosen, DownloadEnd, DownloadKey, EvaluateFailure,
-    Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation,
-    MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
+    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
+    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use rustix::fs::{Mode, OFlags};
 use serde_json::Value;
@@ -912,11 +912,15 @@ impl Backend for ChromeBackend {
     async fn answer_dialog(
         &self,
         page_key: PageKey,
+        key: DialogKey,
         accept: bool,
         text: Option<String>,
     ) -> Result<(), Failure> {
         let running = self.current()?;
-        running.page(page_key)?.answer_dialog(accept, text).await
+        running
+            .page(page_key)?
+            .answer_dialog(key, accept, text)
+            .await
     }
 
     async fn start_frames(&self, page_key: PageKey) -> Result<(), Failure> {

@@ -118,6 +118,9 @@ pub struct Evaluation {
     pub owners: Vec<FrameKey>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DialogKey(pub u64);
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DownloadKey(Arc<str>);
 
@@ -224,10 +227,12 @@ pub enum BackendEvent {
     },
     DialogOpened {
         page: PageKey,
+        key: DialogKey,
         dialog: Dialog,
     },
     DialogClosed {
         page: PageKey,
+        key: DialogKey,
     },
     FileChooserOpened {
         page: PageKey,
@@ -339,6 +344,7 @@ pub trait Backend: Send + Sync + 'static {
     fn answer_dialog(
         &self,
         page: PageKey,
+        key: DialogKey,
         accept: bool,
         text: Option<String>,
     ) -> impl Future<Output = Result<(), Failure>> + Send;

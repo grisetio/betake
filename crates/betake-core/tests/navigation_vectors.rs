@@ -414,7 +414,7 @@ impl<'c> Replay<'c> {
     ) -> Option<()> {
         match progress {
             Progress::Running(navigation) => {
-                *self.machines.get_mut(run)? = Machine::Navigation(navigation);
+                *self.machines.get_mut(run)? = Machine::Navigation(*navigation);
             }
             Progress::Ended(ending) => {
                 let route = self.routes.get(run)?.as_ref()?;

@@ -246,7 +246,7 @@ impl<E, F> Ending<E, F> {
 
 #[derive(Debug)]
 pub enum Progress<E, F> {
-    Running(Navigation<E, F>),
+    Running(Box<Navigation<E, F>>),
     Ended(Ending<E, F>),
 }
 

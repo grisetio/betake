@@ -4,7 +4,7 @@ use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use betake_adapter_protocol::types::{AdapterError, LaunchConfiguration};
+use betake_adapter_protocol::types::{AdapterError, LaunchConfiguration, ObservationFailure};
 use betake_adapter_protocol::{Call, Event, StreamId, ops};
 use betake_core::browser::{LaunchError, MachineRefusal};
 use betake_core::{Deadline, ErrorCode, LaunchFailureCause};
@@ -38,13 +38,21 @@ pub enum EngineFailure {
     #[error("the adapter reported that its deadline passed")]
     DeadlineExpired,
     #[error("{UNEXPECTED_FAILURE}")]
+    Observation(ObservationFailure),
+    #[error("{UNEXPECTED_FAILURE}")]
+    ViewerShown,
+    #[error("{UNEXPECTED_FAILURE}")]
     Unexpected,
 }
 
 impl EngineFailure {
     pub const fn code(&self) -> ErrorCode {
         match self {
-            Self::NotRunning | Self::Lost | Self::Unexpected => ErrorCode::BrowserCrashed,
+            Self::NotRunning
+            | Self::Lost
+            | Self::Observation(_)
+            | Self::ViewerShown
+            | Self::Unexpected => ErrorCode::BrowserCrashed,
             Self::Failed { code, .. } | Self::Driver { code, .. } => *code,
             Self::DeadlineExpired => ErrorCode::WaitTimeout,
         }
@@ -112,10 +120,15 @@ impl From<AdapterError> for EngineFailure {
                 detail: failure.detail,
             },
             AdapterError::DeadlineExpired => Self::DeadlineExpired,
-            AdapterError::NavigationFailed(_)
-            | AdapterError::ObservationFailed(_)
-            | AdapterError::UnsupportedCodec
-            | AdapterError::ViewerShown
+            AdapterError::NavigationFailed(failure) => Self::Driver {
+                code: ErrorCode::NavigationFailed,
+                detail: format!("navigation failed: {}", failure.reason.as_str()),
+                stage: betake_journal::DiagnosticStage::Navigation,
+                cause: betake_journal::SanitizedCause::NavigationFailure,
+            },
+            AdapterError::ObservationFailed(failure) => Self::Observation(failure.failure),
+            AdapterError::ViewerShown => Self::ViewerShown,
+            AdapterError::UnsupportedCodec
             | AdapterError::Cancelled
             | AdapterError::Unexpected(_) => Self::Unexpected,
         }

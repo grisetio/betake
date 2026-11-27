@@ -52,7 +52,7 @@ class GateEnvironmentTests(unittest.TestCase):
         }
         self.assertEqual(given, gate_environment({**given, **BROKER_VARIABLES}))
 
-    def test_broker_and_adapter_override_variables_survive(self) -> None:
+    def test_cli_broker_and_adapter_override_variables_survive(self) -> None:
         overrides = {
             CLI_ENV: "/bin/betake",
             BROKER_BIN_ENV: "/bin/betake-broker",

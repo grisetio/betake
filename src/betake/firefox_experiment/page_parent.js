@@ -18,6 +18,7 @@ const betakePageModule = (() => {
   const VIEWER_ACTOR = "BetakeViewer";
   const RESOURCE_HOST = "betake-viewer";
   const VIEWER_MODULE = `resource://${RESOURCE_HOST}/viewer_actor.sys.mjs`;
+  const VIEW_WAIT_MS = 1500;
 
   Cu.importGlobalProperties(["fetch"]);
   const { clearTimeout, setTimeout } = ChromeUtils.importESModule(
@@ -272,11 +273,12 @@ const betakePageModule = (() => {
     },
     viewer_view({ tab, timeoutMs }) {
       const { tab: nativeTab } = tabs.get(tab);
-      return deadline(
-        askViewer(nativeTab, "view", { budgetMs: timeoutMs }),
-        timeoutMs,
-        DriverError
-      );
+      const waitMs =
+        typeof timeoutMs === "number"
+          ? Math.min(VIEW_WAIT_MS, Math.max(0, Math.floor(timeoutMs / 2)))
+          : 0;
+      const call = askViewer(nativeTab, "view", { waitMs });
+      return typeof timeoutMs === "number" ? deadline(call, timeoutMs, DriverError) : call;
     },
     page_image(params) {
       const { win, tab } = tabs.get(params.tab);

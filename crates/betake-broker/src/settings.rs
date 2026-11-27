@@ -10,8 +10,9 @@ use betake_firefox::app_files::find_app;
 use betake_firefox::launch::{Platform, Release, read_release};
 use betake_firefox::python_json::{Json, loads};
 use betake_installation::{
-    AdapterCommand as CommandSource, DataDir, Engine, Environment, SearchEnginePlace,
-    Settings as Installation, SettingsError as InstallationError, Sources, Variable,
+    AdapterCommand as CommandSource, DataDir, Engine, Environment, IdentitySource,
+    SearchEnginePlace, Settings as Installation, SettingsError as InstallationError, Sources,
+    TailnetSettings, Variable,
 };
 use betake_machine::{MachineIdentity, load_machine_identity};
 use betake_protocol::JsonString;
@@ -56,6 +57,9 @@ pub struct Settings {
     pub launcher: Launcher,
     pub running: Option<RunningBuild>,
     pub account_sites: Vec<String>,
+    pub tailnet: Option<TailnetSettings>,
+    pub serve_view_on_loopback: bool,
+    pub identity: IdentitySource,
 }
 
 fn default_adapter() -> OsString {
@@ -176,6 +180,9 @@ impl Settings {
                     line: broker.release_line.as_str(),
                 }),
             },
+            tailnet: broker.tailnet,
+            serve_view_on_loopback: broker.serve_view_on_loopback,
+            identity: broker.identity,
         })
     }
 }

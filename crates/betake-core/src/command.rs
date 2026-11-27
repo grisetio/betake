@@ -159,6 +159,15 @@ pub enum Command {
     TabClose {
         tab: JsonString,
     },
+    TabHandoff {
+        tab: Option<JsonString>,
+        reason: JsonString,
+        timeout_ms: Integer,
+    },
+    TabTakeBack {
+        tab: Option<JsonString>,
+    },
+    MachineSetup,
 }
 
 impl Command {
@@ -178,7 +187,8 @@ impl Command {
             | Self::TabList
             | Self::TabNew { .. }
             | Self::TabSelect { .. }
-            | Self::TabClose { .. } => true,
+            | Self::TabClose { .. }
+            | Self::TabHandoff { .. } => true,
             Self::RequestStatus { .. }
             | Self::LogsList(_)
             | Self::LogsExport(_)
@@ -188,7 +198,9 @@ impl Command {
             | Self::CaptureStart { .. }
             | Self::CaptureStatus
             | Self::CaptureStop
-            | Self::SecurityStatus => false,
+            | Self::SecurityStatus
+            | Self::TabTakeBack { .. }
+            | Self::MachineSetup => false,
         }
     }
 }
@@ -374,6 +386,21 @@ impl Command {
                     .cloned()
                     .unwrap_or_else(|| JsonString::from("")),
             }),
+            Operation::TabHandoff => Ok(Self::TabHandoff {
+                tab: arguments.text(ArgumentName::TabId).cloned(),
+                reason: arguments
+                    .text(ArgumentName::Reason)
+                    .cloned()
+                    .unwrap_or_else(|| JsonString::from("")),
+                timeout_ms: arguments
+                    .integer(ArgumentName::TimeoutMs)
+                    .cloned()
+                    .unwrap_or_else(|| Integer::from(3_600_000_i64)),
+            }),
+            Operation::TabTakeBack => Ok(Self::TabTakeBack {
+                tab: arguments.text(ArgumentName::TabId).cloned(),
+            }),
+            Operation::MachineSetup => Ok(Self::MachineSetup),
             Operation::WebSearch
             | Operation::WebFetch
             | Operation::PageRead
@@ -397,9 +424,6 @@ impl Command {
             | Operation::DialogAccept
             | Operation::DialogDismiss
             | Operation::PageWaitDownload
-            | Operation::TabHandoff
-            | Operation::TabTakeBack
-            | Operation::MachineSetup
             | Operation::ViewSetup
             | Operation::DiagnosticsCapturePurge
             | Operation::LabOpen => Err(NotBuilt(operation)),
@@ -689,6 +713,10 @@ mod tests {
         let browsing = [
             parsed(Operation::PageGetTitle, &[]),
             parsed(Operation::TabList, &[]),
+            parsed(
+                Operation::TabHandoff,
+                &[("reason", Value::String(JsonString::from("Sign in")))],
+            ),
         ];
         assert!(
             browsing
@@ -699,11 +727,56 @@ mod tests {
             parsed(Operation::SecurityStatus, &[]),
             parsed(Operation::DiagnosticsCaptureStop, &[]),
             parsed(Operation::ViewStatus, &[]),
+            parsed(Operation::TabTakeBack, &[]),
+            parsed(Operation::MachineSetup, &[]),
         ];
         assert!(maintenance.iter().all(|command| {
             command
                 .as_ref()
                 .is_ok_and(|command| !command.uses_browser())
         }));
+    }
+
+    #[test]
+    fn handoff_take_back_and_machine_setup_parse_their_arguments() {
+        assert_eq!(
+            Ok(Command::TabHandoff {
+                tab: Some(JsonString::from("tab-2")),
+                reason: JsonString::from("Sign in"),
+                timeout_ms: Integer::from(60_000_i64),
+            }),
+            parsed(
+                Operation::TabHandoff,
+                &[
+                    ("tab_id", Value::String(JsonString::from("tab-2"))),
+                    ("reason", Value::String(JsonString::from("Sign in"))),
+                    ("timeout_ms", Value::Integer(Integer::from(60_000_i64))),
+                ]
+            )
+        );
+        assert_eq!(
+            Ok(Command::TabHandoff {
+                tab: None,
+                reason: JsonString::from("Solve captcha"),
+                timeout_ms: Integer::from(3_600_000_i64),
+            }),
+            parsed(
+                Operation::TabHandoff,
+                &[("reason", Value::String(JsonString::from("Solve captcha")))]
+            )
+        );
+        assert_eq!(
+            Ok(Command::TabTakeBack {
+                tab: Some(JsonString::from("tab-2")),
+            }),
+            parsed(
+                Operation::TabTakeBack,
+                &[("tab_id", Value::String(JsonString::from("tab-2")))]
+            )
+        );
+        assert_eq!(
+            Ok(Command::MachineSetup),
+            parsed(Operation::MachineSetup, &[])
+        );
     }
 }

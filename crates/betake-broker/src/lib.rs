@@ -7,10 +7,12 @@ mod connection;
 mod convert;
 mod engine;
 mod failure;
+mod handoff;
 mod identity;
 mod json;
 mod launch_config;
 mod logs;
+mod machine_setup;
 mod modals;
 mod navigation;
 mod observation;
@@ -23,6 +25,7 @@ mod security;
 mod settings;
 mod socket;
 pub mod tabs;
+mod tailnet_view;
 mod tasks;
 mod trace;
 mod turns;
@@ -34,8 +37,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use betake_artifacts::{ArtifactStore, Captures, Downloads, Looks, Wall as StoreWall};
-use betake_installation::{DataDir, LeftoverError, remove_leftover_credentials};
+use betake_installation::{DataDir, IdentitySource, LeftoverError, remove_leftover_credentials};
 use betake_journal::JournalError;
+use betake_machine::{MachineSetup, Platform, SystemHost, measure_machine};
 use betake_private_fs::{PrivateDir, PrivateFsError};
 use thiserror::Error;
 use tokio::runtime::Builder;
@@ -44,13 +48,14 @@ use tokio::task::LocalSet;
 
 use betake_core::SupervisionPolicy;
 
-use crate::broker::{Broker, BrowserSetup};
+use crate::broker::{Broker, BrowserSetup, HandoffViewSetup};
 use crate::clock::Clock;
 use crate::race::first;
 use crate::recorder::Recorder;
 use crate::security::Security;
 pub use crate::settings::{Settings, SettingsError};
 use crate::socket::{Listening, SocketError};
+use crate::tailnet_view::{BitrateCaps, is_tailnet_configured, tailnet_spawner};
 
 #[derive(Debug, Error)]
 pub enum ServeError {
@@ -124,6 +129,20 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
             return Err(error.into());
         }
     };
+    let handoff_view = match &settings.tailnet {
+        Some(tailnet) if is_tailnet_configured(tailnet) => HandoffViewSetup::Tailnet {
+            spawner: tailnet_spawner(tailnet),
+            caps: BitrateCaps::PRODUCTION,
+        },
+        _ if settings.serve_view_on_loopback => HandoffViewSetup::Loopback,
+        _ => HandoffViewSetup::NotSetUp,
+    };
+    let machine_setup = match settings.identity {
+        IdentitySource::Measured => Some(MachineSetup::new(data_dir, None, || {
+            measure_machine(Platform::current(), &SystemHost)
+        })),
+        IdentitySource::Pinned => None,
+    };
     let setup = BrowserSetup {
         launcher: Some(settings.launcher.clone()),
         security: Security::new(
@@ -138,6 +157,8 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
         start_browser: settings.start_browser,
         classifier,
         account_sites: settings.account_sites.clone(),
+        handoff_view,
+        machine_setup,
     };
     let broker = Rc::new(Broker::new(clock, recorder, breakers, setup));
     broker.start_housekeeping();

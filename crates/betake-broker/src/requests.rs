@@ -137,7 +137,12 @@ impl RequestRegistry {
             .map(|recorded| recorded.terminal.outcome.status())
     }
 
-    pub fn reap(&self, now: Monotonic, loaded: &BTreeSet<SessionId>) -> Reaping {
+    pub fn reap(
+        &self,
+        now: Monotonic,
+        loaded: &BTreeSet<SessionId>,
+        held: &BTreeSet<SessionId>,
+    ) -> Reaping {
         let mut reaping = Reaping::default();
         let mut next: Option<Monotonic> = None;
         let mut due = |at: Monotonic| next = Some(next.map_or(at, |next| next.min(at)));
@@ -145,8 +150,9 @@ impl RequestRegistry {
             let forget_at = requests.last.saturating_add(SESSION_FORGET);
             let reclaim_at = requests.last.saturating_add(SESSION_TABS_RECLAIM);
             let has_loaded = loaded.contains(session);
+            let busy = requests.busy() || held.contains(session);
             if now >= forget_at {
-                if requests.busy() {
+                if busy {
                     due(now.saturating_add(SESSION_FORGET));
                 } else {
                     reaping.forget.push((*session, has_loaded));
@@ -159,7 +165,7 @@ impl RequestRegistry {
             }
             if now < reclaim_at {
                 due(reclaim_at);
-            } else if requests.busy() {
+            } else if busy {
                 due(now.saturating_add(SESSION_TABS_RECLAIM));
             } else {
                 reaping.reclaim.push(*session);
@@ -187,7 +193,7 @@ impl RequestRegistry {
 
     #[cfg(test)]
     pub fn forget_idle(&mut self, now: Monotonic) -> (Vec<SessionId>, Option<Monotonic>) {
-        let reaping = self.reap(now, &BTreeSet::new());
+        let reaping = self.reap(now, &BTreeSet::new(), &BTreeSet::new());
         let forgotten: Vec<SessionId> = reaping
             .forget
             .into_iter()

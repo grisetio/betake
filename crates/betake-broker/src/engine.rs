@@ -1,16 +1,18 @@
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use betake_adapter_protocol::types::{AdapterError, LaunchConfiguration, ObservationFailure};
-use betake_adapter_protocol::{Call, Event, StreamId, ops};
+use betake_adapter_protocol::types::{
+    AdapterError, EncodedMessage, Frame, LaunchConfiguration, MachineReport, ObservationFailure,
+};
+use betake_adapter_protocol::{Call, Event, StreamId, TabId, ops};
 use betake_core::browser::{LaunchError, MachineRefusal};
 use betake_core::{Deadline, ErrorCode, LaunchFailureCause};
 use betake_private_fs::PrivateDir;
 use thiserror::Error;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 
 use crate::adapter_client::{
     AdapterCommand, ConnectError, EngineError, EngineEvents, EngineLink, Mirrors, connect,
@@ -236,6 +238,58 @@ pub enum PageEvent {
         tab: betake_adapter_protocol::TabId,
         url: String,
     },
+    MachineReport(MachineReport),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum StreamItem {
+    Frame(Frame),
+    Encoded(EncodedMessage),
+}
+
+type StreamSinks = Rc<RefCell<HashMap<StreamId, mpsc::UnboundedSender<StreamItem>>>>;
+
+pub struct StreamGuard {
+    link: EngineLink,
+    stream: StreamId,
+    sinks: StreamSinks,
+    receiver: mpsc::UnboundedReceiver<StreamItem>,
+    closed: bool,
+}
+
+impl StreamGuard {
+    pub async fn recv(&mut self) -> Option<StreamItem> {
+        self.receiver.recv().await
+    }
+
+    pub async fn close(mut self) {
+        self.closed = true;
+        self.sinks.borrow_mut().remove(&self.stream);
+        if let Ok(closing) = self.link.request(
+            ops::StreamClose {
+                stream: self.stream,
+            },
+            None,
+        ) {
+            let _ = closing.await;
+        }
+    }
+}
+
+impl Drop for StreamGuard {
+    fn drop(&mut self) {
+        if !self.closed {
+            self.sinks.borrow_mut().remove(&self.stream);
+            if let Ok(closing) = self.link.request(
+                ops::StreamClose {
+                    stream: self.stream,
+                },
+                None,
+            ) {
+                closing.detach();
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -259,28 +313,76 @@ impl Inbox {
     }
 }
 
-struct Forward(Rc<Inbox>);
+struct Forward {
+    inbox: Rc<Inbox>,
+    sinks: StreamSinks,
+}
 
 impl EngineEvents for Forward {
     fn event(&mut self, event: Event) {
-        if let Event::DocumentChanged { tab_id } = event {
-            self.0.changed.borrow_mut().push(tab_id);
-            return;
+        match event {
+            Event::DocumentChanged { tab_id } => {
+                self.inbox.changed.borrow_mut().push(tab_id);
+            }
+            Event::PageOpened { opened } => {
+                self.inbox
+                    .events
+                    .borrow_mut()
+                    .push_back(PageEvent::Opened(opened));
+                self.inbox.arrived.notify_one();
+            }
+            Event::PageClosed { tab_id } => {
+                self.inbox
+                    .events
+                    .borrow_mut()
+                    .push_back(PageEvent::Closed(tab_id));
+                self.inbox.arrived.notify_one();
+            }
+            Event::TabNavigated { tab_id, url } => {
+                self.inbox
+                    .events
+                    .borrow_mut()
+                    .push_back(PageEvent::Navigated { tab: tab_id, url });
+                self.inbox.arrived.notify_one();
+            }
+            Event::MachineReport { report } => {
+                self.inbox
+                    .events
+                    .borrow_mut()
+                    .push_back(PageEvent::MachineReport(report));
+                self.inbox.arrived.notify_one();
+            }
+            Event::StreamFrame { stream, frame } => {
+                if let Some(sender) = self.sinks.borrow().get(&stream) {
+                    let _ = sender.send(StreamItem::Frame(frame));
+                }
+            }
+            Event::StreamEncoded { stream, message } => {
+                if let Some(sender) = self.sinks.borrow().get(&stream) {
+                    let _ = sender.send(StreamItem::Encoded(message));
+                }
+            }
+            Event::StreamEnded { stream, .. } => {
+                self.sinks.borrow_mut().remove(&stream);
+            }
+            Event::LaunchConfiguration { .. }
+            | Event::PageLoaded { .. }
+            | Event::NetworkRequestStarted { .. }
+            | Event::NetworkRequestEnded { .. }
+            | Event::InputVisible { .. }
+            | Event::PointerHeld { .. }
+            | Event::DialogOpened { .. }
+            | Event::DialogClosed { .. }
+            | Event::DownloadStarted { .. }
+            | Event::FileChooserOpened { .. }
+            | Event::ExternalAppRequested { .. }
+            | Event::PrintRequested { .. } => {}
         }
-        let page = if let Event::PageOpened { opened } = event {
-            PageEvent::Opened(opened)
-        } else if let Event::PageClosed { tab_id } = event {
-            PageEvent::Closed(tab_id)
-        } else if let Event::TabNavigated { tab_id, url } = event {
-            PageEvent::Navigated { tab: tab_id, url }
-        } else {
-            return;
-        };
-        self.0.events.borrow_mut().push_back(page);
-        self.0.arrived.notify_one();
     }
 
-    fn stream_lost(&mut self, _stream: StreamId) {}
+    fn stream_lost(&mut self, stream: StreamId) {
+        self.sinks.borrow_mut().remove(&stream);
+    }
 }
 
 pub const CONFIG_NAME: &str = "adapter-firefox.json";
@@ -302,6 +404,7 @@ pub struct Engine {
     clock: Clock,
     live: RefCell<Option<EngineLink>>,
     drivers: Tasks,
+    sinks: StreamSinks,
     pub inbox: Rc<Inbox>,
 }
 
@@ -312,16 +415,87 @@ impl Engine {
             clock,
             live: RefCell::new(None),
             drivers: Tasks::default(),
+            sinks: Rc::new(RefCell::new(HashMap::new())),
             inbox: Rc::new(Inbox::default()),
         }
     }
 
-    fn alive(&self) -> Option<EngineLink> {
+    pub fn alive(&self) -> Option<EngineLink> {
         self.live
             .borrow()
             .as_ref()
             .filter(|link| link.ended().is_none())
             .cloned()
+    }
+
+    pub async fn open_stream<C: Call<Output = ()>>(
+        &self,
+        call: C,
+    ) -> Result<StreamGuard, EngineError> {
+        struct OpenGuard {
+            link: EngineLink,
+            stream: StreamId,
+            sinks: StreamSinks,
+            armed: bool,
+        }
+        impl Drop for OpenGuard {
+            fn drop(&mut self) {
+                if self.armed {
+                    self.sinks.borrow_mut().remove(&self.stream);
+                    if let Ok(closing) = self.link.request(
+                        ops::StreamClose {
+                            stream: self.stream,
+                        },
+                        None,
+                    ) {
+                        closing.detach();
+                    }
+                }
+            }
+        }
+
+        let link = self.alive().ok_or(EngineError::Lost)?;
+        let opening = link.request(call, None)?;
+        let stream = StreamId::from(opening.id());
+        let (sender, receiver) = mpsc::unbounded_channel();
+        self.sinks.borrow_mut().insert(stream, sender);
+        let mut guard = OpenGuard {
+            link: link.clone(),
+            stream,
+            sinks: Rc::clone(&self.sinks),
+            armed: true,
+        };
+        match opening.await {
+            Ok(()) => {
+                guard.armed = false;
+                Ok(StreamGuard {
+                    link,
+                    stream,
+                    sinks: Rc::clone(&self.sinks),
+                    receiver,
+                    closed: false,
+                })
+            }
+            Err(error) => {
+                guard.armed = false;
+                self.sinks.borrow_mut().remove(&stream);
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn open_frame_stream(&self, tab: &TabId) -> Result<StreamGuard, EngineError> {
+        self.open_stream(ops::StreamFramesOpen {
+            tab_id: tab.clone(),
+        })
+        .await
+    }
+
+    pub async fn open_encoded_stream(
+        &self,
+        call: ops::StreamEncodedOpen,
+    ) -> Result<StreamGuard, EngineError> {
+        self.open_stream(call).await
     }
 
     async fn connected(&self) -> Result<EngineLink, LaunchError> {
@@ -350,7 +524,10 @@ impl Engine {
         let (link, driver) = connect(
             &launcher.command,
             Rc::new(self.clock.clone()),
-            Box::new(Forward(Rc::clone(&self.inbox))),
+            Box::new(Forward {
+                inbox: Rc::clone(&self.inbox),
+                sinks: Rc::clone(&self.sinks),
+            }),
         )
         .await
         .map_err(|error| connect_error(&error))?;

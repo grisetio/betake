@@ -57,6 +57,7 @@ dependencies = [
 name = "betake-broker"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "betake-adapter-protocol",
  "betake-artifacts",
  "betake-classifier",
@@ -72,6 +73,7 @@ dependencies = [
  "betake-security-watch",
  "betake-values",
  "getrandom 0.4.3",
+ "jiff",
  "rustix",
  "serde_json",
  "thiserror",

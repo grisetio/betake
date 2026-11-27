@@ -128,6 +128,8 @@ pub fn scenario_starting<Done: std::future::Future<Output = ()>>(
         start_browser,
         classifier: betake_classifier::PageClassifier::load().expect("classifier"),
         account_sites: Vec::new(),
+        handoff_view: crate::broker::HandoffViewSetup::NotSetUp,
+        machine_setup: None,
     };
     let broker = Rc::new(Broker::new(clock, recorder, script.breakers.clone(), setup));
     let runtime = Builder::new_current_thread()
@@ -207,6 +209,9 @@ pub async fn ask_within(
         Command::TabNew { .. } => Operation::TabNew,
         Command::TabSelect { .. } => Operation::TabSelect,
         Command::TabClose { .. } => Operation::TabClose,
+        Command::TabHandoff { .. } => Operation::TabHandoff,
+        Command::TabTakeBack { .. } => Operation::TabTakeBack,
+        Command::MachineSetup => Operation::MachineSetup,
         Command::ViewStatus => Operation::ViewStatus,
         Command::RequestStatus { .. }
         | Command::LogsList(_)

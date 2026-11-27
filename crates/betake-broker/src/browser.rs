@@ -94,15 +94,19 @@ impl Broker {
         if matches!(
             record.transition,
             Transition::Started | Transition::Recovered
-        ) && let Some(row) = self
-            .engine
-            .launch_configuration()
-            .as_ref()
-            .and_then(launch_configuration_row)
-        {
-            self.pacing.borrow_mut().launched(row.config_id());
-            let context = self.system_context(base, Some(record.generation));
-            self.append(context, Kind::Launch(row));
+        ) {
+            if let Some(row) = self
+                .engine
+                .launch_configuration()
+                .as_ref()
+                .and_then(launch_configuration_row)
+            {
+                self.pacing.borrow_mut().launched(row.config_id());
+                let context = self.system_context(base, Some(record.generation));
+                self.append(context, Kind::Launch(row));
+            }
+            self.machine
+                .record_reports(self, base, record.generation, true);
         }
         self.browser_changed();
         if settles(record.transition) {
@@ -195,7 +199,12 @@ impl Broker {
                     self.record_transition(record, base);
                     Vec::new()
                 }
-                Effect::EndHandoffs | Effect::Abandon(_) => Vec::new(),
+                Effect::EndHandoffs => {
+                    self.handoffs.end_matching(|_, _| true);
+                    self.handoffs.settle().await;
+                    Vec::new()
+                }
+                Effect::Abandon(_) => Vec::new(),
                 Effect::AnnounceRestart => {
                     self.announce_restart();
                     Vec::new()
@@ -263,6 +272,8 @@ impl Broker {
     }
 
     fn suspend_tabs(&self) {
+        self.handoffs.end_matching(|_, _| true);
+        self.handoffs.clear_looks();
         self.tabs.borrow_mut().suspend();
         self.modal_checked.borrow_mut().clear();
         self.invalidate_all_refs();
@@ -379,7 +390,7 @@ impl Broker {
             let decided = self
                 .lifecycle
                 .borrow_mut()
-                .supervise(self.clock.monotonic(), false);
+                .supervise(self.clock.monotonic(), self.handoffs.any_open());
             let watch = match decided {
                 Supervise::Act(effects) => {
                     self.apply(effects, None).await;
@@ -403,10 +414,12 @@ impl Broker {
                 First::Left(timed_out) => timed_out,
                 First::Right(_) => return,
             };
-            let effects =
-                self.lifecycle
-                    .borrow_mut()
-                    .woke(watch, timed_out, self.clock.monotonic(), false);
+            let effects = self.lifecycle.borrow_mut().woke(
+                watch,
+                timed_out,
+                self.clock.monotonic(),
+                self.handoffs.any_open(),
+            );
             self.apply(effects, None).await;
         }
     }

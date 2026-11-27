@@ -67,6 +67,9 @@ from tests.tailnet_helper_support import (
 GOLDEN_FRAMES = (
     Path(__file__).resolve().parents[1] / "tailnet/internal/pipe/testdata/frames.json"
 )
+RUST_GOLDEN_FRAMES = (
+    Path(__file__).resolve().parents[1] / "fixtures/tailnet/frames.json"
+)
 CAPS = BitrateCaps(150_000, 2_500_000, 8_000_000)
 SIGN_IN_URL = "https://accounts.example.com/login"
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
@@ -74,6 +77,7 @@ ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 
 class GoldenFrameTests(unittest.TestCase):
     def test_broker_frames_match_the_helpers_golden_frames(self) -> None:
+        self.assertEqual(GOLDEN_FRAMES.read_bytes(), RUST_GOLDEN_FRAMES.read_bytes())
         for golden in json.loads(GOLDEN_FRAMES.read_text()):
             with self.subTest(type=golden["header"]["type"]):
                 header = golden["header"]

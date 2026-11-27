@@ -130,6 +130,16 @@ async fn ask(
     name: &str,
     command: Command,
 ) -> Rc<Recorded> {
+    ask_within(broker, session, name, command, None).await
+}
+
+async fn ask_within(
+    broker: &Rc<Broker>,
+    session: SessionId,
+    name: &str,
+    command: Command,
+    execution_timeout_ms: Option<u64>,
+) -> Rc<Recorded> {
     let operation = match &command {
         Command::PageGetUrl { .. } => Operation::PageGetUrl,
         Command::TabList => Operation::TabList,
@@ -156,7 +166,7 @@ async fn ask(
         operation,
         command,
         queue_deadline: Deadline::new(broker.clock.monotonic(), 60_000),
-        execution_timeout_ms: None,
+        execution_timeout_ms,
     };
     let Submitted { mut progress, .. } = broker
         .submit(session, &id, admitted, ClientUsage::default(), slot)
@@ -649,4 +659,99 @@ fn a_tab_that_navigated_on_its_own_is_refreshed_when_listed() {
         ],
         script.asked()
     );
+}
+
+#[test]
+fn a_restore_goes_to_the_canonical_address_without_blocking_new_tabs_and_closes_its_page_if_cut() {
+    let agent = session("agent");
+    let other = session("other");
+    let script = Scripted::new(
+        "restore",
+        &json!([
+            {"operation": "start", "result": null},
+            {"operation": "create_tab", "arguments": {"tab_id": "tab-1"},
+             "result": {"tab_id": "tab-1", "url": "about:blank", "title": ""}, "repeat": true},
+            created("tab-1"),
+            created("tab-2"),
+            created("tab-3"),
+            {"operation": "get_url", "result": "about:blank",
+             "send": [{"event": "tab_navigated",
+                       "data": {"tab_id": "tab-1", "url": "HTTPS://Example.COM/Path"}}]},
+            {"operation": "get_url", "result": "about:blank", "repeat": true},
+            {"operation": "check_health", "result": null, "repeat": true},
+            {"operation": "close_tab", "result": null, "repeat": true},
+            {"operation": "navigate", "await_cancel": true},
+            {"operation": "navigate",
+             "result": {"tab_id": "tab-1", "url": "https://example.com/Path", "title": "Example"}},
+            {"operation": "stop", "result": null},
+        ]),
+    );
+    scenario(&script, |broker| async move {
+        let _ = succeeded(&*ask(&broker, agent, "r1", Command::PageGetUrl { tab: None }).await);
+        advance(&broker, 29 * MINUTE_US).await;
+        let _ = succeeded(&*ask(&broker, other, "o1", Command::PageGetUrl { tab: None }).await);
+        advance(&broker, MINUTE_US).await;
+        let restoring = ask_within(
+            &broker,
+            agent,
+            "r2",
+            Command::PageGetUrl { tab: None },
+            Some(1_000),
+        );
+        let alongside = async {
+            let calm = async {
+                settle(&broker).await;
+                settle(&broker).await;
+            };
+            let First::Left(opened) = first(
+                ask(&broker, other, "o2", Command::TabNew { private: false }),
+                calm,
+            )
+            .await
+            else {
+                panic!("a new tab waited for another session's restore");
+            };
+            assert_eq!("tab-3", text(succeeded(&opened), "tab_id"));
+            advance(&broker, 1_000_000).await;
+            settle(&broker).await;
+        };
+        let (cut_off, ()) = tokio::join!(restoring, alongside);
+        assert_eq!("wait_timeout", failed(&cut_off).0);
+        let tabs = ask(&broker, agent, "r3", Command::TabList).await;
+        assert_eq!(
+            vec![("tab-1".to_owned(), true, false, false)],
+            listed(succeeded(&tabs))
+        );
+        let _ = succeeded(&*ask(&broker, agent, "r4", Command::PageGetUrl { tab: None }).await);
+    });
+    let asked = script.asked();
+    let navigations: Vec<&Value> = asked
+        .iter()
+        .filter(|request| request[0] == "navigate")
+        .collect();
+    assert_eq!(
+        vec![
+            &json!(["navigate", {"tab_id": "tab-1", "url": "https://example.com/Path",
+                                 "wait_until": "domcontentloaded"}]);
+            2
+        ],
+        navigations
+    );
+    let reopened = |from: usize| {
+        asked
+            .iter()
+            .skip(from)
+            .position(|request| {
+                *request == json!(["create_tab", {"url": null, "tab_id": "tab-1", "jar": null}])
+            })
+            .map(|index| index + from)
+    };
+    let first_reopen = reopened(0).expect("the tab reopened");
+    let closed = asked
+        .iter()
+        .skip(first_reopen)
+        .position(|request| *request == json!(["close_tab", {"tab_id": "tab-1"}]))
+        .expect("the cut-off restore closed its page")
+        + first_reopen;
+    assert!(reopened(closed).is_some());
 }

@@ -10,6 +10,7 @@ use betake_core::tabs::{
 use betake_core::{Deadline, ErrorCode, SessionId, TabError, TabId, TabKind, TabLimit, Wall};
 use betake_journal::{Context, Kind, OwnershipKind, Scope, WarningKind};
 use betake_protocol::{Integer, JsonString, NonEmptyText, Object, Value, Warning, WarningCode};
+use betake_values::CanonicalUrl;
 
 use crate::adapter_client::EngineLink;
 use crate::broker::Broker;
@@ -44,10 +45,6 @@ fn shown(tab: Tab) -> Result<ShownTab, EngineFailure> {
 
 fn count(number: usize) -> Value {
     Value::Integer(Integer::from(u64::try_from(number).unwrap_or(u64::MAX)))
-}
-
-fn restorable(url: &str) -> bool {
-    url.starts_with("https://") || url.starts_with("http://")
 }
 
 pub fn utc_second(wall: Wall) -> String {
@@ -122,6 +119,47 @@ impl Drop for Reserved<'_> {
         if let Some(reservation) = self.reservation.take() {
             self.broker.tabs.borrow_mut().creation_failed(reservation);
         }
+    }
+}
+
+struct Expected<'broker> {
+    broker: &'broker Broker,
+    tab: TabId,
+}
+
+impl<'broker> Expected<'broker> {
+    fn close(broker: &'broker Broker, tab: TabId) -> Self {
+        broker.tabs.borrow_mut().expect_close(tab);
+        Self { broker, tab }
+    }
+}
+
+impl Drop for Expected<'_> {
+    fn drop(&mut self) {
+        self.broker.tabs.borrow_mut().close_settled(self.tab);
+    }
+}
+
+struct Restoring {
+    broker: Rc<Broker>,
+    tab: TabId,
+    link: EngineLink,
+    armed: bool,
+}
+
+impl Drop for Restoring {
+    fn drop(&mut self) {
+        if !self.armed || !self.broker.tabs.borrow_mut().abandon(self.tab) {
+            return;
+        }
+        self.broker.tabs.borrow_mut().expect_close(self.tab);
+        let broker = Rc::clone(&self.broker);
+        let link = self.link.clone();
+        let tab = self.tab;
+        self.broker.lifecycle_tasks.spawn(async move {
+            let _ = broker.close_page(&link, tab).await;
+            broker.tabs.borrow_mut().close_settled(tab);
+        });
     }
 }
 
@@ -274,10 +312,10 @@ impl Broker {
                 Assignment::ClosedFirst => {}
                 Assignment::Reset { close_page } => {
                     if close_page {
-                        self.tabs.borrow_mut().expect_close(tab.id);
+                        let _expected = Expected::close(self, tab.id);
                         let _ = self.close_page(link, tab.id).await;
-                        self.tabs.borrow_mut().close_settled(tab.id);
                     }
+                    return Err(TabError::ContextChanged.into());
                 }
             }
         }
@@ -331,8 +369,20 @@ impl Broker {
         }
     }
 
+    fn note_reopened(&self, owner: SessionId, tab: TabId) {
+        if self
+            .tabs
+            .borrow()
+            .listed(owner)
+            .iter()
+            .any(|listed| listed.tab.id == tab && listed.loaded)
+        {
+            self.record_ownership(OwnershipKind::TabOpened, owner, None);
+        }
+    }
+
     async fn load(
-        &self,
+        self: &Rc<Self>,
         owner: SessionId,
         tab: TabId,
         link: &EngineLink,
@@ -341,7 +391,7 @@ impl Broker {
         if let Load::Ready(shown) = self.tabs.borrow().load(owner, tab)? {
             return Ok(shown);
         }
-        let _turn = self.creating.acquire().await;
+        let turn = self.creating.acquire().await;
         let (url, kind) = match self.tabs.borrow().load(owner, tab)? {
             Load::Ready(shown) => return Ok(shown),
             Load::Reopen { url, kind } => (url, kind),
@@ -359,52 +409,51 @@ impl Broker {
         .await?;
         let opened = shown(opened)?;
         self.tabs.borrow_mut().reopened(tab, opened.page.clone());
-        let restored = if restorable(&url) {
-            let navigated = call(
-                link,
-                ops::Navigate {
-                    tab_id: engine_tab(tab),
-                    url,
-                    wait_until: LoadState::Domcontentloaded,
-                },
-                deadline,
-            )
-            .await;
-            match navigated.map_err(RequestFailure::from).and_then(|tab| {
-                let tab = shown(tab)?;
-                self.tabs
-                    .borrow_mut()
-                    .record_navigation(owner, tab.clone())?;
-                Ok(tab)
-            }) {
-                Ok(tab) => Ok(tab),
-                Err(failure) => {
-                    if self.tabs.borrow_mut().abandon(tab) {
-                        self.tabs.borrow_mut().expect_close(tab);
-                        let _ = self.close_page(link, tab).await;
-                        self.tabs.borrow_mut().close_settled(tab);
-                    }
-                    Err(failure)
-                }
-            }
-        } else {
+        drop(turn);
+        let Ok(target) = CanonicalUrl::parse(&url) else {
             self.tabs.borrow_mut().settle(tab);
-            Ok(opened)
+            self.note_reopened(owner, tab);
+            return Ok(opened);
         };
-        if self
-            .tabs
-            .borrow()
-            .listed(owner)
-            .iter()
-            .any(|listed| listed.tab.id == tab && listed.loaded)
-        {
-            self.record_ownership(OwnershipKind::TabOpened, owner, None);
-        }
+        let mut restoring = Restoring {
+            broker: Rc::clone(self),
+            tab,
+            link: link.clone(),
+            armed: true,
+        };
+        let navigated = call(
+            link,
+            ops::Navigate {
+                tab_id: engine_tab(tab),
+                url: target.into_string(),
+                wait_until: LoadState::Domcontentloaded,
+            },
+            deadline,
+        )
+        .await;
+        restoring.armed = false;
+        let restored = match navigated.map_err(RequestFailure::from).and_then(|tab| {
+            let tab = shown(tab)?;
+            self.tabs
+                .borrow_mut()
+                .record_navigation(owner, tab.clone())?;
+            Ok(tab)
+        }) {
+            Ok(tab) => Ok(tab),
+            Err(failure) => {
+                if self.tabs.borrow_mut().abandon(tab) {
+                    let _expected = Expected::close(self, tab);
+                    let _ = self.close_page(link, tab).await;
+                }
+                Err(failure)
+            }
+        };
+        self.note_reopened(owner, tab);
         restored
     }
 
     pub async fn resolve(
-        &self,
+        self: &Rc<Self>,
         owner: SessionId,
         requested: Option<&JsonString>,
         load: TabLoad,
@@ -428,7 +477,7 @@ impl Broker {
     }
 
     pub async fn list_tabs(
-        &self,
+        self: &Rc<Self>,
         owner: SessionId,
         link: &EngineLink,
         deadline: Option<&Deadline>,
@@ -537,6 +586,7 @@ impl Broker {
             self.await_close(tab).await;
         };
         let loaded = self.tabs.borrow_mut().begin_close(owner, tab)?;
+        let expected = Expected { broker: self, tab };
         let closed = async {
             if loaded {
                 self.close_page(link, tab).await?;
@@ -546,7 +596,7 @@ impl Broker {
                 .ok_or(RequestFailure::Tab(TabError::NotFound))
         }
         .await;
-        self.tabs.borrow_mut().close_settled(tab);
+        drop(expected);
         drop(turn);
         let closed = closed?;
         self.record_closed(base, &closed);
@@ -715,9 +765,9 @@ impl Broker {
     ) -> Result<Vec<TabId>, EngineFailure> {
         let loaded = self.tabs.borrow().reclaimable(owner);
         for tab in &loaded {
-            self.tabs.borrow_mut().expect_close(*tab);
+            let expected = Expected::close(self, *tab);
             let closed = self.close_page(link, *tab).await;
-            self.tabs.borrow_mut().close_settled(*tab);
+            drop(expected);
             closed?;
             self.tabs.borrow_mut().unloaded(*tab);
             self.forget_modal(owner, *tab);

@@ -114,38 +114,41 @@ impl<'a> SandboxedCommand<'a> {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
-    use std::fs::File;
-    use std::io::{Read, Write};
-    use std::os::fd::AsFd;
+    #[cfg(target_os = "linux")]
+    mod linux {
+        use std::fs::File;
+        use std::io::{Read, Write};
+        use std::os::fd::AsFd;
 
-    use super::Descriptor;
+        use super::super::Descriptor;
 
-    fn contents(mut file: File) -> Vec<u8> {
-        let mut read = Vec::new();
-        file.read_to_end(&mut read).unwrap();
-        read
-    }
+        fn contents(mut file: File) -> Vec<u8> {
+            let mut read = Vec::new();
+            file.read_to_end(&mut read).unwrap();
+            read
+        }
 
-    #[test]
-    fn every_child_reads_a_filter_from_its_start() {
-        let path = std::env::temp_dir().join(format!("bs-command-{}", std::process::id()));
-        File::create(&path).unwrap().write_all(b"filter").unwrap();
-        let file = File::open(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
-        let filter = Descriptor::ReadFromStart(file.as_fd());
-        for _ in 0..2 {
+        #[test]
+        fn every_child_reads_a_filter_from_its_start() {
+            let path = std::env::temp_dir().join(format!("bs-command-{}", std::process::id()));
+            File::create(&path).unwrap().write_all(b"filter").unwrap();
+            let file = File::open(&path).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            let filter = Descriptor::ReadFromStart(file.as_fd());
+            for _ in 0..2 {
+                assert_eq!(
+                    contents(File::from(filter.for_the_child().unwrap())),
+                    b"filter"
+                );
+            }
+            let shared = Descriptor::Shared(file.as_fd());
             assert_eq!(
-                contents(File::from(filter.for_the_child().unwrap())),
+                contents(File::from(shared.for_the_child().unwrap())),
                 b"filter"
             );
+            assert_eq!(contents(File::from(shared.for_the_child().unwrap())), b"");
         }
-        let shared = Descriptor::Shared(file.as_fd());
-        assert_eq!(
-            contents(File::from(shared.for_the_child().unwrap())),
-            b"filter"
-        );
-        assert_eq!(contents(File::from(shared.for_the_child().unwrap())), b"");
     }
 }

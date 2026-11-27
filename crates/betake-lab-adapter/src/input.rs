@@ -1133,22 +1133,26 @@ async fn perform_drag<B: Backend>(
             let mut position = start;
             let mut outcome: Result<(), Refusal> = Ok(());
             if !already_held {
-                let from = pointer_start(&owned, &tab, start);
-                let mut approach = glide_moves(from, start, 0);
-                approach.push(MouseEvent::Press {
-                    x: start.0,
-                    y: start.1,
-                    button: MouseButton::Left,
-                    buttons: 1,
-                    click_count: 1,
-                    modifiers: 0,
-                });
-                if let Err(error) = send_mouse(&owned, &tab, approach).await {
-                    outcome = Err(error);
+                if cancelled.load(Ordering::Acquire) {
+                    outcome = Err(Refusal::Stopped);
                 } else {
-                    pressed = true;
-                    if pause_or_cancel(DRAG_HOLD_PAUSE, &cancelled, &notify).await {
-                        outcome = Err(Refusal::Stopped);
+                    let from = pointer_start(&owned, &tab, start);
+                    let mut approach = glide_moves(from, start, 0);
+                    approach.push(MouseEvent::Press {
+                        x: start.0,
+                        y: start.1,
+                        button: MouseButton::Left,
+                        buttons: 1,
+                        click_count: 1,
+                        modifiers: 0,
+                    });
+                    if let Err(error) = send_mouse(&owned, &tab, approach).await {
+                        outcome = Err(error);
+                    } else {
+                        pressed = true;
+                        if pause_or_cancel(DRAG_HOLD_PAUSE, &cancelled, &notify).await {
+                            outcome = Err(Refusal::Stopped);
+                        }
                     }
                 }
             }

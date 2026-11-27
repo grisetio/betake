@@ -502,6 +502,31 @@ globalThis.betakeLabInput = (() => {
       .map(part => part.type);
   }
 
+  function inheritedLocale(found) {
+    let current = found;
+    while (current) {
+      if (current.lang) {
+        try {
+          const canonical = Intl.getCanonicalLocales(
+            String(current.lang).trim().replace(/_/g, "-")
+          );
+          if (canonical.length) {
+            return canonical[0];
+          }
+        } catch {
+          return undefined;
+        }
+      }
+      if (current.parentElement) {
+        current = current.parentElement;
+      } else {
+        const root = current.getRootNode ? current.getRootNode() : null;
+        current = root && root.host ? root.host : null;
+      }
+    }
+    return undefined;
+  }
+
   function segments(found) {
     if (!found.isConnected) {
       throw new Error("detached");
@@ -509,8 +534,7 @@ globalThis.betakeLabInput = (() => {
     if (found.localName !== "input" || !SEGMENTED_TYPES.has(found.type)) {
       return null;
     }
-    const inherited = found.closest("[lang]");
-    const locales = inherited && inherited.lang ? inherited.lang : undefined;
+    const locales = inheritedLocale(found);
     const options = {};
     if (found.type !== "date") {
       options.hour = options.minute = "numeric";

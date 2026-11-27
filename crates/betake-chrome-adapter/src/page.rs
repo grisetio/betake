@@ -1706,4 +1706,44 @@ mod tests {
             document::shown(state.shown())
         );
     }
+
+    #[test]
+    fn collect_segment_fields_walks_blink_shadow_tree_in_visual_order() {
+        use super::{Node, collect_segment_fields};
+
+        let leaf = |pseudo: &str| Node {
+            attributes: vec![
+                "role".to_owned(),
+                "spinbutton".to_owned(),
+                "pseudo".to_owned(),
+                pseudo.to_owned(),
+            ],
+            children: Vec::new(),
+            shadow_roots: Vec::new(),
+        };
+        let tree = Node {
+            attributes: vec!["type".to_owned(), "date".to_owned()],
+            children: Vec::new(),
+            shadow_roots: vec![Node {
+                attributes: Vec::new(),
+                children: vec![Node {
+                    attributes: vec![
+                        "pseudo".to_owned(),
+                        "-webkit-datetime-edit-fields-wrapper".to_owned(),
+                    ],
+                    children: vec![
+                        leaf("-webkit-datetime-edit-day-field"),
+                        leaf("-webkit-datetime-edit-text"),
+                        leaf("-webkit-datetime-edit-month-field"),
+                        leaf("-webkit-datetime-edit-year-field"),
+                    ],
+                    shadow_roots: Vec::new(),
+                }],
+                shadow_roots: Vec::new(),
+            }],
+        };
+        let mut found = Vec::new();
+        collect_segment_fields(&tree, &mut found);
+        assert_eq!(found, vec!["day", "month", "year"]);
+    }
 }

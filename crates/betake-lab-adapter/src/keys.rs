@@ -1000,4 +1000,35 @@ mod tests {
         assert_eq!(events[1].commands, vec!["selectAll"]);
         assert_eq!(events[1].kind, KeyEventKind::RawDown);
     }
+
+    #[test]
+    fn resolve_segments_prefers_laid_out_order_and_falls_back_when_incomplete() {
+        let facts = SegmentFacts {
+            kind: SegmentedKind::Date,
+            value: String::new(),
+            minimum: None,
+            default: None,
+            step: None,
+            minutes: vec![Segment::Month, Segment::Day, Segment::Year],
+            seconds: vec![Segment::Month, Segment::Day, Segment::Year],
+        };
+        let laid_out = vec!["day".to_owned(), "month".to_owned(), "year".to_owned()];
+        assert_eq!(
+            facts.resolve_segments(Some(&laid_out)),
+            Ok(vec![Segment::Day, Segment::Month, Segment::Year])
+        );
+        assert_eq!(
+            segment_keys(
+                SegmentedKind::Date,
+                "2026-11-02",
+                &facts.resolve_segments(Some(&laid_out)).unwrap()
+            ),
+            Ok("02112026".to_owned())
+        );
+        let incomplete = vec!["day".to_owned(), "month".to_owned()];
+        assert_eq!(
+            facts.resolve_segments(Some(&incomplete)),
+            Ok(vec![Segment::Month, Segment::Day, Segment::Year])
+        );
+    }
 }

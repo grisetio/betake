@@ -499,7 +499,7 @@ pub(crate) async fn capture_view<B: Backend>(
             scroll = scroll_point(&scroll_raw)?;
         }
         Some(target) => {
-            let _serial = core.input.lock().await;
+            let serial = core.input.lock().await;
             input::reveal(&runner, target).await?;
             let measured = match bounding_box(&runner, target).await {
                 Ok(measured) => measured,
@@ -507,7 +507,7 @@ pub(crate) async fn capture_view<B: Backend>(
                     return Err(element_failure(&runner, ran, Some(target), CAPTURE_FAILURE).await);
                 }
             };
-            drop(_serial);
+            drop(serial);
             let (Some(visible), Some(measured)) = (intersect(measured, viewport), measured) else {
                 return Err(Refusal::NotFound("the ref has no visible area"));
             };

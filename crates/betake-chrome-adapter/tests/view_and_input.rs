@@ -127,7 +127,7 @@ fn png_dimensions(bytes: &[u8]) -> (u32, u32) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn scripted_capture_view_and_pixels_offset_clip_by_visual_viewport_and_zoom_regions() {
+async fn scripted_capture_view_and_pixels_offset_clip_by_layout_viewport_and_zoom_regions() {
     let scripted = Scripted::new("view-and-input");
     let (mut adapter, tab) = scripted.started().await;
 
@@ -569,6 +569,10 @@ const DATES_HTML: &str = r#"<!doctype html>
   <input id="day" type="date">
   <label for="clock">Clock</label>
   <input id="clock" type="time">
+  <div lang="en_US">
+    <label for="bad-lang-day">Malformed Lang Date</label>
+    <input id="bad-lang-day" type="date">
+  </div>
 </body>
 </html>"#;
 
@@ -1290,6 +1294,7 @@ async fn live_date_and_time_inputs_fill_and_clear() {
 
     let day = find_label(&mut adapter, &tab, "Day").await;
     let clock = find_label(&mut adapter, &tab, "Clock").await;
+    let bad_lang_day = find_label(&mut adapter, &tab, "Malformed Lang Date").await;
 
     assert_eq!(
         adapter
@@ -1484,13 +1489,36 @@ async fn live_date_and_time_inputs_fill_and_clear() {
     assert_eq!(
         adapter
             .call(ops::RunPageScript {
-                tab_id: tab,
+                tab_id: tab.clone(),
                 script: "() => document.getElementById('clock').value".to_owned(),
                 argument: Json::Null,
             })
             .await
             .1,
         Ok(Json::String("08:45".to_owned()))
+    );
+
+    assert_eq!(
+        adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                text: "2026-07-15".to_owned(),
+                target: bad_lang_day,
+            })
+            .await
+            .1,
+        Ok(None)
+    );
+    assert_eq!(
+        adapter
+            .call(ops::RunPageScript {
+                tab_id: tab,
+                script: "() => document.getElementById('bad-lang-day').value".to_owned(),
+                argument: Json::Null,
+            })
+            .await
+            .1,
+        Ok(Json::String("2026-07-15".to_owned()))
     );
 
     assert!(adapter.wait_exit().await.success());

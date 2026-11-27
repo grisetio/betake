@@ -1,9 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
 
 use betake_core::{Monotonic, SessionId};
 use betake_journal::{
-    Answer, CountBucket, EventOutcome, GapBucket, Hint, Invalid, NonNegative, RecoveryTag,
-    RequestUsage, SkillHash, TabPseudonym, UNKNOWN_VALUE, UsageCount, UsageTable,
+    Answer, CountBucket, EventOutcome, GapBucket, Hint, Invalid, NonNegative,
+    Operation as JournalOperation, RecoveryTag, Reference, RequestUsage, SkillHash, TabPseudonym,
+    UNKNOWN_VALUE, UsageCount, UsageTable,
 };
 use betake_registry::{
     CommandKind, Operation, RecoveryTag as Tag, error_recovery_tags, warning_recovery_tags,
@@ -29,6 +31,21 @@ const COUNT_BUCKET_LIMITS: [(usize, CountBucket); 6] = [
 ];
 
 const LOOP_LENGTH: usize = 3;
+const MINTED_RANGES_KEPT: usize = 512;
+const PUBLIC_REF_PREFIX: &str = "@e";
+
+fn ref_number(public_ref: &str) -> Option<u64> {
+    let digits = public_ref.strip_prefix(PUBLIC_REF_PREFIX)?;
+    let leading = digits.chars().next()?;
+    if !('1'..='9').contains(&leading) || !digits.chars().all(|digit| digit.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+fn age_bucket(age: Option<usize>) -> CountBucket {
+    age.map_or(CountBucket::Unknown, count_bucket)
+}
 
 fn count_bucket(count: usize) -> CountBucket {
     COUNT_BUCKET_LIMITS
@@ -61,7 +78,7 @@ pub struct ClientUsage {
     pub stderr_discarded: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandStep<'a> {
     pub session: SessionId,
     pub operation: Operation,
@@ -69,6 +86,9 @@ pub struct CommandStep<'a> {
     pub error_code: Option<&'a str>,
     pub client: &'a ClientUsage,
     pub tab: Option<&'a str>,
+    pub site: Option<&'a str>,
+    pub reference: Option<&'a str>,
+    pub minted: Range<u64>,
     pub warning_codes: &'a [String],
 }
 
@@ -100,10 +120,19 @@ struct TabUsage {
     runs: HashMap<CommandKind, Run>,
 }
 
+#[derive(Debug)]
+struct Minted {
+    refs: Range<u64>,
+    operation: Operation,
+    index: usize,
+}
+
 #[derive(Debug, Default)]
 struct SessionUsage {
+    commands: usize,
     last_at: Option<Monotonic>,
     tabs: Vec<(String, TabUsage)>,
+    minted: VecDeque<Minted>,
 }
 
 fn shown_hint(step: &CommandStep<'_>) -> Vec<Tag> {
@@ -129,6 +158,15 @@ fn follows_hint(hint: &[Tag], operation: Operation) -> bool {
 }
 
 impl SessionUsage {
+    fn ref_origin(&self, public_ref: Option<&str>, index: usize) -> Option<(Operation, usize)> {
+        let number = ref_number(public_ref?)?;
+        self.minted
+            .iter()
+            .rev()
+            .find(|minted| minted.refs.contains(&number) && minted.index < index)
+            .map(|minted| (minted.operation, index - minted.index))
+    }
+
     fn tab(&mut self, tab: &str) -> &mut TabUsage {
         let index = match self.tabs.iter().position(|(id, _)| id == tab) {
             Some(index) => index,
@@ -174,8 +212,20 @@ impl UsageTracker {
         now: Monotonic,
     ) -> Result<(RequestUsage, Vec<UsageCount>), Invalid> {
         let session = self.sessions.entry(step.session).or_default();
+        session.commands += 1;
+        let index = session.commands;
         let gap_ms = session.last_at.map(|last_at| elapsed_millis(last_at, now));
         session.last_at = Some(now);
+        if !step.minted.is_empty() {
+            if session.minted.len() == MINTED_RANGES_KEPT {
+                session.minted.pop_front();
+            }
+            session.minted.push_back(Minted {
+                refs: step.minted.clone(),
+                operation: step.operation,
+                index,
+            });
+        }
         let skill = step
             .client
             .skill_hash
@@ -196,6 +246,29 @@ impl UsageTracker {
         )?;
         let shown = shown_hint(&step);
         let mut counts = vec![commands];
+        let origin = session.ref_origin(step.reference, index);
+        if step.reference.is_some() {
+            counts.push(UsageCount::new(
+                UsageTable::Refs,
+                &[
+                    step.operation.name(),
+                    origin.map_or("", |(operation, _)| operation.name()),
+                    age_bucket(origin.map(|(_, age)| age)).as_str(),
+                    step.outcome.as_str(),
+                    code,
+                ],
+                self.version,
+                skill,
+            )?);
+        }
+        if let Some(site) = step.site {
+            counts.push(UsageCount::new(
+                UsageTable::Sites,
+                &[site, step.operation.name(), step.outcome.as_str(), code],
+                self.version,
+                skill,
+            )?);
+        }
         let mut tab = None;
         let mut followed = None;
         if let Some(id) = step.tab {
@@ -286,8 +359,16 @@ impl UsageTracker {
         for tag in shown {
             hint.push(RecoveryTag::new(tag.name())?);
         }
+        let reference = match origin {
+            Some((operation, age)) => Some(Reference {
+                origin: JournalOperation::new(operation.name())?,
+                age: NonNegative::new(i64::try_from(age).unwrap_or(i64::MAX), "ref age")?,
+            }),
+            None => None,
+        };
         let usage = RequestUsage {
             tab,
+            reference,
             followed_hint: followed,
             hint: Hint::new(hint)?,
             gap_ms: gap_ms
@@ -346,6 +427,9 @@ mod tests {
             error_code,
             client: &client,
             tab: None,
+            site: None,
+            reference: None,
+            minted: 0..0,
             warning_codes: &[],
         };
         let (first, counts) = tracker
@@ -387,6 +471,9 @@ mod tests {
             error_code,
             client: &client,
             tab: Some(tab),
+            site: None,
+            reference: None,
+            minted: 0..0,
             warning_codes,
         };
         let now = Monotonic::from_micros(0);
@@ -442,6 +529,9 @@ mod tests {
             error_code,
             client: &client,
             tab: Some("tab-1"),
+            site: None,
+            reference: None,
+            minted: 0..0,
             warning_codes: &[],
         };
         let now = Monotonic::from_micros(0);
@@ -496,5 +586,72 @@ mod tests {
             [CountBucket::None, CountBucket::Few, CountBucket::Most],
             [count_bucket(0), count_bucket(5), count_bucket(31)]
         );
+    }
+
+    #[test]
+    fn a_ref_counts_the_command_that_minted_it_and_a_public_site_counts_its_outcome() {
+        let mut tracker = UsageTracker::new("0.1.0");
+        let client = ClientUsage::default();
+        let now = Monotonic::from_micros(0);
+        let row = |table, keys: &[&str]| {
+            UsageCount::new(table, keys, "0.1.0", UNKNOWN_VALUE).expect("a row")
+        };
+        let snapshot = CommandStep {
+            session: SessionId::DEFAULT,
+            operation: Operation::PageSnapshot,
+            outcome: EventOutcome::Succeeded,
+            error_code: None,
+            client: &client,
+            tab: Some("tab-1"),
+            site: Some("example.com"),
+            reference: None,
+            minted: 1..4,
+            warning_codes: &[],
+        };
+        let (_, counts) = tracker.finish(snapshot, now).expect("valid usage");
+        assert!(counts.contains(&row(
+            UsageTable::Sites,
+            &["example.com", "page.snapshot", "succeeded", ""]
+        )));
+        let inspect = CommandStep {
+            session: SessionId::DEFAULT,
+            operation: Operation::PageGetValue,
+            outcome: EventOutcome::Succeeded,
+            error_code: None,
+            client: &client,
+            tab: Some("tab-1"),
+            site: None,
+            reference: Some("@e2"),
+            minted: 0..0,
+            warning_codes: &[],
+        };
+        let (usage, counts) = tracker.finish(inspect, now).expect("valid usage");
+        let reference = usage.reference.expect("a ref origin");
+        assert_eq!(
+            ("page.snapshot", 1),
+            (reference.origin.as_str(), reference.age.get())
+        );
+        assert!(counts.contains(&row(
+            UsageTable::Refs,
+            &["page.get_value", "page.snapshot", "1", "succeeded", ""]
+        )));
+        let unminted = CommandStep {
+            session: SessionId::DEFAULT,
+            operation: Operation::PageGetValue,
+            outcome: EventOutcome::Failed,
+            error_code: Some("not_found"),
+            client: &client,
+            tab: Some("tab-1"),
+            site: None,
+            reference: Some("@e9"),
+            minted: 0..0,
+            warning_codes: &[],
+        };
+        let (usage, counts) = tracker.finish(unminted, now).expect("valid usage");
+        assert_eq!(None, usage.reference);
+        assert!(counts.contains(&row(
+            UsageTable::Refs,
+            &["page.get_value", "", "unknown", "failed", "not_found"]
+        )));
     }
 }

@@ -65,6 +65,7 @@ dependencies = [
  "betake-installation",
  "betake-journal",
  "betake-machine",
+ "betake-observation",
  "betake-private-fs",
  "betake-protocol",
  "betake-registry",

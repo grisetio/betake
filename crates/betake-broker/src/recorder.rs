@@ -112,6 +112,31 @@ impl Recorder {
         })
     }
 
+    pub fn save_breaker(&mut self, breaker: &SiteBreaker, now: Wall) {
+        if self.latched {
+            return;
+        }
+        let Some(journal) = self.journal.as_mut() else {
+            return;
+        };
+        if journal.save_breaker(breaker).is_err() {
+            self.latch(now);
+        }
+    }
+
+    pub fn record_pacing_wait(&mut self, site: &str, wait_ms: i64, now: Wall) {
+        if self.latched {
+            return;
+        }
+        let Some(journal) = self.journal.as_mut() else {
+            return;
+        };
+        let recorded = timestamp(now).and_then(|at| journal.record_pacing_wait(site, wait_ms, at));
+        if recorded.is_err() {
+            self.latch(now);
+        }
+    }
+
     pub fn stop(&mut self, now: Wall) {
         if !self.latched {
             let _ = self.write(

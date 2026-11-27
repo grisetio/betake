@@ -14,6 +14,7 @@ betake-firefox = { path = "../betake-firefox" }
 betake-installation = { path = "../betake-installation" }
 betake-journal = { path = "../betake-journal" }
 betake-machine = { path = "../betake-machine" }
+betake-observation = { path = "../betake-observation" }
 betake-private-fs = { path = "../betake-private-fs" }
 betake-protocol = { path = "../betake-protocol" }
 betake-registry = { path = "../betake-registry" }

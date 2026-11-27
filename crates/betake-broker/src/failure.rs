@@ -1,6 +1,9 @@
 use betake_core::browser::Refusal;
 use betake_core::python_text::Repr;
-use betake_core::{AdmissionError, ErrorCode, NotBuilt, OutcomeError, TabError};
+use betake_core::refs::{ObservationRefusal, RefRefusal};
+use betake_core::{
+    AdmissionError, ErrorCode, NotBuilt, OutcomeError, PageError, SiteRefusal, TabError,
+};
 use betake_protocol::{ErrorCode as WireCode, Failure, JsonString, NonEmptyText, OperationError};
 use thiserror::Error;
 
@@ -31,6 +34,22 @@ pub enum RequestFailure {
     Tab(#[from] TabError),
     #[error(transparent)]
     Capture(#[from] CaptureRefusal),
+    #[error(transparent)]
+    Site(#[from] SiteRefusal),
+    #[error(transparent)]
+    Page(#[from] PageError),
+    #[error(transparent)]
+    Ref(#[from] RefRefusal),
+    #[error(transparent)]
+    Observation(#[from] ObservationRefusal),
+    #[error("element inspection failed")]
+    InspectionFailed,
+    #[error("attribute was not found")]
+    AttributeMissing,
+    #[error("{0}")]
+    NoMatches(String),
+    #[error("{}", EXECUTION_TIMEOUT)]
+    Deadline,
     #[error("{0}")]
     TimedOut(&'static str),
 }
@@ -49,7 +68,13 @@ impl RequestFailure {
             Self::Engine(failure) => failure.code(),
             Self::Tab(error) => error.code(),
             Self::Capture(refusal) => refusal.code(),
-            Self::TimedOut(_) => ErrorCode::WaitTimeout,
+            Self::Site(refusal) => refusal.code(),
+            Self::Page(error) => error.code(),
+            Self::Ref(refusal) => refusal.code(),
+            Self::Observation(refusal) => refusal.code(),
+            Self::InspectionFailed => ErrorCode::BrowserCrashed,
+            Self::AttributeMissing | Self::NoMatches(_) => ErrorCode::NotFound,
+            Self::Deadline | Self::TimedOut(_) => ErrorCode::WaitTimeout,
         }
     }
 
@@ -65,6 +90,14 @@ impl RequestFailure {
             | Self::Gate(_)
             | Self::Tab(_)
             | Self::Capture(_)
+            | Self::Site(_)
+            | Self::Page(_)
+            | Self::Ref(_)
+            | Self::Observation(_)
+            | Self::InspectionFailed
+            | Self::AttributeMissing
+            | Self::NoMatches(_)
+            | Self::Deadline
             | Self::TimedOut(_) => EngineFailure::Failed {
                 code: self.code(),
                 detail: self.to_string(),

@@ -22,6 +22,15 @@ pub struct Running {
     queue_duration_us: i64,
 }
 
+#[derive(Debug, Default)]
+pub struct Noted {
+    pub tab: Option<String>,
+    pub site: Option<String>,
+    pub reference: Option<String>,
+    pub minted: std::ops::Range<u64>,
+    pub warning_codes: Vec<String>,
+}
+
 #[derive(Debug)]
 pub struct Trace<Stage> {
     context: Context,
@@ -32,8 +41,7 @@ pub struct Trace<Stage> {
     accepted_at: Monotonic,
     journaled: bool,
     events: Vec<DebugEvent>,
-    tab: Option<String>,
-    warning_codes: Vec<String>,
+    noted: Noted,
     browser_admitted: bool,
     stage: Stage,
 }
@@ -51,9 +59,8 @@ impl<Stage> Trace<Stage> {
         self.browser_admitted
     }
 
-    pub fn note_usage(&mut self, tab: Option<String>, warning_codes: Vec<String>) {
-        self.tab = tab;
-        self.warning_codes = warning_codes;
+    pub fn note_usage(&mut self, noted: Noted) {
+        self.noted = noted;
     }
 
     fn journal_operation(&self) -> Option<RequestOperation> {
@@ -107,8 +114,11 @@ impl<Stage> Trace<Stage> {
                         outcome,
                         error_code: code_name.as_deref(),
                         client: &self.client,
-                        tab: self.tab.as_deref(),
-                        warning_codes: &self.warning_codes,
+                        tab: self.noted.tab.as_deref(),
+                        site: self.noted.site.as_deref(),
+                        reference: self.noted.reference.as_deref(),
+                        minted: self.noted.minted.clone(),
+                        warning_codes: &self.noted.warning_codes,
                     };
                     usage.finish(step, now.monotonic).ok()
                 })
@@ -198,8 +208,7 @@ impl Trace<Queued> {
                 DebugEvent::Request(RequestPhase::Accepted),
                 DebugEvent::Request(RequestPhase::Queued),
             ],
-            tab: None,
-            warning_codes: Vec::new(),
+            noted: Noted::default(),
             browser_admitted: false,
             stage: Queued,
         };
@@ -235,8 +244,7 @@ impl Trace<Queued> {
             accepted_at: self.accepted_at,
             journaled: self.journaled,
             events: self.events,
-            tab: self.tab,
-            warning_codes: self.warning_codes,
+            noted: self.noted,
             browser_admitted: false,
             stage: Running {
                 started_at: now.monotonic,

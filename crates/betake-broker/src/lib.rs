@@ -4,14 +4,19 @@ mod browser;
 mod capture;
 mod clock;
 mod connection;
+mod convert;
 mod engine;
 mod failure;
 mod identity;
 mod json;
 mod launch_config;
 mod logs;
+mod modals;
+mod navigation;
+mod observation;
 mod race;
 mod recorder;
+mod refs;
 mod reports;
 mod requests;
 mod security;
@@ -65,6 +70,8 @@ pub enum ServeError {
     Runtime(#[from] io::Error),
     #[error("the broker could not draw its instance id: {0}")]
     Random(getrandom::Error),
+    #[error("the broker could not load its page classifier: {0}")]
+    Classifier(#[from] betake_classifier::LoadError),
 }
 
 fn open_artifact_stores(data_dir: &DataDir, clock: &Clock) -> bool {
@@ -100,6 +107,13 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
             return Err(error.into());
         }
     };
+    let classifier = match betake_classifier::PageClassifier::load() {
+        Ok(classifier) => classifier,
+        Err(error) => {
+            recorder.close();
+            return Err(error.into());
+        }
+    };
     let capture_storage = open_artifact_stores(&settings.data_dir, &clock);
     let mut interrupted = signal(SignalKind::interrupt())?;
     let mut terminated = signal(SignalKind::terminate())?;
@@ -122,6 +136,8 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
         capture_storage,
         policy: SupervisionPolicy::default(),
         start_browser: settings.start_browser,
+        classifier,
+        account_sites: settings.account_sites.clone(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, breakers, setup));
     broker.start_housekeeping();

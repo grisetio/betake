@@ -4,7 +4,7 @@ use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use betake_adapter_protocol::types::{AdapterError, LaunchConfiguration};
+use betake_adapter_protocol::types::{AdapterError, LaunchConfiguration, ObservationFailure};
 use betake_adapter_protocol::{Call, Event, StreamId, ops};
 use betake_core::browser::{LaunchError, MachineRefusal};
 use betake_core::{Deadline, ErrorCode, LaunchFailureCause};
@@ -38,13 +38,20 @@ pub enum EngineFailure {
     #[error("the adapter reported that its deadline passed")]
     DeadlineExpired,
     #[error("{UNEXPECTED_FAILURE}")]
+    Observation(ObservationFailure),
+    #[error("{}", betake_observation::VIEWER_DETAIL)]
+    ViewerShown,
+    #[error("{UNEXPECTED_FAILURE}")]
     Unexpected,
 }
 
 impl EngineFailure {
     pub const fn code(&self) -> ErrorCode {
         match self {
-            Self::NotRunning | Self::Lost | Self::Unexpected => ErrorCode::BrowserCrashed,
+            Self::NotRunning | Self::Lost | Self::Observation(_) | Self::Unexpected => {
+                ErrorCode::BrowserCrashed
+            }
+            Self::ViewerShown => ErrorCode::ObservationFailed,
             Self::Failed { code, .. } | Self::Driver { code, .. } => *code,
             Self::DeadlineExpired => ErrorCode::WaitTimeout,
         }
@@ -64,7 +71,10 @@ impl From<EngineError> for EngineFailure {
             EngineError::Adapter(error) => Self::from(error),
             EngineError::Unsupported(operation) => Self::Failed {
                 code: ErrorCode::UnsupportedOperation,
-                detail: format!("the browser engine does not support {}", operation.as_str()),
+                detail: format!(
+                    "the browser adapter does not support {}",
+                    operation.as_str()
+                ),
             },
             EngineError::Backpressure => Self::Failed {
                 code: ErrorCode::BrowserUnavailable,
@@ -109,10 +119,15 @@ impl From<AdapterError> for EngineFailure {
                 detail: failure.detail,
             },
             AdapterError::DeadlineExpired => Self::DeadlineExpired,
-            AdapterError::NavigationFailed(_)
-            | AdapterError::ObservationFailed(_)
-            | AdapterError::UnsupportedCodec
-            | AdapterError::ViewerShown
+            AdapterError::NavigationFailed(failure) => Self::Driver {
+                code: ErrorCode::NavigationFailed,
+                detail: format!("navigation failed: {}", failure.reason.as_str()),
+                stage: betake_journal::DiagnosticStage::Navigation,
+                cause: betake_journal::SanitizedCause::NavigationFailure,
+            },
+            AdapterError::ObservationFailed(failure) => Self::Observation(failure.failure),
+            AdapterError::ViewerShown => Self::ViewerShown,
+            AdapterError::UnsupportedCodec
             | AdapterError::Cancelled
             | AdapterError::Unexpected(_) => Self::Unexpected,
         }
@@ -226,12 +241,17 @@ pub enum PageEvent {
 #[derive(Debug, Default)]
 pub struct Inbox {
     events: RefCell<VecDeque<PageEvent>>,
+    changed: RefCell<Vec<betake_adapter_protocol::TabId>>,
     arrived: Notify,
 }
 
 impl Inbox {
     pub fn take(&self) -> Option<PageEvent> {
         self.events.borrow_mut().pop_front()
+    }
+
+    pub fn take_changed(&self) -> Vec<betake_adapter_protocol::TabId> {
+        std::mem::take(&mut *self.changed.borrow_mut())
     }
 
     pub async fn arrived(&self) {
@@ -243,6 +263,10 @@ struct Forward(Rc<Inbox>);
 
 impl EngineEvents for Forward {
     fn event(&mut self, event: Event) {
+        if let Event::DocumentChanged { tab_id } = event {
+            self.0.changed.borrow_mut().push(tab_id);
+            return;
+        }
         let page = if let Event::PageOpened { opened } = event {
             PageEvent::Opened(opened)
         } else if let Event::PageClosed { tab_id } = event {

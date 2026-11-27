@@ -1,8 +1,13 @@
+use std::num::NonZeroUsize;
+
+use betake_observation::{FindExtent, LookupKind};
 use betake_protocol::{Integer, JsonString};
 use betake_registry::{ArgumentName, Installed, Operation};
+use betake_values::CanonicalUrl;
 use thiserror::Error;
 
 use crate::error_code::ErrorCode;
+use crate::navigation::Direction;
 use crate::python_text::Repr;
 use crate::wire::CheckedArguments;
 
@@ -50,6 +55,26 @@ impl ReportWindow {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaitState {
+    Visible,
+    Hidden,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lookup {
+    pub kind: LookupKind,
+    pub query: String,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Inspection {
+    Text,
+    Value,
+    Attribute { name: String },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     RequestStatus {
@@ -80,10 +105,53 @@ pub enum Command {
     },
     PageSnapshot {
         tab: Option<JsonString>,
+        scope: Option<JsonString>,
+        interactive: bool,
+        full: bool,
+    },
+    PageOpen {
+        tab: Option<JsonString>,
+        url: CanonicalUrl,
+    },
+    PageReload {
+        tab: Option<JsonString>,
+    },
+    PageTraverse {
+        tab: Option<JsonString>,
+        direction: Direction,
+    },
+    PageFind {
+        tab: Option<JsonString>,
+        lookup: Lookup,
+        extent: FindExtent,
+        with_url: bool,
+    },
+    PageInspect {
+        tab: Option<JsonString>,
+        reference: JsonString,
+        inspection: Inspection,
+        full: bool,
+    },
+    PageWaitUrl {
+        tab: Option<JsonString>,
+        url_glob: String,
+        timeout_ms: u64,
+    },
+    PageWaitText {
+        tab: Option<JsonString>,
+        text: String,
+        timeout_ms: u64,
+    },
+    PageWaitRef {
+        tab: Option<JsonString>,
+        reference: JsonString,
+        state: WaitState,
+        timeout_ms: u64,
     },
     TabList,
     TabNew {
         private: bool,
+        url: Option<CanonicalUrl>,
     },
     TabSelect {
         tab: JsonString,
@@ -99,6 +167,14 @@ impl Command {
             Self::PageGetUrl { .. }
             | Self::PageGetTitle { .. }
             | Self::PageSnapshot { .. }
+            | Self::PageOpen { .. }
+            | Self::PageReload { .. }
+            | Self::PageTraverse { .. }
+            | Self::PageFind { .. }
+            | Self::PageInspect { .. }
+            | Self::PageWaitUrl { .. }
+            | Self::PageWaitText { .. }
+            | Self::PageWaitRef { .. }
             | Self::TabList
             | Self::TabNew { .. }
             | Self::TabSelect { .. }
@@ -131,8 +207,71 @@ impl NotBuilt {
     }
 }
 
+fn utf8(arguments: &CheckedArguments, name: ArgumentName) -> Option<String> {
+    arguments.text(name).and_then(JsonString::to_utf8)
+}
+
+fn required_text(arguments: &CheckedArguments, name: ArgumentName) -> String {
+    utf8(arguments, name).unwrap_or_default()
+}
+
+fn required_json(arguments: &CheckedArguments, name: ArgumentName) -> JsonString {
+    arguments
+        .text(name)
+        .cloned()
+        .unwrap_or_else(|| JsonString::from(""))
+}
+
+fn milliseconds(arguments: &CheckedArguments, name: ArgumentName) -> u64 {
+    arguments
+        .integer(name)
+        .and_then(Integer::as_i64)
+        .and_then(|value| u64::try_from(value).ok())
+        .unwrap_or(0)
+}
+
+fn address(arguments: &CheckedArguments) -> Option<CanonicalUrl> {
+    utf8(arguments, ArgumentName::Url).and_then(|url| CanonicalUrl::parse(&url).ok())
+}
+
+fn find(arguments: &CheckedArguments, kind: LookupKind, query: ArgumentName) -> Command {
+    let extent = if arguments.is_true(ArgumentName::Full) {
+        FindExtent::Full
+    } else {
+        FindExtent::Limit(
+            usize::try_from(milliseconds(arguments, ArgumentName::Limit))
+                .ok()
+                .and_then(NonZeroUsize::new)
+                .unwrap_or(NonZeroUsize::MIN),
+        )
+    };
+    Command::PageFind {
+        tab: arguments.text(ArgumentName::TabId).cloned(),
+        lookup: Lookup {
+            kind,
+            query: required_text(arguments, query),
+            name: match kind {
+                LookupKind::Role => utf8(arguments, ArgumentName::Name),
+                LookupKind::Label | LookupKind::Text => None,
+            },
+        },
+        extent,
+        with_url: arguments.is_true(ArgumentName::WithUrl),
+    }
+}
+
+fn inspect(arguments: &CheckedArguments, inspection: Inspection) -> Command {
+    Command::PageInspect {
+        tab: arguments.text(ArgumentName::TabId).cloned(),
+        reference: required_json(arguments, ArgumentName::Ref),
+        inspection,
+        full: arguments.is_true(ArgumentName::Full),
+    }
+}
+
 impl Command {
     pub fn parse(operation: Operation, arguments: &CheckedArguments) -> Result<Self, NotBuilt> {
+        let tab = || arguments.text(ArgumentName::TabId).cloned();
         match operation {
             Operation::RequestStatus => Ok(Self::RequestStatus {
                 request_id: arguments
@@ -169,17 +308,59 @@ impl Command {
             Operation::PageGetTitle => Ok(Self::PageGetTitle {
                 tab: arguments.text(ArgumentName::TabId).cloned(),
             }),
-            Operation::PageSnapshot
-                if arguments.get(ArgumentName::Ref).is_none()
-                    && !arguments.is_true(ArgumentName::Interactive) =>
-            {
-                Ok(Self::PageSnapshot {
-                    tab: arguments.text(ArgumentName::TabId).cloned(),
-                })
-            }
+            Operation::PageSnapshot => Ok(Self::PageSnapshot {
+                tab: tab(),
+                scope: arguments.text(ArgumentName::Ref).cloned(),
+                interactive: arguments.is_true(ArgumentName::Interactive),
+                full: arguments.is_true(ArgumentName::Full),
+            }),
+            Operation::PageOpen => match address(arguments) {
+                Some(url) => Ok(Self::PageOpen { tab: tab(), url }),
+                None => Err(NotBuilt(operation)),
+            },
+            Operation::PageReload => Ok(Self::PageReload { tab: tab() }),
+            Operation::PageBack => Ok(Self::PageTraverse {
+                tab: tab(),
+                direction: Direction::Back,
+            }),
+            Operation::PageForward => Ok(Self::PageTraverse {
+                tab: tab(),
+                direction: Direction::Forward,
+            }),
+            Operation::PageFindRole => Ok(find(arguments, LookupKind::Role, ArgumentName::Role)),
+            Operation::PageFindLabel => Ok(find(arguments, LookupKind::Label, ArgumentName::Label)),
+            Operation::PageFindText => Ok(find(arguments, LookupKind::Text, ArgumentName::Text)),
+            Operation::PageGetText => Ok(inspect(arguments, Inspection::Text)),
+            Operation::PageGetValue => Ok(inspect(arguments, Inspection::Value)),
+            Operation::PageGetAttribute => Ok(inspect(
+                arguments,
+                Inspection::Attribute {
+                    name: required_text(arguments, ArgumentName::Name),
+                },
+            )),
+            Operation::PageWaitUrl => Ok(Self::PageWaitUrl {
+                tab: tab(),
+                url_glob: required_text(arguments, ArgumentName::UrlGlob),
+                timeout_ms: milliseconds(arguments, ArgumentName::TimeoutMs),
+            }),
+            Operation::PageWaitText => Ok(Self::PageWaitText {
+                tab: tab(),
+                text: required_text(arguments, ArgumentName::Text),
+                timeout_ms: milliseconds(arguments, ArgumentName::TimeoutMs),
+            }),
+            Operation::PageWaitRef => Ok(Self::PageWaitRef {
+                tab: tab(),
+                reference: required_json(arguments, ArgumentName::Ref),
+                state: match utf8(arguments, ArgumentName::State).as_deref() {
+                    Some("hidden") => WaitState::Hidden,
+                    Some(_) | None => WaitState::Visible,
+                },
+                timeout_ms: milliseconds(arguments, ArgumentName::TimeoutMs),
+            }),
             Operation::TabList => Ok(Self::TabList),
-            Operation::TabNew if arguments.get(ArgumentName::Url).is_none() => Ok(Self::TabNew {
+            Operation::TabNew => Ok(Self::TabNew {
                 private: arguments.is_true(ArgumentName::Private),
+                url: address(arguments),
             }),
             Operation::TabSelect => Ok(Self::TabSelect {
                 tab: arguments
@@ -195,21 +376,13 @@ impl Command {
             }),
             Operation::WebSearch
             | Operation::WebFetch
-            | Operation::PageOpen
-            | Operation::PageBack
-            | Operation::PageForward
-            | Operation::PageReload
             | Operation::PageRead
-            | Operation::PageSnapshot
             | Operation::PageLook
             | Operation::PageMatch
             | Operation::PageMeasure
             | Operation::PageOrient
             | Operation::PageSave
             | Operation::PageData
-            | Operation::PageFindRole
-            | Operation::PageFindLabel
-            | Operation::PageFindText
             | Operation::PageClick
             | Operation::PageHover
             | Operation::PageCheck
@@ -223,14 +396,7 @@ impl Command {
             | Operation::PageUpload
             | Operation::DialogAccept
             | Operation::DialogDismiss
-            | Operation::PageWaitRef
-            | Operation::PageWaitUrl
-            | Operation::PageWaitText
             | Operation::PageWaitDownload
-            | Operation::PageGetText
-            | Operation::PageGetValue
-            | Operation::PageGetAttribute
-            | Operation::TabNew
             | Operation::TabHandoff
             | Operation::TabTakeBack
             | Operation::MachineSetup
@@ -243,10 +409,13 @@ impl Command {
 
 #[cfg(test)]
 mod tests {
+    use betake_observation::{FindExtent, LookupKind};
     use betake_protocol::{Integer, JsonString, Object, Value};
     use betake_registry::Operation;
+    use betake_values::CanonicalUrl;
 
-    use super::{Command, NotBuilt, served_operation};
+    use super::{Command, Inspection, Lookup, NotBuilt, WaitState, served_operation};
+    use crate::navigation::Direction;
     use crate::wire::{WireError, check};
 
     fn parsed(operation: Operation, arguments: &[(&str, Value)]) -> Result<Command, NotBuilt> {
@@ -277,15 +446,8 @@ mod tests {
 
     #[test]
     fn an_operation_without_a_handler_is_refused_by_name() {
-        let refusal = parsed(
-            Operation::PageOpen,
-            &[(
-                "url",
-                Value::String(JsonString::from("https://example.com/")),
-            )],
-        )
-        .expect_err("page.open has no handler");
-        assert_eq!("operation 'page.open' is unavailable", refusal.to_string());
+        let refusal = parsed(Operation::PageRead, &[]).expect_err("page.read has no handler");
+        assert_eq!("operation 'page.read' is unavailable", refusal.to_string());
     }
 
     #[test]
@@ -385,7 +547,10 @@ mod tests {
             parsed(Operation::PageGetUrl, &[tab("tab-2")])
         );
         assert_eq!(
-            Ok(Command::TabNew { private: true }),
+            Ok(Command::TabNew {
+                private: true,
+                url: None
+            }),
             parsed(Operation::TabNew, &[("private", Value::Bool(true))])
         );
         assert_eq!(
@@ -398,21 +563,125 @@ mod tests {
             "url",
             Value::String(JsonString::from("https://example.com/")),
         );
+        let canonical = CanonicalUrl::parse("https://example.com/").expect("a url");
         assert_eq!(
-            Err(NotBuilt(Operation::TabNew)),
-            parsed(Operation::TabNew, &[url])
+            Ok(Command::TabNew {
+                private: false,
+                url: Some(canonical.clone())
+            }),
+            parsed(Operation::TabNew, std::slice::from_ref(&url))
         );
         assert_eq!(
-            Err(NotBuilt(Operation::PageSnapshot)),
+            Ok(Command::PageOpen {
+                tab: None,
+                url: canonical
+            }),
+            parsed(Operation::PageOpen, &[url])
+        );
+        assert_eq!(
+            Ok(Command::PageSnapshot {
+                tab: None,
+                scope: Some(JsonString::from("@e3")),
+                interactive: true,
+                full: false
+            }),
             parsed(
                 Operation::PageSnapshot,
-                &[("interactive", Value::Bool(true))]
+                &[
+                    ("interactive", Value::Bool(true)),
+                    ("ref", Value::String(JsonString::from("@e3")))
+                ]
             )
         );
         assert_eq!(
-            Ok(Command::PageSnapshot { tab: None }),
-            parsed(Operation::PageSnapshot, &[])
+            Ok(Command::PageTraverse {
+                tab: None,
+                direction: Direction::Forward
+            }),
+            parsed(Operation::PageForward, &[])
         );
+    }
+
+    #[test]
+    fn a_find_takes_its_limit_unless_it_asks_for_everything() {
+        let role = ("role", Value::String(JsonString::from("link")));
+        let name = ("name", Value::String(JsonString::from("Next")));
+        let Ok(Command::PageFind {
+            lookup,
+            extent,
+            with_url,
+            ..
+        }) = parsed(Operation::PageFindRole, &[role.clone(), name.clone()])
+        else {
+            panic!("a find");
+        };
+        assert_eq!(
+            Lookup {
+                kind: LookupKind::Role,
+                query: "link".to_owned(),
+                name: Some("Next".to_owned())
+            },
+            lookup
+        );
+        assert!(matches!(extent, FindExtent::Limit(limit) if limit.get() == 100));
+        assert!(!with_url);
+        let full = parsed(
+            Operation::PageFindRole,
+            &[role, ("full", Value::Bool(true))],
+        );
+        assert!(matches!(
+            full,
+            Ok(Command::PageFind {
+                extent: FindExtent::Full,
+                ..
+            })
+        ));
+        let label = parsed(
+            Operation::PageFindLabel,
+            &[("label", Value::String(JsonString::from("Email")))],
+        );
+        assert!(matches!(
+            label,
+            Ok(Command::PageFind {
+                lookup: Lookup {
+                    kind: LookupKind::Label,
+                    name: None,
+                    ..
+                },
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_wait_carries_its_own_timeout_to_the_engine() {
+        let waited = parsed(
+            Operation::PageWaitRef,
+            &[
+                ("ref", Value::String(JsonString::from("@e1"))),
+                ("state", Value::String(JsonString::from("hidden"))),
+                ("timeout_ms", Value::Integer(Integer::from(2_500_i64))),
+            ],
+        );
+        assert_eq!(
+            Ok(Command::PageWaitRef {
+                tab: None,
+                reference: JsonString::from("@e1"),
+                state: WaitState::Hidden,
+                timeout_ms: 2_500
+            }),
+            waited
+        );
+        assert!(matches!(
+            parsed(
+                Operation::PageGetAttribute,
+                &[
+                    ("ref", Value::String(JsonString::from("@e1"))),
+                    ("name", Value::String(JsonString::from("href")))
+                ]
+            ),
+            Ok(Command::PageInspect { inspection: Inspection::Attribute { name }, .. }) if name == "href"
+        ));
     }
 
     #[test]

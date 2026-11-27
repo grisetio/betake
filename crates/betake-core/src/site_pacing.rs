@@ -648,6 +648,10 @@ impl SitePacer {
         self.on_lane(ticket, now, Lane::give_up)
     }
 
+    pub fn site_of(&self, ticket: Ticket) -> Option<&str> {
+        self.tickets.get(&ticket).map(String::as_str)
+    }
+
     pub fn finish(&mut self, ticket: Ticket, now: Now) -> Vec<Decision> {
         let decisions = self.on_lane(ticket, now, Lane::finish);
         self.tickets.remove(&ticket);

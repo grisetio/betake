@@ -28,6 +28,7 @@ pub(crate) enum Waited {
 #[derive(Default)]
 pub(crate) struct Loads {
     pending: HashMap<RequestId, DocumentLoad>,
+    pending_downloads: HashSet<String>,
     types: VecDeque<(String, String)>,
     frames: HashSet<FrameId>,
     began: Option<Instant>,
@@ -121,10 +122,13 @@ impl Loads {
         }
     }
 
-    pub(crate) fn download_began(&mut self, url: &str) -> Option<String> {
-        self.began = Some(Instant::now());
-        self.pending.retain(|_, load| load.retargeted.is_none());
+    pub(crate) fn download_created(&mut self, uuid: String, url: &str) -> Option<String> {
+        self.pending_downloads.insert(uuid);
         self.touch();
+        self.download_mime_type(url)
+    }
+
+    pub(crate) fn download_mime_type(&self, url: &str) -> Option<String> {
         self.types
             .iter()
             .rev()
@@ -132,15 +136,29 @@ impl Loads {
             .map(|(_, mime_type)| mime_type.clone())
     }
 
+    pub(crate) fn download_started(&mut self, uuid: &str) {
+        self.pending_downloads.remove(uuid);
+        self.began = Some(Instant::now());
+        self.pending.retain(|_, load| load.retargeted.is_none());
+        self.touch();
+    }
+
+    pub(crate) fn download_discarded(&mut self, uuid: &str) {
+        if self.pending_downloads.remove(uuid) {
+            self.touch();
+        }
+    }
+
     pub(crate) fn watch(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()
     }
 
     pub(crate) fn waited(&self, floor: Option<Instant>) -> Waited {
-        let loading = self
-            .pending
-            .values()
-            .any(|load| Self::since(load.at, floor));
+        let loading = !self.pending_downloads.is_empty()
+            || self
+                .pending
+                .values()
+                .any(|load| Self::since(load.at, floor));
         if self.began.is_some_and(|at| Self::since(at, floor)) {
             Waited::Started
         } else if loading {
@@ -188,10 +206,12 @@ mod tests {
         assert_eq!(loads.waited(floor), Waited::Pending);
         assert_eq!(
             loads
-                .download_began("http://127.0.0.1/report.pdf")
+                .download_created("D1".to_owned(), "http://127.0.0.1/report.pdf")
                 .as_deref(),
             Some("application/pdf")
         );
+        assert_eq!(loads.waited(floor), Waited::Pending);
+        loads.download_started("D1");
         assert_eq!(loads.waited(floor), Waited::Started);
     }
 }

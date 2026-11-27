@@ -27,10 +27,10 @@ fn parsed_pin() -> Result<&'static ParsedPin, &'static str> {
         let parsed: PinFile = serde_json::from_str(PIN_JSON).map_err(|error| error.to_string())?;
         if parsed.revision.is_empty() || !parsed.revision.bytes().all(|byte| byte.is_ascii_digit())
         {
-            return Err("engine/webkit/pin.json has an invalid revision".to_owned());
+            return Err("betake-webkit pin.json has an invalid revision".to_owned());
         }
         if parsed.browser_version.is_empty() {
-            return Err("engine/webkit/pin.json has an empty browserVersion".to_owned());
+            return Err("betake-webkit pin.json has an empty browserVersion".to_owned());
         }
         let version = format!("{}-r{}", parsed.browser_version, parsed.revision);
         Ok(ParsedPin {

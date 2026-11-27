@@ -71,6 +71,7 @@ enum BrowserControl {
 
 struct PendingDownload {
     page: PageKey,
+    page_handle: Arc<WebKitPage>,
     url: String,
     declared: Option<String>,
 }
@@ -516,11 +517,12 @@ fn handle_browser_event(
             let Some((page_key, page)) = found else {
                 return;
             };
-            let declared = page.download_began(&created.url);
+            let declared = page.download_created(created.uuid.clone(), &created.url);
             lock(state).pending_downloads.insert(
                 created.uuid,
                 PendingDownload {
                     page: page_key,
+                    page_handle: page,
                     url: created.url,
                     declared,
                 },
@@ -539,19 +541,29 @@ fn handle_browser_event(
                         running: true,
                     },
                 );
+                let name = if suggested.suggested_filename.is_empty() {
+                    fallback_filename(&pending.url)
+                } else {
+                    suggested.suggested_filename
+                };
+                let declared = pending
+                    .declared
+                    .or_else(|| pending.page_handle.download_mime_type(&pending.url));
                 (
                     pending.page,
+                    pending.page_handle,
                     suggested.uuid,
-                    suggested.suggested_filename,
-                    pending.declared,
+                    name,
+                    declared,
                 )
             };
             events.send(BackendEvent::DownloadStarted {
                 page: started.0,
-                download: DownloadKey::new(&started.1),
-                suggested: started.2,
-                declared: started.3,
+                download: DownloadKey::new(&started.2),
+                suggested: started.3,
+                declared: started.4,
             });
+            started.1.download_started(&started.2);
         }
         playwright::Event::DownloadFinished(finished) => {
             let late_start = {
@@ -569,12 +581,16 @@ fn handle_browser_event(
                 removed
             };
             if let Some(pending) = late_start {
+                let declared = pending
+                    .declared
+                    .or_else(|| pending.page_handle.download_mime_type(&pending.url));
                 events.send(BackendEvent::DownloadStarted {
                     page: pending.page,
                     download: DownloadKey::new(&finished.uuid),
                     suggested: fallback_filename(&pending.url),
-                    declared: pending.declared,
+                    declared,
                 });
+                pending.page_handle.download_started(&finished.uuid);
             } else {
                 let mut guard = lock(state);
                 let Some(download) = guard.downloads.get_mut(&finished.uuid) else {
@@ -986,11 +1002,15 @@ impl Backend for WebKitBackend {
         let Ok(running) = self.current() else {
             return;
         };
-        let removed = {
+        let (pending, removed) = {
             let mut state = lock(&running.state);
-            state.pending_downloads.remove(download.as_str());
-            state.downloads.remove(download.as_str())
+            let pending = state.pending_downloads.remove(download.as_str());
+            let removed = state.downloads.remove(download.as_str());
+            (pending, removed)
         };
+        if let Some(pending) = pending {
+            pending.page_handle.download_discarded(download.as_str());
+        }
         if let Some(removed) = removed
             && removed.running
         {

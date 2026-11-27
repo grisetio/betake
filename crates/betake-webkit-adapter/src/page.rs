@@ -34,7 +34,7 @@ use betake_webkit::{
     PageEventStream, TargetId,
 };
 use serde_json::Value;
-use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::document::{self, Body, MainResponse, Shown};
@@ -50,6 +50,7 @@ const SHOWN_BODY_POLL: Duration = Duration::from_millis(50);
 const FILE_CHOOSER_WAIT: Duration = Duration::from_secs(3);
 const DOWNLOAD_START_GRACE: Duration = Duration::from_millis(50);
 const WORLD_WAIT: Duration = Duration::from_secs(3);
+const TITLE_WAIT: Duration = Duration::from_secs(2);
 const DEFAULT_WIDTH: i64 = 1280;
 const DEFAULT_HEIGHT: i64 = 800;
 const VIEWPORT_FUNCTION: &str =
@@ -157,6 +158,7 @@ struct PageState {
     provisional_target: Option<TargetId>,
     initialized_targets: HashSet<TargetId>,
     main_frame_id: Option<FrameId>,
+    provisional_main_frame_id: Option<FrameId>,
     url: String,
     title: String,
     loader_id: Option<LoaderId>,
@@ -168,7 +170,7 @@ struct PageState {
     next_waiter: u64,
     ready_to_emit: bool,
     closed: bool,
-    dialogs: Vec<DialogKey>,
+    dialogs: Vec<(DialogKey, Option<TargetId>)>,
     dialog_keys: u64,
     loads: Loads,
     viewport: WindowSize,
@@ -182,6 +184,7 @@ impl PageState {
             provisional_target: None,
             initialized_targets: HashSet::new(),
             main_frame_id: None,
+            provisional_main_frame_id: None,
             url,
             title,
             loader_id: None,
@@ -216,8 +219,28 @@ impl PageState {
             .is_some_and(|main| main == frame_id)
     }
 
-    fn is_main_document(&self, frame_id: &FrameId) -> bool {
+    fn is_main_document(&mut self, target_id: &TargetId, frame_id: &FrameId) -> bool {
+        if self.provisional_target.as_ref() == Some(target_id) {
+            let provisional_main = self
+                .provisional_main_frame_id
+                .get_or_insert_with(|| frame_id.clone());
+            return provisional_main == frame_id;
+        }
         self.main_frame_id.is_none() || self.is_main_frame(frame_id)
+    }
+
+    fn take_dialogs_for(&mut self, target_id: &TargetId) -> Vec<DialogKey> {
+        let mut closed = Vec::new();
+        self.dialogs.retain(|(key, owner_target)| {
+            let matches = owner_target
+                .as_ref()
+                .is_none_or(|owner_target| owner_target == target_id);
+            if matches {
+                closed.push(*key);
+            }
+            !matches
+        });
+        closed
     }
 
     fn arrival(&self, loader_id: &LoaderId) -> Arrived {
@@ -466,7 +489,7 @@ pub(crate) struct WebKitPage {
     worlds_watch: watch::Sender<u64>,
     chooser: Arc<Mutex<Option<Chooser>>>,
     uploading: AsyncMutex<()>,
-    viewport_lock: AsyncMutex<()>,
+    viewport_lock: Arc<AsyncMutex<()>>,
     groups: AtomicU64,
     navigation: AsyncMutex<()>,
     set_up: watch::Sender<bool>,
@@ -512,7 +535,7 @@ impl WebKitPage {
             worlds_watch,
             chooser,
             uploading: AsyncMutex::new(()),
-            viewport_lock: AsyncMutex::new(()),
+            viewport_lock: Arc::new(AsyncMutex::new(())),
             groups: AtomicU64::new(0),
             navigation: AsyncMutex::new(()),
             set_up: watch::Sender::new(false),
@@ -576,8 +599,20 @@ impl WebKitPage {
         lock(&self.state).provisional_failed(&loader_id, error);
     }
 
-    pub(crate) fn download_began(&self, url: &str) -> Option<String> {
-        lock(&self.state).loads.download_began(url)
+    pub(crate) fn download_created(&self, uuid: String, url: &str) -> Option<String> {
+        lock(&self.state).loads.download_created(uuid, url)
+    }
+
+    pub(crate) fn download_mime_type(&self, url: &str) -> Option<String> {
+        lock(&self.state).loads.download_mime_type(url)
+    }
+
+    pub(crate) fn download_started(&self, uuid: &str) {
+        lock(&self.state).loads.download_started(uuid);
+    }
+
+    pub(crate) fn download_discarded(&self, uuid: &str) {
+        lock(&self.state).loads.download_discarded(uuid);
     }
 
     pub(crate) fn update_title(&self, title: String) {
@@ -637,10 +672,13 @@ impl WebKitPage {
     }
 
     async fn read_document_title(&self) {
+        if !lock(&self.state).dialogs.is_empty() {
+            return;
+        }
         let mut eval = runtime::Evaluate::new("document.title".to_owned());
         eval.return_by_value = Some(true);
         eval.do_not_pause_on_exceptions_and_mute_console = Some(true);
-        if let Ok(result) = self.webkit.call(eval).await
+        if let Ok(Ok(result)) = tokio::time::timeout(TITLE_WAIT, self.webkit.call(eval)).await
             && result.was_thrown != Some(true)
             && let Some(title) = result
                 .result
@@ -653,6 +691,10 @@ impl WebKitPage {
 
     pub(crate) async fn round_trip(&self) -> Result<(), Failure> {
         self.until_set_up().await?;
+        self.sync_events().await;
+        if !lock(&self.state).dialogs.is_empty() {
+            return Ok(());
+        }
         self.webkit
             .call(page::GetResourceTree {})
             .await
@@ -1016,7 +1058,7 @@ impl WebKitPage {
         let present = {
             let mut state = lock(&self.state);
             let before = state.dialogs.len();
-            state.dialogs.retain(|open| *open != key);
+            state.dialogs.retain(|(open, _)| *open != key);
             state.dialogs.len() != before
         };
         if !present {
@@ -1108,10 +1150,12 @@ impl WebKitPage {
 
     pub(crate) async fn capture_screenshot(&self, clip: ScreenshotClip) -> Result<Bytes, Failure> {
         self.until_set_up().await?;
-        let _serial = self.viewport_lock.lock().await;
+        let serial = Arc::clone(&self.viewport_lock).lock_owned().await;
         let viewport = self.open()?.viewport.clone();
         let scaled = clip.scale.is_finite() && (clip.scale - 1.0).abs() > 0.01;
+        let mut restore = ScaleRestore::new(Arc::clone(&self.webkit), viewport.clone(), serial);
         if scaled {
+            restore.arm();
             let mut metrics = SetDeviceMetricsOverride::new(viewport.width, viewport.height, false);
             metrics.device_scale_factor = Some(clip.scale);
             self.webkit.call_proxy(metrics).await.map_err(map_failure)?;
@@ -1127,10 +1171,9 @@ impl WebKitPage {
         shot.format = Some(ImageFormat::Png);
         let captured = self.webkit.call(shot).await;
         if scaled {
-            let mut restore = SetDeviceMetricsOverride::new(viewport.width, viewport.height, false);
-            restore.device_scale_factor = Some(1.0);
-            drop(self.webkit.call_proxy(restore).await);
+            restore.restore_now().await;
         }
+        drop(restore);
         let data_url = captured.map_err(map_failure)?.data_url;
         decode_data_url(&data_url).map(Bytes::from).ok_or_else(|| {
             Failure::Engine("the browser returned an invalid PNG data URL".to_owned())
@@ -1292,6 +1335,60 @@ impl WebKitPage {
             started: false,
             loading: self.open()?.loads.loading(floor),
         })
+    }
+}
+
+struct ScaleRestore {
+    webkit: Arc<WebKitPageHandle>,
+    viewport: WindowSize,
+    serial: Option<OwnedMutexGuard<()>>,
+    armed: bool,
+}
+
+impl ScaleRestore {
+    fn new(
+        webkit: Arc<WebKitPageHandle>,
+        viewport: WindowSize,
+        serial: OwnedMutexGuard<()>,
+    ) -> Self {
+        Self {
+            webkit,
+            viewport,
+            serial: Some(serial),
+            armed: false,
+        }
+    }
+
+    fn arm(&mut self) {
+        self.armed = true;
+    }
+
+    async fn restore_now(&mut self) {
+        self.armed = false;
+        let mut metrics =
+            SetDeviceMetricsOverride::new(self.viewport.width, self.viewport.height, false);
+        metrics.device_scale_factor = Some(1.0);
+        drop(self.webkit.call_proxy(metrics).await);
+    }
+}
+
+impl Drop for ScaleRestore {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let webkit = Arc::clone(&self.webkit);
+        let viewport = self.viewport.clone();
+        let serial = self.serial.take();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                let _serial = serial;
+                let mut metrics =
+                    SetDeviceMetricsOverride::new(viewport.width, viewport.height, false);
+                metrics.device_scale_factor = Some(1.0);
+                drop(webkit.call_proxy(metrics).await);
+            });
+        }
     }
 }
 
@@ -1526,16 +1623,16 @@ fn finish_page_loop(state: &Mutex<PageState>, error: WebKitError) {
     lock(state).close(map_failure(error));
 }
 
-async fn handle_page_event(webkit: &WebKitPageHandle, event: PageEvent, owner: &Owner) {
+async fn handle_page_event(webkit: &Arc<WebKitPageHandle>, event: PageEvent, owner: &Owner) {
     match event {
         PageEvent::Proxy(proxy_event) => handle_proxy_event(webkit, proxy_event, owner).await,
         PageEvent::Target { target_id, event } => {
-            handle_target_event(webkit, &target_id, event, owner).await;
+            handle_target_event(webkit, &target_id, event, owner);
         }
     }
 }
 
-async fn handle_proxy_event(webkit: &WebKitPageHandle, event: WebKitEvent, owner: &Owner) {
+async fn handle_proxy_event(webkit: &Arc<WebKitPageHandle>, event: WebKitEvent, owner: &Owner) {
     match event {
         WebKitEvent::Target(target_event) => {
             handle_target_lifecycle(webkit, target_event, owner).await;
@@ -1559,7 +1656,8 @@ async fn handle_proxy_event(webkit: &WebKitPageHandle, event: WebKitEvent, owner
                 let mut state = lock(&owner.state);
                 state.dialog_keys += 1;
                 let key = DialogKey(state.dialog_keys);
-                state.dialogs.push(key);
+                let target = state.active_target.clone();
+                state.dialogs.push((key, target));
                 key
             };
             owner.events.send(BackendEvent::DialogOpened {
@@ -1610,6 +1708,7 @@ async fn handle_target_lifecycle(webkit: &WebKitPageHandle, event: target::Event
                 let mut state = lock(&owner.state);
                 if is_provisional {
                     state.provisional_target = Some(target_id.clone());
+                    state.provisional_main_frame_id = None;
                 } else {
                     state.active_target = Some(target_id.clone());
                 }
@@ -1632,17 +1731,28 @@ async fn handle_target_lifecycle(webkit: &WebKitPageHandle, event: target::Event
         target::Event::DidCommitProvisionalTarget(committed) => {
             let old_id = TargetId::new(committed.old_target_id);
             let new_id = TargetId::new(committed.new_target_id);
-            let dropped = {
+            let (dropped, closed_dialogs) = {
                 let mut state = lock(&owner.state);
                 state.isolated_worlds.target_cleared(&old_id);
                 state.initialized_targets.remove(&old_id);
                 if state.provisional_target.as_ref() == Some(&new_id) {
                     state.provisional_target = None;
+                    if let Some(frame_id) = state.provisional_main_frame_id.take() {
+                        state.main_frame_id = Some(frame_id);
+                    }
                 }
                 state.active_target = Some(new_id);
-                state.drop_target_requests(&old_id)
+                let closed_dialogs = state.take_dialogs_for(&old_id);
+                let dropped = state.drop_target_requests(&old_id);
+                (dropped, closed_dialogs)
             };
             owner.notify_worlds();
+            for key in closed_dialogs {
+                owner.events.send(BackendEvent::DialogClosed {
+                    page: owner.page_key,
+                    key,
+                });
+            }
             for request in dropped {
                 owner.events.send(BackendEvent::RequestEnded {
                     page: owner.page_key,
@@ -1652,12 +1762,13 @@ async fn handle_target_lifecycle(webkit: &WebKitPageHandle, event: target::Event
         }
         target::Event::TargetDestroyed(destroyed) => {
             let target_id = TargetId::new(destroyed.target_id);
-            let dropped = {
+            let (dropped, closed_dialogs) = {
                 let mut state = lock(&owner.state);
                 state.isolated_worlds.target_cleared(&target_id);
                 state.initialized_targets.remove(&target_id);
                 if state.provisional_target.as_ref() == Some(&target_id) {
                     state.provisional_target = None;
+                    state.provisional_main_frame_id = None;
                 }
                 if state.active_target.as_ref() == Some(&target_id) {
                     state.active_target = None;
@@ -1665,9 +1776,17 @@ async fn handle_target_lifecycle(webkit: &WebKitPageHandle, event: target::Event
                         state.fail_waiter(Failure::Gone);
                     }
                 }
-                state.drop_target_requests(&target_id)
+                let closed_dialogs = state.take_dialogs_for(&target_id);
+                let dropped = state.drop_target_requests(&target_id);
+                (dropped, closed_dialogs)
             };
             owner.notify_worlds();
+            for key in closed_dialogs {
+                owner.events.send(BackendEvent::DialogClosed {
+                    page: owner.page_key,
+                    key,
+                });
+            }
             for request in dropped {
                 owner.events.send(BackendEvent::RequestEnded {
                     page: owner.page_key,
@@ -1679,43 +1798,52 @@ async fn handle_target_lifecycle(webkit: &WebKitPageHandle, event: target::Event
     }
 }
 
-async fn refresh_title(webkit: &WebKitPageHandle, target_id: &TargetId, owner: &Owner) {
-    let mut eval = runtime::Evaluate::new("document.title".to_owned());
-    eval.return_by_value = Some(true);
-    eval.do_not_pause_on_exceptions_and_mute_console = Some(true);
-    if let Ok(result) = webkit.call_on_target(target_id, eval).await
-        && result.was_thrown != Some(true)
-        && let Some(title) = result
-            .result
-            .value
-            .and_then(|value| value.as_str().map(str::to_owned))
-    {
-        let emit = {
-            let mut guard = lock(&owner.state);
-            if guard.title == title {
-                false
-            } else {
-                guard.title.clone_from(&title);
-                guard.ready_to_emit
-            }
-        };
-        if emit {
-            owner.events.send(BackendEvent::Titled {
-                page: owner.page_key,
-                title,
-            });
-        }
+fn spawn_refresh_title(webkit: &Arc<WebKitPageHandle>, target_id: &TargetId, owner: &Owner) {
+    if !lock(&owner.state).dialogs.is_empty() {
+        return;
     }
+    let webkit = Arc::clone(webkit);
+    let target_id = target_id.clone();
+    let owner = owner.clone();
+    tokio::spawn(async move {
+        let mut eval = runtime::Evaluate::new("document.title".to_owned());
+        eval.return_by_value = Some(true);
+        eval.do_not_pause_on_exceptions_and_mute_console = Some(true);
+        if let Ok(Ok(result)) =
+            tokio::time::timeout(TITLE_WAIT, webkit.call_on_target(&target_id, eval)).await
+            && result.was_thrown != Some(true)
+            && let Some(title) = result
+                .result
+                .value
+                .and_then(|value| value.as_str().map(str::to_owned))
+        {
+            let emit = {
+                let mut guard = lock(&owner.state);
+                if guard.title == title {
+                    false
+                } else {
+                    guard.title.clone_from(&title);
+                    guard.ready_to_emit
+                }
+            };
+            if emit {
+                owner.events.send(BackendEvent::Titled {
+                    page: owner.page_key,
+                    title,
+                });
+            }
+        }
+    });
 }
 
-async fn emit_load(
-    webkit: &WebKitPageHandle,
+fn emit_load(
+    webkit: &Arc<WebKitPageHandle>,
     target_id: &TargetId,
     owner: &Owner,
     loaded: Option<(String, Option<i64>)>,
 ) {
     if let Some((url, status)) = loaded {
-        refresh_title(webkit, target_id, owner).await;
+        spawn_refresh_title(webkit, target_id, owner);
         owner.events.send(BackendEvent::Loaded {
             page: owner.page_key,
             url,
@@ -1724,8 +1852,8 @@ async fn emit_load(
     }
 }
 
-async fn handle_target_event(
-    webkit: &WebKitPageHandle,
+fn handle_target_event(
+    webkit: &Arc<WebKitPageHandle>,
     target_id: &TargetId,
     event: WebKitEvent,
     owner: &Owner,
@@ -1744,7 +1872,7 @@ async fn handle_target_event(
             }
         }
         WebKitEvent::Page(page_event) => {
-            handle_page_domain(webkit, target_id, page_event, owner).await;
+            handle_page_domain(webkit, target_id, page_event, owner);
         }
         WebKitEvent::Network(network_event) => {
             handle_network_domain(target_id, network_event, owner);
@@ -1774,8 +1902,8 @@ async fn handle_target_event(
     }
 }
 
-async fn handle_page_domain(
-    webkit: &WebKitPageHandle,
+fn handle_page_domain(
+    webkit: &Arc<WebKitPageHandle>,
     target_id: &TargetId,
     event: page::Event,
     owner: &Owner,
@@ -1811,18 +1939,28 @@ async fn handle_page_domain(
                 });
             }
             if check_bfcache {
-                let mut eval = runtime::Evaluate::new("document.readyState".to_owned());
-                eval.return_by_value = Some(true);
-                eval.do_not_pause_on_exceptions_and_mute_console = Some(true);
-                if let Ok(result) = webkit.call_on_target(target_id, eval).await
-                    && result.was_thrown != Some(true)
-                    && matches!(
-                        result.result.value.as_ref().and_then(Value::as_str),
-                        Some("interactive" | "complete")
-                    )
-                {
-                    lock(&owner.state).complete_history_commit();
-                }
+                let webkit = Arc::clone(webkit);
+                let target_id = target_id.clone();
+                let owner = owner.clone();
+                tokio::spawn(async move {
+                    if !lock(&owner.state).dialogs.is_empty() {
+                        return;
+                    }
+                    let mut eval = runtime::Evaluate::new("document.readyState".to_owned());
+                    eval.return_by_value = Some(true);
+                    eval.do_not_pause_on_exceptions_and_mute_console = Some(true);
+                    if let Ok(Ok(result)) =
+                        tokio::time::timeout(TITLE_WAIT, webkit.call_on_target(&target_id, eval))
+                            .await
+                        && result.was_thrown != Some(true)
+                        && matches!(
+                            result.result.value.as_ref().and_then(Value::as_str),
+                            Some("interactive" | "complete")
+                        )
+                    {
+                        lock(&owner.state).complete_history_commit();
+                    }
+                });
             }
         }
         page::Event::NavigatedWithinDocument(navigated) => {
@@ -1868,7 +2006,7 @@ async fn handle_page_domain(
                     None
                 }
             };
-            emit_load(webkit, target_id, owner, loaded).await;
+            emit_load(webkit, target_id, owner, loaded);
         }
         page::Event::FrameDetached(detached) => {
             lock(&owner.state)
@@ -1898,7 +2036,7 @@ fn handle_network_domain(target_id: &TargetId, event: network::Event, owner: &Ow
                     return;
                 }
                 if sent.r#type == Some(ResourceType::Document) {
-                    let top = guard.is_main_document(&sent.frame_id);
+                    let top = guard.is_main_document(target_id, &sent.frame_id);
                     if top {
                         guard.document_requested(&sent.request_id, &sent.loader_id);
                     }
@@ -1933,7 +2071,7 @@ fn handle_network_domain(target_id: &TargetId, event: network::Event, owner: &Ow
                     received.response.url.clone(),
                     received.response.mime_type.clone(),
                 );
-                if guard.is_main_document(&received.frame_id) {
+                if guard.is_main_document(target_id, &received.frame_id) {
                     guard.document_answered(
                         &received.request_id,
                         &received.loader_id,
@@ -2040,5 +2178,38 @@ mod tests {
                 NavigationFailureReason::NameNotResolved
             )))
         );
+    }
+
+    #[test]
+    fn provisional_target_main_frame_documents_are_tracked_across_distinct_frame_ids() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        let old_target = betake_webkit::TargetId::new("T1");
+        let new_target = betake_webkit::TargetId::new("T2");
+        state.active_target = Some(old_target);
+        state.main_frame_id = Some(FrameId("F1".to_owned()));
+        state.provisional_target = Some(new_target.clone());
+
+        assert!(state.is_main_document(&new_target, &FrameId("F2".to_owned())));
+        assert!(!state.is_main_document(&new_target, &FrameId("F2-child".to_owned())));
+        assert!(state.is_main_document(&new_target, &FrameId("F2".to_owned())));
+    }
+
+    #[test]
+    fn dialogs_belonging_to_a_target_are_taken_when_that_target_ends() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        let old_target = betake_webkit::TargetId::new("T1");
+        let other_target = betake_webkit::TargetId::new("T2");
+        state
+            .dialogs
+            .push((betake_lab_adapter::DialogKey(1), Some(old_target.clone())));
+        state
+            .dialogs
+            .push((betake_lab_adapter::DialogKey(2), Some(other_target)));
+
+        assert_eq!(
+            state.take_dialogs_for(&old_target),
+            vec![betake_lab_adapter::DialogKey(1)]
+        );
+        assert_eq!(state.dialogs.len(), 1);
     }
 }

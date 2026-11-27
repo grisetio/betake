@@ -1,0 +1,15 @@
+[package]
+name = "betake-sandbox-probe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+socket2 = "0.6"
+
+[dev-dependencies]
+betake-sandbox = { path = "../betake-sandbox" }
+
+[lints]
+workspace = true

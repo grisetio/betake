@@ -341,6 +341,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-sandbox"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "betake-sandbox-probe"
+version = "0.1.0"
+dependencies = [
+ "betake-sandbox",
+ "socket2",
+]
+
+[[package]]
 name = "betake-security-watch"
 version = "0.1.0"
 dependencies = [

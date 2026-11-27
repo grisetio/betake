@@ -34,6 +34,8 @@ Rejected:
 
 A lab engine's whole process tree runs in an OS sandbox whose only network route is a proxy the broker owns, and the proxy admits only the user's targets. Everything else fails: embeds, WebSockets, WebRTC, DNS, updates and telemetry. The command's result lists the blocked hosts. Only the user can allow an extra host, in configuration, so an agent a page manipulates cannot widen it. The user requires this to be airtight: a lab page that embeds a CAPTCHA or a third-party sign-in must not expose the user's address to that vendor, and a list of vendors to block can never be complete.
 
+On macOS the user accepted one exception on 2026-11-26 (user): Seatbelt cannot keep the proxy port to loopback, so a program on the Mac that listens on that port at another of its addresses is reachable too. Nothing the engine sends leaves the Mac. [Lab](lab.md#macos-the-proxy-port-is-open-on-every-address-of-the-mac-and-the-user-accepts-it-2026-11-26-user) records the constraint.
+
 ## Design sessions (2026-11-15, user)
 
 On request, lab tabs show in real windows on the same machine, at full frame rate and with the browser's own DevTools. The stream stays for remote use. Visual tools, such as an element picker, live in each engine's adapter, so they work on a window or a stream.

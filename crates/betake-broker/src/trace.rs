@@ -94,6 +94,9 @@ impl<Stage> Trace<Stage> {
         started_at: Option<Monotonic>,
     ) -> Option<DebugTrace> {
         let code_name = code.map(|code| code.to_string());
+        let journaled_name = code_name
+            .clone()
+            .filter(|name| JournalCode::new(name).is_ok());
         let stable = code_name
             .as_deref()
             .and_then(|name| StableErrorCode::from_json(&JsonString::from(name)));
@@ -114,7 +117,7 @@ impl<Stage> Trace<Stage> {
                         session: self.session,
                         operation,
                         outcome,
-                        error_code: code_name.as_deref(),
+                        error_code: journaled_name.as_deref(),
                         client: &self.client,
                         tab: self.noted.tab.as_deref(),
                         site: self.noted.site.as_deref(),
@@ -127,7 +130,7 @@ impl<Stage> Trace<Stage> {
                     usage.finish(step, now.monotonic).ok()
                 })
                 .map_or((None, Vec::new()), |(usage, counts)| (Some(usage), counts));
-            let error_code = code_name
+            let error_code = journaled_name
                 .as_deref()
                 .and_then(|name| JournalCode::new(name).ok());
             let terminal = Conclusion::new(outcome, error_code)

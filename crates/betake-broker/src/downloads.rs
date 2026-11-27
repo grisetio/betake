@@ -157,7 +157,10 @@ impl Broker {
         };
         let name = ArtifactName::from_str(name).map_err(|_| StoreError::UnsafeArtifact)?;
         match kept.write(content, random_ids(), name.clone(), now) {
-            Ok(id) => Ok(kept.path_of(&id, &name).display().to_string()),
+            Ok(id) => {
+                self.artifacts_stored();
+                Ok(kept.path_of(&id, &name).display().to_string())
+            }
             Err(StoreError::TooLarge) => Err(StoreError::TooLarge),
             Err(failure) => {
                 *store = None;

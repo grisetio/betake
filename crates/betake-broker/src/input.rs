@@ -108,9 +108,12 @@ impl Acting {
         self.deadline.get()
     }
 
-    fn publish(&self, deadline: Deadline) {
-        self.deadline.set(Some(deadline));
-        self.changed.notify_waiters();
+    fn shift(&self, change: impl FnOnce(&mut Deadline)) {
+        if let Some(mut deadline) = self.deadline.get() {
+            change(&mut deadline);
+            self.deadline.set(Some(deadline));
+            self.changed.notify_waiters();
+        }
     }
 
     pub fn mark_started(&self) {
@@ -158,6 +161,61 @@ impl Drop for Acting {
     }
 }
 
+struct PausedDeadline<'a> {
+    acting: &'a Acting,
+    clock: &'a Clock,
+}
+
+impl<'a> PausedDeadline<'a> {
+    fn hold(acting: &'a Acting, clock: &'a Clock) -> Self {
+        acting.shift(|deadline| deadline.hold(clock));
+        Self { acting, clock }
+    }
+}
+
+impl Drop for PausedDeadline<'_> {
+    fn drop(&mut self) {
+        self.acting.shift(|deadline| deadline.resume(self.clock));
+    }
+}
+
+pub struct Registered<'a> {
+    broker: &'a Broker,
+    session: SessionId,
+    pub acting: Rc<Acting>,
+    replaced: Option<Rc<Acting>>,
+}
+
+impl<'a> Registered<'a> {
+    pub fn new(broker: &'a Broker, session: SessionId, acting: Acting) -> Self {
+        let acting = Rc::new(acting);
+        let replaced = broker
+            .acting
+            .borrow_mut()
+            .insert(session, Rc::clone(&acting));
+        Self {
+            broker,
+            session,
+            acting,
+            replaced,
+        }
+    }
+}
+
+impl Drop for Registered<'_> {
+    fn drop(&mut self) {
+        let mut registered = self.broker.acting.borrow_mut();
+        match self.replaced.take() {
+            Some(replaced) => {
+                registered.insert(self.session, replaced);
+            }
+            None => {
+                registered.remove(&self.session);
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct InputLocks {
     signed_in: Semaphore,
@@ -188,9 +246,9 @@ impl Broker {
         self.acting(session).and_then(|acting| acting.deadline())
     }
 
-    async fn exclusive(
+    pub async fn exclusive(
         &self,
-        session: SessionId,
+        session: Option<SessionId>,
         link: &EngineLink,
         tab: TabId,
     ) -> Option<SemaphorePermit<'_>> {
@@ -207,23 +265,16 @@ impl Broker {
         } else {
             &self.input_locks.signed_in
         };
-        let acting = self.acting(session);
-        let running = acting.as_ref().and_then(|acting| {
-            acting
-                .deadline()
-                .filter(|deadline| !deadline.is_paused())
-                .map(|deadline| (acting, deadline))
-        });
-        let Some((acting, mut deadline)) = running else {
-            return lock.acquire().await.ok();
-        };
-        let permit = {
-            let paused = deadline.pause(&self.clock);
-            acting.publish(*paused);
-            lock.acquire().await.ok()
-        };
-        acting.publish(deadline);
-        permit
+        let acting = session.and_then(|session| self.acting(session));
+        let _paused = acting
+            .as_deref()
+            .filter(|acting| {
+                acting
+                    .deadline()
+                    .is_some_and(|deadline| !deadline.is_paused())
+            })
+            .map(|acting| PausedDeadline::hold(acting, &self.clock));
+        lock.acquire().await.ok()
     }
 
     pub async fn send_input<C: Call>(
@@ -234,7 +285,7 @@ impl Broker {
         call: C,
         marked: Marked,
     ) -> Result<C::Output, EngineFailure> {
-        let _turn = self.exclusive(session, link, tab).await;
+        let _turn = self.exclusive(Some(session), link, tab).await;
         let acting = self.acting(session);
         let deadline = acting.as_ref().and_then(|acting| acting.deadline());
         let sent = link.request(call, deadline.as_ref())?;
@@ -388,8 +439,8 @@ impl Broker {
         Drive: Fn(Option<ElementTarget>) -> Driving,
         Driving: Future<Output = Result<(), RequestFailure>>,
     {
-        let deadline = self.current_deadline(spot.session);
-        let at = self.at_now(spot.session, spot.link, &deadline);
+        let acting = self.acting(spot.session);
+        let at = self.at_now(spot.session, spot.link, &acting);
         let Some(parsed) = parsed_ref(reference) else {
             return Err(RefRefusal::Unknown.into());
         };
@@ -510,8 +561,8 @@ impl Broker {
         spot: Spot<'_>,
         target: &ElementTarget,
     ) -> Result<Option<Ref>, RequestFailure> {
-        let deadline = self.current_deadline(spot.session);
-        let at = self.at_now(spot.session, spot.link, &deadline);
+        let acting = self.acting(spot.session);
+        let at = self.at_now(spot.session, spot.link, &acting);
         match self
             .current_ref_of(at, &ElementSearch::of(spot.tab, target.clone()))
             .await
@@ -804,8 +855,8 @@ impl Broker {
                         });
                     };
                     let destination_frame: RefCell<Option<Rc<LookFrame>>> = RefCell::new(None);
-                    let deadline = self.current_deadline(spot.session);
-                    let at = self.at_now(spot.session, spot.link, &deadline);
+                    let acting = self.acting(spot.session);
+                    let at = self.at_now(spot.session, spot.link, &acting);
                     let source = engine_target_of(target)?;
                     self.run_scoped_ref(at, spot.tab, destination_ref, |destination| {
                         let destination_frame = &destination_frame;

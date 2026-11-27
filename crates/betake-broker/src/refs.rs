@@ -10,7 +10,7 @@ impl Broker {
         }
         self.modal_checked
             .borrow_mut()
-            .retain(|_, checked| *checked != tab);
+            .retain(|_, (checked, _)| *checked != tab);
         self.look_frames.borrow_mut().forget(|key| key.1 == tab);
         self.modal_guard.borrow_mut().forget_tab(tab);
     }

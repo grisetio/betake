@@ -635,8 +635,8 @@ impl Broker {
             .map_err(image_failure)?;
         let refs = match &survey {
             Some(survey) if captured.needs_attach() => {
-                let deadline = self.current_deadline(spot.session);
-                let at = self.at_now(spot.session, spot.link, &deadline);
+                let acting = self.acting(spot.session);
+                let at = self.at_now(spot.session, spot.link, &acting);
                 let held = self
                     .held(at, survey.document(), &captured.attach_targets())
                     .await?;
@@ -696,8 +696,8 @@ impl Broker {
         region: &mut Region,
     ) -> Result<(LookImage, Option<Ref>), RequestFailure> {
         let key = (spot.session, spot.tab);
-        let deadline = self.current_deadline(spot.session);
-        let at = self.at_now(spot.session, spot.link, &deadline);
+        let acting = self.acting(spot.session);
+        let at = self.at_now(spot.session, spot.link, &acting);
         let Some(reference) = reference else {
             let asked = self.region_in(key, region, None, None)?;
             let image = self.look_at(spot, None, None, asked).await?;
@@ -763,6 +763,7 @@ impl Broker {
                 return Err(InputRefusal::ImageStorage.into());
             }
         };
+        self.artifacts_stored();
         let mut result = Object::new();
         result.insert("path", text(kept.path_of(&id, &()).display().to_string()));
         result.insert("width", integer(i64::from(image.width)));

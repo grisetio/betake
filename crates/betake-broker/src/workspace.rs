@@ -259,6 +259,13 @@ impl Broker {
     }
 
     async fn close_page(&self, link: &EngineLink, tab: TabId) -> Result<(), EngineFailure> {
+        let engine = engine_tab(tab);
+        let _turn = if link.with_mirrors(|mirrors| mirrors.held_pointer(&engine).is_some()) {
+            let owner = self.tabs.borrow().owner_of(tab);
+            self.exclusive(owner, link, tab).await
+        } else {
+            None
+        };
         match call(
             link,
             ops::CloseTab {

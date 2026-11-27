@@ -26,6 +26,7 @@ mod recorder;
 mod refs;
 mod reports;
 mod requests;
+mod retention;
 mod security;
 mod settings;
 mod socket;

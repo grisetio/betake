@@ -9,7 +9,7 @@ use betake_artifacts::{ArtifactStore, Downloads, Looks};
 use betake_classifier::PageClassifier;
 use betake_core::actions::Imaging;
 use betake_core::browser::{Browser, Lifecycle};
-use betake_core::modal::describe_modal;
+use betake_core::modal::{Modal, describe_modal};
 use betake_core::modal_notices::{modal_notice, unanswered_dialog_notice};
 use betake_core::refs::{ObservationRefusal, WorkspaceRefs};
 use betake_core::tabs::Tabs;
@@ -39,7 +39,7 @@ use crate::handoff::driver::EngineHandoffDriver;
 use crate::handoff::loopback::LoopbackView;
 use crate::handoff::{HandoffManager, HandoffView};
 use crate::identity::random_uuid;
-use crate::input::{Acting, InputLocks};
+use crate::input::{Acting, InputLocks, Registered};
 use crate::json::text;
 use crate::machine_setup::MachineManager;
 use crate::look::LookFrames;
@@ -141,7 +141,7 @@ pub struct Broker {
     pub lifecycle_tasks: Tasks,
     pub released: Notify,
     pub tabs: RefCell<Tabs<EngineFailure>>,
-    pub modal_checked: RefCell<HashMap<SessionId, TabId>>,
+    pub modal_checked: RefCell<HashMap<SessionId, (TabId, Option<Modal>)>>,
     pub modal_guard: RefCell<ModalGuard>,
     pub acting: RefCell<HashMap<SessionId, Rc<Acting>>>,
     pub input_locks: InputLocks,
@@ -149,6 +149,7 @@ pub struct Broker {
     pub claims: RefCell<DownloadClaims>,
     pub downloads_arrived: Notify,
     pub late_downloads: Tasks,
+    pub retention_changed: Notify,
     pub download_store: RefCell<Option<ArtifactStore<Downloads>>>,
     pub look_store: RefCell<Option<ArtifactStore<Looks>>>,
     pub look_frames: RefCell<LookFrames>,
@@ -317,27 +318,12 @@ fn action_may_have_started(operation: Operation, started: bool) -> bool {
                 .is_none_or(|session| session.input_lane != InputLane::Required))
 }
 
-fn collects_downloads(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::PageGetUrl { .. }
-            | Command::PageGetTitle { .. }
-            | Command::PageSnapshot { .. }
-            | Command::PageOpen { .. }
-            | Command::PageReload { .. }
-            | Command::PageTraverse { .. }
-            | Command::PageFind { .. }
-            | Command::PageInspect { .. }
-            | Command::PageWaitUrl { .. }
-            | Command::PageWaitText { .. }
-            | Command::PageWaitRef { .. }
-            | Command::PageInput { .. }
-            | Command::DialogAnswer { .. }
-            | Command::PageImage { .. }
-            | Command::TabSelect { .. }
-            | Command::TabClose { .. }
-            | Command::TabNew { .. }
-    )
+fn collects_downloads(operation: Operation, command: &Command) -> bool {
+    matches!(command, Command::TabNew { .. })
+        || operation
+            .command()
+            .session()
+            .is_some_and(|session| session.targets_existing_tab)
 }
 
 fn deadline_failure(operation: Operation, started: bool) -> RequestFailure {
@@ -358,11 +344,9 @@ fn unexpected_failure(
     failure: RequestFailure,
     started: bool,
 ) -> RequestFailure {
-    let unexpected = matches!(
-        failure,
-        RequestFailure::Engine(EngineFailure::Unexpected | EngineFailure::Observation(_))
-    );
-    if unexpected && action_may_have_started(operation, started) {
+    if failure == RequestFailure::Engine(EngineFailure::Unexpected)
+        && action_may_have_started(operation, started)
+    {
         return OutcomeError::FailedAfterInput.into();
     }
     failure
@@ -564,6 +548,7 @@ impl Broker {
             claims: RefCell::new(DownloadClaims::default()),
             downloads_arrived: Notify::new(),
             late_downloads: Tasks::default(),
+            retention_changed: Notify::new(),
             download_store: RefCell::new(setup.stores.downloads),
             look_store: RefCell::new(setup.stores.looks),
             look_frames: RefCell::new(LookFrames::default()),
@@ -696,6 +681,9 @@ impl Broker {
         let broker = Rc::clone(self);
         self.housekeeping
             .spawn(async move { broker.watch_pages().await });
+        let broker = Rc::clone(self);
+        self.housekeeping
+            .spawn(async move { broker.retain_artifacts().await });
         if self.start_browser {
             let broker = Rc::clone(self);
             self.lifecycle_tasks.spawn(async move {
@@ -855,6 +843,8 @@ impl Broker {
         self.connections.drain().await;
         self.requests_running.drain().await;
         self.housekeeping.drain().await;
+        self.late_downloads.abort();
+        self.late_downloads.drain().await;
         self.lifecycle_tasks.drain().await;
         self.handoffs.close().await;
         self.shut_down_browser().await;
@@ -960,6 +950,7 @@ impl Broker {
         if let Some(change) = expired {
             self.record_capture(change);
         }
+        self.expire_artifacts();
     }
 
     fn usage_tab(
@@ -1039,7 +1030,7 @@ impl Broker {
     }
 
     async fn name_blocking_modal(&self, session: SessionId) -> Option<String> {
-        let tab = self.modal_checked.borrow().get(&session).copied()?;
+        let (tab, checked) = self.modal_checked.borrow().get(&session).cloned()?;
         let running = if let Browser::Running { engine, .. } = self.lifecycle.borrow().browser() {
             Some(engine.clone())
         } else {
@@ -1054,39 +1045,29 @@ impl Broker {
             self.clock.monotonic(),
             MODAL_EXPLANATION.as_micros() / 1_000,
         );
-        let explaining = Rc::new(Acting::new(Some(deadline), false, None));
-        let replaced = self
-            .acting
-            .borrow_mut()
-            .insert(session, Rc::clone(&explaining));
+        let explaining = Registered::new(self, session, Acting::new(Some(deadline), false, None));
         let spot = Spot {
             session,
             tab,
             link: &link,
         };
-        let modal = self
-            .within_acting(&explaining, self.inspect_modal(spot))
+        let mut modal = checked;
+        let mut close = None;
+        if let Some(Ok(inspected)) = self
+            .within_acting(&explaining.acting, self.inspect_modal(spot))
             .await
-            .and_then(Result::ok)
-            .flatten();
-        let mut explained = None;
-        if let Some(modal) = modal {
-            let close = self
-                .within_acting(&explaining, self.close_ref(spot, &modal))
-                .await
-                .and_then(Result::ok)
-                .flatten();
-            explained = Some(describe_modal(&modal, close));
-        }
-        match replaced {
-            Some(replaced) => {
-                self.acting.borrow_mut().insert(session, replaced);
-            }
-            None => {
-                self.acting.borrow_mut().remove(&session);
+        {
+            modal = inspected;
+            if let Some(modal) = &modal {
+                close = self
+                    .within_acting(&explaining.acting, self.close_ref(spot, modal))
+                    .await
+                    .and_then(Result::ok)
+                    .flatten();
             }
         }
-        explained.map(|row| modal_notice(&row).to_string_lossy())
+        drop(explaining);
+        modal.map(|modal| modal_notice(&describe_modal(&modal, close)).to_string_lossy())
     }
 
     async fn run(self: &Rc<Self>, job: &Job<'_>, trace: Trace<Queued>) -> Option<Recorded> {
@@ -1120,12 +1101,16 @@ impl Broker {
             .then(|| self.with_refs(session, |refs| refs.next_number().get()));
         let deadline = execution_timeout_ms.map(|ms| Deadline::new(self.clock.monotonic(), ms));
         let mut pending = None;
-        let acting = Rc::new(Acting::new(
-            deadline,
-            collects_downloads(command),
-            Some(operation),
-        ));
-        self.acting.borrow_mut().insert(session, Rc::clone(&acting));
+        let registered = Registered::new(
+            self,
+            session,
+            Acting::new(
+                deadline,
+                collects_downloads(operation, command),
+                Some(operation),
+            ),
+        );
+        let acting = Rc::clone(&registered.acting);
         let executed = self
             .within_acting(
                 &acting,
@@ -1190,7 +1175,7 @@ impl Broker {
             (Err(failure), Some(notice)) => Err(failure.noted(vec![notice])),
             (outcome, _) => outcome,
         };
-        self.acting.borrow_mut().remove(&session);
+        drop(registered);
         drop(acting);
         outcome = match outcome {
             Ok(result) if !dismissed.is_empty() => {
@@ -1509,11 +1494,12 @@ impl Broker {
             }
         }
         let base = &trace.context().clone();
+        let acting = self.acting(session);
         let at = At {
             session,
             generation: self.lifecycle.borrow().generation(),
             link: &link,
-            deadline,
+            acting: acting.as_deref(),
         };
         let engine_tab = |tab: TabId| betake_adapter_protocol::TabId::new(tab.to_string());
         let result = match command {

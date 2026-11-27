@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 
 use betake_adapter_protocol::{ops, types};
 use betake_core::modal::{
@@ -7,7 +8,7 @@ use betake_core::modal::{
 };
 use betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS;
 use betake_core::refs::{TabHeldRefs, Unpublished};
-use betake_core::{Deadline, Monotonic, SessionId, Span, TabId};
+use betake_core::{Monotonic, SessionId, Span, TabId};
 use betake_observation::{DescribedElement, ElementTarget, Ref};
 use betake_protocol::{Object, Value};
 
@@ -16,7 +17,7 @@ use crate::broker::Broker;
 use crate::convert::{engine_tab, engine_target, engine_targets};
 use crate::engine::{EngineFailure, call};
 use crate::failure::RequestFailure;
-use crate::input::Marked;
+use crate::input::{Acting, Marked};
 use crate::observation::At;
 
 pub const MODAL_RELEASE_MS: u64 = 2_000;
@@ -179,13 +180,13 @@ impl Broker {
         &self,
         session: SessionId,
         link: &'a EngineLink,
-        deadline: &'a Option<Deadline>,
+        acting: &'a Option<Rc<Acting>>,
     ) -> At<'a> {
         At {
             session,
             generation: self.lifecycle.borrow().generation(),
             link,
-            deadline: deadline.as_ref(),
+            acting: acting.as_deref(),
         }
     }
 
@@ -203,8 +204,8 @@ impl Broker {
         spot: Spot<'_>,
         target: Option<&ElementTarget>,
     ) -> Result<betake_core::refs::TabSurvey, RequestFailure> {
-        let deadline = self.current_deadline(spot.session);
-        let at = self.at_now(spot.session, spot.link, &deadline);
+        let acting = self.acting(spot.session);
+        let at = self.at_now(spot.session, spot.link, &acting);
         self.survey(at, spot.tab, target).await
     }
 
@@ -266,6 +267,12 @@ impl Broker {
         }
     }
 
+    fn note_checked(&self, spot: Spot<'_>, modal: Option<&Modal>) {
+        self.modal_checked
+            .borrow_mut()
+            .insert(spot.session, (spot.tab, modal.cloned()));
+    }
+
     async fn modal_before(
         &self,
         spot: Spot<'_>,
@@ -273,9 +280,7 @@ impl Broker {
         acting_on: Option<&ElementTarget>,
     ) -> Result<ModalCheck, RequestFailure> {
         let key = (spot.session, spot.tab);
-        self.modal_checked
-            .borrow_mut()
-            .insert(spot.session, spot.tab);
+        self.note_checked(spot, None);
         let Some(mut modal) = self.inspect_modal(spot).await? else {
             self.release_modal(spot).await?;
             return Ok(ModalCheck {
@@ -284,6 +289,7 @@ impl Broker {
             });
         };
         self.modal_guard.borrow_mut().reopened(key, &modal);
+        self.note_checked(spot, Some(&modal));
         let kept = self.modal_guard.borrow().is_kept(key, &modal);
         let held = match acting_on {
             Some(target)
@@ -307,6 +313,7 @@ impl Broker {
         }
         if modal.refusable() {
             let (current, unattended) = self.unattended(spot, &modal).await?;
+            self.note_checked(spot, current.as_ref());
             let Some(current) = current else {
                 self.release_modal(spot).await?;
                 return Ok(ModalCheck {
@@ -361,6 +368,7 @@ impl Broker {
             guard.remember_dismissed(key, modal.clone());
         }
         let remaining = self.inspect_modal(spot).await?;
+        self.note_checked(spot, remaining.as_ref());
         let holding = if remaining.is_some() {
             None
         } else {
@@ -610,8 +618,8 @@ impl Broker {
             return Ok(None);
         };
         let listed: Vec<ElementTarget> = offered.target.iter().cloned().collect();
-        let deadline = self.current_deadline(spot.session);
-        let at = self.at_now(spot.session, spot.link, &deadline);
+        let acting = self.acting(spot.session);
+        let at = self.at_now(spot.session, spot.link, &acting);
         let document = self.with_refs(spot.session, |refs| refs.document(spot.tab));
         let held = if document.tab() == modal.survey.tab() {
             self.held(at, document, &listed).await?

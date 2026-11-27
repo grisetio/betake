@@ -65,6 +65,10 @@ impl Tasks {
         running.spawn_local(counted(task));
     }
 
+    pub fn abort(&self) {
+        self.running.borrow_mut().abort_all();
+    }
+
     pub async fn drain(&self) {
         loop {
             let mut running = self.running.take();

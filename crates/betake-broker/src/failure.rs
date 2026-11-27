@@ -13,7 +13,6 @@ use crate::engine::EngineFailure;
 use crate::input::InputRefusal;
 
 pub const EXECUTION_TIMEOUT: &str = "request exceeded its execution timeout";
-const INVALID_REQUEST: &str = "invalid_request";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RequestFailure {
@@ -109,7 +108,7 @@ impl RequestFailure {
             Self::MachineSetup(_) => ErrorCode::IdentityIncompatible,
             Self::Deadline | Self::TimedOut(_) => ErrorCode::WaitTimeout,
             Self::Input(refusal) => refusal.code(),
-            Self::InvalidUpload(_) => ErrorCode::UnsupportedOperation,
+            Self::InvalidUpload(_) => ErrorCode::InvalidRequest,
             Self::Noted { failure, .. } => failure.code(),
         }
     }
@@ -171,13 +170,8 @@ impl RequestFailure {
     }
 
     pub fn to_wire(&self) -> Option<Failure> {
-        let code = if let Self::InvalidUpload(_) = self {
-            WireCode::parse(&JsonString::from(INVALID_REQUEST))
-        } else {
-            wire_code(self.code())
-        };
         Some(Failure {
-            code,
+            code: wire_code(self.code()),
             detail: NonEmptyText::new(self.to_string())?,
         })
     }

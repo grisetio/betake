@@ -129,10 +129,13 @@ impl PrivateScene {
         }
         std::fs::write(&config_path, Value::Object(config).to_string()).unwrap();
 
+        let zoneinfo =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/machine/zoneinfo");
         let mut command = Command::new(ADAPTER);
         command
             .arg("--config")
             .arg(config_path)
+            .env("BETAKE_TZPATH", zoneinfo)
             .env("BETAKE_FAKE_BROWSER_SCRIPT", main_script_path)
             .env("BETAKE_FAKE_BROWSER_PRIVATE_SCRIPT", private_script_path)
             .env("BETAKE_FAKE_BROWSER_MAIN_PROFILE", self.main_profile())

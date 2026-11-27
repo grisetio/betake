@@ -38,9 +38,11 @@ impl PlanClock for Stopwatch {
     }
 }
 
+pub const UNBOUND_ENGINE_TIMEOUT_MS: u64 = 30_000;
+
 #[derive(Debug)]
 pub struct Deadline {
-    until: Cell<Instant>,
+    until: Cell<Option<Instant>>,
     paused_at: Cell<Option<Instant>>,
     pause_depth: Cell<usize>,
     changed: Notify,
@@ -59,7 +61,16 @@ impl Drop for DeadlinePause<'_> {
 impl Deadline {
     pub fn after(budget: Duration) -> Self {
         Self {
-            until: Cell::new(Instant::now() + budget),
+            until: Cell::new(Some(Instant::now() + budget)),
+            paused_at: Cell::new(None),
+            pause_depth: Cell::new(0),
+            changed: Notify::new(),
+        }
+    }
+
+    pub fn unbounded() -> Self {
+        Self {
+            until: Cell::new(None),
             paused_at: Cell::new(None),
             pause_depth: Cell::new(0),
             changed: Notify::new(),
@@ -68,7 +79,7 @@ impl Deadline {
 
     pub fn pause(&self) -> DeadlinePause<'_> {
         let depth = self.pause_depth.get();
-        if depth == 0 {
+        if depth == 0 && self.until.get().is_some() {
             self.paused_at.set(Some(Instant::now()));
             self.changed.notify_waiters();
         }
@@ -81,30 +92,46 @@ impl Deadline {
         self.pause_depth.set(depth);
         if depth == 0
             && let Some(paused_at) = self.paused_at.take()
+            && let Some(until) = self.until.get()
         {
             let shift = Instant::now().saturating_duration_since(paused_at);
-            self.until.set(self.until.get() + shift);
+            self.until.set(Some(until + shift));
             self.changed.notify_waiters();
         }
     }
 
     pub fn remaining(&self) -> Duration {
-        let reference = self.paused_at.get().unwrap_or_else(Instant::now);
-        self.until.get().saturating_duration_since(reference)
+        match self.until.get() {
+            Some(until) => {
+                let reference = self.paused_at.get().unwrap_or_else(Instant::now);
+                until.saturating_duration_since(reference)
+            }
+            None => Duration::from_millis(UNBOUND_ENGINE_TIMEOUT_MS),
+        }
     }
 
     pub fn expired(&self) -> bool {
-        self.paused_at.get().is_none() && self.remaining().is_zero()
+        let Some(until) = self.until.get() else {
+            return false;
+        };
+        self.paused_at.get().is_none() && until.saturating_duration_since(Instant::now()).is_zero()
     }
 
     pub async fn elapsed(&self) {
+        let Some(_) = self.until.get() else {
+            std::future::pending::<()>().await;
+            unreachable!();
+        };
         loop {
             let changed = self.changed.notified();
             if self.paused_at.get().is_some() {
                 changed.await;
                 continue;
             }
-            let until = self.until.get();
+            let Some(until) = self.until.get() else {
+                std::future::pending::<()>().await;
+                unreachable!();
+            };
             if Instant::now() >= until {
                 return;
             }
@@ -112,7 +139,10 @@ impl Deadline {
                 biased;
                 () = changed => {}
                 () = tokio::time::sleep_until(until) => {
-                    if self.paused_at.get().is_none() && Instant::now() >= self.until.get() {
+                    if self.paused_at.get().is_none()
+                        && let Some(current) = self.until.get()
+                        && Instant::now() >= current
+                    {
                         return;
                     }
                 }
@@ -121,7 +151,11 @@ impl Deadline {
     }
 
     pub fn remaining_ms(&self) -> u64 {
-        let remaining = self.remaining();
+        let Some(until) = self.until.get() else {
+            return UNBOUND_ENGINE_TIMEOUT_MS;
+        };
+        let reference = self.paused_at.get().unwrap_or_else(Instant::now);
+        let remaining = until.saturating_duration_since(reference);
         let partial = u128::from(!remaining.subsec_nanos().is_multiple_of(1_000_000));
         u64::try_from(remaining.as_millis() + partial)
             .unwrap_or(u64::MAX)
@@ -177,5 +211,23 @@ mod tests {
         assert!(deadline.remaining() > Duration::from_millis(20));
         deadline.elapsed().await;
         assert!(deadline.expired());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unbounded_deadline_never_expires_and_uses_the_default_engine_timeout() {
+        let deadline = Deadline::unbounded();
+        assert!(!deadline.expired());
+        assert_eq!(deadline.remaining_ms(), UNBOUND_ENGINE_TIMEOUT_MS);
+        let guard = deadline.pause();
+        tokio::time::advance(Duration::from_secs(60)).await;
+        drop(guard);
+        let fired = tokio::select! {
+            biased;
+            () = deadline.elapsed() => true,
+            () = tokio::time::sleep(Duration::from_secs(120)) => false,
+        };
+        assert!(!fired);
+        assert!(!deadline.expired());
+        assert_eq!(deadline.remaining_ms(), UNBOUND_ENGINE_TIMEOUT_MS);
     }
 }

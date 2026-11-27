@@ -787,6 +787,9 @@ impl Broker {
             queue_deadline,
             execution_timeout_ms,
         } = *job;
+        self.lifecycle
+            .borrow_mut()
+            .note_activity(self.clock.monotonic());
         self.expire_capture();
         if self.recorder.borrow().is_latched() && !journal_failure_allowed(operation) {
             return self.reject(request_id, trace, AdmissionError::JournalFailed.into());

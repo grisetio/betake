@@ -154,18 +154,18 @@ async fn ask_within(
         Command::TabNew { .. } => Operation::TabNew,
         Command::TabSelect { .. } => Operation::TabSelect,
         Command::TabClose { .. } => Operation::TabClose,
+        Command::ViewStatus => Operation::ViewStatus,
         Command::RequestStatus { .. }
         | Command::LogsList(_)
         | Command::LogsExport(_)
         | Command::UsageReport(_)
         | Command::DetectionReport { .. }
-        | Command::ViewStatus
         | Command::CaptureStart { .. }
         | Command::CaptureStop
         | Command::CaptureStatus
         | Command::SecurityStatus
         | Command::PageGetTitle { .. }
-        | Command::PageSnapshot { .. } => panic!("not a tab command"),
+        | Command::PageSnapshot { .. } => panic!("not a scripted command"),
     };
     broker.enter(session);
     let slot = broker.request_slot().await.expect("slot");
@@ -797,4 +797,35 @@ fn a_stop_during_the_first_launch_lets_it_finish_and_then_stops_the_browser() {
         vec![json!(["start", {}]), json!(["stop", {}])],
         script.asked()
     );
+}
+
+#[test]
+fn any_command_holds_off_the_browser_idle_stop_for_another_half_hour() {
+    let agent = session("agent");
+    let script = Scripted::new(
+        "activity",
+        &json!([
+            {"operation": "start", "result": null},
+            created("tab-1"),
+            {"operation": "get_url", "result": "about:blank"},
+            {"operation": "check_health", "result": null, "repeat": true},
+            {"operation": "close_tab", "result": null, "repeat": true},
+            {"operation": "stop", "result": null},
+        ]),
+    );
+    scenario(&script, |broker| async move {
+        let _ = succeeded(&*ask(&broker, agent, "r1", Command::PageGetUrl { tab: None }).await);
+        advance(&broker, 29 * MINUTE_US).await;
+        let _ = succeeded(&*ask(&broker, agent, "v1", Command::ViewStatus).await);
+        advance(&broker, 2 * MINUTE_US).await;
+        assert!(matches!(
+            broker.lifecycle.borrow().browser(),
+            Browser::Running { .. }
+        ));
+        advance(&broker, 29 * MINUTE_US).await;
+        assert!(matches!(
+            broker.lifecycle.borrow().browser(),
+            Browser::Stopped { .. }
+        ));
+    });
 }

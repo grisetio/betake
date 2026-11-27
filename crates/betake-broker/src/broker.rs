@@ -1504,7 +1504,8 @@ impl Broker {
             | Command::MachineSetup => Err(EngineFailure::Unexpected.into()),
         }?;
         if let Some(tab) = target_tab {
-            self.note_page_seen(session, tab, operation);
+            let partial_view = matches!(command, Command::PageSnapshot { scope: Some(_), .. });
+            self.note_page_seen(session, tab, operation, partial_view);
         }
         Ok(result)
     }

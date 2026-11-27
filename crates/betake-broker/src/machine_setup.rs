@@ -237,6 +237,8 @@ mod tests {
             capture_storage: false,
             policy: SupervisionPolicy::default(),
             start_browser: false,
+            classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+            account_sites: Vec::new(),
             handoff_view: HandoffViewSetup::NotSetUp,
             machine_setup,
         };
@@ -381,7 +383,10 @@ mod tests {
                     session,
                     "t1",
                     Operation::TabNew,
-                    Command::TabNew { private: false },
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
                 )
                 .await;
                 assert!(matches!(opened.terminal.outcome, Outcome::Succeeded(_)));
@@ -480,7 +485,10 @@ mod tests {
                     session,
                     "t1",
                     Operation::TabNew,
-                    Command::TabNew { private: false },
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
                 )
                 .await;
                 assert!(matches!(opened.terminal.outcome, Outcome::Succeeded(_)));

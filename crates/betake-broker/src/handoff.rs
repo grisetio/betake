@@ -520,14 +520,22 @@ impl Broker {
         Ok(())
     }
 
-    pub fn note_page_seen(&self, session: SessionId, tab: TabId, operation: Operation) {
+    pub fn note_page_seen(
+        &self,
+        session: SessionId,
+        tab: TabId,
+        operation: Operation,
+        partial_view: bool,
+    ) {
         let Audience::Model(spec) = operation.command().audience else {
             return;
         };
-        if !matches!(
-            spec.after_handoff,
-            AfterHandoff::ShowsPage | AfterHandoff::ReplacesPage
-        ) {
+        let lifts = match spec.after_handoff {
+            AfterHandoff::ReplacesPage => true,
+            AfterHandoff::ShowsPage => !partial_view,
+            AfterHandoff::NoTab | AfterHandoff::Unguarded | AfterHandoff::NeedsRefOrView => false,
+        };
+        if !lifts {
             return;
         }
         let custody = self
@@ -668,12 +676,7 @@ impl Broker {
             .borrow_mut()
             .note_activity(self.clock.monotonic());
         self.browser_changed();
-        {
-            let mut checked = self.modal_checked.borrow_mut();
-            if checked.get(&key.0) == Some(&key.1) {
-                checked.remove(&key.0);
-            }
-        }
+        self.invalidate_refs(key.1);
         let returned = active.custody.borrow_mut().returned();
         if let Some(returned) = returned {
             let context = active.context.borrow().clone();

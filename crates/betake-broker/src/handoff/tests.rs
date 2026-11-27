@@ -13,7 +13,11 @@ use betake_core::handoff::adapter::{
 };
 use betake_core::handoff::window::ViewerArea;
 use betake_core::handoff_machine::{ViewAccess, ViewEntry, ViewFallback};
-use betake_core::{Command, ErrorCode, SessionId, SessionValue, Span, SupervisionPolicy, TabId};
+use betake_core::navigation::Direction;
+use betake_core::{
+    Command, ErrorCode, Inspection, SessionId, SessionValue, Span, SupervisionPolicy, TabId,
+};
+use betake_observation::LookupKind;
 use betake_protocol::{
     ClockCommand, ClockStep, Integer, JsonString, Object, Outcome, RequestId, Value as Wire,
 };
@@ -51,11 +55,15 @@ struct Scripted {
 
 impl Scripted {
     fn new(name: &str, replies: &Value) -> Self {
+        Self::able(name, &["core"], replies)
+    }
+
+    fn able(name: &str, capabilities: &[&str], replies: &Value) -> Self {
         let directory =
             std::env::temp_dir().join(format!("betake-handoff-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).expect("scratch directory");
-        let script = json!({"replies": replies});
+        let script = json!({"replies": replies, "welcome": {"capabilities": capabilities}});
         std::fs::write(directory.join("script-1.json"), script.to_string()).expect("script");
         Self { directory }
     }
@@ -112,6 +120,8 @@ fn scenario<Done: std::future::Future<Output = ()>>(
         capture_storage: false,
         policy: SupervisionPolicy::default(),
         start_browser: false,
+        classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+        account_sites: Vec::new(),
         handoff_view,
         machine_setup: None,
     };
@@ -150,6 +160,30 @@ async fn ask(
     let operation = match &command {
         Command::PageGetUrl { .. } => Operation::PageGetUrl,
         Command::PageGetTitle { .. } => Operation::PageGetTitle,
+        Command::PageSnapshot { .. } => Operation::PageSnapshot,
+        Command::PageOpen { .. } => Operation::PageOpen,
+        Command::PageReload { .. } => Operation::PageReload,
+        Command::PageTraverse {
+            direction: Direction::Back,
+            ..
+        } => Operation::PageBack,
+        Command::PageTraverse {
+            direction: Direction::Forward,
+            ..
+        } => Operation::PageForward,
+        Command::PageFind { lookup, .. } => match lookup.kind {
+            LookupKind::Role => Operation::PageFindRole,
+            LookupKind::Label => Operation::PageFindLabel,
+            LookupKind::Text => Operation::PageFindText,
+        },
+        Command::PageInspect { inspection, .. } => match inspection {
+            Inspection::Text => Operation::PageGetText,
+            Inspection::Value => Operation::PageGetValue,
+            Inspection::Attribute { .. } => Operation::PageGetAttribute,
+        },
+        Command::PageWaitUrl { .. } => Operation::PageWaitUrl,
+        Command::PageWaitText { .. } => Operation::PageWaitText,
+        Command::PageWaitRef { .. } => Operation::PageWaitRef,
         Command::TabList => Operation::TabList,
         Command::TabNew { .. } => Operation::TabNew,
         Command::TabSelect { .. } => Operation::TabSelect,
@@ -166,7 +200,6 @@ async fn ask(
         | Command::CaptureStop
         | Command::CaptureStatus
         | Command::SecurityStatus
-        | Command::PageSnapshot { .. }
         | Command::MachineSetup => panic!("unexpected test command"),
     };
     broker.enter(session);
@@ -696,8 +729,18 @@ fn not_set_up_view_refuses_handoff_and_reports_setup_status() {
         assert_eq!(NODE_NOT_SET_UP, text_field(&status, "unavailable"));
         assert!(text_field(&status, "report").contains("node: not_set_up"));
 
-        let opened =
-            ok_result(&ask(&broker, agent, "new", Command::TabNew { private: false }).await);
+        let opened = ok_result(
+            &ask(
+                &broker,
+                agent,
+                "new",
+                Command::TabNew {
+                    private: false,
+                    url: None,
+                },
+            )
+            .await,
+        );
         assert_eq!("tab-1", text_field(&opened, "tab_id"));
 
         let refused = ask(
@@ -738,8 +781,30 @@ fn handoff_custody_blocks_tab_allows_other_tabs_and_guards_active_person() {
         HandoffViewSetup::Custom(Rc::clone(&view) as Rc<dyn HandoffView>),
         |broker| async move {
             let agent = session("agent");
-            ok_result(&ask(&broker, agent, "t1", Command::TabNew { private: false }).await);
-            ok_result(&ask(&broker, agent, "t2", Command::TabNew { private: false }).await);
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "t1",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                )
+                .await,
+            );
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "t2",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                )
+                .await,
+            );
             ok_result(
                 &ask(
                     &broker,
@@ -850,7 +915,15 @@ fn handoff_custody_blocks_tab_allows_other_tabs_and_guards_active_person() {
                     .check_after_handoff(agent, tab1, Operation::PageClick, true)
                     .is_ok()
             );
-            broker.note_page_seen(agent, tab1, Operation::PageSnapshot);
+            broker.note_page_seen(agent, tab1, Operation::PageSnapshot, true);
+            assert_eq!(
+                Some(ErrorCode::BrowserStateChanged),
+                broker
+                    .check_after_handoff(agent, tab1, Operation::PageClick, false)
+                    .err()
+                    .map(|error| error.code())
+            );
+            broker.note_page_seen(agent, tab1, Operation::PageSnapshot, false);
             assert!(
                 broker
                     .check_after_handoff(agent, tab1, Operation::PageClick, false)
@@ -897,7 +970,18 @@ fn handoff_timeout_suppresses_idle_stop_and_reports_once() {
         HandoffViewSetup::Custom(Rc::clone(&view) as Rc<dyn HandoffView>),
         |broker| async move {
             let agent = session("agent");
-            ok_result(&ask(&broker, agent, "t1", Command::TabNew { private: false }).await);
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "t1",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                )
+                .await,
+            );
             ok_result(
                 &ask(
                     &broker,
@@ -950,7 +1034,18 @@ fn closing_handed_over_tab_ends_handoff_as_closed_and_fallback_warns_once() {
         HandoffViewSetup::Custom(Rc::clone(&view) as Rc<dyn HandoffView>),
         |broker| async move {
             let agent = session("agent");
-            ok_result(&ask(&broker, agent, "t1", Command::TabNew { private: false }).await);
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "t1",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                )
+                .await,
+            );
             ok_result(
                 &ask(
                     &broker,
@@ -1489,4 +1584,116 @@ fn viewer_replaced_while_opening_frame_stream_receives_replaced_and_4002() {
 
         view.close().await;
     });
+}
+
+#[test]
+fn returning_from_handoff_invalidates_refs_and_blocks_blind_reload_until_snapshot() {
+    let entries = json!([
+        {"kind": "node", "depth": 0, "role": "button", "name": "Continue", "states": [],
+         "target": "t-continue", "interactive": true}
+    ]);
+    let script = Scripted::able(
+        "return-invalidates-refs",
+        &["core", "observe", "downloads"],
+        &json!([
+            {"operation": "start", "result": null},
+            created("tab-1", SIGN_IN_URL, "Sign in"),
+            {"operation": "inertness", "result": {"dialogs": [], "inert_controls": 0}, "repeat": true},
+            {"operation": "capture", "result": {"url": SIGN_IN_URL, "document": {"entries": entries}}},
+            {"operation": "get_url", "result": SIGN_IN_URL},
+            {"operation": "get_url", "result": "https://accounts.example.com/home"},
+            {"operation": "get_title", "result": "Account"},
+            {"operation": "capture", "result": {"url": "https://accounts.example.com/home", "document": {"entries": entries}}},
+            {"operation": "reload", "result": {"tab_id": "tab-1", "url": "https://accounts.example.com/home", "title": "Account"}},
+            {"operation": "settle", "result": null, "repeat": true},
+            {"operation": "shown_file", "result": null, "repeat": true},
+            {"operation": "take_downloads", "result": [], "repeat": true},
+            {"operation": "stop", "result": null}
+        ]),
+    );
+    let view = Rc::new(StubView::default());
+    scenario(
+        &script,
+        HandoffViewSetup::Custom(Rc::clone(&view) as Rc<dyn HandoffView>),
+        |broker| async move {
+            let agent = session("agent");
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "t1",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                )
+                .await,
+            );
+            let before = ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "snap1",
+                    Command::PageSnapshot {
+                        tab: None,
+                        scope: None,
+                        interactive: false,
+                        full: false,
+                    },
+                )
+                .await,
+            );
+            assert!(text_field(&before, "content").contains("[ref=e1]"));
+
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "h1",
+                    Command::TabHandoff {
+                        tab: None,
+                        reason: JsonString::from("Sign in"),
+                        timeout_ms: Integer::from(60_000_i64),
+                    },
+                )
+                .await,
+            );
+            ok_result(&ask(&broker, agent, "tb1", Command::TabTakeBack { tab: None }).await);
+
+            let stale = ask(
+                &broker,
+                agent,
+                "get1",
+                Command::PageInspect {
+                    tab: None,
+                    reference: JsonString::from("@e1"),
+                    inspection: Inspection::Text,
+                    full: false,
+                },
+            )
+            .await;
+            assert_eq!("stale_ref", err_code(&stale).0);
+
+            let blind = ask(&broker, agent, "rel1", Command::PageReload { tab: None }).await;
+            assert_eq!("browser_state_changed", err_code(&blind).0);
+
+            let after = ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "snap2",
+                    Command::PageSnapshot {
+                        tab: None,
+                        scope: None,
+                        interactive: false,
+                        full: false,
+                    },
+                )
+                .await,
+            );
+            assert!(text_field(&after, "content").contains("[ref=e2]"));
+
+            ok_result(&ask(&broker, agent, "rel2", Command::PageReload { tab: None }).await);
+        },
+    );
 }

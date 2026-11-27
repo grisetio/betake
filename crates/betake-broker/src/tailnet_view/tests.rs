@@ -929,6 +929,8 @@ fn tailnet_broker_view_status_reflects_live_node_state() {
         capture_storage: false,
         policy: SupervisionPolicy::default(),
         start_browser: false,
+        classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+        account_sites: Vec::new(),
         handoff_view: HandoffViewSetup::Tailnet {
             spawner: in_process_spawner(Rc::clone(&helper_slot)),
             caps: BitrateCaps::PRODUCTION,

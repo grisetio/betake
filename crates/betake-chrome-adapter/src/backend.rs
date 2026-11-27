@@ -963,17 +963,16 @@ impl Backend for ChromeBackend {
         let running = self.current()?;
         let page = running.page(page_key)?;
         let window = running.window(&page).await?;
+        let normal = *lock(&page.normal);
+        let restoring = size.is_none();
         let wanted = match size {
-            Some(size) => {
-                lock(&page.normal).get_or_insert(window.bounds);
-                Bounds {
-                    width: Some(size.width),
-                    height: Some(size.height),
-                    ..Bounds::default()
-                }
-            }
+            Some(size) => Bounds {
+                width: Some(size.width),
+                height: Some(size.height),
+                ..Bounds::default()
+            },
             None => {
-                let Some(normal) = lock(&page.normal).take() else {
+                let Some(normal) = normal else {
                     return Ok(());
                 };
                 Bounds {
@@ -998,6 +997,14 @@ impl Backend for ChromeBackend {
                 .await?;
         }
         running.resize(&window, wanted).await?;
+        {
+            let mut normal = lock(&page.normal);
+            if restoring {
+                *normal = None;
+            } else {
+                normal.get_or_insert(window.bounds);
+            }
+        }
         let settle = tokio::time::Instant::now() + WINDOW_SETTLE;
         while tokio::time::Instant::now() < settle {
             let now = running.window(&page).await?.bounds;

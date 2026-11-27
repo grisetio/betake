@@ -1279,6 +1279,7 @@ impl ChromePage {
     }
 
     pub(crate) async fn viewport(&self) -> Result<Value, Failure> {
+        self.until_set_up().await?;
         let main = lock(&self.state)
             .main_frame_id
             .clone()

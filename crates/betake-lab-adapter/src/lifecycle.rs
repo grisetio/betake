@@ -444,14 +444,18 @@ pub(crate) async fn stream_frames_open<B: Backend>(
         if state.closing > 0 {
             return Err(Refusal::TabClosed);
         }
+        let starts = state.streams.is_empty() || state.paused;
         state.streams.insert(stream);
-        state.page
+        (state.page, starts)
     };
+    let (page, starts) = page;
     let mut unopened = Unopened {
         core: Arc::clone(&core),
         stream: Some(stream),
     };
-    core.backend.start_frames(page).await?;
+    if starts {
+        core.backend.start_frames(page).await?;
+    }
     unopened.stream = None;
     if let Some((_, state)) = core.tabs().on_page(page) {
         state.paused = false;
@@ -482,6 +486,13 @@ pub(crate) async fn size_window<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::SizeWindow,
 ) -> Result<(), Refusal> {
+    if call
+        .size
+        .as_ref()
+        .is_some_and(|size| size.width <= 0 || size.height <= 0)
+    {
+        return Err(Refusal::InvalidTarget("a window size must be positive"));
+    }
     let page = core.page(&call.tab_id)?;
     Ok(core.backend.size_window(page, call.size).await?)
 }

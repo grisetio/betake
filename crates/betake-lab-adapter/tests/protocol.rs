@@ -970,6 +970,42 @@ async fn streaming(lab: &mut Lab) -> StreamId {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_second_stream_shares_the_frames_the_first_started() {
+    let mut lab = Lab::started().await;
+    streaming(&mut lab).await;
+    let second = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.finish(&second).await.1.unwrap();
+    assert_eq!(frame_calls(&lab), ["start_frames"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_size_that_is_not_positive_is_refused_before_the_engine() {
+    let mut lab = Lab::started().await;
+    for (width, height) in [(0, 600), (800, -1)] {
+        assert_eq!(
+            lab.call(ops::SizeWindow {
+                tab_id: tab(),
+                size: Some(WindowSize { width, height }),
+            })
+            .await,
+            (
+                Vec::new(),
+                Err(failed(
+                    ErrorCode::InvalidTarget,
+                    "a window size must be positive"
+                ))
+            )
+        );
+    }
+    assert!(
+        !lab.backend
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("size_window"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_stream_whose_frames_cannot_resume_after_a_cancelled_close_ends_as_failed() {
     let mut lab = Lab::started().await;
     let stream = streaming(&mut lab).await;

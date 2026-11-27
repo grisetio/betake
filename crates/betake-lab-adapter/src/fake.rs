@@ -6,15 +6,15 @@ use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     BrowserMode, Capability, Dialog, DialogKind, Frame, HistoryDirection, LaunchConfiguration,
     LaunchFailed, LoadState, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
-    WindowRoom, WindowSize,
+    UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::backend::{
-    Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo,
+    FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use crate::scripts;
 
@@ -27,6 +27,7 @@ pub const OPENED_PAGE: &str = "https://fake.test/opened";
 pub const CONFIRMS: &str = "https://fake.test/confirm";
 pub const FRAMED: &str = "https://fake.test/framed";
 pub const INNER: &str = "https://fake.test/inner";
+pub const NO_CHOOSER: &str = "https://fake.test/no-chooser";
 pub const TITLE_SCRIPT: &str = "() => document.title";
 pub const ECHO_SCRIPT: &str = "(value) => value";
 pub const THROWING_SCRIPT: &str = "() => { throw new Error('no'); }";
@@ -449,6 +450,7 @@ impl Backend for FakeBackend {
         Capability::Observe,
         Capability::PageScript,
         Capability::PageActivity,
+        Capability::Uploads,
         Capability::Dialogs,
         Capability::FrameStream,
         Capability::Window,
@@ -691,6 +693,7 @@ impl Backend for FakeBackend {
 
     async fn dispatch_mouse(&self, _: PageKey, events: Vec<MouseEvent>) -> Result<(), Failure> {
         self.started("dispatch_mouse")?;
+        self.pass("dispatch_mouse").await;
         for event in events {
             let kind = match event {
                 MouseEvent::Move { buttons: 0, .. } => "mouse_move",
@@ -715,5 +718,21 @@ impl Backend for FakeBackend {
 
     async fn insert_text(&self, _: PageKey, text: &str) -> Result<(), Failure> {
         self.started(&format!("insert_text {text}")).map(drop)
+    }
+
+    async fn upload(
+        &self,
+        page: PageKey,
+        frame: &FrameKey,
+        click: Evaluation,
+        file: UploadFile,
+    ) -> Result<Chosen, EvaluateFailure> {
+        self.started(&format!("upload {} {}", file.name, file.content.len()))?;
+        let reply = self.evaluate(page, frame, click).await?;
+        let shown = self.state().pages.get(&page).map(|shown| shown.url.clone());
+        Ok(Chosen {
+            reply,
+            answered: shown.as_deref() != Some(NO_CHOOSER),
+        })
     }
 }

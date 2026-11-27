@@ -19,7 +19,7 @@ use crate::input::VisibleInput;
 use crate::mirror::{Answer, Charge, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
-use crate::{input, lifecycle, observe, reads, view};
+use crate::{files, input, lifecycle, observe, reads, view};
 
 pub const SERVED: &[Capability] = &[
     Capability::Core,
@@ -28,6 +28,7 @@ pub const SERVED: &[Capability] = &[
     Capability::PageActivity,
     Capability::View,
     Capability::Input,
+    Capability::Uploads,
     Capability::Dialogs,
     Capability::FrameStream,
     Capability::Window,
@@ -423,7 +424,7 @@ impl<B: Backend> Server<B> {
             Received::Press(incoming) => self.run_input(incoming, input::press),
             Received::Select(incoming) => self.run_input(incoming, input::select),
             Received::Scroll(incoming) => self.run_input(incoming, input::scroll),
-            Received::Upload(incoming) => self.unserved(incoming),
+            Received::Upload(incoming) => self.run_input(incoming, files::upload),
             Received::TakeDownloads(incoming) => self.unserved(incoming),
             Received::AwaitDownload(incoming) => self.unserved(incoming),
             Received::StreamEncodedOpen(incoming) => self.unserved(incoming),

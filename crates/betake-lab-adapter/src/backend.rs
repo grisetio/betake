@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     Capability, Dialog, Frame, HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState,
-    NavigationFailureReason, ShownDocument, ShownFile, WindowRoom, WindowSize,
+    NavigationFailureReason, ShownDocument, ShownFile, UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::Value;
 
@@ -114,6 +114,12 @@ pub struct Evaluation {
     pub function: String,
     pub argument: Value,
     pub owners: Vec<FrameKey>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chosen {
+    pub reply: Value,
+    pub answered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -336,4 +342,12 @@ pub trait Backend: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<Vec<String>>, Failure>> + Send {
         std::future::ready(Ok(None))
     }
+
+    fn upload(
+        &self,
+        page: PageKey,
+        frame: &FrameKey,
+        click: Evaluation,
+        file: UploadFile,
+    ) -> impl Future<Output = Result<Chosen, EvaluateFailure>> + Send;
 }

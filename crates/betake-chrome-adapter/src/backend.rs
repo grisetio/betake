@@ -1,11 +1,16 @@
 use std::collections::{HashMap, HashSet};
+use std::fs::{DirBuilder, OpenOptions};
+use std::io::{self, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     BrowserMode, Capability, HistoryDirection, LaunchConfiguration, LaunchFailed,
-    LaunchFailureCause, LoadState, ShownDocument, ShownFile, WindowRoom, WindowSize,
+    LaunchFailureCause, LoadState, ShownDocument, ShownFile, UploadFile, WindowRoom, WindowSize,
 };
 use betake_cdp::protocol::browser::{
     self, Bounds, GetWindowForTarget, SetWindowBounds, WindowForTarget, WindowState,
@@ -17,8 +22,8 @@ use betake_cdp::protocol::target::{
 };
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
 use betake_lab_adapter::{
-    Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo,
+    FrameKey, KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -31,6 +36,8 @@ use crate::pin::{EMPTY_IDENTITY_DIGEST, pinned_version, verify_version};
 const GRACEFUL_CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
 const WINDOW_SETTLE: Duration = Duration::from_secs(1);
 const WINDOW_POLL: Duration = Duration::from_millis(20);
+const UPLOADS: &str = "betake-uploads";
+const UNWRITTEN: &str = "the file could not be written for the browser";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -55,10 +62,12 @@ struct BrowserState {
     target_contexts: HashMap<TargetId, BrowserContextId>,
     pending_opens: HashMap<BrowserContextId, oneshot::Sender<AttachedNewPage>>,
     closing: HashMap<TargetId, Vec<oneshot::Sender<()>>>,
+    uploads: HashMap<PageKey, Vec<PathBuf>>,
 }
 
 struct Forgotten {
     page: Option<(PageKey, Arc<ChromePage>)>,
+    uploads: Vec<PathBuf>,
     dispose: Option<BrowserContextId>,
     closers: Vec<oneshot::Sender<()>>,
 }
@@ -68,6 +77,7 @@ impl BrowserState {
         self.pending_opens.clear();
         self.closing.clear();
         self.targets.clear();
+        self.uploads.clear();
         self.contexts.clear();
         self.target_contexts.clear();
         self.pages.drain().map(|(_, page)| page).collect()
@@ -92,6 +102,10 @@ impl BrowserState {
             .remove(target_id)
             .and_then(|key| self.pages.remove(&key).map(|page| (key, page)));
         let closers = self.closing.remove(target_id).unwrap_or_default();
+        let uploads = page
+            .as_ref()
+            .and_then(|(key, _)| self.uploads.remove(key))
+            .unwrap_or_default();
         let dispose = self.target_contexts.remove(target_id).filter(|context_id| {
             let emptied = self.contexts.get_mut(context_id).is_some_and(|members| {
                 members.remove(target_id);
@@ -104,6 +118,7 @@ impl BrowserState {
         }
         Forgotten {
             page,
+            uploads,
             dispose,
             closers,
         }
@@ -119,6 +134,8 @@ impl BrowserState {
 
 struct Running {
     browser: Arc<Browser>,
+    scratch: PathBuf,
+    uploads: AtomicU64,
     events: EventSink,
     state: Arc<Mutex<BrowserState>>,
     control: mpsc::UnboundedSender<BrowserControl>,
@@ -481,6 +498,13 @@ fn handle_browser_event(
                 page.shutdown(Failure::Gone);
                 events.send(BackendEvent::PageClosed { page: page_key });
             }
+            if !forgotten.uploads.is_empty() {
+                tokio::task::spawn_blocking(move || {
+                    for folder in forgotten.uploads {
+                        drop(std::fs::remove_dir_all(folder));
+                    }
+                });
+            }
             dispose_then_release(browser, forgotten.dispose, forgotten.closers);
         }
         target::Event::TargetCrashed(crashed) => {
@@ -509,6 +533,7 @@ impl Backend for ChromeBackend {
         Capability::View,
         Capability::Input,
         Capability::PageActivity,
+        Capability::Uploads,
         Capability::Dialogs,
         Capability::FrameStream,
         Capability::Window,
@@ -568,6 +593,8 @@ impl Backend for ChromeBackend {
             Arc::clone(&self.running),
         ));
         let running = Arc::new(Running {
+            scratch: browser.profile().to_owned(),
+            uploads: AtomicU64::new(0),
             browser,
             events,
             state,
@@ -890,6 +917,49 @@ impl Backend for ChromeBackend {
             .laid_out_segments(frame, document, handle)
             .await
     }
+
+    async fn upload(
+        &self,
+        page_key: PageKey,
+        frame: &FrameKey,
+        click: Evaluation,
+        file: UploadFile,
+    ) -> Result<Chosen, EvaluateFailure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        let folder = running
+            .scratch
+            .join(UPLOADS)
+            .join(running.uploads.fetch_add(1, Ordering::Relaxed).to_string());
+        let path = folder.join(&file.name);
+        let writing = (folder.clone(), path.clone());
+        let written = tokio::task::spawn_blocking(move || {
+            write_upload(&writing.0, &writing.1, &file.content)
+        })
+        .await;
+        lock(&running.state)
+            .uploads
+            .entry(page_key)
+            .or_default()
+            .push(folder);
+        if !matches!(written, Ok(Ok(()))) {
+            return Err(Failure::Engine(UNWRITTEN.to_owned()).into());
+        }
+        page.upload(frame, click, path).await
+    }
+}
+
+fn write_upload(folder: &Path, path: &Path, content: &[u8]) -> io::Result<()> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)?;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(content)
 }
 
 fn sides(viewport: &Value) -> Option<[i64; 3]> {

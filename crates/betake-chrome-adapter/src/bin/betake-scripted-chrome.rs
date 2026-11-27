@@ -92,6 +92,8 @@ const TINY_PNG_BASE64: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const VIEWPORT_OPENING: &str = "() => [innerWidth, innerHeight";
 const FRAME_JPEG: &str = "/9j/2Q==";
+const CHOOSE_CALL: &str = "element.click();";
+const CHOSEN_NODE: i64 = 9;
 const WINDOW_TOP: i64 = 20;
 const WINDOW_CHROME_HEIGHT: i64 = 80;
 const SCREEN_BOTTOM: i64 = 900;
@@ -212,9 +214,7 @@ impl Chrome {
                     Some(session),
                 );
             }
-            "Page.createIsolatedWorld" => {
-                self.answer(message, json!({"executionContextId": 1}));
-            }
+            "Page.createIsolatedWorld" => self.create_world(message, session, &[&frame]),
             "Runtime.callFunctionOn"
                 if params["functionDeclaration"]
                     .as_str()
@@ -225,6 +225,19 @@ impl Chrome {
                     message,
                     json!({"result": {"type": "object", "value": [width, height - WINDOW_CHROME_HEIGHT, SCREEN_BOTTOM]}}),
                 );
+            }
+            "Runtime.callFunctionOn" => {
+                self.call_function(message, session);
+                let chooses = params["functionDeclaration"]
+                    .as_str()
+                    .is_some_and(|function| function.contains(CHOOSE_CALL));
+                if chooses && params["userGesture"] == json!(true) {
+                    self.emit(
+                        "Page.fileChooserOpened",
+                        json!({"frameId": frame, "mode": "selectSingle", "backendNodeId": CHOSEN_NODE}),
+                        Some(session),
+                    );
+                }
             }
             _ => return false,
         }

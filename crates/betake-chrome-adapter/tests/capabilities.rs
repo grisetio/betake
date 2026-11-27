@@ -8,9 +8,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    Dialog, DialogKind, Frame, LoadState, WindowRoom, WindowSize,
+    AdapterError, Dialog, DialogKind, ErrorCode, Frame, LoadState, LookupKind, PlainFailure,
+    UploadFile, WindowRoom, WindowSize,
 };
-use betake_adapter_protocol::{Bytes, Event, FromAdapter, HoldId, Json, StreamId, TabId, ops};
+use betake_adapter_protocol::{
+    Bytes, ElementTarget, Event, FromAdapter, HoldId, Json, StreamId, TabId, ops,
+};
 use betake_cdp::{DIRECTORY_VARIABLE, Executable};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -61,9 +64,12 @@ fn pages(path: &str) -> Option<(String, Vec<u8>)> {
             "<style>@keyframes turn { to { transform: rotate(360deg); } } #spin { width: 80px; height: 80px; background: teal; animation: turn 1s linear infinite; }</style><div id=\"spin\"></div>",
         ),
         "/window" => html("<p>window</p>"),
+        "/upload" => html(UPLOAD_PAGE),
         _ => None,
     }
 }
+
+const UPLOAD_PAGE: &str = "<label for=\"direct\">Direct file</label><input type=\"file\" id=\"direct\"><input type=\"file\" id=\"hidden\" style=\"display: none\"><button onclick=\"document.querySelector('#hidden').click()\">Open picker</button><button>Plain</button><p id=\"out\">none</p><script>for (const input of document.querySelectorAll('input')) { input.addEventListener('change', async () => { const file = input.files[0]; document.querySelector('#out').textContent = `${input.id}:${file.name}:${await file.text()}`; }); }</script>";
 
 struct Site {
     origin: String,
@@ -185,6 +191,51 @@ impl Lab {
             })
             .await;
         plain(&ran.unwrap())
+    }
+
+    async fn find(&mut self, kind: LookupKind, query: &str, name: Option<&str>) -> ElementTarget {
+        let (_, found) = self
+            .adapter
+            .call(ops::Find {
+                tab_id: self.tab.clone(),
+                kind,
+                query: query.to_owned(),
+                name: name.map(str::to_owned),
+                limit: None,
+            })
+            .await;
+        let found = found.unwrap();
+        match found.as_slice() {
+            [only] => only.target.clone().unwrap(),
+            _ => panic!("expected one match for {query}: {found:?}"),
+        }
+    }
+
+    async fn upload(
+        &mut self,
+        target: &ElementTarget,
+        name: &str,
+        content: &'static str,
+    ) -> (Vec<Event>, Result<(), AdapterError>) {
+        let ticket = self.adapter.send(
+            ops::Upload {
+                tab_id: self.tab.clone(),
+                file: UploadFile {
+                    name: name.to_owned(),
+                    content: Bytes::from_static(content.as_bytes()),
+                },
+                target: target.clone(),
+            },
+            30_000,
+        );
+        let (events, uploaded) = self.adapter.finish(&ticket).await;
+        assert_eq!(
+            events.first(),
+            Some(&Event::InputVisible {
+                request_id: ticket.id()
+            })
+        );
+        (events, uploaded)
     }
 
     async fn event(&mut self, wanted: impl Fn(&Event) -> bool) -> Event {
@@ -426,6 +477,44 @@ async fn a_window_is_sized_to_fit_and_restored_to_its_normal_size() {
     assert_eq!(restored, Ok(()));
     lab.until_shown(INNER_SIZE, &inner(room.normal.clone()))
         .await;
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_file_reaches_a_file_input_directly_or_through_the_chooser_a_click_opens() {
+    let Some(mut lab) = Lab::open(pages).await else {
+        return;
+    };
+    lab.visit("/upload").await;
+    let direct = lab.find(LookupKind::Label, "Direct file", None).await;
+    let (events, uploaded) = lab.upload(&direct, "notes.txt", "hello lab").await;
+    assert_eq!(uploaded, Ok(()));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::FileChooserOpened { .. })),
+        "{events:?}"
+    );
+    lab.until_shown(SHOWN_ANSWER, &json!("direct:notes.txt:hello lab"))
+        .await;
+
+    let opener = lab
+        .find(LookupKind::Role, "button", Some("Open picker"))
+        .await;
+    let (_, uploaded) = lab.upload(&opener, "other.txt", "via button").await;
+    assert_eq!(uploaded, Ok(()));
+    lab.until_shown(SHOWN_ANSWER, &json!("hidden:other.txt:via button"))
+        .await;
+
+    let plain = lab.find(LookupKind::Role, "button", Some("Plain")).await;
+    let (_, refused) = lab.upload(&plain, "notes.txt", "hello lab").await;
+    assert_eq!(
+        refused,
+        Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::InvalidTarget,
+            detail: "the element is no file input and opened no file chooser".to_owned(),
+        }))
+    );
     lab.close().await;
 }
 
@@ -697,4 +786,46 @@ async fn a_scripted_window_reports_its_room_and_is_sized_then_restored() {
         ]
     );
     lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_scripted_upload_clicks_with_a_gesture_and_gives_the_written_file_to_the_chosen_input() {
+    let mut lab = ScriptedLab::open().await;
+    let target = ElementTarget::new("0:doc-1:1").unwrap();
+    let ticket = lab.adapter.send(
+        ops::Upload {
+            tab_id: lab.tab.clone(),
+            file: UploadFile {
+                name: "notes.txt".to_owned(),
+                content: Bytes::from_static(b"hello"),
+            },
+            target,
+        },
+        30_000,
+    );
+    let (events, uploaded) = lab.adapter.finish(&ticket).await;
+    assert_eq!(uploaded, Ok(()));
+    assert_eq!(
+        events,
+        [Event::InputVisible {
+            request_id: ticket.id()
+        }]
+    );
+    let gestures: Vec<Value> = lab
+        .scripted
+        .sent("Runtime.callFunctionOn")
+        .into_iter()
+        .filter(|call| call.get("userGesture").is_some())
+        .collect();
+    assert_eq!(1, gestures.len(), "{gestures:?}");
+    let given = lab.scripted.sent("DOM.setFileInputFiles");
+    let [given] = given.as_slice() else {
+        panic!("one file input was to be set: {given:?}");
+    };
+    assert_eq!(given["backendNodeId"], json!(9));
+    let path = PathBuf::from(given["files"][0].as_str().unwrap());
+    assert_eq!(path.file_name().unwrap(), "notes.txt");
+    assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+    lab.close().await;
+    assert!(!path.exists());
 }

@@ -12,7 +12,7 @@ use betake_adapter_protocol::types::{
     Frame, HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState, LookupKind,
     ObservationFailed, ObservationFailure, PageLoad, PageOpened, PlainFailure, Point,
     ShownDocument, ShownFile, SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab,
-    WindowRoom, WindowSize,
+    UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
@@ -21,12 +21,12 @@ use betake_adapter_protocol::{
     ops,
 };
 use betake_lab_adapter::fake::{
-    CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, OPENED_PAGE,
+    CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, NO_CHOOSER, OPENED_PAGE,
     OPENS_A_PAGE, PNG, REFUSES, SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
 };
 use betake_lab_adapter::{
-    Backend, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent,
-    MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
+    Backend, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
+    KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
 };
 use serde_json::Value;
 use tokio::io::{
@@ -1516,6 +1516,16 @@ macro_rules! delegate_backend {
             async fn insert_text(&self, page: PageKey, text: &str) -> Result<(), Failure> {
                 self.0.insert_text(page, text).await
             }
+
+            async fn upload(
+                &self,
+                page: PageKey,
+                frame: &FrameKey,
+                click: Evaluation,
+                file: UploadFile,
+            ) -> Result<Chosen, EvaluateFailure> {
+                self.0.upload(page, frame, click, file).await
+            }
         }
     };
 }
@@ -1524,7 +1534,7 @@ delegate_backend!(CoreOnly, "core-only", &[Capability::Core]);
 delegate_backend!(
     UnservedBackend,
     "unserved",
-    &[Capability::Core, Capability::Uploads]
+    &[Capability::Core, Capability::PageSignals]
 );
 delegate_backend!(CorelessBackend, "coreless", &[Capability::Observe]);
 delegate_backend!(
@@ -1536,6 +1546,7 @@ delegate_backend!(
         Capability::PageScript,
         Capability::View,
         Capability::Input,
+        Capability::Uploads,
     ]
 );
 
@@ -1543,7 +1554,7 @@ delegate_backend!(
 async fn an_undeclared_capability_gets_unsupported_operation_and_invalid_sets_are_refused() {
     assert!(matches!(
         declared::<UnservedBackend>(),
-        Err(ServeError::Unserved(Capability::Uploads))
+        Err(ServeError::Unserved(Capability::PageSignals))
     ));
     assert!(matches!(
         declared::<CorelessBackend>(),
@@ -2131,6 +2142,62 @@ async fn started_view_and_input() -> Lab {
     lab.start().await
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_upload_waits_for_the_input_before_it_and_marks_its_own_input_visible() {
+    let mut lab = started_view_and_input().await;
+    let gate = lab.backend.gate("dispatch_mouse");
+    let click = lab.send(
+        ops::Click {
+            tab_id: tab(),
+            target: ElementTarget::new("0:main:e2").unwrap(),
+            point: None,
+        },
+        30_000,
+    );
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let upload = lab.send(
+        ops::Upload {
+            tab_id: tab(),
+            file: UploadFile {
+                name: "notes.txt".to_owned(),
+                content: Bytes::from_static(b"notes"),
+            },
+            target: ElementTarget::new("0:main:e3").unwrap(),
+        },
+        30_000,
+    );
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let uploads = |lab: &Lab| {
+        lab.backend
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("upload"))
+            .count()
+    };
+    assert_eq!(uploads(&lab), 0);
+
+    gate.open();
+    let (mut events, clicked) = lab.finish(&click).await;
+    assert_eq!(clicked, Ok(()));
+    let (more, uploaded) = lab.finish(&upload).await;
+    assert_eq!(uploaded, Ok(()));
+    events.extend(more);
+    assert_eq!(uploads(&lab), 1);
+    assert_eq!(
+        events,
+        [
+            Event::InputVisible {
+                request_id: click.id()
+            },
+            Event::InputVisible {
+                request_id: upload.id()
+            },
+        ]
+    );
+}
+
 fn point(x: f64, y: f64) -> Point {
     Point {
         x: FiniteF64::new(x).unwrap(),
@@ -2287,4 +2354,67 @@ async fn a_failed_watch_capture_does_not_abort_click_at_or_release_drag() {
         .filter(|call| call == "mouse_release")
         .count();
     assert_eq!(releases, 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_marks_its_input_visible_and_is_refused_when_no_chooser_takes_the_file() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let upload = |name: &str, token: &str| ops::Upload {
+        tab_id: tab(),
+        file: UploadFile {
+            name: name.to_owned(),
+            content: Bytes::from_static(b"notes"),
+        },
+        target: target(token).unwrap(),
+    };
+
+    let given = lab.send(upload("notes.txt", "0:main:e3"), 30_000);
+    assert_eq!(
+        lab.finish(&given).await,
+        (
+            vec![Event::InputVisible {
+                request_id: given.id()
+            }],
+            Ok(())
+        )
+    );
+    assert_eq!(
+        lab.call(upload("notes.txt", "0:old:e3")).await,
+        (
+            Vec::new(),
+            Err(failed(ErrorCode::StaleRef, "element is detached"))
+        )
+    );
+    assert_eq!(
+        lab.call(upload("a/b", "0:main:e3")).await,
+        (
+            Vec::new(),
+            Err(failed(
+                ErrorCode::InvalidTarget,
+                "the file has a name or size a page cannot receive"
+            ))
+        )
+    );
+    lab.navigate(NO_CHOOSER).await.1.unwrap();
+    let unanswered = lab.send(upload("notes.txt", "0:main:e3"), 30_000);
+    assert_eq!(
+        lab.finish(&unanswered).await,
+        (
+            vec![Event::InputVisible {
+                request_id: unanswered.id()
+            }],
+            Err(failed(
+                ErrorCode::InvalidTarget,
+                "the element is no file input and opened no file chooser"
+            ))
+        )
+    );
+    let uploads: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("upload"))
+        .collect();
+    assert_eq!(uploads, ["upload notes.txt 5", "upload notes.txt 5"]);
 }

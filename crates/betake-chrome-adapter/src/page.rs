@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -9,7 +10,7 @@ use betake_adapter_protocol::types::{
     ShownDocumentState, ShownFile,
 };
 use betake_cdp::protocol::browser;
-use betake_cdp::protocol::dom::{self, Node};
+use betake_cdp::protocol::dom::{self, BackendNodeId, Node, SetFileInputFiles};
 use betake_cdp::protocol::input::{self, KeyEventType, MouseEventType};
 use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType, Response};
 use betake_cdp::protocol::page::{
@@ -21,8 +22,8 @@ use betake_cdp::protocol::target::{
 };
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_lab_adapter::{
-    BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent,
-    KeyEventKind, MouseButton, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    BackendEvent, Chosen, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
+    KeyEvent, KeyEventKind, MouseButton, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
@@ -38,6 +39,9 @@ const LOADER_RECORDS: usize = 32;
 const SHOWN_BODY_WAIT: Duration = Duration::from_secs(2);
 const SHOWN_BODY_POLL: Duration = Duration::from_millis(50);
 const FRAME_QUALITY: u8 = 70;
+const FILE_CHOOSER_WAIT: Duration = Duration::from_secs(3);
+
+type Chooser = oneshot::Sender<(SessionId, BackendNodeId)>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -370,6 +374,16 @@ impl Drop for Armed<'_> {
     }
 }
 
+struct Awaiting<'a> {
+    slot: &'a Mutex<Option<Chooser>>,
+}
+
+impl Drop for Awaiting<'_> {
+    fn drop(&mut self) {
+        lock(self.slot).take();
+    }
+}
+
 struct SetUp<'a>(&'a watch::Sender<bool>);
 
 impl Drop for SetUp<'_> {
@@ -399,6 +413,7 @@ struct Owner {
     children: Arc<Mutex<JoinSet<()>>>,
     frames: Arc<Mutex<FrameSessions>>,
     sessions: Arc<Mutex<Sessions>>,
+    chooser: Arc<Mutex<Option<Chooser>>>,
 }
 
 enum Called {
@@ -414,6 +429,8 @@ pub(crate) struct ChromePage {
     children: Arc<Mutex<JoinSet<()>>>,
     frames: Arc<Mutex<FrameSessions>>,
     sessions: Arc<Mutex<Sessions>>,
+    chooser: Arc<Mutex<Option<Chooser>>>,
+    uploading: AsyncMutex<()>,
     worlds: AsyncMutex<()>,
     groups: AtomicU64,
     navigation: AsyncMutex<()>,
@@ -439,6 +456,7 @@ impl ChromePage {
         let children = Arc::new(Mutex::new(JoinSet::new()));
         let frames = Arc::new(Mutex::new(FrameSessions::default()));
         let sessions = Arc::new(Mutex::new(Sessions::default()));
+        let chooser = Arc::new(Mutex::new(None));
         let owner = Owner {
             page_key,
             state: Arc::clone(&state),
@@ -446,6 +464,7 @@ impl ChromePage {
             children: Arc::clone(&children),
             frames: Arc::clone(&frames),
             sessions: Arc::clone(&sessions),
+            chooser: Arc::clone(&chooser),
         };
         let handle = tokio::spawn(page_event_loop(Arc::clone(&cdp), stream, controls, owner));
         Ok(Arc::new(Self {
@@ -456,6 +475,8 @@ impl ChromePage {
             children,
             frames,
             sessions,
+            chooser,
+            uploading: AsyncMutex::new(()),
             worlds: AsyncMutex::new(()),
             groups: AtomicU64::new(0),
             navigation: AsyncMutex::new(()),
@@ -769,13 +790,25 @@ impl ChromePage {
         frame: &FrameKey,
         evaluation: Evaluation,
     ) -> Result<Value, EvaluateFailure> {
+        self.run(frame, evaluation, false).await
+    }
+
+    async fn run(
+        &self,
+        frame: &FrameKey,
+        evaluation: Evaluation,
+        gesture: bool,
+    ) -> Result<Value, EvaluateFailure> {
         self.until_set_up().await?;
         let frame_id = FrameId::new(frame.as_str());
         let session = self.host(&frame_id)?;
         let mut retried = false;
         loop {
             let context = self.isolated_world(&session, &frame_id).await?;
-            match self.call_in(&session, context, &evaluation).await? {
+            match self
+                .call_in(&session, context, &evaluation, gesture)
+                .await?
+            {
                 Called::Done(value) => return Ok(value),
                 Called::ContextGone if retried => return Err(Failure::Gone.into()),
                 Called::ContextGone => retried = true,
@@ -788,6 +821,7 @@ impl ChromePage {
         session: &Arc<CdpPage>,
         context: ExecutionContextId,
         evaluation: &Evaluation,
+        gesture: bool,
     ) -> Result<Called, EvaluateFailure> {
         let mut arguments = vec![CallArgument::value(evaluation.argument.clone())];
         let mut held = None;
@@ -818,7 +852,7 @@ impl ChromePage {
                 await_promise: Some(true),
                 silent: Some(false),
                 object_group: None,
-                user_gesture: None,
+                user_gesture: gesture.then_some(true),
             })
             .await;
         if let Some(group) = held {
@@ -984,6 +1018,39 @@ impl ChromePage {
             .await
             .map(drop)
             .map_err(map_failure)
+    }
+
+    pub(crate) async fn upload(
+        &self,
+        frame: &FrameKey,
+        click: Evaluation,
+        file: PathBuf,
+    ) -> Result<Chosen, EvaluateFailure> {
+        self.until_set_up().await?;
+        let _serial = self.uploading.lock().await;
+        let (waiting, chosen) = oneshot::channel();
+        let _awaiting = Awaiting {
+            slot: &self.chooser,
+        };
+        *lock(&self.chooser) = Some(waiting);
+        let reply = self.run(frame, click, true).await?;
+        let Ok(Ok((session, node))) = tokio::time::timeout(FILE_CHOOSER_WAIT, chosen).await else {
+            return Ok(Chosen {
+                reply,
+                answered: false,
+            });
+        };
+        self.session(Some(&session))?
+            .call(SetFileInputFiles {
+                files: vec![file],
+                backend_node_id: node,
+            })
+            .await
+            .map_err(map_failure)?;
+        Ok(Chosen {
+            reply,
+            answered: true,
+        })
     }
 
     pub(crate) async fn viewport(&self) -> Result<Value, Failure> {
@@ -1409,8 +1476,17 @@ async fn handle_activity(session: &CdpPage, event: page::Event, owner: &Owner) {
                 owner.events.send(BackendEvent::DialogClosed { page });
             }
         }
-        page::Event::FileChooserOpened(_) => {
-            owner.events.send(BackendEvent::FileChooserOpened { page });
+        page::Event::FileChooserOpened(opened) => {
+            let waiting = lock(&owner.chooser).take();
+            match (waiting, opened.backend_node_id) {
+                (Some(waiting), Some(node)) => {
+                    drop(waiting.send((session.session().clone(), node)));
+                }
+                (waiting, _) => {
+                    *lock(&owner.chooser) = waiting;
+                    owner.events.send(BackendEvent::FileChooserOpened { page });
+                }
+            }
         }
         page::Event::FrameNavigated(_)
         | page::Event::NavigatedWithinDocument(_)

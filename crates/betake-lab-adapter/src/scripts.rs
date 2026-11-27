@@ -38,6 +38,7 @@ pub(crate) const UNCOVERED: &str = script!("uncovered");
 pub(crate) const VALUE: &str = script!("value");
 pub(crate) const VIEWPORT: &str = script!("viewport");
 pub(crate) const VISIBILITY: &str = script!("visibility");
+pub(crate) const CHOOSE: &str = "(element) => {\n  if (!element.isConnected) throw new Error('detached');\n  element.click();\n  return true;\n}";
 
 pub(crate) const INPUT_VIEWPORT: &str = "() => betakeLabInput.viewport()";
 pub(crate) const INPUT_ACTIONABLE: &str =

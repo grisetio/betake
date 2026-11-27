@@ -1184,3 +1184,6 @@ impl Broker {
         Ok(shown_report)
     }
 }
+
+#[cfg(test)]
+mod tests;

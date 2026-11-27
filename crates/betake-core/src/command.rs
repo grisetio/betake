@@ -130,6 +130,7 @@ pub enum Command {
         tab: Option<JsonString>,
         reference: JsonString,
         inspection: Inspection,
+        full: bool,
     },
     PageWaitUrl {
         tab: Option<JsonString>,
@@ -264,6 +265,7 @@ fn inspect(arguments: &CheckedArguments, inspection: Inspection) -> Command {
         tab: arguments.text(ArgumentName::TabId).cloned(),
         reference: required_json(arguments, ArgumentName::Ref),
         inspection,
+        full: arguments.is_true(ArgumentName::Full),
     }
 }
 

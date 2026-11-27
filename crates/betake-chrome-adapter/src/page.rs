@@ -1644,8 +1644,10 @@ async fn handle_child_event(
                 network::Event::LoadingFailed(failed) => {
                     requests.remove(&failed.request_id);
                 }
-                network::Event::ResponseReceived(_) | network::Event::RequestServedFromCache(_) => {
+                network::Event::ResponseReceived(received) => {
+                    requests.insert(received.request_id.clone());
                 }
+                network::Event::RequestServedFromCache(_) => {}
             }
             handle_network_domain(owner, SessionRole::Frame, child.session(), network_event);
         }

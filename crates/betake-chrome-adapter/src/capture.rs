@@ -135,6 +135,7 @@ impl Capture {
 
     pub(crate) fn finished(&mut self, request: &RequestId) -> Option<BodyFetch> {
         self.media.ended(request, Ended::Finished);
+        self.bodies.request_ended(&(), request);
         self.reads.remove(request).map(|(read, session)| BodyFetch {
             read,
             session,
@@ -233,6 +234,15 @@ mod tests {
         capture.failed(&request("R1"));
         assert_eq!(capture.captured().loading, 0);
         assert!(capture.settled());
+    }
+
+    #[test]
+    fn a_request_that_finishes_without_a_response_is_no_longer_loading() {
+        let mut capture = Capture::default();
+        capture.requested(&sent("R1", "Fetch"), &session());
+        assert_eq!(capture.captured().loading, 1);
+        assert!(capture.finished(&request("R1")).is_none());
+        assert_eq!(capture.captured().loading, 0);
     }
 
     #[test]

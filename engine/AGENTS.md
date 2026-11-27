@@ -22,3 +22,9 @@
 - `engine/chrome/package.nix` builds the pin for `devenv.nix` and for nix-hosts. The macOS archive stays as published; on Linux the library paths are patched and the fonts are a fixed set from the store, so neither depends on the host.
 - The dev shell sets `BETAKE_CHROME_FOR_TESTING_DIR` to that build unless it is already set, and `crates/betake-cdp` finds the browser there. `crates/betake-cdp/tests/pin.rs` fails when the dev shell on a pinned platform does not set the variable, or when that build reports another version than the pin.
 - nix-hosts builds the same package from its betake input, so a new pin reaches the hosts only when that input moves.
+
+## Playwright WebKit
+
+- `engine/webkit/pin.json` pins Playwright's WPE WebKit build for Linux arm64 by its revision, browser version, and archive SHA-256 ([why](../docs/decisions/lab.md#webkit-is-offered-on-linux-only-2026-11-20-orchestrator-under-552)).
+- `engine/webkit/package.nix` packages the pin for `devenv.nix` on Linux arm64 with patched library paths and the same store-only font set `engine/chrome/fontconfig.nix` builds.
+- The dev shell sets `BETAKE_WEBKIT_DIR` to that build on Linux arm64 unless it is already set, and `crates/betake-webkit` finds the browser and its protocol file there. `crates/betake-webkit/tests/pin.rs` fails when the dev shell on a pinned platform does not set the variable, or when the installed build's protocol file differs from `crates/betake-webkit/data/protocol.json`.

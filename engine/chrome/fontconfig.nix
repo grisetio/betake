@@ -3,6 +3,7 @@
   runCommand,
   fontconfig,
   fontDirectories,
+  name ? "chrome-for-testing-fontconfig",
 }:
 
 let
@@ -11,7 +12,7 @@ let
   dirs = lib.concatMapStrings (font: "  <dir>${font}</dir>\n") fontDirectories;
   storePrefixes = lib.concatMapStringsSep " " (font: "-e ${font}/") fontDirectories;
 in
-runCommand "chrome-for-testing-fontconfig" { } ''
+runCommand name { } ''
   mkdir -p "$out/conf.d" "$out/cache"
   for rule in ${fontconfig.out}/etc/fonts/conf.d/*.conf; do
     if ! grep -q -E '<(include|dir|cachedir)[ >]' "$rule"; then

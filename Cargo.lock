@@ -87,7 +87,7 @@ name = "betake-cdp"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "rustix",
+ "betake-pipe",
  "serde",
  "serde_json",
  "thiserror",
@@ -309,6 +309,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-pipe"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "betake-private-fs"
 version = "0.1.0"
 dependencies = [
@@ -377,6 +388,19 @@ version = "0.1.0"
 dependencies = [
  "betake-protocol",
  "thiserror",
+]
+
+[[package]]
+name = "betake-webkit"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "betake-pipe",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

@@ -1,267 +1,38 @@
 use std::collections::HashMap;
-use std::fmt;
-use std::future::Future;
-use std::io;
 use std::marker::PhantomData;
-use std::process::ExitStatus;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
 
+use betake_pipe::{
+    Backlog, CallId, EventReceiver, EventSender, Handler, PipeTransport, ReplyError, Teardown, lock,
+};
 use serde_json::Value;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::pipe;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::oneshot;
+
+pub(crate) use betake_pipe::EVENT_BACKLOG_BYTES;
 
 use crate::command::Command;
 use crate::error::{Disconnect, Error};
 use crate::event::Event;
-use crate::frame::{self, CallId, Incoming, MAX_MESSAGE_BYTES, ReplyError, Splitter};
+use crate::frame::{self, Incoming};
 use crate::protocol::target::{self, SessionId};
 
-const READ_CHUNK_BYTES: usize = 64 * 1024;
-pub(crate) const EVENT_BACKLOG_BYTES: usize = 64 * 1024 * 1024;
-const EXIT_GRACE: Duration = Duration::from_millis(500);
-const EXIT_POLL: Duration = Duration::from_millis(5);
-const GROUP_GRACE: Duration = Duration::from_secs(1);
-const GROUP_POLL_FIRST: Duration = Duration::from_millis(1);
-const GROUP_POLL_MOST: Duration = Duration::from_millis(100);
-
-pub(crate) type Exit = Result<ExitStatus, io::ErrorKind>;
-
-pub(crate) trait Peer: Send + 'static {
-    fn exited(&mut self) -> Option<Exit>;
-    fn stop(&mut self) -> Exit;
-    fn lingering(&self) -> bool;
-    fn clean(&mut self);
-}
-
-type Shared = Arc<Mutex<dyn Peer>>;
-
-async fn blocking<T: Send + 'static>(
-    peer: &Shared,
-    step: impl FnOnce(&mut dyn Peer) -> T + Send + 'static,
-) -> Option<T> {
-    let peer = Arc::clone(peer);
-    tokio::task::spawn_blocking(move || step(&mut *lock(&peer)))
-        .await
-        .ok()
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "teardown must finish on a blocking thread or in drop, where no runtime timer is available"
-)]
-fn pause(interval: Duration) {
-    std::thread::sleep(interval);
-}
-
-struct Coordinator {
-    peer: Shared,
-    claimed: AtomicBool,
-    done: watch::Sender<bool>,
-}
-
-impl Coordinator {
-    fn claim(&self) -> bool {
-        !self.claimed.swap(true, Ordering::AcqRel)
-    }
-
-    fn settle(&self) {
-        let mut peer = lock(&self.peer);
-        let _ = peer.stop();
-        let mut waited = Duration::ZERO;
-        let mut interval = GROUP_POLL_FIRST;
-        loop {
-            if !peer.lingering() {
-                peer.clean();
-                break;
-            }
-            if waited >= GROUP_GRACE {
-                break;
-            }
-            pause(interval);
-            waited += interval;
-            interval = (interval * 2).min(GROUP_POLL_MOST);
-        }
-        drop(peer);
-        self.done.send_replace(true);
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct Teardown(Arc<Coordinator>);
-
-impl fmt::Debug for Teardown {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("Teardown")
-            .field("done", &*self.0.done.borrow())
-            .finish_non_exhaustive()
-    }
-}
-
-impl Teardown {
-    pub(crate) fn new<P: Peer>(peer: Arc<Mutex<P>>) -> Self {
-        Self(Arc::new(Coordinator {
-            peer,
-            claimed: AtomicBool::new(false),
-            done: watch::channel(false).0,
-        }))
-    }
-
-    pub(crate) fn finish_here(&self) {
-        if self.0.claim() {
-            self.0.settle();
-        }
-    }
-
-    pub(crate) async fn finish(&self) {
-        let mut done = self.0.done.subscribe();
-        let coordinator = Arc::clone(&self.0);
-        drop(tokio::task::spawn_blocking(move || {
-            if coordinator.claim() {
-                coordinator.settle();
-            }
-        }));
-        drop(done.wait_for(|done| *done).await);
-    }
-
-    async fn exit_within(&self, grace: Duration) -> Option<Exit> {
-        tokio::time::timeout(grace, async {
-            loop {
-                if let Some(Some(exit)) = blocking(&self.0.peer, |peer| peer.exited()).await {
-                    return exit;
-                }
-                tokio::time::sleep(EXIT_POLL).await;
-            }
-        })
-        .await
-        .ok()
-    }
-}
-
-#[derive(Debug)]
-struct Queued {
-    event: Event,
-    bytes: usize,
-}
-
-#[derive(Debug, Clone)]
-struct Backlog {
-    bytes: Arc<AtomicUsize>,
-    limit: usize,
-}
-
-impl Backlog {
-    fn channel(&self) -> (EventSender, Events) {
-        let (sender, receiver) = mpsc::unbounded_channel();
-        (
-            EventSender {
-                sender,
-                backlog: self.clone(),
-            },
-            Events {
-                receiver,
-                backlog: self.clone(),
-                claimed: None,
-            },
-        )
-    }
-}
-
-#[derive(Debug)]
-struct EventSender {
-    sender: mpsc::UnboundedSender<Queued>,
-    backlog: Backlog,
-}
-
-impl EventSender {
-    fn send(&self, event: Event, bytes: usize) -> Result<(), Disconnect> {
-        if self.sender.is_closed() {
-            return Ok(());
-        }
-        let limit = self.backlog.limit;
-        let queued = self.backlog.bytes.fetch_add(bytes, Ordering::Relaxed);
-        if queued.saturating_add(bytes) > limit {
-            self.backlog.bytes.fetch_sub(bytes, Ordering::Relaxed);
-            return Err(Disconnect::Backlog { limit });
-        }
-        if self.sender.send(Queued { event, bytes }).is_err() {
-            self.backlog.bytes.fetch_sub(bytes, Ordering::Relaxed);
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct Events {
-    receiver: mpsc::UnboundedReceiver<Queued>,
-    backlog: Backlog,
-    claimed: Option<Claimed>,
-}
-
-#[derive(Debug)]
-struct Claimed {
-    state: Weak<Mutex<State>>,
-    session: SessionId,
-}
-
-impl Events {
-    pub(crate) async fn recv(&mut self) -> Option<Event> {
-        let queued = self.receiver.recv().await?;
-        self.backlog
-            .bytes
-            .fetch_sub(queued.bytes, Ordering::Relaxed);
-        Some(queued.event)
-    }
-
-    pub(crate) fn try_recv(&mut self) -> Result<Option<Event>, ()> {
-        match self.receiver.try_recv() {
-            Ok(queued) => {
-                self.backlog
-                    .bytes
-                    .fetch_sub(queued.bytes, Ordering::Relaxed);
-                Ok(Some(queued.event))
-            }
-            Err(mpsc::error::TryRecvError::Empty) => Ok(None),
-            Err(mpsc::error::TryRecvError::Disconnected) => Err(()),
-        }
-    }
-}
-
-impl Drop for Events {
-    fn drop(&mut self) {
-        if let Some(claimed) = self.claimed.take()
-            && let Some(state) = claimed.state.upgrade()
-        {
-            lock(&state).sessions.remove(&claimed.session);
-        }
-        self.receiver.close();
-        while let Ok(queued) = self.receiver.try_recv() {
-            self.backlog
-                .bytes
-                .fetch_sub(queued.bytes, Ordering::Relaxed);
-        }
-    }
-}
+pub(crate) type Events = EventReceiver<Event>;
 
 #[derive(Debug)]
 struct State {
     next_id: CallId,
     pending: HashMap<CallId, oneshot::Sender<Result<Value, ReplyError>>>,
     backlog: Backlog,
-    sessions: HashMap<SessionId, EventSender>,
+    sessions: HashMap<SessionId, EventSender<Event>>,
     unclaimed: HashMap<SessionId, Events>,
-    browser_events: Option<EventSender>,
+    browser_events: Option<EventSender<Event>>,
     ended: Option<Disconnect>,
-    shutdown: watch::Sender<bool>,
 }
 
 impl State {
     fn end(&mut self, reason: Disconnect) {
         self.ended.get_or_insert(reason);
-        self.shutdown.send_replace(true);
         self.pending.clear();
         self.sessions.clear();
         self.unclaimed.clear();
@@ -315,15 +86,23 @@ impl State {
     }
 }
 
-fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+struct Dispatch(Arc<Mutex<State>>);
+
+impl Handler for Dispatch {
+    fn on_message(&self, message: &[u8]) -> Result<(), Disconnect> {
+        let incoming = Incoming::parse(message).map_err(Disconnect::Malformed)?;
+        lock(&self.0).dispatch(incoming, message.len())
+    }
+
+    fn on_disconnect(&self, reason: Disconnect) {
+        lock(&self.0).end(reason);
+    }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct Connection {
     state: Arc<Mutex<State>>,
-    outgoing: mpsc::UnboundedSender<Vec<u8>>,
-    teardown: Teardown,
+    transport: PipeTransport,
 }
 
 struct Forget<'a> {
@@ -389,12 +168,8 @@ impl Connection {
         teardown: Teardown,
         backlog_limit: usize,
     ) -> (Self, Events) {
-        let backlog = Backlog {
-            bytes: Arc::new(AtomicUsize::new(0)),
-            limit: backlog_limit,
-        };
+        let backlog = Backlog::new(backlog_limit);
         let (browser_sender, browser_events) = backlog.channel();
-        let (shutdown, ended) = watch::channel(false);
         let state = Arc::new(Mutex::new(State {
             next_id: CallId::FIRST,
             pending: HashMap::new(),
@@ -403,30 +178,15 @@ impl Connection {
             unclaimed: HashMap::new(),
             browser_events: Some(browser_sender),
             ended: None,
-            shutdown,
         }));
-        let (outgoing, queued) = mpsc::unbounded_channel();
-        tokio::spawn(read(replies, Arc::clone(&state), teardown.clone()));
-        tokio::spawn(write(
-            commands,
-            queued,
-            ended,
-            Arc::clone(&state),
-            teardown.clone(),
-        ));
-        (
-            Self {
-                state,
-                outgoing,
-                teardown,
-            },
-            browser_events,
-        )
+        let handler = Arc::new(Dispatch(Arc::clone(&state)));
+        let transport = PipeTransport::start(commands, replies, teardown, handler);
+        (Self { state, transport }, browser_events)
     }
 
     pub(crate) async fn close(&self) {
         self.end(Disconnect::Closed);
-        self.teardown.finish().await;
+        self.transport.finish().await;
     }
 
     pub(crate) fn ended(&self) -> Option<Disconnect> {
@@ -435,13 +195,17 @@ impl Connection {
 
     pub(crate) fn end(&self, reason: Disconnect) {
         lock(&self.state).end(reason);
+        self.transport.stop_writing();
     }
 
     pub(crate) fn claim(&self, session: &SessionId) -> Option<Events> {
         let mut events = lock(&self.state).unclaimed.remove(session)?;
-        events.claimed = Some(Claimed {
-            state: Arc::downgrade(&self.state),
-            session: session.clone(),
+        let state = Arc::downgrade(&self.state);
+        let session = session.clone();
+        events.set_on_drop(move || {
+            if let Some(state) = state.upgrade() {
+                lock(&state).sessions.remove(&session);
+            }
         });
         Some(events)
     }
@@ -472,7 +236,7 @@ impl Connection {
                 });
             }
         };
-        drop(self.outgoing.send(message));
+        self.transport.send(message);
         Ok(Pending {
             connection: self.clone(),
             id,
@@ -490,85 +254,18 @@ impl Connection {
     }
 }
 
-async fn read(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, teardown: Teardown) {
-    let mut splitter = Splitter::new(MAX_MESSAGE_BYTES);
-    let mut chunk = vec![0; READ_CHUNK_BYTES];
-    let failure = loop {
-        let count = match replies.read(&mut chunk).await {
-            Ok(0) => break None,
-            Ok(count) => count,
-            Err(error) => break Some(Disconnect::Pipe(error.kind())),
-        };
-        let received = chunk.get(..count).unwrap_or_default();
-        let handled = splitter
-            .feed(received)
-            .map_err(Disconnect::Malformed)
-            .and_then(|messages| {
-                messages.iter().try_for_each(|message| {
-                    let incoming = Incoming::parse(message).map_err(Disconnect::Malformed)?;
-                    lock(&state).dispatch(incoming, message.len())
-                })
-            });
-        if let Err(reason) = handled {
-            break Some(reason);
-        }
-    };
-    let reason = match failure {
-        Some(reason) => reason,
-        None => match teardown.exit_within(EXIT_GRACE).await {
-            Some(Ok(status)) => Disconnect::Exited(status),
-            Some(Err(kind)) => Disconnect::Unreaped(kind),
-            None => Disconnect::PipeClosed,
-        },
-    };
-    lock(&state).end(reason);
-    teardown.finish().await;
-}
-
-async fn until_ended<T>(
-    ended: &mut watch::Receiver<bool>,
-    work: impl Future<Output = T>,
-) -> Option<T> {
-    tokio::select! {
-        biased;
-        _ = ended.wait_for(|ended| *ended) => None,
-        output = work => Some(output),
-    }
-}
-
-async fn write(
-    mut commands: pipe::Sender,
-    mut queued: mpsc::UnboundedReceiver<Vec<u8>>,
-    mut ended: watch::Receiver<bool>,
-    state: Arc<Mutex<State>>,
-    teardown: Teardown,
-) {
-    let failure = loop {
-        let Some(Some(message)) = until_ended(&mut ended, queued.recv()).await else {
-            return;
-        };
-        match until_ended(&mut ended, commands.write_all(&message)).await {
-            None => return,
-            Some(Ok(())) => {}
-            Some(Err(error)) => break error,
-        }
-    };
-    lock(&state).end(Disconnect::Pipe(failure.kind()));
-    teardown.finish().await;
-}
-
 #[cfg(test)]
 mod tests {
     use std::io;
     use std::os::fd::OwnedFd;
-    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
 
+    use betake_pipe::{Exit, Peer, Teardown, lock};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::unix::pipe;
 
-    use super::{Connection, Events, Exit, Peer, Teardown, lock};
+    use super::{Connection, Events};
     use crate::error::{Disconnect, Error};
     use crate::event::Event;
     use crate::protocol::browser::GetVersion;
@@ -719,10 +416,7 @@ mod tests {
                 Some(Event::Page(page::Event::LoadEventFired(_)))
             ));
         }
-        let backlog = lock(&wired.connection.state)
-            .backlog
-            .bytes
-            .load(Ordering::Relaxed);
+        let backlog = lock(&wired.connection.state).backlog.queued_bytes();
         assert_eq!(0, backlog);
     }
 
@@ -769,51 +463,6 @@ mod tests {
         let state = lock(&wired.connection.state);
         assert!(!state.sessions.contains_key(&child_session));
         assert!(!state.unclaimed.contains_key(&child_session));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn teardown_runs_once_and_keeps_the_profile_while_a_group_member_outlives_its_budget() {
-        let peer = Arc::new(Mutex::new(Fake {
-            lingering: true,
-            ..Fake::default()
-        }));
-        let teardown = Teardown::new(Arc::clone(&peer));
-
-        tokio::time::timeout(PROMPT, async {
-            tokio::join!(teardown.finish(), teardown.finish());
-        })
-        .await
-        .unwrap();
-        teardown.finish_here();
-
-        let fake = lock(&peer);
-        assert_eq!(1, fake.stops);
-        assert!(!fake.released);
-    }
-
-    #[test]
-    fn the_owner_still_tears_down_when_a_cancelled_finish_never_reached_the_blocking_pool() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .max_blocking_threads(1)
-            .build()
-            .unwrap();
-        let peer = Arc::new(Mutex::new(Fake::default()));
-        let teardown = Teardown::new(Arc::clone(&peer));
-        let (release, released) = mpsc::channel::<()>();
-        drop(runtime.spawn_blocking(move || released.recv_timeout(HELD)));
-
-        let cancelled = runtime.block_on(async {
-            tokio::time::timeout(Duration::from_millis(50), teardown.finish()).await
-        });
-        assert!(cancelled.is_err());
-        runtime.shutdown_timeout(Duration::ZERO);
-        release.send(()).unwrap();
-        teardown.finish_here();
-
-        let fake = lock(&peer);
-        assert_eq!(1, fake.stops);
-        assert!(fake.released);
     }
 
     #[tokio::test(flavor = "current_thread")]

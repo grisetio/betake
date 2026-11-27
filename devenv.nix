@@ -25,6 +25,7 @@ let
     dontFixup = true;
   };
   chromeForTesting = pkgs.callPackage ./engine/chrome/package.nix { };
+  webkit = pkgs.callPackage ./engine/webkit/package.nix { };
 in
 {
   packages = [
@@ -89,6 +90,9 @@ in
     ''
     + lib.optionalString (lib.meta.availableOn pkgs.stdenv.hostPlatform chromeForTesting) ''
       export BETAKE_CHROME_FOR_TESTING_DIR="''${BETAKE_CHROME_FOR_TESTING_DIR:-${chromeForTesting}}"
+    ''
+    + lib.optionalString (lib.meta.availableOn pkgs.stdenv.hostPlatform webkit) ''
+      export BETAKE_WEBKIT_DIR="''${BETAKE_WEBKIT_DIR:-${webkit}}"
     ''
     + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
       export BETAKE_BUBBLEWRAP="''${BETAKE_BUBBLEWRAP:-${lib.getExe pkgs.bubblewrap}}"

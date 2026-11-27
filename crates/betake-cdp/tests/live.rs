@@ -1,7 +1,4 @@
 #[cfg(test)]
-mod support;
-
-#[cfg(test)]
 mod live {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -16,10 +13,9 @@ mod live {
     use betake_cdp::protocol::target::{CloseTarget, SetDiscoverTargets};
     use betake_cdp::protocol::{browser, network, page, runtime, target};
     use betake_cdp::{Browser, DIRECTORY_VARIABLE, Disconnect, Error, Event, Executable, Page};
+    use betake_pipe::test_support::{reaped, running, wait_until_gone};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
-
-    use crate::support::{assert_gone, reaped, running};
 
     const LAB_PAGE: &str = include_str!("lab.html");
     const WAIT: Duration = Duration::from_secs(60);
@@ -353,20 +349,26 @@ mod live {
             Err(crashed),
             browser.call(browser::GetVersion {}).await.map(|_| ())
         );
-        assert_gone(group, &profile).await;
+        wait_until_gone(group, &profile, &[]).await.unwrap();
         drop(browser);
 
         let browser = Browser::launch(&executable).await.unwrap();
         let page = browser.open_page().await.unwrap();
         let group = browser.process_group();
         let profile = browser.profile().to_owned();
-        assert!(!running(group, &profile).await.is_empty() && profile.is_dir());
+        assert!(
+            !running(group, &[profile.as_path()])
+                .await
+                .unwrap()
+                .is_empty()
+                && profile.is_dir()
+        );
         drop(browser);
-        assert!(reaped(group).await);
+        assert!(reaped(group).await.unwrap());
         assert_eq!(
             Err(Error::Disconnected(Disconnect::Closed)),
             page.call(page::Enable {}).await
         );
-        assert_gone(group, &profile).await;
+        wait_until_gone(group, &profile, &[]).await.unwrap();
     }
 }

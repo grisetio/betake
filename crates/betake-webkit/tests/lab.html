@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WebKit lab fixture</title>
+<style>
+  body { margin: 0; font-family: sans-serif; background: #f4f6f8; }
+  #count {
+    position: fixed;
+    left: 24px;
+    top: 24px;
+    width: 180px;
+    height: 64px;
+    font-size: 20px;
+  }
+</style>
+</head>
+<body>
+<button id="count">Count 0</button>
+<script>
+let clicks = 0;
+const button = document.getElementById("count");
+button.addEventListener("click", () => {
+  clicks += 1;
+  button.textContent = "Count " + clicks;
+  document.title = "Clicked " + clicks;
+});
+</script>
+</body>
+</html>

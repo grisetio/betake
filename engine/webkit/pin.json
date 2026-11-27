@@ -1,0 +1,10 @@
+{
+  "revision": "2336",
+  "browserVersion": "26.5",
+  "archives": {
+    "linux-arm64": {
+      "url": "https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2336/webkit-ubuntu-24.04-arm64.zip",
+      "sha256": "67da152c72d45319aa8328eeddc1aed9c26b1d4286339586420b09aab4b2ceb8"
+    }
+  }
+}

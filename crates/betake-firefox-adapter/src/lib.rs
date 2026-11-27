@@ -2,13 +2,14 @@
 
 mod adapter;
 mod channel;
-mod clock;
+pub mod clock;
 mod config;
 mod dialogs;
 mod dispatch;
 mod downloads;
 pub mod extension_wire;
 mod failure;
+mod handoff;
 mod input;
 mod lifecycle;
 mod machine;

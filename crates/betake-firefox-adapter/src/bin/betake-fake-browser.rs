@@ -1,19 +1,23 @@
+use std::collections::HashMap;
 use std::error::Error;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::mpsc;
-use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use betake_firefox_adapter::clock::wall_ns;
 use betake_firefox_adapter::extension_wire::{
     CHANNEL_ENV, Frame, FrameDecoder, PROTOCOL_NAME, SUPPORTED_VERSIONS, encode_binary,
     encode_message,
 };
 use serde_json::{Map, Value, json};
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::time::Instant;
 
 const SCRIPT_ENV: &str = "BETAKE_FAKE_BROWSER_SCRIPT";
 const PRIVATE_SCRIPT_ENV: &str = "BETAKE_FAKE_BROWSER_PRIVATE_SCRIPT";
@@ -26,12 +30,73 @@ const READ_BYTES: usize = 1 << 16;
 
 type Failure = Box<dyn Error>;
 
+struct StreamGenerator {
+    stop: Arc<AtomicBool>,
+    keyframe: Arc<AtomicBool>,
+    ignore_stop: bool,
+    thread: Option<JoinHandle<()>>,
+}
+
 struct Browser {
-    channel: UnixStream,
+    reader: UnixStream,
+    writer: Arc<Mutex<UnixStream>>,
     decoder: FrameDecoder,
     replies: Vec<Value>,
     deferred: Vec<u8>,
     record: Option<File>,
+    generators: HashMap<u64, StreamGenerator>,
+}
+
+fn write_all(writer: &Arc<Mutex<UnixStream>>, bytes: &[u8]) -> std::io::Result<()> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    writer
+        .lock()
+        .map_err(|_| std::io::Error::other("writer lock poisoned"))?
+        .write_all(bytes)
+}
+
+fn stamp_payload(payload: &mut [u8], seq: u64) {
+    if payload.len() >= 20 {
+        payload[4..12].copy_from_slice(&wall_ns().to_be_bytes());
+        payload[12..20].copy_from_slice(&seq.to_be_bytes());
+    }
+}
+
+fn build_stream_frame(
+    stream: u64,
+    kind: &str,
+    width: u32,
+    height: u32,
+    seq: u64,
+    key: bool,
+    payload: &mut [u8],
+) -> Result<Vec<u8>, Failure> {
+    stamp_payload(payload, seq);
+    let header = if kind == "h264" {
+        json!({
+            "type": "frame",
+            "stream": stream,
+            "codec": "h264",
+            "composite": seq,
+            "timestamp_us": seq * 16_667,
+            "key": key,
+            "width": width,
+            "height": height,
+            "profile": "42e01f",
+            "source": {"x": 0, "y": 0, "width": width, "height": height},
+            "device_pixel_ratio": 1,
+        })
+    } else {
+        json!({
+            "type": "frame",
+            "stream": stream,
+            "width": width,
+            "height": height,
+        })
+    };
+    Ok(encode_binary(&serde_json::to_vec(&header)?, payload)?)
 }
 
 fn substitute(value: &Value, id: &Value) -> Value {
@@ -206,7 +271,7 @@ impl Browser {
                 None => {}
             }
             let mut chunk = vec![0; READ_BYTES];
-            let read = self.channel.read(&mut chunk)?;
+            let read = self.reader.read(&mut chunk)?;
             if read == 0 {
                 return Ok(None);
             }
@@ -214,9 +279,164 @@ impl Browser {
         }
     }
 
+    fn start_generator(&mut self, stream: u64, spec: &Value) -> Result<(), Failure> {
+        let kind = spec
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("jpeg")
+            .to_owned();
+        let fps = spec
+            .get("fps")
+            .and_then(Value::as_f64)
+            .unwrap_or(60.0)
+            .max(1.0);
+        let count = spec.get("count").and_then(Value::as_u64);
+        let duration_ms = spec.get("duration_ms").and_then(Value::as_u64);
+        let payload_bytes = spec
+            .get("payload_bytes")
+            .and_then(Value::as_u64)
+            .and_then(|value| usize::try_from(value).ok())
+            .unwrap_or(1024)
+            .max(20);
+        let width = spec
+            .get("width")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .unwrap_or(1280);
+        let height = spec
+            .get("height")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .unwrap_or(720);
+        let key_every = spec
+            .get("key_every")
+            .and_then(Value::as_u64)
+            .unwrap_or(60)
+            .max(1);
+        let ignore_stop = spec
+            .get("ignore_stop")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let stop = Arc::new(AtomicBool::new(false));
+        let keyframe = Arc::new(AtomicBool::new(false));
+        let writer = Arc::clone(&self.writer);
+        let thread_stop = Arc::clone(&stop);
+        let thread_keyframe = Arc::clone(&keyframe);
+        let thread = thread::spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+            else {
+                return;
+            };
+            runtime.block_on(async move {
+                let mut payload = vec![0x2a; payload_bytes];
+                if kind == "h264" {
+                    payload[..4].copy_from_slice(&[0x00, 0x00, 0x00, 0x01]);
+                } else {
+                    payload[..4].copy_from_slice(&[0xff, 0xd8, 0xff, 0xe0]);
+                }
+                let started = Instant::now();
+                let interval = Duration::from_secs_f64(1.0 / fps);
+                let mut seq = 0u64;
+                while !thread_stop.load(Ordering::Acquire) {
+                    if let Some(limit) = count
+                        && seq >= limit
+                    {
+                        break;
+                    }
+                    if let Some(limit_ms) = duration_ms
+                        && started.elapsed() >= Duration::from_millis(limit_ms)
+                    {
+                        break;
+                    }
+                    let target =
+                        started + interval.saturating_mul(u32::try_from(seq).unwrap_or(u32::MAX));
+                    if let Some(wait) = target.checked_duration_since(Instant::now()) {
+                        tokio::time::sleep(wait).await;
+                    }
+                    if thread_stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    seq += 1;
+                    let forced = thread_keyframe.swap(false, Ordering::AcqRel);
+                    let key = seq == 1 || forced || (seq - 1).is_multiple_of(key_every);
+                    let Ok(frame) =
+                        build_stream_frame(stream, &kind, width, height, seq, key, &mut payload)
+                    else {
+                        break;
+                    };
+                    if write_all(&writer, &frame).is_err() {
+                        break;
+                    }
+                }
+            });
+        });
+        if let Some(mut old) = self.generators.insert(
+            stream,
+            StreamGenerator {
+                stop,
+                keyframe,
+                ignore_stop,
+                thread: Some(thread),
+            },
+        ) {
+            old.stop.store(true, Ordering::Release);
+            if let Some(handle) = old.thread.take() {
+                let _ = handle.join();
+            }
+        }
+        Ok(())
+    }
+
+    fn stop_generator(&mut self, stream: u64) {
+        let Some(generator) = self.generators.get(&stream) else {
+            return;
+        };
+        if generator.ignore_stop {
+            return;
+        }
+        if let Some(mut generator) = self.generators.remove(&stream) {
+            generator.stop.store(true, Ordering::Release);
+            if let Some(handle) = generator.thread.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+
+    fn stop_all_generators(&mut self) {
+        for (_, mut generator) in self.generators.drain() {
+            generator.stop.store(true, Ordering::Release);
+            if let Some(handle) = generator.thread.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+
     fn answer(&mut self, request: &Value) -> Result<Option<u8>, Failure> {
         let id = request.get("id").cloned().unwrap_or(Value::Null);
         let method = request.get("method").and_then(Value::as_str);
+        if method == Some("stream_stop")
+            && let Some(stream) = request
+                .get("params")
+                .and_then(|params| params.get("stream"))
+                .and_then(Value::as_u64)
+        {
+            self.stop_generator(stream);
+        }
+        if method == Some("stream_control")
+            && request
+                .get("params")
+                .and_then(|params| params.get("keyframe"))
+                == Some(&Value::Bool(true))
+            && let Some(stream) = request
+                .get("params")
+                .and_then(|params| params.get("stream"))
+                .and_then(Value::as_u64)
+            && let Some(generator) = self.generators.get(&stream)
+        {
+            generator.keyframe.store(true, Ordering::Release);
+        }
         let scripted = self.replies.iter().position(|reply| {
             reply.get("method").and_then(Value::as_str) == method
                 && matches(reply.get("params"), request.get("params"))
@@ -273,7 +493,15 @@ impl Browser {
             std::mem::take(&mut self.deferred)
         };
         written.extend(out);
-        self.channel.write_all(&written)?;
+        write_all(&self.writer, &written)?;
+        if let Some(spec) = reply.get("stream_generator")
+            && let Some(stream) = request
+                .get("params")
+                .and_then(|params| params.get("stream"))
+                .and_then(Value::as_u64)
+        {
+            self.start_generator(stream, spec)?;
+        }
         Ok(reply
             .get("exit")
             .and_then(Value::as_u64)
@@ -386,8 +614,11 @@ fn play() -> Result<u8, Failure> {
     }
 
     pause(&script, "connect_after_ms")?;
+    let reader = UnixStream::connect(path)?;
+    let writer = Arc::new(Mutex::new(reader.try_clone()?));
     let mut browser = Browser {
-        channel: UnixStream::connect(path)?,
+        reader,
+        writer,
         decoder: FrameDecoder::default(),
         replies: script
             .get("replies")
@@ -396,19 +627,21 @@ fn play() -> Result<u8, Failure> {
             .unwrap_or_default(),
         deferred: Vec::new(),
         record,
+        generators: HashMap::new(),
     };
     browser.note(&json!({"connected": {"pid": std::process::id()}}))?;
     if let Some(raw_hex) = script.get("raw_hello_hex").and_then(Value::as_str) {
-        browser.channel.write_all(&unhex(raw_hex)?)?;
+        write_all(&browser.writer, &unhex(raw_hex)?)?;
     } else {
         let hello = script.get("hello").cloned().unwrap_or_else(
             || json!({"type": "hello", "protocol": PROTOCOL_NAME, "versions": SUPPORTED_VERSIONS}),
         );
         if !hello.is_null() {
             let hello = substitute(&hello, &Value::Null);
-            browser
-                .channel
-                .write_all(&encode_message(&serde_json::to_vec(&hello)?)?)?;
+            write_all(
+                &browser.writer,
+                &encode_message(&serde_json::to_vec(&hello)?)?,
+            )?;
         }
     }
     let Some(welcome) = browser.next_message()? else {
@@ -424,16 +657,18 @@ fn play() -> Result<u8, Failure> {
         return Ok(0);
     }
     let greeting = frames(script.get("after_welcome"), &Value::Null)?;
-    browser.channel.write_all(&greeting)?;
+    write_all(&browser.writer, &greeting)?;
     while let Some(message) = browser.next_message()? {
         browser.note(&json!({"received": message}))?;
         if message.get("type").and_then(Value::as_str) != Some("request") {
             continue;
         }
         if let Some(code) = browser.answer(&message)? {
+            browser.stop_all_generators();
             return Ok(code);
         }
     }
+    browser.stop_all_generators();
     Ok(0)
 }
 

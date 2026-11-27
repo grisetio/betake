@@ -307,10 +307,7 @@ fn without_a_browser_the_shell_answers_the_handshake_sync_and_every_operation() 
         adapter.call(ops::WindowRoom {
             tab_id: tab("tab-1"),
         }),
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support window_room"
-        ))
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
     );
     assert!(matches!(
         adapter.call(ops::Start {}),

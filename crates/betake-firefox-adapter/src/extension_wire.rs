@@ -2,7 +2,7 @@ use betake_adapter_protocol::{Bytes, BytesMut};
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::event::Event as FirefoxEvent;
 use betake_firefox::wire::incoming::Incoming;
-use betake_firefox::wire::json::Json;
+use betake_firefox::wire::json::{Json, Object as WireObject};
 use betake_protocol::{Integer, JsonString, Object, Value, decode_payload, encode_frame};
 
 use crate::failure::Failure;
@@ -167,6 +167,14 @@ pub enum HelloRefusal {
 
 pub fn decode_object(body: &[u8]) -> Result<Object, WireError> {
     decode_payload(body).map_err(|_| WireError::NotAnObject)
+}
+
+pub fn decode_binary_header(header: &[u8]) -> Result<WireObject, WireError> {
+    let text = std::str::from_utf8(header).map_err(|_| WireError::NotAnObject)?;
+    Json::parse(text)
+        .ok()
+        .and_then(Json::into_object)
+        .ok_or(WireError::NotAnObject)
 }
 
 pub fn negotiate_version(hello: &Object) -> Result<i64, HelloRefusal> {

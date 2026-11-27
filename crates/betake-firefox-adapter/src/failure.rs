@@ -75,6 +75,16 @@ pub enum Failure {
     AlreadyStarted,
     #[error("this adapter does not support {0}")]
     Unsupported(Operation),
+    #[error("the browser cannot encode this stream")]
+    UnsupportedCodec,
+    #[error("the encoder takes at least 100000 bit/s")]
+    BitrateTooLow,
+    #[error("an encoded stream already runs on this tab")]
+    EncodedStreamRunning,
+    #[error("no encoded stream runs on this tab")]
+    NoEncodedStream,
+    #[error("nothing in the tab took the paste")]
+    NotPasted,
     #[error("{}", display_adapter_error(.0))]
     Page(AdapterError),
     #[error("{0}")]
@@ -202,6 +212,11 @@ impl Failure {
             | Self::Unsupported(_)
             | Self::InvalidTarget(_)
             | Self::Detached
+            | Self::UnsupportedCodec
+            | Self::BitrateTooLow
+            | Self::EncodedStreamRunning
+            | Self::NoEncodedStream
+            | Self::NotPasted
             | Self::Unexpected(_)
             | Self::Wire(_) => false,
         }
@@ -377,6 +392,11 @@ impl From<Failure> for AdapterError {
                 });
             }
             Failure::Unexpected(_) => return Self::Unexpected(Unexpected { detail }),
+            Failure::UnsupportedCodec => return Self::UnsupportedCodec,
+            Failure::BitrateTooLow => ErrorCode::UnsupportedOperation,
+            Failure::EncodedStreamRunning | Failure::NoEncodedStream | Failure::NotPasted => {
+                ErrorCode::InvalidTarget
+            }
             Failure::Detached => ErrorCode::StaleRef,
             Failure::ProfileInUse(_) => ErrorCode::ProfileInUse,
             Failure::IdentityIncompatible(_) => ErrorCode::IdentityIncompatible,

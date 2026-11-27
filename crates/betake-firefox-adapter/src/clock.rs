@@ -147,6 +147,18 @@ pub fn wall_ms() -> u128 {
         .map_or(0, |since| since.as_millis())
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the clock module is where the wall time is read"
+)]
+pub fn wall_ns() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

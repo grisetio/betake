@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     AdapterError, BrowserMode as ProtocolBrowserMode, Capabilities, EngineInfo,
-    LaunchConfiguration as ProtocolLaunchConfiguration, MachineReport,
+    LaunchConfiguration as ProtocolLaunchConfiguration, MachineReport, StreamEndReason,
 };
 use betake_adapter_protocol::{
     AdapterSession, Call, DeadlineMs, Event, FromBroker, Incoming, MINORS, Outcome, RequestId,
-    Responder,
+    Responder, StreamId,
 };
 use betake_core::supervision::SupervisionPolicy;
 use betake_firefox::addon_files::read_addons;
@@ -20,7 +20,7 @@ use betake_firefox::launch::{
     Release, launch_configuration, read_release,
 };
 use betake_firefox::state::Bookkeeping;
-use betake_firefox::wire::command::Command as FirefoxCommand;
+use betake_firefox::wire::command::{Command as FirefoxCommand, FrameSource};
 use betake_firefox::wire::json::Json as WireJson;
 use betake_protocol::{Integer, Object, Value};
 use tokio::sync::{Mutex, Notify, Semaphore};
@@ -30,9 +30,10 @@ use crate::clock::Stopwatch;
 use crate::config::Config;
 use crate::extension_wire::failure;
 use crate::failure::Failure;
+use crate::handoff::HandoffState;
 use crate::input::{InputGate, InputState};
 use crate::lifecycle::{Browser, find_app_checked, system_machine};
-use crate::outbox::Outbox;
+use crate::outbox::{Outbox, StreamPush};
 use crate::private::{BrowserKind, PrivateBrowser, PrivateJars, PrivateState};
 use crate::request::Request;
 use crate::tabs::Tabs;
@@ -69,6 +70,7 @@ pub struct Adapter {
     pub(crate) responses_changed: Notify,
     pub(crate) redactions: Arc<Semaphore>,
     pub(crate) activity: Notify,
+    pub(crate) handoff: RefCell<HandoffState>,
     clock: Stopwatch,
     last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
     stopped_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
@@ -142,6 +144,7 @@ impl Adapter {
             responses_changed: Notify::new(),
             redactions: Arc::new(Semaphore::new(MAX_CONCURRENT_REDACTIONS)),
             activity: Notify::new(),
+            handoff: RefCell::new(HandoffState::default()),
             clock: Stopwatch::start(),
             last_configuration: RefCell::new(None),
             stopped_configuration: RefCell::new(stopped_configuration),
@@ -193,6 +196,63 @@ impl Adapter {
             BrowserKind::Private => self.private.borrow().channel(),
         };
         active.is_some_and(|active| Rc::ptr_eq(&active, channel))
+    }
+
+    pub(crate) fn stream_source_for(&self, browser: BrowserKind) -> FrameSource {
+        match browser {
+            BrowserKind::Main => self.browser.borrow().stream_source(),
+            BrowserKind::Private => self.private.borrow().stream_source(),
+        }
+    }
+
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing.get()
+    }
+
+    pub(crate) fn is_request_cancelled(&self, id: RequestId) -> bool {
+        self.session.borrow().is_cancelled(id)
+    }
+
+    pub(crate) fn emit_stream(&self, stream: StreamId, event: Event, limit: usize) -> StreamPush {
+        self.emit_stream_tagged(stream, event, limit, 0, false)
+    }
+
+    pub(crate) fn emit_stream_tagged(
+        &self,
+        stream: StreamId,
+        event: Event,
+        limit: usize,
+        tag: u8,
+        replace_same_tag_only: bool,
+    ) -> StreamPush {
+        if self.closing.get() {
+            return StreamPush::Closed;
+        }
+        self.flush();
+        let name = event.name();
+        let encoded = {
+            let mut session = self.session.borrow_mut();
+            if let Err(error) = session.event(event) {
+                eprintln!("betake-firefox-adapter: event {name} was not sent: {error}");
+                return StreamPush::Closed;
+            }
+            session.poll_transmit()
+        };
+        match encoded {
+            Some(encoded) => {
+                self.outbox
+                    .push_stream_tagged(stream, encoded, limit, tag, replace_same_tag_only)
+            }
+            None => StreamPush::Closed,
+        }
+    }
+
+    pub(crate) fn purge_stream(&self, stream: StreamId) -> usize {
+        self.outbox.purge(stream)
+    }
+
+    pub(crate) fn stream_queued(&self, stream: StreamId) -> usize {
+        self.outbox.stream_queued(stream)
     }
 
     pub(crate) fn sync_launch_configuration(&self) {
@@ -274,9 +334,11 @@ impl Adapter {
 
     fn finish<C: Call>(&self, responder: Responder<C>, outcome: Outcome<C::Output>) {
         let id = responder.id();
+        let succeeded = outcome.is_ok();
         self.requests.borrow_mut().remove(&id);
         self.settled.notify_waiters();
         if self.closing.get() {
+            self.handoff.borrow_mut().discard_pending_open_frames(id);
             return;
         }
         let answered = self.session.borrow_mut().answer(responder, outcome);
@@ -284,13 +346,11 @@ impl Adapter {
             eprintln!("betake-firefox-adapter: the result of request {id} was replaced: {error}");
         }
         self.flush();
-    }
-
-    pub(crate) fn refuse<C: Call>(&self, incoming: Incoming<C>) {
-        self.finish(
-            incoming.responder,
-            Err(AdapterError::from(Failure::Unsupported(C::OPERATION))),
-        );
+        if succeeded {
+            self.flush_opening_frames(id);
+        } else {
+            self.handoff.borrow_mut().discard_pending_open_frames(id);
+        }
     }
 
     pub(crate) fn run_now<C: Call>(
@@ -345,6 +405,7 @@ impl Adapter {
             settled.await;
         }
         let _turn = self.lifecycle.lock().await;
+        self.end_all_streams(StreamEndReason::EngineStopped).await;
         let (main, _) = tokio::join!(self.close_browser(), self.stop_private());
         if let Err(failure) = main {
             eprintln!("betake-firefox-adapter: {failure}");
@@ -510,11 +571,14 @@ impl Adapter {
     }
 
     pub(crate) fn reset_browser_tabs(&self, browser: BrowserKind) {
+        let _ = self.detach_browser_streams(browser, StreamEndReason::EngineStopped);
         let removed = self.tabs.borrow_mut().clear_browser(browser);
         {
             let mut input = self.input.borrow_mut();
+            let mut handoff = self.handoff.borrow_mut();
             for tab_id in removed {
                 input.forget(&tab_id);
+                handoff.forget_tab(&tab_id);
             }
         }
         self.bookkeeping_for(browser).borrow_mut().reset();

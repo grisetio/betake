@@ -3,7 +3,7 @@ use std::rc::Rc;
 use betake_adapter_protocol::Received;
 
 use crate::adapter::Adapter;
-use crate::{dialogs, downloads, input, lifecycle, reading, tabs};
+use crate::{dialogs, downloads, handoff, input, lifecycle, reading, tabs};
 
 impl Adapter {
     pub(crate) fn dispatch(self: &Rc<Self>, received: Received) {
@@ -76,14 +76,16 @@ impl Adapter {
             Received::AnswerDialog(incoming) => self.run(incoming, dialogs::answer_dialog),
             Received::TakeDownloads(incoming) => self.run(incoming, downloads::take_downloads),
             Received::AwaitDownload(incoming) => self.run(incoming, downloads::await_download),
-            Received::StreamFramesOpen(incoming) => self.refuse(incoming),
-            Received::StreamEncodedOpen(incoming) => self.refuse(incoming),
-            Received::StreamControl(incoming) => self.refuse(incoming),
-            Received::StreamClose(incoming) => self.refuse(incoming),
-            Received::ForwardInput(incoming) => self.refuse(incoming),
-            Received::FocusedField(incoming) => self.refuse(incoming),
-            Received::WindowRoom(incoming) => self.refuse(incoming),
-            Received::SizeWindow(incoming) => self.refuse(incoming),
+            Received::StreamFramesOpen(incoming) => self.run(incoming, handoff::stream_frames_open),
+            Received::StreamEncodedOpen(incoming) => {
+                self.run(incoming, handoff::stream_encoded_open)
+            }
+            Received::StreamControl(incoming) => self.run(incoming, handoff::stream_control),
+            Received::StreamClose(incoming) => self.run(incoming, handoff::stream_close),
+            Received::ForwardInput(incoming) => self.run(incoming, handoff::forward_input),
+            Received::FocusedField(incoming) => self.run(incoming, handoff::focused_field),
+            Received::WindowRoom(incoming) => self.run(incoming, handoff::window_room),
+            Received::SizeWindow(incoming) => self.run(incoming, handoff::size_window),
         }
     }
 }

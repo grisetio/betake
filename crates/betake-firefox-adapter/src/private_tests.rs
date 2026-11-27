@@ -360,7 +360,7 @@ impl PrivateLifecycle for FakePrivateLifecycle {
         &'a mut self,
         adapter: Rc<Adapter>,
         _request: Rc<Request>,
-    ) -> LocalBoxFuture<'a, Result<Rc<ExtensionChannel>, Failure>> {
+    ) -> LocalBoxFuture<'a, Result<(Rc<ExtensionChannel>, FrameSource), Failure>> {
         Box::pin(async move {
             self.controls
                 .start_calls
@@ -376,14 +376,30 @@ impl PrivateLifecycle for FakePrivateLifecycle {
             let reader_adapter = Rc::clone(&adapter);
             tokio::task::spawn_local(async move {
                 reader
-                    .run(&reader_channel, |event| {
-                        if reader_adapter
-                            .is_active_channel_for(BrowserKind::Private, &reader_channel)
-                        {
-                            reader_adapter.extension_event(BrowserKind::Private, event);
-                        }
-                    })
+                    .run(
+                        &reader_channel,
+                        |event| {
+                            if reader_adapter
+                                .is_active_channel_for(BrowserKind::Private, &reader_channel)
+                            {
+                                reader_adapter.extension_event(BrowserKind::Private, event);
+                            }
+                        },
+                        |header, payload| {
+                            if reader_adapter
+                                .is_active_channel_for(BrowserKind::Private, &reader_channel)
+                            {
+                                reader_adapter.extension_binary(
+                                    BrowserKind::Private,
+                                    &reader_channel,
+                                    header,
+                                    payload,
+                                );
+                            }
+                        },
+                    )
                     .await;
+                reader_adapter.channel_closed(BrowserKind::Private, &reader_channel);
             });
             let peer_task = spawn_fake_peer(theirs, Rc::clone(&self.controls.peer_state));
             self.controls.peer_tasks.borrow_mut().push(peer_task);
@@ -392,7 +408,7 @@ impl PrivateLifecycle for FakePrivateLifecycle {
             self.controls.peer_state.borrow_mut().fail_close = false;
             self.controls.running.set(true);
             self.controls.active.set(true);
-            Ok(channel)
+            Ok((channel, FrameSource::Snapshot))
         })
     }
 
@@ -471,12 +487,28 @@ impl RouterRig {
         let reader_adapter = Rc::clone(&adapter);
         tokio::task::spawn_local(async move {
             reader
-                .run(&reader_channel, |event| {
-                    if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel) {
-                        reader_adapter.extension_event(BrowserKind::Main, event);
-                    }
-                })
+                .run(
+                    &reader_channel,
+                    |event| {
+                        if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
+                        {
+                            reader_adapter.extension_event(BrowserKind::Main, event);
+                        }
+                    },
+                    |header, payload| {
+                        if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
+                        {
+                            reader_adapter.extension_binary(
+                                BrowserKind::Main,
+                                &reader_channel,
+                                header,
+                                payload,
+                            );
+                        }
+                    },
+                )
                 .await;
+            reader_adapter.channel_closed(BrowserKind::Main, &reader_channel);
         });
         let main_state = Rc::new(RefCell::new(FakePeerState::default()));
         let main_peer_task = spawn_fake_peer(theirs, Rc::clone(&main_state));
@@ -1819,7 +1851,8 @@ async fn a_stop_cancelled_while_jars_close_still_removes_the_profile() {
                     &'a mut self,
                     _adapter: Rc<Adapter>,
                     _request: Rc<Request>,
-                ) -> LocalBoxFuture<'a, Result<Rc<ExtensionChannel>, Failure>> {
+                ) -> LocalBoxFuture<'a, Result<(Rc<ExtensionChannel>, FrameSource), Failure>>
+                {
                     Box::pin(async { Err(Failure::PrivateNotRunning) })
                 }
                 fn stop<'a>(&'a mut self) -> LocalBoxFuture<'a, Result<(), Failure>> {
@@ -3140,13 +3173,30 @@ async fn downloads_on_private_tab_use_private_scratch_and_channel_even_after_tab
             let reader_adapter = Rc::clone(&adapter);
             tokio::task::spawn_local(async move {
                 reader
-                    .run(&reader_channel, |event| {
-                        if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
-                        {
-                            reader_adapter.extension_event(BrowserKind::Main, event);
-                        }
-                    })
+                    .run(
+                        &reader_channel,
+                        |event| {
+                            if reader_adapter
+                                .is_active_channel_for(BrowserKind::Main, &reader_channel)
+                            {
+                                reader_adapter.extension_event(BrowserKind::Main, event);
+                            }
+                        },
+                        |header, payload| {
+                            if reader_adapter
+                                .is_active_channel_for(BrowserKind::Main, &reader_channel)
+                            {
+                                reader_adapter.extension_binary(
+                                    BrowserKind::Main,
+                                    &reader_channel,
+                                    header,
+                                    payload,
+                                );
+                            }
+                        },
+                    )
                     .await;
+                reader_adapter.channel_closed(BrowserKind::Main, &reader_channel);
             });
             let main_state = Rc::new(RefCell::new(FakePeerState::default()));
             let main_peer_task = spawn_fake_peer(theirs, Rc::clone(&main_state));

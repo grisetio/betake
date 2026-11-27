@@ -1,3 +1,5 @@
+use std::borrow::Borrow;
+
 use super::clock::Clock;
 use super::draws::Draws;
 use super::geometry::Point;
@@ -155,16 +157,23 @@ pub enum Stroke {
     Chord(Vec<Key>),
 }
 
-pub struct PacedPlans<'a> {
-    strokes: std::slice::Iter<'a, Stroke>,
+pub struct PacedPlans<I> {
+    strokes: I,
     plan: Plan,
     budget_ms: f64,
 }
 
-impl<'a> PacedPlans<'a> {
-    pub fn new(strokes: &'a [Stroke], first: Plan, budget_ms: f64) -> Self {
+impl<I> PacedPlans<I>
+where
+    I: Iterator,
+    I::Item: Borrow<Stroke>,
+{
+    pub fn new<S>(strokes: S, first: Plan, budget_ms: f64) -> Self
+    where
+        S: IntoIterator<IntoIter = I>,
+    {
         Self {
-            strokes: strokes.iter(),
+            strokes: strokes.into_iter(),
             plan: first,
             budget_ms,
         }
@@ -179,7 +188,7 @@ impl<'a> PacedPlans<'a> {
             if !self.plan.is_empty() {
                 self.plan.wait(KEY_GAP.sample(draws));
             }
-            match stroke {
+            match stroke.borrow() {
                 Stroke::Character(character) => self.plan.character(*character, keyboard, draws),
                 Stroke::Chord(keys) => self.plan.chord(keys, draws),
             }

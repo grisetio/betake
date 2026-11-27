@@ -36,6 +36,20 @@ pub enum EncodedKind {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum StreamHeader {
+    Jpeg {
+        stream: StreamId,
+        width: u64,
+        height: u64,
+    },
+    Encoded {
+        kind: EncodedKind,
+        stream: StreamId,
+        header: Object,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum StreamFrame {
     Jpeg {
         stream: StreamId,
@@ -117,18 +131,16 @@ fn is_jpeg(header: &Object) -> bool {
             .is_none_or(|codec| codec.as_str() == Some("jpeg"))
 }
 
-pub fn classify(frame: BinaryFrame) -> Option<StreamFrame> {
-    let BinaryFrame { header, payload } = frame;
-    if payload.is_empty() {
+pub fn classify_header(header: Object, payload_len: usize) -> Option<StreamHeader> {
+    if payload_len == 0 {
         return None;
     }
     let stream = count(&header, "stream", 1).and_then(StreamId::new)?;
     if is_jpeg(&header) {
-        return Some(StreamFrame::Jpeg {
+        return Some(StreamHeader::Jpeg {
             stream,
             width: count(&header, "width", 1)?,
             height: count(&header, "height", 1)?,
-            payload,
         });
     }
     let kind = if is_unit(&header) {
@@ -138,10 +150,35 @@ pub fn classify(frame: BinaryFrame) -> Option<StreamFrame> {
     } else {
         return None;
     };
-    Some(StreamFrame::Encoded {
+    Some(StreamHeader::Encoded {
         kind,
         stream,
         header,
-        payload,
     })
+}
+
+pub fn classify(frame: BinaryFrame) -> Option<StreamFrame> {
+    let BinaryFrame { header, payload } = frame;
+    match classify_header(header, payload.len())? {
+        StreamHeader::Jpeg {
+            stream,
+            width,
+            height,
+        } => Some(StreamFrame::Jpeg {
+            stream,
+            width,
+            height,
+            payload,
+        }),
+        StreamHeader::Encoded {
+            kind,
+            stream,
+            header,
+        } => Some(StreamFrame::Encoded {
+            kind,
+            stream,
+            header,
+            payload,
+        }),
+    }
 }

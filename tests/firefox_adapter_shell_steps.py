@@ -243,7 +243,7 @@ class AsyncioFrameTests(unittest.IsolatedAsyncioTestCase):
             )
             await process.stdin.drain()
             uploaded = await result(2)
-            self.assertEqual("unsupported_operation", uploaded["error"]["code"])
+            self.assertEqual("not_found", uploaded["error"]["code"])
 
             create = request(
                 3, "create_tab", {"url": None, "tab_id": None, "jar": None}

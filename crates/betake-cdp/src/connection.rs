@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::io;
+use std::marker::PhantomData;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -214,6 +215,19 @@ impl Events {
             .fetch_sub(queued.bytes, Ordering::Relaxed);
         Some(queued.event)
     }
+
+    pub(crate) fn try_recv(&mut self) -> Result<Option<Event>, ()> {
+        match self.receiver.try_recv() {
+            Ok(queued) => {
+                self.backlog
+                    .bytes
+                    .fetch_sub(queued.bytes, Ordering::Relaxed);
+                Ok(Some(queued.event))
+            }
+            Err(mpsc::error::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::error::TryRecvError::Disconnected) => Err(()),
+        }
+    }
 }
 
 impl Drop for Events {
@@ -265,26 +279,38 @@ impl State {
             Incoming::Event {
                 session: Some(session),
                 event,
-            } => self
-                .sessions
-                .get(&session)
-                .map_or(Ok(()), |events| events.send(event, bytes)),
+            } => {
+                if !self.sessions.contains_key(&session) {
+                    if let Event::Target(target::Event::DetachedFromTarget(_)) = &event {
+                        self.track_session(&event);
+                    }
+                    return Ok(());
+                }
+                self.track_session(&event);
+                self.sessions
+                    .get(&session)
+                    .map_or(Ok(()), |events| events.send(event, bytes))
+            }
             Incoming::Event {
                 session: None,
                 event,
             } => {
-                if let Event::Target(target::Event::AttachedToTarget(attached)) = &event {
-                    let (sender, receiver) = self.backlog.channel();
-                    self.sessions.insert(attached.session_id.clone(), sender);
-                    self.unclaimed.insert(attached.session_id.clone(), receiver);
-                } else if let Event::Target(target::Event::DetachedFromTarget(detached)) = &event {
-                    self.sessions.remove(&detached.session_id);
-                    self.unclaimed.remove(&detached.session_id);
-                }
+                self.track_session(&event);
                 self.browser_events
                     .as_ref()
                     .map_or(Ok(()), |events| events.send(event, bytes))
             }
+        }
+    }
+
+    fn track_session(&mut self, event: &Event) {
+        if let Event::Target(target::Event::AttachedToTarget(attached)) = event {
+            let (sender, receiver) = self.backlog.channel();
+            self.sessions.insert(attached.session_id.clone(), sender);
+            self.unclaimed.insert(attached.session_id.clone(), receiver);
+        } else if let Event::Target(target::Event::DetachedFromTarget(detached)) = event {
+            self.sessions.remove(&detached.session_id);
+            self.unclaimed.remove(&detached.session_id);
         }
     }
 }
@@ -308,6 +334,51 @@ struct Forget<'a> {
 impl Drop for Forget<'_> {
     fn drop(&mut self) {
         lock(self.state).pending.remove(&self.id);
+    }
+}
+
+#[derive(Debug)]
+pub struct Pending<C: Command> {
+    connection: Connection,
+    id: CallId,
+    reply: Option<oneshot::Receiver<Result<Value, ReplyError>>>,
+    command: PhantomData<fn() -> C>,
+}
+
+impl<C: Command> Pending<C> {
+    pub async fn wait(mut self) -> Result<C::Returns, Error> {
+        let Some(reply) = self.reply.take() else {
+            return Err(Disconnect::Closed.into());
+        };
+        let _forget = Forget {
+            state: &self.connection.state,
+            id: self.id,
+        };
+        let value = match reply.await {
+            Ok(Ok(value)) => value,
+            Ok(Err(refusal)) => {
+                return Err(Error::Refused {
+                    method: C::METHOD,
+                    code: refusal.code,
+                    message: refusal.message,
+                });
+            }
+            Err(_) => {
+                return Err(self.connection.ended().unwrap_or(Disconnect::Closed).into());
+            }
+        };
+        serde_json::from_value(value).map_err(|error| Error::UnexpectedReply {
+            method: C::METHOD,
+            detail: error.to_string(),
+        })
+    }
+}
+
+impl<C: Command> Drop for Pending<C> {
+    fn drop(&mut self) {
+        if self.reply.is_some() {
+            lock(&self.connection.state).pending.remove(&self.id);
+        }
     }
 }
 
@@ -375,11 +446,11 @@ impl Connection {
         Some(events)
     }
 
-    pub(crate) async fn call<C: Command>(
+    pub(crate) fn send<C: Command>(
         &self,
         session: Option<&SessionId>,
         command: &C,
-    ) -> Result<C::Returns, Error> {
+    ) -> Result<Pending<C>, Error> {
         let (id, reply) = {
             let mut state = lock(&self.state);
             if let Some(reason) = &state.ended {
@@ -391,31 +462,31 @@ impl Connection {
             state.pending.insert(id, sender);
             (id, reply)
         };
-        let _forget = Forget {
-            state: &self.state,
-            id,
-        };
-        let message =
-            frame::encode(id, C::METHOD, session, command).map_err(|error| Error::Unencodable {
-                method: C::METHOD,
-                detail: error.to_string(),
-            })?;
-        drop(self.outgoing.send(message));
-        let value = match reply.await {
-            Ok(Ok(value)) => value,
-            Ok(Err(refusal)) => {
-                return Err(Error::Refused {
+        let message = match frame::encode(id, C::METHOD, session, command) {
+            Ok(message) => message,
+            Err(error) => {
+                lock(&self.state).pending.remove(&id);
+                return Err(Error::Unencodable {
                     method: C::METHOD,
-                    code: refusal.code,
-                    message: refusal.message,
+                    detail: error.to_string(),
                 });
             }
-            Err(_) => return Err(self.ended().unwrap_or(Disconnect::Closed).into()),
         };
-        serde_json::from_value(value).map_err(|error| Error::UnexpectedReply {
-            method: C::METHOD,
-            detail: error.to_string(),
+        drop(self.outgoing.send(message));
+        Ok(Pending {
+            connection: self.clone(),
+            id,
+            reply: Some(reply),
+            command: PhantomData,
         })
+    }
+
+    pub(crate) async fn call<C: Command>(
+        &self,
+        session: Option<&SessionId>,
+        command: &C,
+    ) -> Result<C::Returns, Error> {
+        self.send(session, command)?.wait().await
     }
 }
 
@@ -510,6 +581,11 @@ mod tests {
     const PAGE_EVENT: &[u8] =
         b"{\"method\":\"Page.loadEventFired\",\"sessionId\":\"S\",\"params\":{\"timestamp\":1}}\0";
     const ATTACHED: &[u8] = b"{\"method\":\"Target.attachedToTarget\",\"params\":{\"sessionId\":\"S\",\"targetInfo\":{\"targetId\":\"T\",\"type\":\"page\",\"title\":\"\",\"url\":\"\",\"attached\":true},\"waitingForDebugger\":false}}\0";
+
+    const CHILD_ATTACHED: &[u8] = b"{\"method\":\"Target.attachedToTarget\",\"sessionId\":\"S\",\"params\":{\"sessionId\":\"C\",\"targetInfo\":{\"targetId\":\"I\",\"type\":\"iframe\",\"title\":\"\",\"url\":\"\",\"attached\":true},\"waitingForDebugger\":true}}\0";
+    const CHILD_EVENT: &[u8] =
+        b"{\"method\":\"Page.loadEventFired\",\"sessionId\":\"C\",\"params\":{\"timestamp\":1}}\0";
+    const CHILD_DETACHED: &[u8] = b"{\"method\":\"Target.detachedFromTarget\",\"sessionId\":\"S\",\"params\":{\"sessionId\":\"C\"}}\0";
 
     #[derive(Debug, Default)]
     struct Fake {
@@ -651,6 +727,51 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
+    async fn a_target_attached_through_a_page_session_can_be_claimed_with_its_events() {
+        let mut wired = wire();
+        let mut before = ATTACHED.to_vec();
+        before.extend(CHILD_ATTACHED);
+        before.extend(CHILD_EVENT);
+        answer(&mut wired, 1, &before).await;
+        let page_session = serde_json::from_value(serde_json::json!("S")).unwrap();
+        let mut page = wired.connection.claim(&page_session).unwrap();
+        assert!(matches!(
+            page.try_recv(),
+            Ok(Some(Event::Target(target::Event::AttachedToTarget(_))))
+        ));
+
+        let child_session = serde_json::from_value(serde_json::json!("C")).unwrap();
+        let mut child = wired.connection.claim(&child_session).unwrap();
+        assert!(matches!(
+            child.try_recv(),
+            Ok(Some(Event::Page(page::Event::LoadEventFired(_))))
+        ));
+
+        answer(&mut wired, 2, CHILD_DETACHED).await;
+        assert!(
+            !lock(&wired.connection.state)
+                .sessions
+                .contains_key(&child_session)
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_child_detached_after_its_parent_page_was_dropped_frees_its_session() {
+        let mut wired = wire();
+        let mut before = ATTACHED.to_vec();
+        before.extend(CHILD_ATTACHED);
+        answer(&mut wired, 1, &before).await;
+        let page_session = serde_json::from_value(serde_json::json!("S")).unwrap();
+        let child_session = serde_json::from_value(serde_json::json!("C")).unwrap();
+        drop(wired.connection.claim(&page_session).unwrap());
+
+        answer(&mut wired, 2, CHILD_DETACHED).await;
+        let state = lock(&wired.connection.state);
+        assert!(!state.sessions.contains_key(&child_session));
+        assert!(!state.unclaimed.contains_key(&child_session));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
     async fn teardown_runs_once_and_keeps_the_profile_while_a_group_member_outlives_its_budget() {
         let peer = Arc::new(Mutex::new(Fake {
             lingering: true,
@@ -740,5 +861,36 @@ mod tests {
             .unwrap();
         assert!(lock(&wired.peer).released);
         drop(page);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn send_pipelines_commands_and_dropping_pending_removes_its_slot() {
+        let mut wired = wire();
+        let first = wired.connection.send(None, &GetVersion {}).unwrap();
+        let second = wired.connection.send(None, &GetVersion {}).unwrap();
+        let dropped = wired.connection.send(None, &GetVersion {}).unwrap();
+        assert_eq!(3, lock(&wired.connection.state).pending.len());
+        drop(dropped);
+        assert_eq!(2, lock(&wired.connection.state).pending.len());
+
+        let mut received = Vec::new();
+        let mut chunk = [0u8; 512];
+        tokio::time::timeout(PROMPT, async {
+            while received.iter().filter(|&&b| b == 0).count() < 3 {
+                let n = wired.commands.read(&mut chunk).await.unwrap();
+                received.extend_from_slice(&chunk[..n]);
+            }
+        })
+        .await
+        .unwrap();
+
+        let mut replies = reply(1);
+        replies.extend(reply(2));
+        replies.extend(reply(3));
+        wired.browser.write_all(&replies).await.unwrap();
+
+        assert_eq!("Fake/1", first.wait().await.unwrap().product);
+        assert_eq!("Fake/1", second.wait().await.unwrap().product);
+        assert_eq!(0, lock(&wired.connection.state).pending.len());
     }
 }

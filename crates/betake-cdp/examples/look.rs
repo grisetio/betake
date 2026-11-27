@@ -69,6 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let screenshot = page
         .call(CaptureScreenshot {
             format: ImageFormat::Png,
+            clip: None,
         })
         .await?;
     let size = screenshot

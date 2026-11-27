@@ -70,7 +70,7 @@ impl<H: Host> Page<'_, H> {
             .ok_or(Fault::Malformed)
     }
 
-    async fn image(&mut self, area: Area, scale: Option<f64>) -> Step<Bytes> {
+    pub(crate) async fn image(&mut self, area: Area, scale: Option<f64>) -> Step<Bytes> {
         let scale = match scale {
             Some(scale) => scale,
             None => self.device_scale().await?,
@@ -526,7 +526,7 @@ impl<H: Host> Page<'_, H> {
     pub async fn capture_pixels(&mut self, area: &Bounds) -> Result<Option<Bytes>, AdapterError> {
         match self.pixels(Area::from_bounds(area)).await {
             Ok(found) => Ok(found),
-            Err(fault) if fault.is_deadline() => Err(fault.into_error()),
+            Err(fault) if fault.is_deadline() || fault.is_cancelled() => Err(fault.into_error()),
             Err(_) => Ok(None),
         }
     }

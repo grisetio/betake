@@ -9,16 +9,20 @@ use tokio::sync::Notify;
 pub const STREAM_LANE_MESSAGES: usize = 8;
 
 #[derive(Debug)]
-struct Item {
-    stream: Option<StreamId>,
+struct StreamItem {
+    stream: StreamId,
+    tag: u8,
     encoded: Encoded,
 }
 
 #[derive(Debug, Default)]
 struct Queue {
-    items: VecDeque<Item>,
+    control: VecDeque<Encoded>,
+    streams: VecDeque<StreamItem>,
     queued: BTreeMap<StreamId, usize>,
     closed: bool,
+    #[cfg(test)]
+    busy: bool,
 }
 
 impl Queue {
@@ -36,6 +40,8 @@ impl Queue {
 struct Shared {
     queue: Mutex<Queue>,
     ready: Condvar,
+    #[cfg(test)]
+    idle: Condvar,
     stream_lane: usize,
     drained: Notify,
     broken: Notify,
@@ -49,11 +55,25 @@ impl Shared {
     fn next(&self) -> Option<Encoded> {
         let mut queue = self.queue();
         loop {
-            if let Some(item) = queue.items.pop_front() {
-                if let Some(stream) = item.stream {
-                    queue.forget(stream);
+            if let Some(encoded) = queue.control.pop_front() {
+                #[cfg(test)]
+                {
+                    queue.busy = true;
+                }
+                return Some(encoded);
+            }
+            if let Some(item) = queue.streams.pop_front() {
+                queue.forget(item.stream);
+                #[cfg(test)]
+                {
+                    queue.busy = true;
                 }
                 return Some(item.encoded);
+            }
+            #[cfg(test)]
+            {
+                queue.busy = false;
+                self.idle.notify_all();
             }
             if queue.closed {
                 return None;
@@ -70,6 +90,7 @@ impl Shared {
 pub enum StreamPush {
     Queued,
     DisplacedOldest,
+    Dropped,
     Closed,
 }
 
@@ -90,6 +111,8 @@ impl Outbox {
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue::default()),
             ready: Condvar::new(),
+            #[cfg(test)]
+            idle: Condvar::new(),
             stream_lane,
             drained: Notify::new(),
             broken: Notify::new(),
@@ -106,8 +129,14 @@ impl Outbox {
                     if written.is_err() {
                         let mut queue = writer.queue();
                         queue.closed = true;
-                        queue.items.clear();
+                        queue.control.clear();
+                        queue.streams.clear();
                         queue.queued.clear();
+                        #[cfg(test)]
+                        {
+                            queue.busy = false;
+                            writer.idle.notify_all();
+                        }
                         drop(queue);
                         writer.broken.notify_one();
                         break;
@@ -123,33 +152,58 @@ impl Outbox {
         if queue.closed {
             return;
         }
-        queue.items.push_back(Item {
-            stream: None,
-            encoded,
-        });
+        queue.control.push_back(encoded);
         drop(queue);
         self.shared.ready.notify_one();
     }
 
     pub fn push_stream(&self, stream: StreamId, encoded: Encoded) -> StreamPush {
+        self.push_stream_capped(stream, encoded, self.shared.stream_lane)
+    }
+
+    pub fn push_stream_capped(
+        &self,
+        stream: StreamId,
+        encoded: Encoded,
+        limit: usize,
+    ) -> StreamPush {
+        self.push_stream_tagged(stream, encoded, limit, 0, false)
+    }
+
+    pub fn push_stream_tagged(
+        &self,
+        stream: StreamId,
+        encoded: Encoded,
+        limit: usize,
+        tag: u8,
+        replace_same_tag_only: bool,
+    ) -> StreamPush {
+        let limit = limit.max(1);
         let mut queue = self.shared.queue();
         if queue.closed {
             return StreamPush::Closed;
         }
-        let waiting = queue.queued.get(&stream).copied().unwrap_or(0);
-        let displaced = waiting >= self.shared.stream_lane;
-        if displaced
-            && let Some(oldest) = queue
-                .items
-                .iter()
-                .position(|item| item.stream == Some(stream))
-        {
-            queue.items.remove(oldest);
+        let mut displaced = false;
+        while queue.queued.get(&stream).copied().unwrap_or(0) >= limit {
+            let oldest = if replace_same_tag_only {
+                queue
+                    .streams
+                    .iter()
+                    .position(|item| item.stream == stream && item.tag == tag)
+            } else {
+                queue.streams.iter().position(|item| item.stream == stream)
+            };
+            let Some(oldest) = oldest else {
+                return StreamPush::Dropped;
+            };
+            queue.streams.remove(oldest);
             queue.forget(stream);
+            displaced = true;
         }
         *queue.queued.entry(stream).or_insert(0) += 1;
-        queue.items.push_back(Item {
-            stream: Some(stream),
+        queue.streams.push_back(StreamItem {
+            stream,
+            tag,
             encoded,
         });
         drop(queue);
@@ -161,17 +215,28 @@ impl Outbox {
         }
     }
 
+    pub fn stream_queued(&self, stream: StreamId) -> usize {
+        self.shared
+            .queue()
+            .queued
+            .get(&stream)
+            .copied()
+            .unwrap_or(0)
+    }
+
     pub fn purge(&self, stream: StreamId) -> usize {
         let mut queue = self.shared.queue();
-        let before = queue.items.len();
-        queue.items.retain(|item| item.stream != Some(stream));
+        let before = queue.streams.len();
+        queue.streams.retain(|item| item.stream != stream);
         queue.queued.remove(&stream);
-        before - queue.items.len()
+        before - queue.streams.len()
     }
 
     pub fn close(&self) {
         self.shared.queue().closed = true;
         self.shared.ready.notify_one();
+        #[cfg(test)]
+        self.shared.idle.notify_all();
     }
 
     pub async fn broken(&self) {
@@ -180,6 +245,20 @@ impl Outbox {
 
     pub async fn drained(&self) {
         self.shared.drained.notified().await;
+    }
+
+    #[cfg(test)]
+    pub fn wait_idle(&self) {
+        let mut queue = self.shared.queue();
+        while !queue.closed
+            && (queue.busy || !queue.control.is_empty() || !queue.streams.is_empty())
+        {
+            queue = self
+                .shared
+                .idle
+                .wait(queue)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 }
 
@@ -279,12 +358,39 @@ mod tests {
         let expected = [
             control("held-by-the-writer"),
             control("first"),
+            control("second"),
             frame(stream, 2),
             frame(other, 7),
             frame(stream, 3),
-            control("second"),
         ];
         for message in expected {
+            open.send(()).unwrap();
+            assert_eq!(read.recv().unwrap(), message.to_vec());
+        }
+        assert!(read.recv().is_err());
+    }
+
+    #[test]
+    fn a_latest_only_lane_keeps_only_the_newest_frame_while_control_goes_first() {
+        let (outbox, open, read) = gated(8);
+        let stream = StreamId(3);
+        outbox.push(control("held-by-the-writer"));
+        assert_eq!(
+            outbox.push_stream_capped(stream, frame(stream, 1), 1),
+            StreamPush::Queued
+        );
+        assert_eq!(
+            outbox.push_stream_capped(stream, frame(stream, 2), 1),
+            StreamPush::DisplacedOldest
+        );
+        assert_eq!(outbox.stream_queued(stream), 1);
+        outbox.push(control("priority"));
+        outbox.close();
+        for message in [
+            control("held-by-the-writer"),
+            control("priority"),
+            frame(stream, 2),
+        ] {
             open.send(()).unwrap();
             assert_eq!(read.recv().unwrap(), message.to_vec());
         }

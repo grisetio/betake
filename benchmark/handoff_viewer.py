@@ -12,10 +12,9 @@ from dataclasses import dataclass
 from typing import Final, Self
 from urllib.parse import urlsplit
 
-from betake.registry import HANDOFF_PERSON_ACTIVE_SECONDS
-
 VIEWER_TIMEOUT: Final = 10.0
-REPLY_SECONDS: Final = HANDOFF_PERSON_ACTIVE_SECONDS + 1.0
+PERSON_ACTIVE_SECONDS: Final = 5.0
+REPLY_SECONDS: Final = PERSON_ACTIVE_SECONDS + 1.0
 FRAME_HEADER: Final = struct.Struct(">II")
 
 
@@ -92,6 +91,7 @@ class ScriptedViewer:
     def __init__(self, connection: socket.socket, leftover: bytes) -> None:
         self._connection = connection
         self._buffer = leftover
+        self._ended = False
         self.close_code: int | None = None
 
     @classmethod
@@ -199,9 +199,19 @@ class ScriptedViewer:
             if isinstance(received, dict) and received.get("type") == kind:
                 return received
 
-    def close(self) -> None:
+    def end(self) -> None:
+        if self._ended:
+            return
+        self._ended = True
         try:
             self._send_frame(0x8, struct.pack(">H", 1000))
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        self.end()
+        try:
+            self._connection.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
         self._connection.close()
@@ -219,6 +229,8 @@ class ViewerReader:
     def __init__(self, viewer: ScriptedViewer) -> None:
         self.viewer = viewer
         self.frames: list[float] = []
+        self._changed = threading.Condition()
+        self._stopped = False
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
 
@@ -229,14 +241,17 @@ class ViewerReader:
                 if received is None:
                     return
                 if isinstance(received, StreamedFrame):
-                    self.frames.append(time.monotonic())
+                    with self._changed:
+                        self.frames.append(time.monotonic())
+                        self._changed.notify_all()
         except (ConnectionError, OSError):
             return
+        finally:
+            with self._changed:
+                self._stopped = True
+                self._changed.notify_all()
 
     def wait_frame(self, timeout: float) -> float | None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if self.frames:
-                return self.frames[0]
-            time.sleep(0.01)
-        return None
+        with self._changed:
+            self._changed.wait_for(lambda: self.frames or self._stopped, timeout)
+            return self.frames[0] if self.frames else None

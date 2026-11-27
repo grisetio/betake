@@ -2,23 +2,44 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use betake_adapter_protocol::types::{AdapterError, Capabilities, EngineInfo};
+use betake_adapter_protocol::types::{
+    AdapterError, BrowserMode as ProtocolBrowserMode, Capabilities, EngineInfo,
+    LaunchConfiguration as ProtocolLaunchConfiguration, MachineReport, StreamEndReason,
+};
 use betake_adapter_protocol::{
     AdapterSession, Call, DeadlineMs, Event, FromBroker, Incoming, MINORS, Outcome, RequestId,
-    Responder,
+    Responder, StreamId,
 };
+use betake_core::supervision::SupervisionPolicy;
+use betake_firefox::addon_files::read_addons;
+use betake_firefox::launch::{
+    Browser as LaunchBrowser, BrowserMode as FirefoxBrowserMode, Build,
+    LaunchConfiguration as FirefoxLaunchConfiguration, PatchedBuild, Platform as LaunchPlatform,
+    Release, launch_configuration, read_release,
+};
+use betake_firefox::state::Bookkeeping;
+use betake_firefox::wire::command::{Command as FirefoxCommand, FrameSource};
+use betake_firefox::wire::json::Json as WireJson;
 use betake_protocol::{Integer, Object, Value};
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, Notify, Semaphore};
 
 use crate::channel::{ExtensionChannel, Pending};
+use crate::clock::Stopwatch;
 use crate::config::Config;
 use crate::extension_wire::failure;
 use crate::failure::Failure;
-use crate::lifecycle::Browser;
-use crate::outbox::Outbox;
+use crate::handoff::HandoffState;
+use crate::input::{InputGate, InputState};
+use crate::lifecycle::{Browser, find_app_checked, system_machine};
+use crate::outbox::{Outbox, StreamPush};
+use crate::private::{BrowserKind, PrivateBrowser, PrivateJars, PrivateState};
 use crate::request::Request;
 use crate::tabs::Tabs;
+
+const MAX_CONCURRENT_REDACTIONS: usize = 8;
+const UNASKED_TIMEOUT_MS: u64 = 30_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flow {
@@ -26,7 +47,6 @@ pub enum Flow {
     Stop,
 }
 
-#[derive(Debug)]
 pub struct Adapter {
     pub(crate) config: Config,
     session: RefCell<AdapterSession>,
@@ -37,15 +57,66 @@ pub struct Adapter {
     closed: Notify,
     pub(crate) lifecycle: Arc<Mutex<()>>,
     pub(crate) browser: RefCell<Browser>,
+    pub(crate) private: RefCell<PrivateBrowser>,
+    pub(crate) private_state: RefCell<PrivateState>,
+    pub(crate) private_jars: RefCell<PrivateJars>,
+    pub(crate) private_lock: Arc<Mutex<()>>,
+    pub(crate) private_jar_lock: Arc<Mutex<()>>,
     pub(crate) tabs: RefCell<Tabs>,
+    pub(crate) bookkeeping: RefCell<Bookkeeping>,
+    pub(crate) private_bookkeeping: RefCell<Bookkeeping>,
+    pub(crate) input: RefCell<InputState>,
+    pub(crate) input_gate: InputGate,
+    pub(crate) responses_changed: Notify,
+    pub(crate) redactions: Arc<Semaphore>,
+    pub(crate) activity: Notify,
+    pub(crate) handoff: RefCell<HandoffState>,
+    clock: Stopwatch,
+    last_configuration: RefCell<Option<Option<ProtocolLaunchConfiguration>>>,
+    stopped_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
+    running_configuration: RefCell<Option<ProtocolLaunchConfiguration>>,
+    pinned_release: RefCell<Option<Release>>,
 }
 
 impl Adapter {
     pub fn new(config: Config, outbox: Outbox) -> Rc<Self> {
+        let machine = system_machine(&config);
+        let browser = Browser::new_with_machine(&config, machine.clone());
+        let private = PrivateBrowser::new(&config, machine);
+        Self::with_browsers(
+            config,
+            outbox,
+            browser,
+            private,
+            SupervisionPolicy::default(),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_browser(config: Config, outbox: Outbox, browser: Browser) -> Rc<Self> {
+        let private = PrivateBrowser::new(&config, None);
+        Self::with_browsers(
+            config,
+            outbox,
+            browser,
+            private,
+            SupervisionPolicy::default(),
+        )
+    }
+
+    pub(crate) fn with_browsers(
+        config: Config,
+        outbox: Outbox,
+        browser: Browser,
+        private: PrivateBrowser,
+        supervision: SupervisionPolicy,
+    ) -> Rc<Self> {
+        let (version, pinned_release, stopped_configuration) = initial_installation(&config);
         let engine = EngineInfo {
             name: config.engine.clone(),
-            version: String::new(),
+            version,
         };
+        let idle_stop = config.private_idle_stop;
         Rc::new(Self {
             config,
             session: RefCell::new(AdapterSession::new(
@@ -59,9 +130,153 @@ impl Adapter {
             closing: Cell::new(false),
             closed: Notify::new(),
             lifecycle: Arc::new(Mutex::new(())),
-            browser: RefCell::new(Browser::default()),
+            browser: RefCell::new(browser),
+            private: RefCell::new(private),
+            private_state: RefCell::new(PrivateState::new(idle_stop, supervision)),
+            private_jars: RefCell::new(PrivateJars::default()),
+            private_lock: Arc::new(Mutex::new(())),
+            private_jar_lock: Arc::new(Mutex::new(())),
             tabs: RefCell::new(Tabs::default()),
+            bookkeeping: RefCell::new(Bookkeeping::default()),
+            private_bookkeeping: RefCell::new(Bookkeeping::default()),
+            input: RefCell::new(InputState::default()),
+            input_gate: InputGate::default(),
+            responses_changed: Notify::new(),
+            redactions: Arc::new(Semaphore::new(MAX_CONCURRENT_REDACTIONS)),
+            activity: Notify::new(),
+            handoff: RefCell::new(HandoffState::default()),
+            clock: Stopwatch::start(),
+            last_configuration: RefCell::new(None),
+            stopped_configuration: RefCell::new(stopped_configuration),
+            running_configuration: RefCell::new(None),
+            pinned_release: RefCell::new(pinned_release),
         })
+    }
+
+    pub(crate) fn bookkeeping_for(&self, browser: BrowserKind) -> &RefCell<Bookkeeping> {
+        match browser {
+            BrowserKind::Main => &self.bookkeeping,
+            BrowserKind::Private => &self.private_bookkeeping,
+        }
+    }
+
+    pub(crate) fn pinned_release(&self) -> Option<Release> {
+        self.pinned_release.borrow().clone()
+    }
+
+    pub(crate) fn pin_release_if_unset(&self, release: &Release) {
+        let mut pinned = self.pinned_release.borrow_mut();
+        if pinned.is_none() {
+            *pinned = Some(release.clone());
+        }
+    }
+
+    pub(crate) fn set_launch_configurations(
+        &self,
+        stopped: Option<ProtocolLaunchConfiguration>,
+        running: Option<ProtocolLaunchConfiguration>,
+    ) {
+        *self.stopped_configuration.borrow_mut() = stopped;
+        *self.running_configuration.borrow_mut() = running;
+        self.sync_launch_configuration();
+    }
+
+    pub(crate) fn clear_running_configuration(&self) {
+        *self.running_configuration.borrow_mut() = None;
+        self.sync_launch_configuration();
+    }
+
+    pub(crate) fn is_active_channel_for(
+        &self,
+        browser: BrowserKind,
+        channel: &Rc<ExtensionChannel>,
+    ) -> bool {
+        let active = match browser {
+            BrowserKind::Main => self.browser.borrow().channel(),
+            BrowserKind::Private => self.private.borrow().channel(),
+        };
+        active.is_some_and(|active| Rc::ptr_eq(&active, channel))
+    }
+
+    pub(crate) fn stream_source_for(&self, browser: BrowserKind) -> FrameSource {
+        match browser {
+            BrowserKind::Main => self.browser.borrow().stream_source(),
+            BrowserKind::Private => self.private.borrow().stream_source(),
+        }
+    }
+
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing.get()
+    }
+
+    pub(crate) fn is_request_cancelled(&self, id: RequestId) -> bool {
+        self.session.borrow().is_cancelled(id)
+    }
+
+    pub(crate) fn emit_stream(&self, stream: StreamId, event: Event, limit: usize) -> StreamPush {
+        self.emit_stream_tagged(stream, event, limit, 0, false)
+    }
+
+    pub(crate) fn emit_stream_tagged(
+        &self,
+        stream: StreamId,
+        event: Event,
+        limit: usize,
+        tag: u8,
+        replace_same_tag_only: bool,
+    ) -> StreamPush {
+        if self.closing.get() {
+            return StreamPush::Closed;
+        }
+        self.flush();
+        let name = event.name();
+        let encoded = {
+            let mut session = self.session.borrow_mut();
+            if let Err(error) = session.event(event) {
+                eprintln!("betake-firefox-adapter: event {name} was not sent: {error}");
+                return StreamPush::Closed;
+            }
+            session.poll_transmit()
+        };
+        match encoded {
+            Some(encoded) => {
+                self.outbox
+                    .push_stream_tagged(stream, encoded, limit, tag, replace_same_tag_only)
+            }
+            None => StreamPush::Closed,
+        }
+    }
+
+    pub(crate) fn purge_stream(&self, stream: StreamId) -> usize {
+        self.outbox.purge(stream)
+    }
+
+    pub(crate) fn stream_queued(&self, stream: StreamId) -> usize {
+        self.outbox.stream_queued(stream)
+    }
+
+    pub(crate) fn sync_launch_configuration(&self) {
+        if self.closing.get() {
+            return;
+        }
+        let current = self
+            .running_configuration
+            .borrow()
+            .clone()
+            .or_else(|| self.stopped_configuration.borrow().clone());
+        let changed = self.last_configuration.borrow().as_ref() != Some(&current);
+        if changed {
+            *self.last_configuration.borrow_mut() = Some(current.clone());
+            self.emit(Event::LaunchConfiguration {
+                configuration: current,
+            });
+        }
+    }
+
+    pub(crate) fn emit_machine_reports(&self, reports: Vec<MachineReport>) {
+        for report in reports {
+            self.emit(Event::MachineReport { report });
+        }
     }
 
     pub fn feed(self: &Rc<Self>, data: &[u8]) -> Flow {
@@ -70,9 +285,7 @@ impl Adapter {
             let message = self.session.borrow_mut().poll_message();
             self.flush();
             match message {
-                Ok(Some(FromBroker::Welcomed(_))) => self.emit(Event::LaunchConfiguration {
-                    configuration: None,
-                }),
+                Ok(Some(FromBroker::Welcomed(_))) => self.sync_launch_configuration(),
                 Ok(Some(FromBroker::Call(received))) => self.dispatch(received),
                 Ok(Some(FromBroker::Cancel(id))) => self.cancel(id),
                 Ok(Some(FromBroker::Refused(_))) => return Flow::Stop,
@@ -121,9 +334,11 @@ impl Adapter {
 
     fn finish<C: Call>(&self, responder: Responder<C>, outcome: Outcome<C::Output>) {
         let id = responder.id();
+        let succeeded = outcome.is_ok();
         self.requests.borrow_mut().remove(&id);
         self.settled.notify_waiters();
         if self.closing.get() {
+            self.handoff.borrow_mut().discard_pending_open_frames(id);
             return;
         }
         let answered = self.session.borrow_mut().answer(responder, outcome);
@@ -131,13 +346,22 @@ impl Adapter {
             eprintln!("betake-firefox-adapter: the result of request {id} was replaced: {error}");
         }
         self.flush();
+        if succeeded {
+            self.flush_opening_frames(id);
+        } else {
+            self.handoff.borrow_mut().discard_pending_open_frames(id);
+        }
     }
 
-    pub(crate) fn refuse<C: Call>(&self, incoming: Incoming<C>) {
-        self.finish(
-            incoming.responder,
-            Err(AdapterError::from(Failure::Unsupported(C::OPERATION))),
-        );
+    pub(crate) fn run_now<C: Call>(
+        &self,
+        incoming: Incoming<C>,
+        operation: impl FnOnce(&Self, C, RequestId) -> Result<C::Output, Failure>,
+    ) {
+        let Incoming { call, responder } = incoming;
+        let id = responder.id();
+        let outcome = operation(self, call, id);
+        self.finish(responder, outcome.map_err(AdapterError::from));
     }
 
     pub(crate) fn run<C, Operation, Running>(
@@ -167,7 +391,7 @@ impl Adapter {
         });
     }
 
-    pub async fn shut_down(&self) {
+    pub async fn shut_down(self: &Rc<Self>) {
         self.closing.set(true);
         self.closed.notify_waiters();
         for request in self.requests.borrow().values() {
@@ -181,12 +405,14 @@ impl Adapter {
             settled.await;
         }
         let _turn = self.lifecycle.lock().await;
-        if let Err(failure) = self.close_browser().await {
+        self.end_all_streams(StreamEndReason::EngineStopped).await;
+        let (main, _) = tokio::join!(self.close_browser(), self.stop_private());
+        if let Err(failure) = main {
             eprintln!("betake-firefox-adapter: {failure}");
         }
     }
 
-    async fn closed(&self) {
+    pub(crate) async fn closed(&self) {
         loop {
             let closed = self.closed.notified();
             if self.closing.get() {
@@ -206,39 +432,79 @@ impl Adapter {
             done = work => done,
             () = request.cancel.observed() => Err(Failure::Cancelled),
             () = self.closed() => Err(Failure::Cancelled),
-            () = request.deadline.elapsed() => Err(Failure::DeadlineExpired),
+            () = request.deadline().elapsed() => Err(Failure::DeadlineExpired),
+        }
+    }
+
+    pub(crate) async fn cancellable<T>(
+        &self,
+        request: &Request,
+        work: impl Future<Output = T>,
+    ) -> Result<T, Failure> {
+        tokio::select! {
+            biased;
+            done = work => Ok(done),
+            () = request.cancel.observed() => Err(Failure::Cancelled),
+            () = self.closed() => Err(Failure::Cancelled),
         }
     }
 
     pub(crate) fn channel(&self) -> Result<Rc<ExtensionChannel>, Failure> {
-        self.browser
-            .borrow()
-            .channel
-            .as_ref()
-            .filter(|channel| channel.is_open())
-            .cloned()
-            .ok_or(Failure::NotRunning)
+        self.channel_for(BrowserKind::Main)
     }
 
-    pub(crate) fn post(&self, method: &str, params: Object) -> Result<Pending, Failure> {
-        Ok(self.channel()?.request(method, params)?)
-    }
-
-    pub(crate) fn send(
+    pub(crate) fn channel_for(
         &self,
+        browser: BrowserKind,
+    ) -> Result<Rc<ExtensionChannel>, Failure> {
+        match browser {
+            BrowserKind::Main => self
+                .browser
+                .borrow()
+                .channel()
+                .filter(|channel| channel.is_open())
+                .ok_or(Failure::NotRunning),
+            BrowserKind::Private => {
+                let private = self.private.borrow();
+                if !private.is_running() {
+                    return Err(Failure::NotRunning);
+                }
+                private.channel().ok_or(Failure::NotRunning)
+            }
+        }
+    }
+
+    pub(crate) fn send_unasked_on(&self, browser: BrowserKind, command: &FirefoxCommand) {
+        if let Ok(channel) = self.channel_for(browser) {
+            let _ = channel.request_command_with_timeout(command, Some(UNASKED_TIMEOUT_MS));
+        }
+    }
+
+    pub(crate) fn post_on(
+        &self,
+        browser: BrowserKind,
+        method: &str,
+        params: Object,
+    ) -> Result<Pending, Failure> {
+        Ok(self.channel_for(browser)?.request(method, params)?)
+    }
+
+    pub(crate) fn send_on(
+        &self,
+        browser: BrowserKind,
         request: &Request,
         method: &str,
         params: Object,
     ) -> Result<Pending, Failure> {
         admitted(request)?;
-        self.post(method, params)
+        self.post_on(browser, method, params)
     }
 
     pub(crate) async fn awaited(
         &self,
         request: &Request,
         pending: &mut Pending,
-    ) -> Result<Result<Value, Failure>, Failure> {
+    ) -> Result<Result<WireJson, Failure>, Failure> {
         self.bounded(request, async {
             Ok(match pending.reply().await {
                 Ok(Ok(value)) => Ok(value),
@@ -253,17 +519,18 @@ impl Adapter {
         &self,
         request: &Request,
         pending: &mut Pending,
-    ) -> Result<Value, Failure> {
+    ) -> Result<WireJson, Failure> {
         self.awaited(request, pending).await?
     }
 
-    pub(crate) async fn exchange(
+    pub(crate) async fn exchange_on(
         &self,
+        browser: BrowserKind,
         request: &Request,
         method: &str,
         params: Object,
-    ) -> Result<Value, Failure> {
-        let mut pending = self.send(request, method, params)?;
+    ) -> Result<WireJson, Failure> {
+        let mut pending = self.send_on(browser, request, method, params)?;
         let answered = self.answer(request, &mut pending).await;
         if answered.is_err() {
             pending.abandon();
@@ -271,19 +538,137 @@ impl Adapter {
         answered
     }
 
-    pub(crate) async fn call(
+    pub(crate) async fn exchange(
         &self,
         request: &Request,
         method: &str,
         params: Object,
-    ) -> Result<Value, Failure> {
-        self.exchange(request, method, budgeted(request, params))
+    ) -> Result<WireJson, Failure> {
+        self.exchange_on(BrowserKind::Main, request, method, params)
             .await
+    }
+
+    pub(crate) async fn changed_until(&self, mut reached: impl FnMut(&Self) -> bool) {
+        loop {
+            let changed = self.activity.notified();
+            if reached(self) {
+                return;
+            }
+            changed.await;
+        }
+    }
+
+    pub(crate) fn now(&self) -> Duration {
+        self.clock.elapsed()
+    }
+
+    pub(crate) fn clock(&self) -> Stopwatch {
+        self.clock
+    }
+
+    pub(crate) async fn sleep_until(&self, elapsed: Duration) {
+        self.clock.sleep_until(elapsed).await;
+    }
+
+    pub(crate) fn reset_browser_tabs(&self, browser: BrowserKind) {
+        let _ = self.detach_browser_streams(browser, StreamEndReason::EngineStopped);
+        let removed = self.tabs.borrow_mut().clear_browser(browser);
+        {
+            let mut input = self.input.borrow_mut();
+            let mut handoff = self.handoff.borrow_mut();
+            for tab_id in removed {
+                input.forget(&tab_id);
+                handoff.forget_tab(&tab_id);
+            }
+        }
+        self.bookkeeping_for(browser).borrow_mut().reset();
+        self.responses_changed.notify_waiters();
+        self.activity.notify_waiters();
+    }
+
+    pub(crate) async fn call_command_on(
+        &self,
+        browser: BrowserKind,
+        request: &Request,
+        command: &FirefoxCommand,
+    ) -> Result<WireJson, Failure> {
+        let channel = self.channel_for(browser)?;
+        self.call_command_on_channel(&channel, request, command)
+            .await
+    }
+
+    pub(crate) async fn call_command_on_channel(
+        &self,
+        channel: &Rc<ExtensionChannel>,
+        request: &Request,
+        command: &FirefoxCommand,
+    ) -> Result<WireJson, Failure> {
+        admitted(request)?;
+        if !channel.is_open() {
+            return Err(Failure::NotRunning);
+        }
+        let budget = request.deadline().remaining_ms();
+        let mut pending = channel.request_command_with_timeout(command, Some(budget))?;
+        let answered = self.answer(request, &mut pending).await;
+        if answered.is_err() {
+            pending.abandon();
+        }
+        answered
     }
 }
 
+pub(crate) fn to_protocol_configuration(
+    configuration: &FirefoxLaunchConfiguration,
+) -> ProtocolLaunchConfiguration {
+    ProtocolLaunchConfiguration {
+        browser_mode: match configuration.browser_mode {
+            FirefoxBrowserMode::Headed => ProtocolBrowserMode::Headed,
+            FirefoxBrowserMode::Headless => ProtocolBrowserMode::Headless,
+        },
+        browser_build: configuration.browser_build.clone(),
+        addons: configuration.addons.clone(),
+        identity_digest: configuration.identity_digest.clone(),
+    }
+}
+
+fn initial_installation(
+    config: &Config,
+) -> (String, Option<Release>, Option<ProtocolLaunchConfiguration>) {
+    if config.scripted_browser.is_some() {
+        return (String::new(), None, None);
+    }
+    let platform = LaunchPlatform::current();
+    let Ok(app) = find_app_checked(&config.browser_dir, platform) else {
+        return (String::new(), None, None);
+    };
+    let Ok(release) = read_release(&app, platform) else {
+        return (String::new(), None, None);
+    };
+    let version = release.version.clone();
+    let configuration = read_addons(&config.addon_paths, config.disable_addons)
+        .ok()
+        .map(|addons| {
+            let build = if config.is_patched() {
+                Build::Patched(Box::new(PatchedBuild {
+                    app,
+                    gates: config.patch_gates.clone(),
+                    identity: config.machine_identity.clone(),
+                }))
+            } else {
+                Build::Signed
+            };
+            to_protocol_configuration(&launch_configuration(
+                &build,
+                &release,
+                addons.ids(),
+                LaunchBrowser::Stopped,
+            ))
+        });
+    (version, Some(release), configuration)
+}
+
 pub(crate) fn budgeted(request: &Request, mut params: Object) -> Object {
-    let budget = request.deadline.remaining_ms();
+    let budget = request.deadline().remaining_ms();
     params.insert(
         "timeoutMs",
         Value::Integer(Integer::from(i64::try_from(budget).unwrap_or(i64::MAX))),
@@ -295,7 +680,7 @@ pub(crate) fn admitted(request: &Request) -> Result<(), Failure> {
     if request.cancel.observe() {
         return Err(Failure::Cancelled);
     }
-    if request.deadline.expired() {
+    if request.deadline().expired() {
         return Err(Failure::DeadlineExpired);
     }
     Ok(())

@@ -92,6 +92,8 @@ pub enum SendError {
     ForeignSession(RequestId),
     #[error("stream open {0} was cancelled and must not leave a stream behind")]
     CancelledStreamOpen(RequestId),
+    #[error("{queued} bytes are already queued and the message would take them past {limit}")]
+    QueueFull { queued: usize, limit: usize },
     #[error(transparent)]
     Encode(#[from] EncodeError),
 }
@@ -108,6 +110,7 @@ impl SendError {
             Self::NotPending(_) => "not_pending",
             Self::ForeignSession(_) => "foreign_session",
             Self::CancelledStreamOpen(_) => "cancelled_stream_open",
+            Self::QueueFull { .. } => "queue_full",
             Self::Encode(
                 EncodeError::Frame(_)
                 | EncodeError::AttachmentTooLarge { .. }

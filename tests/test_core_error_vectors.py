@@ -29,6 +29,7 @@ from betake.protocol.errors import (
     STABLE_ERROR_CODES,
     UNEXPECTED_FAILURE_DETAIL,
     UNKNOWN_OUTCOME,
+    WRONG_TAB_KIND,
 )
 from betake.protocol.framing import FRAME_OUTPUT_TOO_LARGE_DETAIL
 from betake.protocol.requests import Request
@@ -524,7 +525,8 @@ def handoff() -> list[dict[str, object]]:
 def vectors() -> dict[str, object]:
     return {
         "codes": sorted(
-            STABLE_ERROR_CODES | {PROTOCOL_VIOLATION, AUTHENTICATION_FAILED}
+            (STABLE_ERROR_CODES - {WRONG_TAB_KIND})
+            | {PROTOCOL_VIOLATION, AUTHENTICATION_FAILED}
         ),
         "errors": [
             *admission(),

@@ -82,18 +82,6 @@ pub(crate) fn python_equals_integer(value: &Value, expected: i64) -> bool {
     }
 }
 
-pub(crate) fn python_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Integer(integer) => integer.as_str() != "0",
-        Value::Float(float) => float.get() != 0.0,
-        Value::String(text) => !text.units().is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(object) => !object.is_empty(),
-    }
-}
-
 pub(crate) fn python_string_literal(text: &str) -> String {
     let mut out = String::new();
     write_units(&mut out, text.encode_utf16());

@@ -19,6 +19,11 @@ pub struct Version {
 command!(GetVersion => "Browser.getVersion", BrowserScope, Version);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct Close {}
+
+command!(Close => "Browser.close", BrowserScope, Empty);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Crash {}
 
 command!(Crash => "Browser.crash", BrowserScope, Empty);

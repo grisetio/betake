@@ -168,10 +168,14 @@ impl Driven {
 
     fn flush(&mut self) {
         let input = self.input.as_mut().unwrap();
+        let mut batch = Vec::new();
         while let Some(encoded) = self.session.poll_transmit() {
             for chunk in encoded.chunks() {
-                input.write_all(chunk).unwrap();
+                batch.extend_from_slice(chunk);
             }
+        }
+        if !batch.is_empty() {
+            input.write_all(&batch).unwrap();
         }
         input.flush().unwrap();
     }
@@ -297,18 +301,21 @@ fn without_a_browser_the_shell_answers_the_handshake_sync_and_every_operation() 
             tab_id: tab("tab-1"),
             target: None
         }),
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support capture"
-        ))
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
     );
     assert_eq!(
-        adapter.call(ops::Start {}),
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support start"
-        ))
+        adapter.call(ops::WindowRoom {
+            tab_id: tab("tab-1"),
+        }),
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
     );
+    assert!(matches!(
+        adapter.call(ops::Start {}),
+        Err(AdapterError::LaunchFailed(LaunchFailed {
+            cause: LaunchFailureCause::FileMissing,
+            ..
+        }))
+    ));
     assert_eq!(
         adapter.call(ops::CheckHealth {}),
         Err(failed(
@@ -454,10 +461,15 @@ fn both_wires_carry_requests_events_and_a_cancel_with_its_cleanup() {
     );
     assert_eq!(
         adapter.events,
-        [Event::TabNavigated {
-            tab_id: tab("tab-2"),
-            url: "https://example.test/".into(),
-        }]
+        [
+            Event::TabNavigated {
+                tab_id: tab("tab-2"),
+                url: "https://example.test/".into(),
+            },
+            Event::DocumentChanged {
+                tab_id: tab("tab-2"),
+            },
+        ]
     );
 
     let stuck = adapter.send(ops::CreateTab {
@@ -544,12 +556,16 @@ fn an_event_written_with_its_response_always_precedes_the_result() {
     adapter.flush();
 
     let mut navigated = BTreeSet::new();
+    let mut changed = 0;
     let mut completed = 0;
     while completed < ROUNDS {
         match adapter.next() {
             Some(FromAdapter::Event(Event::TabNavigated { url, .. })) => {
                 let id = url.strip_prefix("https://example.test/").unwrap();
                 navigated.insert(id.parse::<usize>().unwrap());
+            }
+            Some(FromAdapter::Event(Event::DocumentChanged { .. })) => {
+                changed += 1;
             }
             Some(FromAdapter::Completed(completion)) => {
                 assert_eq!(completion.id(), ids[completed]);
@@ -564,6 +580,7 @@ fn an_event_written_with_its_response_always_precedes_the_result() {
         }
     }
     assert_eq!(navigated.len(), ROUNDS);
+    assert_eq!(changed, ROUNDS);
     assert!(adapter.close().0.success());
 }
 
@@ -806,10 +823,7 @@ async fn from_tokio_the_largest_frames_pass_each_way() {
         .await;
     assert_eq!(
         uploaded,
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support upload"
-        ))
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
     );
 
     let created = adapter

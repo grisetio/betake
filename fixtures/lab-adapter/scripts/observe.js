@@ -1,0 +1,1 @@
+(spec) => betakePage.observe(spec)

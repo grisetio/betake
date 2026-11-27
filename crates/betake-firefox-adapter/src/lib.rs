@@ -2,15 +2,23 @@
 
 mod adapter;
 mod channel;
-mod clock;
+pub mod clock;
 mod config;
+mod dialogs;
 mod dispatch;
+mod downloads;
 pub mod extension_wire;
 mod failure;
+mod handoff;
+mod input;
 mod lifecycle;
+mod machine;
 pub mod outbox;
 mod plan;
+mod private;
+mod private_files;
 mod pumps;
+mod reading;
 mod request;
 mod tabs;
 

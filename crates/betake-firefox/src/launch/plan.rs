@@ -15,6 +15,7 @@ use super::prefs::{ACCEPTED_DATE_PREF, Prefs, driver_prefs};
 use super::report::carries_gate;
 use super::ublock::ublock_policy_arguments;
 use crate::clock::Clock;
+use crate::wire::command::FrameSource;
 
 pub const CHANNEL_ENV: &str = "BETAKE_FIREFOX_CHANNEL";
 pub const EXTENSION_ID: &str = "driver@betake.invalid";
@@ -166,6 +167,14 @@ pub fn read_patch_manifest(app: &Path, platform: Platform) -> Option<Object> {
 pub fn serial_blocked(build: &PatchedBuild, patches: Option<&Object>) -> bool {
     build.gates.get(SERIAL_BLOCKED_GATE) == Some(GATE_ON)
         && carries_gate(patches, SERIAL_BLOCKED_GATE)
+}
+
+pub fn stream_source(patches: Option<&Object>, gates: &PatchGates) -> FrameSource {
+    if carries_gate(patches, FRAME_CAPTURE_GATE) && gates.get(FRAME_CAPTURE_GATE) == Some(GATE_ON) {
+        FrameSource::Compositor
+    } else {
+        FrameSource::Snapshot
+    }
 }
 
 pub fn launch_prefs(config: &LaunchConfig, clock: &dyn Clock) -> Prefs {
@@ -323,5 +332,58 @@ mod tests {
         assert!(!shown.contains("ghp_inherited_secret"), "{shown}");
         assert!(!shown.contains("GITHUB_TOKEN"), "{shown}");
         assert!(shown.contains("/profile"), "{shown}");
+    }
+
+    #[test]
+    fn the_compositor_runs_only_on_a_build_that_carries_its_enabled_gate() {
+        use betake_protocol::{Integer, JsonString, Object, Value};
+
+        use super::{FRAME_CAPTURE_GATE, PatchGates, stream_source};
+        use crate::wire::command::FrameSource;
+
+        let manifest = |gate_groups: &[&[&str]]| {
+            let mut root = Object::new();
+            root.insert("format", Value::Integer(Integer::from(1i64)));
+            let patches = gate_groups
+                .iter()
+                .map(|gates| {
+                    let mut entry = Object::new();
+                    entry.insert("name", Value::String(JsonString::from("p")));
+                    entry.insert(
+                        "gates",
+                        Value::Array(
+                            gates
+                                .iter()
+                                .map(|gate| Value::String(JsonString::from(*gate)))
+                                .collect(),
+                        ),
+                    );
+                    Value::Object(entry)
+                })
+                .collect();
+            root.insert("patches", Value::Array(patches));
+            root
+        };
+        let carried = manifest(&[&["MOZ_HEADLESS_DRAG"], &[FRAME_CAPTURE_GATE]]);
+        let enabled = PatchGates::new([(FRAME_CAPTURE_GATE.to_owned(), "1".to_owned())]).unwrap();
+        let empty = PatchGates::new([]).unwrap();
+        let mut null_patches = Object::new();
+        null_patches.insert("patches", Value::Null);
+
+        assert_eq!(
+            FrameSource::Compositor,
+            stream_source(Some(&carried), &enabled)
+        );
+        assert_eq!(
+            FrameSource::Snapshot,
+            stream_source(Some(&manifest(&[&["MOZ_HEADLESS_DRAG"]])), &enabled)
+        );
+        assert_eq!(FrameSource::Snapshot, stream_source(Some(&carried), &empty));
+        assert_eq!(FrameSource::Snapshot, stream_source(None, &enabled));
+        assert_eq!(
+            FrameSource::Snapshot,
+            stream_source(Some(&null_patches), &enabled)
+        );
+        assert_eq!(PatchGates::default().get(FRAME_CAPTURE_GATE), Some("1"));
     }
 }

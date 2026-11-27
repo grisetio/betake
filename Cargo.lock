@@ -42,6 +42,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-broker"
+version = "0.1.0"
+dependencies = [
+ "betake-adapter-protocol",
+ "betake-artifacts",
+ "betake-classifier",
+ "betake-core",
+ "betake-firefox",
+ "betake-installation",
+ "betake-journal",
+ "betake-machine",
+ "betake-private-fs",
+ "betake-protocol",
+ "betake-registry",
+ "getrandom 0.4.3",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "betake-cdp"
 version = "0.1.0"
 dependencies = [
@@ -50,6 +72,19 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "betake-chrome-adapter"
+version = "0.1.0"
+dependencies = [
+ "betake-adapter-protocol",
+ "betake-cdp",
+ "betake-core",
+ "betake-lab-adapter",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -92,6 +127,7 @@ dependencies = [
  "betake-classifier",
  "betake-observation",
  "betake-protocol",
+ "betake-registry",
  "betake-values",
  "serde_json",
  "sha2",
@@ -106,6 +142,7 @@ dependencies = [
  "betake-core",
  "betake-observation",
  "betake-page",
+ "betake-profile-guard",
  "betake-protocol",
  "rand",
  "rustix",
@@ -119,7 +156,12 @@ name = "betake-firefox-adapter"
 version = "0.1.0"
 dependencies = [
  "betake-adapter-protocol",
+ "betake-core",
  "betake-firefox",
+ "betake-machine",
+ "betake-page-data",
+ "betake-private-fs",
+ "betake-profile-guard",
  "betake-protocol",
  "rustix",
  "serde_json",
@@ -131,8 +173,16 @@ dependencies = [
 name = "betake-installation"
 version = "0.1.0"
 dependencies = [
+ "betake-artifacts",
  "betake-core",
+ "betake-firefox",
+ "betake-journal",
+ "betake-machine",
+ "betake-private-fs",
+ "betake-profile-guard",
  "betake-protocol",
+ "betake-security-watch",
+ "rustix",
  "serde_json",
  "thiserror",
 ]
@@ -146,6 +196,17 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+]
+
+[[package]]
+name = "betake-lab-adapter"
+version = "0.1.0"
+dependencies = [
+ "betake-adapter-protocol",
+ "betake-page",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -204,6 +265,15 @@ dependencies = [
 
 [[package]]
 name = "betake-private-fs"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "betake-profile-guard"
 version = "0.1.0"
 dependencies = [
  "rustix",
@@ -725,9 +795,9 @@ dependencies = [
 
 [[package]]
 name = "sha1"
-version = "0.10.6"
+version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3bf829a2d51ab4a5ddf1352d8470c140cadc8301b2ae1789db023f01cedd6ba"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",

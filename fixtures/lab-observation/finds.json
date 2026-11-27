@@ -1,0 +1,27 @@
+[
+  {"page": "form.html", "finds": [
+    ["role", "textbox", null],
+    ["role", "checkbox", null],
+    ["label", "Email", null],
+    ["text", "terms", null],
+    ["role", "button", "create"]
+  ]},
+  {"page": "nested.html", "finds": [
+    ["role", "button", null],
+    ["role", "heading", null],
+    ["text", "Grandchild", null],
+    ["label", "Search", null]
+  ]},
+  {"page": "cross.html", "finds": [
+    ["role", "button", null],
+    ["label", "Coupon", null],
+    ["text", "Deep in", null],
+    ["role", "link", null]
+  ]},
+  {"page": "dialog.html", "finds": [
+    ["role", "button", null],
+    ["role", "dialog", null],
+    ["label", "I understand", null],
+    ["text", "undone", null]
+  ]}
+]

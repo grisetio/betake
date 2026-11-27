@@ -296,6 +296,7 @@ impl Drop for StreamGuard {
 pub struct Inbox {
     events: RefCell<VecDeque<PageEvent>>,
     changed: RefCell<Vec<betake_adapter_protocol::TabId>>,
+    downloads: RefCell<Vec<betake_adapter_protocol::TabId>>,
     arrived: Notify,
 }
 
@@ -306,6 +307,14 @@ impl Inbox {
 
     pub fn take_changed(&self) -> Vec<betake_adapter_protocol::TabId> {
         std::mem::take(&mut *self.changed.borrow_mut())
+    }
+
+    pub fn take_downloads(&self) -> Vec<betake_adapter_protocol::TabId> {
+        std::mem::take(&mut *self.downloads.borrow_mut())
+    }
+
+    pub fn wake(&self) {
+        self.arrived.notify_one();
     }
 
     pub async fn arrived(&self) {
@@ -362,6 +371,10 @@ impl EngineEvents for Forward {
                     let _ = sender.send(StreamItem::Encoded(message));
                 }
             }
+            Event::DownloadStarted { tab_id } => {
+                self.inbox.downloads.borrow_mut().push(tab_id);
+                self.inbox.arrived.notify_one();
+            }
             Event::StreamEnded { stream, .. } => {
                 self.sinks.borrow_mut().remove(&stream);
             }
@@ -373,7 +386,6 @@ impl EngineEvents for Forward {
             | Event::PointerHeld { .. }
             | Event::DialogOpened { .. }
             | Event::DialogClosed { .. }
-            | Event::DownloadStarted { .. }
             | Event::FileChooserOpened { .. }
             | Event::ExternalAppRequested { .. }
             | Event::PrintRequested { .. } => {}

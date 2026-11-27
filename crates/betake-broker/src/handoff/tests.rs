@@ -115,6 +115,7 @@ fn scenario<Done: std::future::Future<Output = ()>>(
     let recorder =
         Recorder::open(&journal, random_uuid().expect("uuid"), clock.wall()).expect("journal");
     let setup = BrowserSetup {
+        stores: crate::broker::ArtifactStores::default(),
         launcher: Some(script.launcher()),
         security: Security::new(&script.directory, None),
         capture_storage: false,
@@ -193,6 +194,10 @@ async fn ask(
         Command::ViewStatus => Operation::ViewStatus,
         Command::LogsList(_) => Operation::LogsList,
         Command::LogsExport(_) => Operation::LogsExport,
+        Command::PageInput { input, .. } => input.operation(),
+        Command::DialogAnswer { answer, .. } => answer.operation(),
+        Command::PageImage { imaging, .. } => imaging.operation(),
+        Command::PageWaitDownload => Operation::PageWaitDownload,
         Command::RequestStatus { .. }
         | Command::UsageReport(_)
         | Command::DetectionReport { .. }

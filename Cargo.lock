@@ -63,6 +63,7 @@ dependencies = [
  "betake-classifier",
  "betake-core",
  "betake-firefox",
+ "betake-image",
  "betake-installation",
  "betake-journal",
  "betake-machine",

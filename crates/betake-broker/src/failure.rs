@@ -10,8 +10,10 @@ use thiserror::Error;
 
 use crate::capture::CaptureRefusal;
 use crate::engine::EngineFailure;
+use crate::input::InputRefusal;
 
 pub const EXECUTION_TIMEOUT: &str = "request exceeded its execution timeout";
+const INVALID_REQUEST: &str = "invalid_request";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RequestFailure {
@@ -63,6 +65,22 @@ pub enum RequestFailure {
     ViewRefused(String),
     #[error("{0}")]
     TimedOut(&'static str),
+    #[error(transparent)]
+    Input(#[from] InputRefusal),
+    #[error("{0}")]
+    InvalidUpload(String),
+    #[error("{}", noted(.failure, .notices))]
+    Noted {
+        failure: Box<RequestFailure>,
+        notices: Vec<String>,
+    },
+}
+
+fn noted(failure: &RequestFailure, notices: &[String]) -> String {
+    std::iter::once(failure.to_string())
+        .chain(notices.iter().cloned())
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 impl RequestFailure {
@@ -90,6 +108,30 @@ impl RequestFailure {
             Self::HandoffTakeBack(refusal) => refusal.code(),
             Self::MachineSetup(_) => ErrorCode::IdentityIncompatible,
             Self::Deadline | Self::TimedOut(_) => ErrorCode::WaitTimeout,
+            Self::Input(refusal) => refusal.code(),
+            Self::InvalidUpload(_) => ErrorCode::UnsupportedOperation,
+            Self::Noted { failure, .. } => failure.code(),
+        }
+    }
+
+    pub fn noted(self, notices: Vec<String>) -> Self {
+        if notices.is_empty() {
+            return self;
+        }
+        if let Self::Noted {
+            failure,
+            notices: mut earlier,
+        } = self
+        {
+            earlier.extend(notices);
+            return Self::Noted {
+                failure,
+                notices: earlier,
+            };
+        }
+        Self::Noted {
+            failure: Box::new(self),
+            notices,
         }
     }
 
@@ -118,7 +160,10 @@ impl RequestFailure {
             | Self::HandoffTakeBack(_)
             | Self::MachineSetup(_)
             | Self::ViewRefused(_)
-            | Self::TimedOut(_) => EngineFailure::Failed {
+            | Self::TimedOut(_)
+            | Self::Input(_)
+            | Self::InvalidUpload(_)
+            | Self::Noted { .. } => EngineFailure::Failed {
                 code: self.code(),
                 detail: self.to_string(),
             },
@@ -126,8 +171,13 @@ impl RequestFailure {
     }
 
     pub fn to_wire(&self) -> Option<Failure> {
+        let code = if let Self::InvalidUpload(_) = self {
+            WireCode::parse(&JsonString::from(INVALID_REQUEST))
+        } else {
+            wire_code(self.code())
+        };
         Some(Failure {
-            code: wire_code(self.code()),
+            code,
             detail: NonEmptyText::new(self.to_string())?,
         })
     }

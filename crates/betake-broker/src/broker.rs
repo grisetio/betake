@@ -1,11 +1,16 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use betake_adapter_protocol::ops;
+use betake_artifacts::{ArtifactStore, Downloads, Looks};
 use betake_classifier::PageClassifier;
+use betake_core::actions::Imaging;
 use betake_core::browser::{Browser, Lifecycle};
+use betake_core::modal::describe_modal;
+use betake_core::modal_notices::{modal_notice, unanswered_dialog_notice};
 use betake_core::refs::{ObservationRefusal, WorkspaceRefs};
 use betake_core::tabs::Tabs;
 use betake_core::{
@@ -19,20 +24,27 @@ use betake_protocol::{
     EncodeError, Message, Object, OperationError, Outcome, RequestId, TerminalResult, Value,
     Warning, encode_frame,
 };
-use betake_registry::{AfterHandoff, Audience, CommandKind, InputLane, Operation};
+use betake_registry::{AfterHandoff, Audience, CommandKind, CommonOption, InputLane, Operation};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use crate::adapter_client::EngineLink;
 use crate::capture::{CAPTURE_WARNING, Capture, Change, Start};
 use crate::clock::Clock;
+use crate::dialogs::DialogBaselines;
+use crate::downloads::DownloadClaims;
+use crate::downloads::{LATE_DOWNLOADS_KEY, late_downloads_value};
 use crate::engine::{Engine, EngineFailure, Launcher, call};
 use crate::failure::{EXECUTION_TIMEOUT, RequestFailure};
 use crate::handoff::driver::EngineHandoffDriver;
 use crate::handoff::loopback::LoopbackView;
 use crate::handoff::{HandoffManager, HandoffView};
 use crate::identity::random_uuid;
+use crate::input::{Acting, InputLocks};
 use crate::json::text;
 use crate::machine_setup::MachineManager;
+use crate::look::LookFrames;
+use crate::modals::ModalGuard;
+use crate::modals::Spot;
 use crate::navigation::Pacing;
 use crate::observation::{At, FindAsk, InspectAsk, Pending, SnapshotAsk, Wait};
 use crate::race::{First, first};
@@ -44,7 +56,7 @@ use crate::tailnet_view::{BitrateCaps, HelperSpawner, TailnetNotSetUp, TailnetVi
 use crate::tasks::Tasks;
 use crate::trace::{Noted, Queued, Running, Trace};
 use crate::turns::SessionTurns;
-use crate::usage::{ClientUsage, UsageTracker};
+use crate::usage::{ClientUsage, UsageTracker, late_download_actions, result_flags};
 use crate::workspace::TabLoad;
 use crate::{logs, reports};
 
@@ -85,8 +97,16 @@ impl Admitted {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct ArtifactStores {
+    pub looks: Option<ArtifactStore<Looks>>,
+    pub downloads: Option<ArtifactStore<Downloads>>,
+    pub protected: Vec<PathBuf>,
+}
+
 pub struct BrowserSetup {
     pub launcher: Option<Launcher>,
+    pub stores: ArtifactStores,
     pub security: Security,
     pub capture_storage: bool,
     pub policy: SupervisionPolicy,
@@ -122,6 +142,17 @@ pub struct Broker {
     pub released: Notify,
     pub tabs: RefCell<Tabs<EngineFailure>>,
     pub modal_checked: RefCell<HashMap<SessionId, TabId>>,
+    pub modal_guard: RefCell<ModalGuard>,
+    pub acting: RefCell<HashMap<SessionId, Rc<Acting>>>,
+    pub input_locks: InputLocks,
+    pub dialog_baselines: RefCell<DialogBaselines>,
+    pub claims: RefCell<DownloadClaims>,
+    pub downloads_arrived: Notify,
+    pub late_downloads: Tasks,
+    pub download_store: RefCell<Option<ArtifactStore<Downloads>>>,
+    pub look_store: RefCell<Option<ArtifactStore<Looks>>>,
+    pub look_frames: RefCell<LookFrames>,
+    pub protected_paths: Vec<PathBuf>,
     pub restart_pending: Cell<bool>,
     pub closes_finished: Notify,
     pub creating: Semaphore,
@@ -266,6 +297,9 @@ fn generation_value(generation: BrowserGeneration) -> Option<NonNegative> {
 }
 
 fn suspected_crash(failure: &RequestFailure) -> bool {
+    if let RequestFailure::Input(refusal) = failure {
+        return refusal.recovers();
+    }
     matches!(
         failure,
         RequestFailure::Engine(_)
@@ -274,16 +308,40 @@ fn suspected_crash(failure: &RequestFailure) -> bool {
     ) && failure.code() == ErrorCode::BrowserCrashed
 }
 
-fn action_may_have_started(operation: Operation) -> bool {
+fn action_may_have_started(operation: Operation, started: bool) -> bool {
     let command = operation.command();
     command.kind == CommandKind::Action
-        && command
-            .session()
-            .is_none_or(|session| session.input_lane != InputLane::Required)
+        && (started
+            || command
+                .session()
+                .is_none_or(|session| session.input_lane != InputLane::Required))
 }
 
-fn deadline_failure(operation: Operation) -> RequestFailure {
-    if action_may_have_started(operation) {
+fn collects_downloads(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::PageGetUrl { .. }
+            | Command::PageGetTitle { .. }
+            | Command::PageSnapshot { .. }
+            | Command::PageOpen { .. }
+            | Command::PageReload { .. }
+            | Command::PageTraverse { .. }
+            | Command::PageFind { .. }
+            | Command::PageInspect { .. }
+            | Command::PageWaitUrl { .. }
+            | Command::PageWaitText { .. }
+            | Command::PageWaitRef { .. }
+            | Command::PageInput { .. }
+            | Command::DialogAnswer { .. }
+            | Command::PageImage { .. }
+            | Command::TabSelect { .. }
+            | Command::TabClose { .. }
+            | Command::TabNew { .. }
+    )
+}
+
+fn deadline_failure(operation: Operation, started: bool) -> RequestFailure {
+    if action_may_have_started(operation, started) {
         return OutcomeError::TimedOutAfterInput.into();
     }
     RequestFailure::TimedOut(
@@ -295,12 +353,16 @@ fn deadline_failure(operation: Operation) -> RequestFailure {
     )
 }
 
-fn unexpected_failure(operation: Operation, failure: RequestFailure) -> RequestFailure {
+fn unexpected_failure(
+    operation: Operation,
+    failure: RequestFailure,
+    started: bool,
+) -> RequestFailure {
     let unexpected = matches!(
         failure,
         RequestFailure::Engine(EngineFailure::Unexpected | EngineFailure::Observation(_))
     );
-    if unexpected && action_may_have_started(operation) {
+    if unexpected && action_may_have_started(operation, started) {
         return OutcomeError::FailedAfterInput.into();
     }
     failure
@@ -327,7 +389,10 @@ fn requested_tab(command: &Command) -> Option<String> {
         | Command::PageWaitText { tab, .. }
         | Command::PageWaitRef { tab, .. }
         | Command::TabHandoff { tab, .. }
-        | Command::TabTakeBack { tab } => {
+        | Command::TabTakeBack { tab }
+        | Command::PageInput { tab, .. }
+        | Command::DialogAnswer { tab, .. }
+        | Command::PageImage { tab, .. } => {
             tab.as_ref().and_then(betake_protocol::JsonString::to_utf8)
         }
         Command::TabSelect { tab } | Command::TabClose { tab } => tab.to_utf8(),
@@ -343,7 +408,8 @@ fn requested_tab(command: &Command) -> Option<String> {
         | Command::SecurityStatus
         | Command::MachineSetup
         | Command::TabList
-        | Command::TabNew { .. } => None,
+        | Command::TabNew { .. }
+        | Command::PageWaitDownload => None,
     }
 }
 
@@ -361,7 +427,10 @@ fn requested_tab_ref(command: &Command) -> Option<&betake_protocol::JsonString> 
         | Command::PageWaitText { tab, .. }
         | Command::PageWaitRef { tab, .. }
         | Command::TabHandoff { tab, .. }
-        | Command::TabTakeBack { tab } => tab.as_ref(),
+        | Command::TabTakeBack { tab }
+        | Command::PageInput { tab, .. }
+        | Command::DialogAnswer { tab, .. }
+        | Command::PageImage { tab, .. } => tab.as_ref(),
         Command::TabSelect { tab } | Command::TabClose { tab } => Some(tab),
         Command::RequestStatus { .. }
         | Command::LogsList(_)
@@ -375,7 +444,8 @@ fn requested_tab_ref(command: &Command) -> Option<&betake_protocol::JsonString> 
         | Command::SecurityStatus
         | Command::MachineSetup
         | Command::TabList
-        | Command::TabNew { .. } => None,
+        | Command::TabNew { .. }
+        | Command::PageWaitDownload => None,
     }
 }
 
@@ -387,7 +457,21 @@ fn requested_ref(command: &Command) -> Option<String> {
             scope: Some(reference),
             ..
         } => reference.to_utf8(),
-        Command::RequestStatus { .. }
+        Command::PageInput { input, .. } => input
+            .reference()
+            .and_then(betake_protocol::JsonString::to_utf8),
+        Command::PageImage {
+            imaging:
+                Imaging::Look {
+                    reference: Some(reference),
+                    ..
+                },
+            ..
+        } => reference.to_utf8(),
+        Command::PageImage { .. }
+        | Command::DialogAnswer { .. }
+        | Command::PageWaitDownload
+        | Command::RequestStatus { .. }
         | Command::LogsList(_)
         | Command::LogsExport(_)
         | Command::UsageReport(_)
@@ -473,6 +557,17 @@ impl Broker {
             released: Notify::new(),
             tabs: RefCell::new(Tabs::new(TabLimit::WORKSPACE)),
             modal_checked: RefCell::new(HashMap::new()),
+            modal_guard: RefCell::new(ModalGuard::default()),
+            acting: RefCell::new(HashMap::new()),
+            input_locks: InputLocks::default(),
+            dialog_baselines: RefCell::new(DialogBaselines::default()),
+            claims: RefCell::new(DownloadClaims::default()),
+            downloads_arrived: Notify::new(),
+            late_downloads: Tasks::default(),
+            download_store: RefCell::new(setup.stores.downloads),
+            look_store: RefCell::new(setup.stores.looks),
+            look_frames: RefCell::new(LookFrames::default()),
+            protected_paths: setup.stores.protected,
             restart_pending: Cell::new(false),
             closes_finished: Notify::new(),
             creating: Semaphore::new(1),
@@ -613,8 +708,14 @@ impl Broker {
         self.warnings.borrow_mut().remove(&session);
         self.usage.borrow_mut().forget(session);
         self.modal_checked.borrow_mut().remove(&session);
+        self.dialog_baselines
+            .borrow_mut()
+            .forget(|key| key.0 == session);
         self.forget_refs(session);
         self.handoffs.forget_session(session);
+        self.look_frames.borrow_mut().forget(|key| key.0 == session);
+        self.modal_guard.borrow_mut().forget_session(session);
+        self.claims.borrow_mut().forget_session(session);
         if self.requests.borrow().is_busy(session) || self.handoffs.with_person_in(session) {
             return;
         }
@@ -937,36 +1038,55 @@ impl Broker {
         }
     }
 
-    async fn name_blocking_modal(&self, session: SessionId) {
-        let checked = self.modal_checked.borrow().get(&session).copied();
-        let Some(tab) = checked else {
-            return;
-        };
+    async fn name_blocking_modal(&self, session: SessionId) -> Option<String> {
+        let tab = self.modal_checked.borrow().get(&session).copied()?;
         let running = if let Browser::Running { engine, .. } = self.lifecycle.borrow().browser() {
             Some(engine.clone())
         } else {
             None
         };
-        let Some(link) = running else {
-            return;
-        };
+        let link = running?;
         let engine_tab = betake_adapter_protocol::TabId::new(tab.to_string());
         if link.with_mirrors(|mirrors| mirrors.open_dialog(&engine_tab).is_some()) {
-            return;
+            return None;
         }
         let deadline = Deadline::new(
             self.clock.monotonic(),
             MODAL_EXPLANATION.as_micros() / 1_000,
         );
-        let inspected = call(
-            &link,
-            ops::Inertness {
-                tab_id: engine_tab,
-                dialogs: Vec::new(),
-            },
-            Some(&deadline),
-        );
-        let _ = self.within(Some(&deadline), inspected).await;
+        let explaining = Rc::new(Acting::new(Some(deadline), false, None));
+        let replaced = self
+            .acting
+            .borrow_mut()
+            .insert(session, Rc::clone(&explaining));
+        let spot = Spot {
+            session,
+            tab,
+            link: &link,
+        };
+        let modal = self
+            .within_acting(&explaining, self.inspect_modal(spot))
+            .await
+            .and_then(Result::ok)
+            .flatten();
+        let mut explained = None;
+        if let Some(modal) = modal {
+            let close = self
+                .within_acting(&explaining, self.close_ref(spot, &modal))
+                .await
+                .and_then(Result::ok)
+                .flatten();
+            explained = Some(describe_modal(&modal, close));
+        }
+        match replaced {
+            Some(replaced) => {
+                self.acting.borrow_mut().insert(session, replaced);
+            }
+            None => {
+                self.acting.borrow_mut().remove(&session);
+            }
+        }
+        explained.map(|row| modal_notice(&row).to_string_lossy())
     }
 
     async fn run(self: &Rc<Self>, job: &Job<'_>, trace: Trace<Queued>) -> Option<Recorded> {
@@ -1000,9 +1120,15 @@ impl Broker {
             .then(|| self.with_refs(session, |refs| refs.next_number().get()));
         let deadline = execution_timeout_ms.map(|ms| Deadline::new(self.clock.monotonic(), ms));
         let mut pending = None;
+        let acting = Rc::new(Acting::new(
+            deadline,
+            collects_downloads(command),
+            Some(operation),
+        ));
+        self.acting.borrow_mut().insert(session, Rc::clone(&acting));
         let executed = self
-            .within(
-                deadline.as_ref(),
+            .within_acting(
+                &acting,
                 self.execute(
                     session,
                     operation,
@@ -1013,6 +1139,10 @@ impl Broker {
                 ),
             )
             .await;
+        let started = acting.started();
+        let windows = acting.windows.take();
+        self.close_download_windows(windows);
+        let dismissed = acting.dismissed.take();
         let mut unhealthy = None;
         let outcome = match executed {
             None
@@ -1025,7 +1155,7 @@ impl Broker {
                     DiagnosticStage::Deadline,
                     SanitizedCause::DeadlineExpired,
                 );
-                Err(deadline_failure(operation))
+                Err(deadline_failure(operation, started))
             }
             Some(Ok(result)) => Ok(result),
             Some(Err(failure)) => {
@@ -1045,14 +1175,49 @@ impl Broker {
                         SanitizedCause::EnginePageFailure,
                     );
                 }
-                Err(unexpected_failure(operation, failure))
+                Err(unexpected_failure(operation, failure, started))
             }
         };
-        if matches!(&outcome, Err(failure) if failure.code() == ErrorCode::WaitTimeout)
+        let named = if matches!(&outcome, Err(failure) if failure.code() == ErrorCode::WaitTimeout)
             && unhealthy.is_none()
             && has_tab(operation)
         {
-            self.name_blocking_modal(session).await;
+            self.name_blocking_modal(session).await
+        } else {
+            None
+        };
+        let mut outcome = match (outcome, named) {
+            (Err(failure), Some(notice)) => Err(failure.noted(vec![notice])),
+            (outcome, _) => outcome,
+        };
+        self.acting.borrow_mut().remove(&session);
+        drop(acting);
+        outcome = match outcome {
+            Ok(result) if !dismissed.is_empty() => {
+                let mut shown = Object::new();
+                shown.insert(
+                    "dialogs_dismissed",
+                    Value::Array(dismissed.into_iter().map(Value::Object).collect()),
+                );
+                for (key, value) in result.iter() {
+                    shown.insert(key.clone(), value.clone());
+                }
+                Ok(shown)
+            }
+            Err(failure) if !dismissed.is_empty() => Err(failure.noted(
+                dismissed
+                    .iter()
+                    .map(|dialog| unanswered_dialog_notice(dialog).to_string_lossy())
+                    .collect(),
+            )),
+            outcome => outcome,
+        };
+        let mut late = Vec::new();
+        if let Ok(result) = &mut outcome {
+            late = self.deliver_downloads(session);
+            if !late.is_empty() {
+                result.insert(LATE_DOWNLOADS_KEY, late_downloads_value(&late));
+            }
         }
         if command.uses_browser() && unhealthy.is_none() && !self.recorder.borrow().is_latched() {
             let running = if let Browser::Running { engine, .. } = self.lifecycle.borrow().browser()
@@ -1066,6 +1231,10 @@ impl Broker {
             }
         }
         let warnings = self.drain_warnings(session);
+        let (flags, late_after) = match &outcome {
+            Ok(result) => (result_flags(result), late_download_actions(result)),
+            Err(_) => (Vec::new(), Vec::new()),
+        };
         let mut concluded = conclude(request_id, outcome, &warnings)?;
         let published = pending
             .filter(|_| concluded.failure.is_none())
@@ -1075,6 +1244,9 @@ impl Broker {
                 unhealthy = self.confirm_suspect(&base, operation, &failure).await;
             }
             concluded = conclude(request_id, Err(failure), &warnings)?;
+        }
+        if concluded.failure.is_some() {
+            self.undeliver_downloads(session, late);
         }
         if concluded.bounded {
             trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
@@ -1097,6 +1269,16 @@ impl Broker {
             reference: requested_ref(command),
             minted,
             warning_codes,
+            flags: if concluded.failure.is_none() {
+                flags
+            } else {
+                Vec::new()
+            },
+            late_after: if concluded.failure.is_none() {
+                late_after
+            } else {
+                Vec::new()
+            },
         });
         let eligible_for_security_warning =
             command.uses_browser() && trace.browser_admitted() && !concluded.bounded;
@@ -1256,7 +1438,14 @@ impl Broker {
                 Ok(result)
             }
             Command::SecurityStatus => Ok(self.security.borrow_mut().status(now)),
-            Command::PageGetUrl { .. }
+            Command::PageWaitDownload => {
+                self.downloads_held(session).await;
+                Ok(Object::new())
+            }
+            Command::PageInput { .. }
+            | Command::DialogAnswer { .. }
+            | Command::PageImage { .. }
+            | Command::PageGetUrl { .. }
             | Command::PageGetTitle { .. }
             | Command::PageSnapshot { .. }
             | Command::PageOpen { .. }
@@ -1272,6 +1461,25 @@ impl Broker {
             | Command::TabSelect { .. }
             | Command::TabClose { .. }
             | Command::TabHandoff { .. } => Err(EngineFailure::Unexpected.into()),
+        }
+    }
+
+    fn note_tab_action(&self, session: SessionId, command: &Command) {
+        let Some(operation) = self.acting(session).and_then(|acting| acting.operation) else {
+            return;
+        };
+        let spec = operation.command();
+        if spec.kind != CommandKind::Action || !spec.accepts(CommonOption::Tab) {
+            return;
+        }
+        let tab = requested_tab(command)
+            .as_deref()
+            .and_then(TabId::parse)
+            .or_else(|| self.tabs.borrow().current_tab(session));
+        if let Some(tab) = tab {
+            self.claims
+                .borrow_mut()
+                .acted(session, tab, spec.path.join(" "));
         }
     }
 
@@ -1292,6 +1500,13 @@ impl Broker {
         self.check_handed_over(session, operation, requested)?;
         if let Some(tab) = target_tab {
             self.check_after_handoff(session, tab, operation, false)?;
+        }
+        self.note_tab_action(session, command);
+        if !matches!(command, Command::DialogAnswer { .. }) {
+            let dismissed = self.dismiss_open_dialogs(session, &link).await;
+            if let Some(acting) = self.acting(session) {
+                acting.dismissed.borrow_mut().extend(dismissed);
+            }
         }
         let base = &trace.context().clone();
         let at = At {
@@ -1490,7 +1705,18 @@ impl Broker {
                 )
                 .await
             }
-            Command::RequestStatus { .. }
+            Command::PageInput { tab, input } => {
+                self.page_input(session, tab.as_ref(), input, &link).await
+            }
+            Command::DialogAnswer { tab, answer } => {
+                self.answer_dialog(session, tab.as_ref(), answer, &link)
+                    .await
+            }
+            Command::PageImage { tab, imaging } => {
+                self.page_image(session, tab.as_ref(), imaging, &link).await
+            }
+            Command::PageWaitDownload
+            | Command::RequestStatus { .. }
             | Command::LogsList(_)
             | Command::LogsExport(_)
             | Command::UsageReport(_)
@@ -1585,6 +1811,7 @@ pub mod tests {
     pub fn without_browser(directory: &std::path::Path) -> BrowserSetup {
         BrowserSetup {
             launcher: None,
+            stores: super::ArtifactStores::default(),
             security: Security::new(directory, None),
             capture_storage: false,
             policy: SupervisionPolicy::default(),

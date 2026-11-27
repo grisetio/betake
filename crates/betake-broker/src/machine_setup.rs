@@ -232,6 +232,7 @@ mod tests {
             config: None,
         };
         let setup = BrowserSetup {
+            stores: crate::broker::ArtifactStores::default(),
             launcher: Some(launcher),
             security: Security::new(&directory, None),
             capture_storage: false,

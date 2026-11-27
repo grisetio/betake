@@ -117,6 +117,18 @@ impl Clock {
         }
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "CPU-bound work runs on tokio's blocking pool so the reactor stays free"
+    )]
+    pub async fn off_reactor<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        let _busy = self.busy();
+        tokio::task::spawn_blocking(work).await.ok()
+    }
+
     pub fn busy(&self) -> Busy {
         Busy(self.controls().cloned().inspect(|clock| {
             clock.busy.set(clock.busy.get().saturating_add(1));

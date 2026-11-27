@@ -69,6 +69,20 @@ impl Scripted {
         }
     }
 
+    pub fn protected(&self) -> PathBuf {
+        self.directory.join("protected")
+    }
+
+    fn stores(&self, clock: &Clock) -> crate::broker::ArtifactStores {
+        let now = betake_artifacts::Wall::from_micros(clock.wall().as_micros());
+        crate::broker::ArtifactStores {
+            looks: betake_artifacts::ArtifactStore::open(self.directory.join("looks"), now).ok(),
+            downloads: betake_artifacts::ArtifactStore::open(self.directory.join("downloads"), now)
+                .ok(),
+            protected: vec![self.protected()],
+        }
+    }
+
     pub fn asked(&self) -> Vec<Value> {
         std::fs::read_to_string(self.directory.join("asked-1.jsonl"))
             .expect("record")
@@ -122,6 +136,7 @@ pub fn scenario_starting<Done: std::future::Future<Output = ()>>(
         Recorder::open(&journal, random_uuid().expect("uuid"), clock.wall()).expect("journal");
     let setup = BrowserSetup {
         launcher: Some(script.launcher()),
+        stores: script.stores(&clock),
         security: Security::new(&script.directory, None),
         capture_storage: false,
         policy: SupervisionPolicy::default(),
@@ -213,6 +228,10 @@ pub async fn ask_within(
         Command::TabTakeBack { .. } => Operation::TabTakeBack,
         Command::MachineSetup => Operation::MachineSetup,
         Command::ViewStatus => Operation::ViewStatus,
+        Command::PageInput { input, .. } => input.operation(),
+        Command::DialogAnswer { answer, .. } => answer.operation(),
+        Command::PageImage { imaging, .. } => imaging.operation(),
+        Command::PageWaitDownload => Operation::PageWaitDownload,
         Command::RequestStatus { .. }
         | Command::LogsList(_)
         | Command::LogsExport(_)

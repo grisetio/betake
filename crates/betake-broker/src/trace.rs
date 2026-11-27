@@ -29,6 +29,8 @@ pub struct Noted {
     pub reference: Option<String>,
     pub minted: std::ops::Range<u64>,
     pub warning_codes: Vec<String>,
+    pub flags: Vec<betake_journal::ResultFlag>,
+    pub late_after: Vec<Option<betake_registry::Operation>>,
 }
 
 #[derive(Debug)]
@@ -119,6 +121,8 @@ impl<Stage> Trace<Stage> {
                         reference: self.noted.reference.as_deref(),
                         minted: self.noted.minted.clone(),
                         warning_codes: &self.noted.warning_codes,
+                        flags: &self.noted.flags,
+                        late_after: &self.noted.late_after,
                     };
                     usage.finish(step, now.monotonic).ok()
                 })

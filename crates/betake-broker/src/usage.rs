@@ -4,9 +4,10 @@ use std::ops::Range;
 use betake_core::{Monotonic, SessionId};
 use betake_journal::{
     Answer, CountBucket, EventOutcome, GapBucket, Hint, Invalid, NonNegative,
-    Operation as JournalOperation, RecoveryTag, Reference, RequestUsage, SkillHash, TabPseudonym,
-    UNKNOWN_VALUE, UsageCount, UsageTable,
+    Operation as JournalOperation, RecoveryTag, Reference, RequestUsage, ResultFlag, ResultFlags,
+    SkillHash, TabPseudonym, UNKNOWN_VALUE, UsageCount, UsageTable,
 };
+use betake_protocol::{Object, Value};
 use betake_registry::{
     CommandKind, Operation, RecoveryTag as Tag, error_recovery_tags, warning_recovery_tags,
 };
@@ -90,6 +91,57 @@ pub struct CommandStep<'a> {
     pub reference: Option<&'a str>,
     pub minted: Range<u64>,
     pub warning_codes: &'a [String],
+    pub flags: &'a [ResultFlag],
+    pub late_after: &'a [Option<Operation>],
+}
+
+const RESULT_FLAG_KEYS: [(&str, ResultFlag); 3] = [
+    ("no_effect", ResultFlag::NoEffect),
+    ("downloads", ResultFlag::Downloads),
+    ("loading", ResultFlag::Loading),
+];
+
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Integer(value) => value.as_i64() != Some(0),
+        Value::Float(value) => value.get() != 0.0,
+        Value::String(value) => !value.units().is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(fields) => !fields.is_empty(),
+    }
+}
+
+pub fn result_flags(result: &Object) -> Vec<ResultFlag> {
+    RESULT_FLAG_KEYS
+        .iter()
+        .filter(|(key, _)| result.get(key).is_some_and(truthy))
+        .map(|(_, flag)| *flag)
+        .collect()
+}
+
+pub fn late_download_actions(result: &Object) -> Vec<Option<Operation>> {
+    let Some(Value::Array(entries)) = result.get("late_downloads") else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Value::Object(entry) => Some(match entry.get("after") {
+                Some(Value::String(after)) => betake_registry::commands()
+                    .find(|command| after.to_utf8().as_deref() == Some(&command.path.join(" ")))
+                    .map(|command| command.operation),
+                Some(_) | None => None,
+            }),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Integer(_)
+            | Value::Float(_)
+            | Value::String(_)
+            | Value::Array(_) => None,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -246,6 +298,32 @@ impl UsageTracker {
         )?;
         let shown = shown_hint(&step);
         let mut counts = vec![commands];
+        let flags = ResultFlags::new(step.flags)?;
+        for flag in flags.as_slice() {
+            counts.push(UsageCount::new(
+                UsageTable::Flags,
+                &[step.operation.name(), flag.as_str()],
+                self.version,
+                skill,
+            )?);
+        }
+        let mut late_after = Vec::with_capacity(step.late_after.len());
+        for action in step.late_after {
+            counts.push(UsageCount::new(
+                UsageTable::Flags,
+                &[
+                    action.map_or("", |action| action.name()),
+                    ResultFlag::LateDownload.as_str(),
+                ],
+                self.version,
+                skill,
+            )?);
+            late_after.push(
+                action
+                    .map(|action| JournalOperation::new(action.name()))
+                    .transpose()?,
+            );
+        }
         let origin = session.ref_origin(step.reference, index);
         if step.reference.is_some() {
             counts.push(UsageCount::new(
@@ -369,6 +447,8 @@ impl UsageTracker {
         let usage = RequestUsage {
             tab,
             reference,
+            flags,
+            late_download_after: late_after,
             followed_hint: followed,
             hint: Hint::new(hint)?,
             gap_ms: gap_ms
@@ -376,7 +456,6 @@ impl UsageTracker {
                 .transpose()?,
             stderr_discarded: step.client.stderr_discarded,
             skill_hash: step.client.skill_hash.clone(),
-            ..RequestUsage::default()
         };
         Ok((usage, counts))
     }
@@ -431,6 +510,8 @@ mod tests {
             reference: None,
             minted: 0..0,
             warning_codes: &[],
+            flags: &[],
+            late_after: &[],
         };
         let (first, counts) = tracker
             .finish(
@@ -475,6 +556,8 @@ mod tests {
             reference: None,
             minted: 0..0,
             warning_codes,
+            flags: &[],
+            late_after: &[],
         };
         let now = Monotonic::from_micros(0);
         let (first, _) = tracker
@@ -533,6 +616,8 @@ mod tests {
             reference: None,
             minted: 0..0,
             warning_codes: &[],
+            flags: &[],
+            late_after: &[],
         };
         let now = Monotonic::from_micros(0);
         let row = |table, keys: &[&str]| {
@@ -607,6 +692,8 @@ mod tests {
             reference: None,
             minted: 1..4,
             warning_codes: &[],
+            flags: &[],
+            late_after: &[],
         };
         let (_, counts) = tracker.finish(snapshot, now).expect("valid usage");
         assert!(counts.contains(&row(
@@ -624,6 +711,8 @@ mod tests {
             reference: Some("@e2"),
             minted: 0..0,
             warning_codes: &[],
+            flags: &[],
+            late_after: &[],
         };
         let (usage, counts) = tracker.finish(inspect, now).expect("valid usage");
         let reference = usage.reference.expect("a ref origin");
@@ -646,6 +735,8 @@ mod tests {
             reference: Some("@e9"),
             minted: 0..0,
             warning_codes: &[],
+            flags: &[],
+            late_after: &[],
         };
         let (usage, counts) = tracker.finish(unminted, now).expect("valid usage");
         assert_eq!(None, usage.reference);

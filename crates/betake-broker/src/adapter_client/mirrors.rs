@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use betake_adapter_protocol::types::{Dialog, LaunchConfiguration, PageLoad, Point};
-use betake_adapter_protocol::{Event, TabId};
+use betake_adapter_protocol::{Event, RequestId, TabId};
 use betake_core::{Monotonic, Span};
 
 const PAGE_LOADS_PER_TAB: usize = 16;
@@ -26,6 +26,7 @@ pub struct Mirrors {
     prints: BTreeSet<TabId>,
     held_pointers: BTreeMap<TabId, Point>,
     requests: BTreeMap<TabId, BTreeMap<String, Monotonic>>,
+    watched_inputs: Vec<(RequestId, bool)>,
 }
 
 impl Mirrors {
@@ -75,6 +76,21 @@ impl Mirrors {
                 .filter(|at| now.saturating_since(**at) < started_within)
                 .count()
         })
+    }
+
+    pub fn watch_input(&mut self, request: RequestId) {
+        self.watched_inputs.push((request, false));
+    }
+
+    pub fn input_visible(&self, request: RequestId) -> bool {
+        self.watched_inputs
+            .iter()
+            .any(|(watched, visible)| *watched == request && *visible)
+    }
+
+    pub fn unwatch_input(&mut self, request: RequestId) {
+        self.watched_inputs
+            .retain(|(watched, _)| *watched != request);
     }
 
     pub fn reset(&mut self) {
@@ -145,6 +161,13 @@ impl Mirrors {
             Event::DialogClosed { tab_id } => {
                 self.open_dialogs.remove(tab_id);
             }
+            Event::InputVisible { request_id } => {
+                for (watched, visible) in &mut self.watched_inputs {
+                    if watched == request_id {
+                        *visible = true;
+                    }
+                }
+            }
             Event::FileChooserOpened { tab_id } => {
                 self.file_choosers.insert(tab_id.clone());
             }
@@ -161,7 +184,6 @@ impl Mirrors {
             | Event::PageOpened { .. }
             | Event::TabNavigated { .. }
             | Event::DocumentChanged { .. }
-            | Event::InputVisible { .. }
             | Event::DownloadStarted { .. }
             | Event::StreamFrame { .. }
             | Event::StreamEncoded { .. }

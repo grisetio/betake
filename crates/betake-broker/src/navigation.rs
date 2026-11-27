@@ -37,7 +37,6 @@ use crate::workspace::TabLoad;
 
 const UNKNOWN_LAUNCH_CONFIG: &str = "unknown";
 const RECORDING_LIMIT_US: u64 = 500_000;
-const UNSTORED_DOWNLOAD: &str = "unstored";
 
 pub struct Pacing {
     pacer: SitePacer,
@@ -92,6 +91,12 @@ impl Pacing {
                 reopens_at: breaker.reopens_at().get(),
             })
             .collect()
+    }
+
+    pub fn challenge_frame_vendor(&self, frame_url: &str) -> Option<String> {
+        self.classifier
+            .challenge_frame_vendor(frame_url)
+            .map(|vendor| vendor.as_str().to_owned())
     }
 
     pub fn recorded_site(&self, tab: TabId) -> Option<&str> {
@@ -535,56 +540,12 @@ impl Broker {
         Ok(())
     }
 
-    pub async fn with_downloads(
-        &self,
-        tab: TabId,
-        mut result: Object,
-        link: &EngineLink,
-        deadline: Option<&Deadline>,
-    ) -> Result<Object, RequestFailure> {
-        let timeout_ms = betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS;
-        let remaining = deadline.map_or(timeout_ms, |deadline| {
-            deadline.remaining_ms(self.clock.monotonic())
-        });
-        let downloads = call(
-            link,
-            ops::TakeDownloads {
-                tab_id: engine_tab(tab),
-                timeout_ms: milliseconds(remaining / 2),
-            },
-            deadline,
-        )
-        .await?;
-        if downloads.is_empty() {
-            return Ok(result);
-        }
-        let entries = downloads
-            .into_iter()
-            .map(|download| {
-                let mut entry = Object::new();
-                entry.insert("name", text(download.name));
-                entry.insert("type", text(download.mime_type));
-                entry.insert(
-                    "error",
-                    text(
-                        download
-                            .failure
-                            .map_or(UNSTORED_DOWNLOAD, |failure| failure.as_str()),
-                    ),
-                );
-                Value::Object(entry)
-            })
-            .collect();
-        result.insert("downloads", Value::Array(entries));
-        Ok(result)
-    }
-
     pub async fn navigation_result(
         &self,
+        session: SessionId,
         address_key: &str,
         reached: Reached<ShownFile>,
         link: &EngineLink,
-        deadline: Option<&Deadline>,
     ) -> Result<Object, RequestFailure> {
         let mut result = Object::new();
         result.insert("tab_id", text(reached.tab.to_string()));
@@ -594,8 +555,9 @@ impl Broker {
             let entry = shown_file_entry(&file).map_err(|_| EngineFailure::Unexpected)?;
             result.insert("file", Value::Object(entry.to_object()));
         }
-        self.with_downloads(reached.tab, result, link, deadline)
-            .await
+        Ok(self
+            .with_downloads(session, reached.tab, link, result, false)
+            .await?)
     }
 
     pub async fn open_page(
@@ -618,7 +580,7 @@ impl Broker {
         let reached = self
             .navigate(session, route, TabKind::SignedIn, link, deadline, base)
             .await?;
-        self.navigation_result(key, reached, link, deadline).await
+        self.navigation_result(session, key, reached, link).await
     }
 
     pub async fn revisit_page(
@@ -648,7 +610,7 @@ impl Broker {
         let reached = self
             .navigate(session, route, TabKind::SignedIn, link, deadline, base)
             .await?;
-        self.navigation_result(key, reached, link, deadline).await
+        self.navigation_result(session, key, reached, link).await
     }
 
     pub async fn open_tab_at(
@@ -665,7 +627,7 @@ impl Broker {
         let reached = self
             .navigate(session, route, kind, link, deadline, base)
             .await?;
-        self.navigation_result(key, reached, link, deadline).await
+        self.navigation_result(session, key, reached, link).await
     }
 
     pub async fn record_page_loads(&self, session: SessionId, base: &Context, link: &EngineLink) {

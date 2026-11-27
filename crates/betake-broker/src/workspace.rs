@@ -310,7 +310,10 @@ impl Broker {
                 .borrow_mut()
                 .assign(reservation, tab.clone(), kind);
             match assigned {
-                Assignment::Assigned => return Ok(tab),
+                Assignment::Assigned => {
+                    self.collect_downloads_of(owner, tab.id);
+                    return Ok(tab);
+                }
                 Assignment::ClosedFirst => {}
                 Assignment::Reset { close_page } => {
                     if close_page {
@@ -474,6 +477,7 @@ impl Broker {
             None => None,
         };
         let tab = self.locate(owner, requested, link, deadline).await?;
+        self.collect_downloads_of(owner, tab.id);
         match load {
             TabLoad::Deferred => Ok(tab),
             TabLoad::Blank => self.load(owner, tab.id, false, link, deadline).await,
@@ -737,6 +741,9 @@ impl Broker {
             return;
         }
         self.invalidate_refs(tab);
+        self.dialog_baselines
+            .borrow_mut()
+            .forget(|key| key.1 == tab);
         let broker = Rc::clone(self);
         self.lifecycle_tasks
             .spawn(async move { broker.external_close(tab).await });
@@ -745,6 +752,7 @@ impl Broker {
     pub async fn watch_pages(self: Rc<Self>) {
         let mut closing = self.closing.subscribe();
         loop {
+            self.spawn_late_downloads();
             while let Some(event) = self.engine.inbox.take() {
                 match event {
                     PageEvent::Opened(opened) => self.page_opened(opened).await,
@@ -829,20 +837,6 @@ impl Broker {
         betake_journal::WorkspaceId::new(&owner.to_string())
             .ok()
             .map(Scope::Workspace)
-    }
-
-    pub async fn within<T>(
-        &self,
-        deadline: Option<&Deadline>,
-        work: impl std::future::Future<Output = T>,
-    ) -> Option<T> {
-        match deadline.and_then(Deadline::wake_at) {
-            Some(at) => match first(work, self.clock.sleep_until(at)).await {
-                First::Left(done) => Some(done),
-                First::Right(()) => None,
-            },
-            None => Some(work.await),
-        }
     }
 }
 

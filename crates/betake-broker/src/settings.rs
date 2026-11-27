@@ -444,8 +444,17 @@ mod tests {
     fn the_launch_config_carries_the_checked_identity_in_the_order_python_records_it() {
         use std::os::unix::fs::PermissionsExt;
 
+        struct ResetZonePath;
+        impl Drop for ResetZonePath {
+            fn drop(&mut self) {
+                betake_machine::reset_time_zone_path(None);
+            }
+        }
+
         let fixtures =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/machine");
+        betake_machine::reset_time_zone_path(Some(vec![fixtures.join("zoneinfo")]));
+        let _reset = ResetZonePath;
         let vectors: serde_json::Value = serde_json::from_slice(
             &std::fs::read(fixtures.join("identity.json")).expect("identity vectors"),
         )

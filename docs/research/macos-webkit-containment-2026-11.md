@@ -6,7 +6,7 @@ Issue: [#672](https://github.com/grisetio/betake/issues/672), part of [#544](htt
 
 ## Answers
 
-1. **A packaged copy with an edited network-process profile walls the network process.** launchd starts the edited helpers, with or without signing them again. With WebKit's own network allows removed and one rule for `127.0.0.1:18672` added, only that port was reached. Every other probe failed and its listener received nothing: another loopback port, IPv6 loopback, the Mac's LAN address, the LAN router, a public address, DNS, a WebSocket, and WebRTC UDP to loopback, LAN and public STUN servers. A page and its fetches still loaded through a forward proxy on the allowed port.
+1. **A packaged copy with an edited network-process profile walls the network process.** launchd starts the edited helpers, with or without signing them again. With WebKit's own network allows removed and one rule for `localhost:18672` added (matching port `18672` on the Mac's IPv4 addresses, as recorded in [macOS: the proxy port is open on every address of the Mac](../decisions/lab.md#macos-the-proxy-port-is-open-on-every-address-of-the-mac-and-the-user-accepts-it-2026-11-26-user)), only that port was reached. Every other probe failed and its listener received nothing: another loopback port, IPv6 loopback, another port on the Mac's LAN address, the LAN router, a public address, DNS, a WebSocket, and WebRTC UDP to loopback, LAN and public STUN servers. A page and its fetches still loaded through a forward proxy on the allowed port.
 2. **Appending a deny to WebKit's profile does not work. Its allows must be removed.** In Seatbelt, a later `(deny network* ...)` did not override WebKit's earlier `(allow network-outbound (literal "/private/var/run/mDNSResponder") (remote tcp))`. TCP to every host stayed open while UDP closed. Rule order alone does not decide precedence.
 3. **HTTPS needs `trustd`, and `trustd` fetches URLs from outside every sandbox.** A certificate served on the allowed port named an issuer URL on a blocked port. `com.apple.trustd/3.0` fetched it six times, from both the system `com.apple.trustd` and the per-user `com.apple.trustd.agent`. The stock WebContent and GPU profiles also allow the agent. Denying both services in all three profiles closes this channel, but then HTTPS fails closed, even to a publicly trusted site through the proxy.
 4. **The browser process is an AppKit application that needs Launch Services.** Under the lab's deny-default profile, `Playwright` aborts in `_RegisterApplication` unless `com.apple.coreservices.launchservicesd` is allowed, and WebContent aborts in the same call. Opening Launch Services alone is not enough to start it. It starts once service lookups, IPC, files, IOKit and preferences are all opened. A reviewed service list for it does not exist yet. Launch Services is on the design's list of services that must never be added.
@@ -121,18 +121,18 @@ Still allowed in the network process: `com.apple.usymptomsd`, `com.apple.tccd`, 
 | All service lookups, IPC, extra file reads | Helpers start. WebContent aborts in `_RegisterApplication` inside `WebProcess::platformInitializeWebProcess`, and navigation times out |
 | `(allow mach*)`, `(allow ipc*)`, `(allow file*)`, `(allow iokit*)`, `(allow user-preference*)` | Starts and loads the fixture; network outbound still limited to one port |
 
-The kernel logged no denial for the `sandbox-exec` profile in these runs, so the list cannot be narrowed from the log as the Chrome spike did. It has to be narrowed by bisecting. Whether denying `lsopen` makes an allowed Launch Services safe was not tested.
+The kernel logged no denial for the `sandbox-exec` profile in these runs, so the list cannot be narrowed from the log as the design planned for the Chrome spike (#661). It has to be narrowed by bisecting. Whether denying `lsopen` makes an allowed Launch Services safe was not tested.
 
 ## What it costs to keep
 
 Per WebKit revision:
 
-- Apply the four exact-text edits and the appended denies to three profiles, and fail the build when any edit no longer matches. In Nix this is a patch in the engine's derivation. Signing again with `codesign --force --sign -` is optional: unsigned edits started too, but a later macOS may check.
+- Apply the four exact-text network-rule edits to `com.apple.WebKit.NetworkProcess.sb` and the appended service denies to all three profiles, failing the build when any edit no longer matches. In Nix this is a patch in the engine's derivation. Signing again with `codesign --force --sign -` is optional: unsigned edits started too, but a later macOS may check.
 - Review what changed in three profiles of 774, 1,479 and 1,319 lines, especially new `network` rules and new service names. The review cannot rely on appended guards, and it cannot compile the profiles offline.
 - Run the block tests and the `sandbox_check` service audit on a Mac. That is a live gate on each revision.
 - Follow macOS. The archive targets the newest macOS only (`LSMinimumSystemVersion` 26.5), and the services the profiles name belong to the OS.
 
-Per start: the allowed port is written into a profile file inside the engine directory, which is a read-only store path. Either the proxy port is fixed at build time, against the design's port that the kernel picks, or the adapter assembles a per-start copy of the bundle whose `Resources` carry that start's profile. Each new port also recompiles the profile.
+Per start: the allowed port is written into a profile file inside the engine directory, which is a read-only store path. Fixing the proxy port at build time conflicts with the recorded decision in [macOS: the proxy port is open on every address of the Mac](../decisions/lab.md#macos-the-proxy-port-is-open-on-every-address-of-the-mac-and-the-user-accepts-it-2026-11-26-user), which requires a kernel-chosen ephemeral port so a chosen port cannot collide with a wildcard listener on another address of the Mac. Keeping that guarantee requires assembling a per-start copy of the bundle whose `Resources` carry that start's profile (recompiling the profile on each new port), or explicitly revisiting that decision.
 
 ## Network Extension filter
 
@@ -149,7 +149,7 @@ It costs more than the packaged copy and does not answer the open question, HTTP
 WebKit on the Mac could be offered for `http` targets only, with HTTPS failing closed, once all three of these hold:
 
 1. The browser process runs under a reviewed service list, with Launch Services either justified with `lsopen` denied or shown unnecessary.
-2. The proxy port question is settled: a fixed port, or a per-start bundle.
+2. The proxy port question is settled: a per-start bundle using a kernel-chosen port, or an explicit decision revisiting the kernel-chosen port rule.
 3. The block tests above pass as a live gate on each pinned revision.
 
 HTTPS targets would additionally need certificate evaluation without `trustd`'s network fetches. Nothing measured here provides that.

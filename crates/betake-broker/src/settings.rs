@@ -7,17 +7,24 @@ use std::path::{Path, PathBuf};
 use betake_classifier::PageClassifier;
 use betake_core::inputs::SEARCH_ENGINES;
 use betake_firefox::app_files::find_app;
-use betake_firefox::launch::{Platform, read_release};
+use betake_firefox::launch::{Platform, Release, read_release};
 use betake_firefox::python_json::{Json, loads};
 use betake_installation::{
-    AdapterCommand, DataDir, Environment, SearchEnginePlace, Settings as Installation,
-    SettingsError as InstallationError, Sources, Variable,
+    AdapterCommand as CommandSource, DataDir, Environment, SearchEnginePlace,
+    Settings as Installation, SettingsError as InstallationError, Sources, Variable,
 };
-use betake_machine::{MachineIdentity, load_machine_identity};
+use betake_machine::load_machine_identity;
 use thiserror::Error;
+
+use crate::adapter_client::AdapterCommand;
+use crate::engine::{CONFIG_NAME, LaunchConfig, Launcher};
+use crate::launch_config::adapter_config;
 
 const CONTROLLABLE_CLOCK_FLAG: &str = "--controllable-clock";
 const ADAPTER_COMMAND: &str = "BETAKE_ADAPTER_COMMAND";
+const APP_COPY_DIR: &str = "BETAKE_FIREFOX_APP_COPY_DIR";
+const DEFAULT_ADAPTER: &str = "betake-firefox-adapter";
+const CONFIG_OPTION: &str = "--config";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SettingsError {
@@ -34,10 +41,30 @@ pub enum SettingsError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningBuild {
+    pub version: String,
+    pub line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub socket_path: PathBuf,
     pub data_dir: DataDir,
     pub controllable_clock: bool,
+    pub start_browser: bool,
+    pub launcher: Launcher,
+    pub running: Option<RunningBuild>,
+}
+
+fn default_adapter() -> OsString {
+    std::env::current_exe()
+        .ok()
+        .and_then(|broker| {
+            broker
+                .parent()
+                .map(|directory| directory.join(DEFAULT_ADAPTER))
+        })
+        .map_or_else(|| OsString::from(DEFAULT_ADAPTER), PathBuf::into_os_string)
 }
 
 impl Settings {
@@ -61,10 +88,15 @@ impl Settings {
         if filled(Variable::SocketPath.name()).is_none() {
             return Err(InstallationError::SocketNotConfigured.into());
         }
-        let adapter = match filled(ADAPTER_COMMAND) {
-            Some(command) => adapter_command(command.as_bytes())?,
-            None => AdapterCommand::Default,
+        let parts = match filled(ADAPTER_COMMAND) {
+            Some(command) => Some(adapter_command(command.as_bytes())?),
+            None => None,
         };
+        let source = match parts {
+            Some(_) => CommandSource::Override,
+            None => CommandSource::Default,
+        };
+        let app_copy_dir = filled(APP_COPY_DIR).map(PathBuf::from);
         let environment: Environment = variables.into_iter().collect();
         let classifier = OnceCell::new();
         let registrable_site = |url: &str| {
@@ -73,8 +105,12 @@ impl Settings {
             Some(site.as_str().to_owned())
         };
         let read_file = |path: &Path| std::fs::read(path);
-        let load_identity = |path: &Path| -> Result<MachineIdentity, String> {
-            load_machine_identity(path).map_err(|error| error.to_string())
+        let load_identity = |path: &Path| -> Result<Json, String> {
+            load_machine_identity(path).map_err(|error| error.to_string())?;
+            std::fs::read(path)
+                .ok()
+                .and_then(|content| loads(&content))
+                .ok_or_else(|| "the identity file is not JSON".to_owned())
         };
         let search_engines: Vec<SearchEnginePlace> = SEARCH_ENGINES
             .iter()
@@ -88,36 +124,74 @@ impl Settings {
             load_identity: &load_identity,
             search_engines: &search_engines,
         };
-        let broker = Installation::broker_from_env(&environment, &sources, adapter)?;
-        if let Some(browser_dir) = &broker.browser_dir {
-            let platform = Platform::current();
-            find_app(browser_dir, platform)
-                .and_then(|app| read_release(&app, platform))
-                .map_err(|error| SettingsError::FirefoxBuild {
-                    variable: broker.engine.browser_dir_variable(),
-                    detail: error.to_string(),
-                })?;
-        }
+        let broker = Installation::broker_from_env(&environment, &sources, source)?;
+        let installation = Installation::from_env_with(&environment, &sources, source)?;
+        let release: Option<Release> = match &broker.browser_dir {
+            Some(browser_dir) => {
+                let platform = Platform::current();
+                Some(
+                    find_app(browser_dir, platform)
+                        .and_then(|app| read_release(&app, platform))
+                        .map_err(|error| SettingsError::FirefoxBuild {
+                            variable: broker.engine.browser_dir_variable(),
+                            detail: error.to_string(),
+                        })?,
+                )
+            }
+            None => None,
+        };
+        let runtime_dir = broker.runtime_dir.path().to_owned();
+        let config_path = runtime_dir.join(CONFIG_NAME);
+        let (program, mut adapter_arguments) = match parts {
+            Some(mut parts) => {
+                let program = parts.remove(0);
+                (program, parts)
+            }
+            None => (default_adapter(), Vec::new()),
+        };
+        adapter_arguments.push(OsString::from(CONFIG_OPTION));
+        adapter_arguments.push(config_path.into_os_string());
+        let config = adapter_config(&installation, release.as_ref(), app_copy_dir.as_deref()).map(
+            |contents| LaunchConfig {
+                directory: runtime_dir,
+                contents,
+            },
+        );
         Ok(Self {
             socket_path: broker.socket_path,
             data_dir: broker.data_dir,
             controllable_clock: !arguments.is_empty(),
+            start_browser: broker.start_browser,
+            launcher: Launcher {
+                command: AdapterCommand::new(program, adapter_arguments),
+                config,
+            },
+            running: release.map(|release| RunningBuild {
+                version: release.version,
+                line: broker.release_line.as_str(),
+            }),
         })
     }
 }
 
-fn adapter_command(command: &[u8]) -> Result<AdapterCommand, SettingsError> {
-    match loads(command) {
-        Some(Json::Array(parts))
-            if !parts.is_empty()
-                && parts
-                    .iter()
-                    .all(|part| matches!(part, Json::Text(text) if !text.units().is_empty())) =>
-        {
-            Ok(AdapterCommand::Override)
-        }
-        _ => Err(SettingsError::AdapterCommand),
-    }
+fn adapter_command(command: &[u8]) -> Result<Vec<OsString>, SettingsError> {
+    let Some(Json::Array(parts)) = loads(command) else {
+        return Err(SettingsError::AdapterCommand);
+    };
+    let parts: Option<Vec<OsString>> = parts
+        .iter()
+        .map(|part| {
+            let Json::Text(text) = part else {
+                return None;
+            };
+            text.to_utf8()
+                .filter(|text| !text.is_empty())
+                .map(OsString::from)
+        })
+        .collect();
+    parts
+        .filter(|parts| !parts.is_empty())
+        .ok_or(SettingsError::AdapterCommand)
 }
 
 #[cfg(test)]
@@ -125,6 +199,7 @@ mod tests {
     use std::ffi::OsString;
 
     use super::{Settings, SettingsError};
+    use crate::adapter_client::AdapterCommand;
 
     fn read(variables: &[(&str, &str)], arguments: &[&str]) -> Result<Settings, SettingsError> {
         Settings::read(
@@ -254,6 +329,67 @@ mod tests {
             read(&variables, &["--controllable-clock"])
                 .expect_err("no Firefox app")
                 .to_string()
+        );
+    }
+
+    #[test]
+    fn an_adapter_override_keeps_its_arguments_and_reads_the_launch_config_beside_the_runtime() {
+        let settings = read(
+            &[
+                ("BETAKE_SOCKET_PATH", "/run/s"),
+                ("BETAKE_DATA_DIR", "/data"),
+                ("BETAKE_RUNTIME_DIR", "/runtime"),
+                ("BETAKE_ADAPTER_COMMAND", "[\"fake-adapter\", \"--quiet\"]"),
+                ("BETAKE_START_BROWSER", "1"),
+            ],
+            &[],
+        )
+        .expect("settings");
+        assert_eq!(
+            AdapterCommand::new(
+                "fake-adapter",
+                ["--quiet", "--config", "/runtime/adapter-firefox.json"]
+            ),
+            settings.launcher.command
+        );
+        assert!(settings.start_browser);
+        assert_eq!(None, settings.running);
+        let config = settings.launcher.config.expect("a launch config");
+        assert_eq!(std::path::Path::new("/runtime"), config.directory);
+        let written: serde_json::Value = serde_json::from_slice(&config.contents).expect("JSON");
+        let raw = String::from_utf8(config.contents.clone()).expect("UTF-8");
+        let positions: Vec<Option<usize>> = [
+            "data_dir",
+            "runtime_dir",
+            "browser_dir",
+            "addon_paths",
+            "disable_addons",
+            "phishing_list",
+            "engine",
+            "release_line",
+            "expected_release",
+            "firefox_prefs",
+            "refuse_nonlocal_connections",
+            "machine_identity",
+            "browser_output",
+            "private_idle_stop_seconds",
+            "firefox_app_copy_dir",
+            "isolated_test_root",
+        ]
+        .iter()
+        .map(|key| raw.find(&format!("\"{key}\":")))
+        .collect();
+        assert!(positions.iter().all(Option::is_some));
+        assert!(positions.is_sorted());
+        assert_eq!(16, written.as_object().expect("an object").len());
+        assert_eq!(
+            serde_json::json!(["/data", "firefox-patched", "rapid", 60.0]),
+            serde_json::json!([
+                written["data_dir"],
+                written["engine"],
+                written["release_line"],
+                written["private_idle_stop_seconds"]
+            ])
         );
     }
 }

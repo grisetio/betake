@@ -1,4 +1,4 @@
-use betake_core::{AdmissionError, ErrorCode, Monotonic, SessionId, Wall};
+use betake_core::{AdmissionError, BrowserGeneration, ErrorCode, Monotonic, SessionId, Wall};
 use betake_journal::{
     Conclusion, Context, ErrorCode as JournalCode, EventOutcome, Kind, NonNegative, Request,
     RequestOperation, RequestStage, Scope, Terminal, UNRECOGNIZED_OPERATION, Uuid, WorkspaceId,
@@ -32,6 +32,8 @@ pub struct Trace<Stage> {
     accepted_at: Monotonic,
     journaled: bool,
     events: Vec<DebugEvent>,
+    tab: Option<String>,
+    warning_codes: Vec<String>,
     stage: Stage,
 }
 
@@ -40,6 +42,15 @@ fn duration(micros: i64) -> Option<NonNegative> {
 }
 
 impl<Stage> Trace<Stage> {
+    pub const fn context(&self) -> &Context {
+        &self.context
+    }
+
+    pub fn note_usage(&mut self, tab: Option<String>, warning_codes: Vec<String>) {
+        self.tab = tab;
+        self.warning_codes = warning_codes;
+    }
+
     fn journal_operation(&self) -> Option<RequestOperation> {
         RequestOperation::new(
             self.operation
@@ -91,6 +102,8 @@ impl<Stage> Trace<Stage> {
                         outcome,
                         error_code: code_name.as_deref(),
                         client: &self.client,
+                        tab: self.tab.as_deref(),
+                        warning_codes: &self.warning_codes,
                     };
                     usage.finish(step, now.monotonic).ok()
                 })
@@ -157,6 +170,7 @@ impl Trace<Queued> {
         client: ClientUsage,
         trace_id: Uuid,
         now: Reading,
+        generation: BrowserGeneration,
     ) -> Result<Self, AdmissionError> {
         let workspace =
             WorkspaceId::new(&session.to_string()).map_err(|_| AdmissionError::JournalFailed)?;
@@ -165,7 +179,9 @@ impl Trace<Queued> {
                 broker: recorder.instance(),
                 scope: Scope::Workspace(workspace),
                 trace: Some(trace_id),
-                generation: NonNegative::new(0, "browser generation").ok(),
+                generation: i64::try_from(generation.get())
+                    .ok()
+                    .and_then(|generation| NonNegative::new(generation, "browser generation").ok()),
             },
             trace_id,
             session,
@@ -177,6 +193,8 @@ impl Trace<Queued> {
                 DebugEvent::Request(RequestPhase::Accepted),
                 DebugEvent::Request(RequestPhase::Queued),
             ],
+            tab: None,
+            warning_codes: Vec::new(),
             stage: Queued,
         };
         if trace.journaled
@@ -211,6 +229,8 @@ impl Trace<Queued> {
             accepted_at: self.accepted_at,
             journaled: self.journaled,
             events: self.events,
+            tab: self.tab,
+            warning_codes: self.warning_codes,
             stage: Running {
                 started_at: now.monotonic,
                 queue_duration_us,
@@ -283,6 +303,7 @@ mod tests {
             ClientUsage::default(),
             random_uuid().expect("uuid"),
             accepted,
+            betake_core::BrowserGeneration::INITIAL,
         )
         .expect("queued");
         let running = trace.start(recorder, started).expect("running");

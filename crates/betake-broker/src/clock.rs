@@ -106,11 +106,37 @@ impl Clock {
             Self::Controllable(clock) => clock.sleep_until(at).await,
         }
     }
+
+    pub fn watch(&self, link: &EngineLink) {
+        if let Self::Controllable(clock) = self {
+            clock.watch(link);
+        }
+    }
+
+    pub fn busy(&self) -> Busy {
+        Busy(self.controls().cloned().inspect(|clock| {
+            clock.busy.set(clock.busy.get().saturating_add(1));
+        }))
+    }
 }
 
 impl MonotonicSource for Clock {
     fn now(&self) -> Monotonic {
         self.monotonic()
+    }
+}
+
+#[must_use]
+pub struct Busy(Option<Rc<ControllableClock>>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Some(clock) = self.0.take() {
+            clock.busy.set(clock.busy.get().saturating_sub(1));
+            if clock.busy.get() == 0 {
+                clock.calm.notify_waiters();
+            }
+        }
     }
 }
 
@@ -184,6 +210,10 @@ impl ControllableClock {
             .insert((at.as_micros().max(now), order), sender);
         self.waits_changed.notify_waiters();
         let _ = receiver.await;
+    }
+
+    fn watch(&self, link: &EngineLink) {
+        self.links.borrow_mut().push(link.clone());
     }
 
     fn pending_us(&self) -> Vec<u64> {

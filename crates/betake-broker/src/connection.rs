@@ -114,19 +114,22 @@ fn admitted(broker: &Broker, request: &Request, minor: &Minor) -> Result<Admitte
     }
     let arguments = wire::check(registered, &request.arguments)
         .map_err(|refusal| RequestError::Arguments(refusal.detail()))?;
-    let queue_timeout_ms = arguments
-        .integer(ArgumentName::QueueTimeoutMs)
-        .map_or(0, |timeout| {
+    let milliseconds = |name: ArgumentName| {
+        arguments.integer(name).map(|timeout| {
             timeout
                 .as_i64()
                 .and_then(|timeout| u64::try_from(timeout).ok())
                 .unwrap_or(u64::MAX)
-        });
+        })
+    };
+    let queue_timeout_ms = milliseconds(ArgumentName::QueueTimeoutMs).unwrap_or(0);
+    let execution_timeout_ms = milliseconds(ArgumentName::TimeoutMs);
     Ok(match Command::parse(operation, &arguments) {
         Ok(command) => Admitted::Ready {
             operation,
             command,
             queue_deadline: Deadline::new(broker.clock.monotonic(), queue_timeout_ms),
+            execution_timeout_ms,
         },
         Err(refusal) => Admitted::NotBuilt(refusal),
     })
@@ -500,6 +503,7 @@ mod tests {
                     operation: Operation::ViewStatus,
                     command: Command::ViewStatus,
                     queue_deadline: Deadline::new(broker.clock.monotonic(), 60_000),
+                    execution_timeout_ms: None,
                 },
             );
             let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));

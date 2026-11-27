@@ -68,6 +68,7 @@ dependencies = [
  "betake-private-fs",
  "betake-protocol",
  "betake-registry",
+ "betake-security-watch",
  "getrandom 0.4.3",
  "rustix",
  "serde_json",

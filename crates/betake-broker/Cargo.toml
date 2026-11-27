@@ -17,6 +17,7 @@ betake-machine = { path = "../betake-machine" }
 betake-private-fs = { path = "../betake-private-fs" }
 betake-protocol = { path = "../betake-protocol" }
 betake-registry = { path = "../betake-registry" }
+betake-security-watch = { path = "../betake-security-watch", default-features = false }
 getrandom = "0.4"
 rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
 thiserror.workspace = true

@@ -1057,8 +1057,23 @@ impl Drop for TlsServer {
     }
 }
 
+fn tool_available(name: &str) -> bool {
+    !matches!(
+        Command::new(name)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound
+    )
+}
+
 #[test]
 fn curl_reaches_a_lab_target_over_http_https_and_connect_and_reads_each_refusal() {
+    if !tool_available("curl") || !tool_available("openssl") {
+        return;
+    }
     let server = TlsServer::start().unwrap();
     within(async {
         let (port, fixture) = fixture(REPLY).await.unwrap();
@@ -1150,6 +1165,9 @@ fn curl_reaches_a_lab_target_over_http_https_and_connect_and_reads_each_refusal(
 #[test]
 fn curl_following_a_redirect_out_of_the_lab_gets_403_and_the_host_is_never_looked_up_or_contacted()
 {
+    if !tool_available("curl") {
+        return;
+    }
     within(async {
         let (blocked_port, blocked) = fixture(REPLY).await.unwrap();
         let mut names = Names::nowhere();

@@ -899,6 +899,47 @@ async fn a_scripted_upload_clicks_with_a_gesture_and_gives_the_written_file_to_t
     assert!(!path.exists());
 }
 
+fn uploads_left(adapter_pid: u32) -> Vec<PathBuf> {
+    scratch_left(adapter_pid)
+        .into_iter()
+        .filter_map(|scratch| std::fs::read_dir(scratch.join("betake-uploads")).ok())
+        .flat_map(|entries| entries.filter_map(Result::ok).map(|entry| entry.path()))
+        .collect()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_scripted_upload_no_chooser_answers_or_with_a_path_for_a_name_leaves_no_file() {
+    let mut lab = ScriptedLab::open().await;
+    lab.visit("stale-click").await;
+    for name in ["notes.txt", "../notes.txt"] {
+        let (_, uploaded) = lab
+            .adapter
+            .call(ops::Upload {
+                tab_id: lab.tab.clone(),
+                file: UploadFile {
+                    name: name.to_owned(),
+                    content: Bytes::from_static(b"hello"),
+                },
+                target: ElementTarget::new("0:doc-1:1").unwrap(),
+            })
+            .await;
+        assert!(uploaded.is_err(), "{name}: {uploaded:?}");
+        assert_eq!(uploads_left(lab.adapter.pid), Vec::<PathBuf>::new());
+    }
+    let gestures = lab
+        .scripted
+        .sent("Runtime.callFunctionOn")
+        .into_iter()
+        .filter(|call| call.get("userGesture").is_some())
+        .count();
+    assert_eq!(gestures, 1);
+    assert_eq!(
+        lab.scripted.sent("DOM.setFileInputFiles"),
+        Vec::<Value>::new()
+    );
+    lab.close().await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn a_scripted_download_is_saved_taken_and_one_past_the_limit_is_cancelled() {
     let mut lab = ScriptedLab::open().await;

@@ -129,6 +129,7 @@ struct Chrome {
     closing: bool,
     windows: HashMap<i64, (i64, i64)>,
     download_path: Option<String>,
+    stale_clicks: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -225,6 +226,7 @@ impl Chrome {
                         dialog("prompt", "Name?"),
                         Some(session),
                     ),
+                    "stale-click" => self.stale_clicks = true,
                     "frame-dialog" => {
                         let child = format!("{session}-frame");
                         let child_target = format!("{target_id}-frame");
@@ -358,7 +360,7 @@ impl Chrome {
                 let chooses = params["functionDeclaration"]
                     .as_str()
                     .is_some_and(|function| function.contains(CHOOSE_CALL));
-                if chooses && params["userGesture"] == json!(true) {
+                if chooses && params["userGesture"] == json!(true) && !self.stale_clicks {
                     self.emit(
                         "Page.fileChooserOpened",
                         json!({"frameId": frame, "mode": "selectSingle", "backendNodeId": CHOSEN_NODE}),
@@ -790,7 +792,9 @@ impl Chrome {
             let argument = argument.unwrap_or_default();
             let document = format!("doc-{context}");
             let receiver = &argument["receiver"];
-            if !receiver.is_null() && receiver["$document"] != json!(document) {
+            if (!receiver.is_null() && receiver["$document"] != json!(document))
+                || (self.stale_clicks && function.contains(CHOOSE_CALL))
+            {
                 json!({"stale": true})
             } else if function.contains("betakePage.observe(spec)") {
                 let owners = arguments.get(1..).unwrap_or_default();
@@ -1224,6 +1228,7 @@ fn main() -> ExitCode {
         closing: false,
         windows: HashMap::new(),
         download_path: None,
+        stale_clicks: false,
     };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()

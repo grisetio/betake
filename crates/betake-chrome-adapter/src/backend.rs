@@ -1060,25 +1060,33 @@ impl Backend for ChromeBackend {
     ) -> Result<Chosen, EvaluateFailure> {
         let running = self.current()?;
         let page = running.page(page_key)?;
+        if !upload_named(&file.name) {
+            return Err(Failure::Engine(UNWRITTEN.to_owned()).into());
+        }
         let folder = running
             .scratch
             .join(UPLOADS)
             .join(running.uploads.fetch_add(1, Ordering::Relaxed).to_string());
         let path = folder.join(&file.name);
-        let writing = (folder.clone(), path.clone());
-        let written = tokio::task::spawn_blocking(move || {
+        let mut written = UploadFolder(Some(folder.clone()));
+        let writing = (folder, path.clone());
+        let wrote = tokio::task::spawn_blocking(move || {
             write_upload(&writing.0, &writing.1, &file.content)
         })
         .await;
-        lock(&running.state)
-            .uploads
-            .entry(page_key)
-            .or_default()
-            .push(folder);
-        if !matches!(written, Ok(Ok(()))) {
+        if !matches!(wrote, Ok(Ok(()))) {
             return Err(Failure::Engine(UNWRITTEN.to_owned()).into());
         }
-        page.upload(frame, click, path).await
+        let chosen = page.upload(frame, click, path).await;
+        if matches!(chosen, Ok(Chosen { answered: true, .. })) {
+            let mut state = lock(&running.state);
+            if state.pages.contains_key(&page_key)
+                && let Some(folder) = written.0.take()
+            {
+                state.uploads.entry(page_key).or_default().push(folder);
+            }
+        }
+        chosen
     }
 
     async fn await_download(
@@ -1171,6 +1179,25 @@ impl Backend for ChromeBackend {
         let guid = download.as_str().to_owned();
         drop(tokio::task::spawn_blocking(move || folder.remove(&guid)).await);
     }
+}
+
+struct UploadFolder(Option<PathBuf>);
+
+impl Drop for UploadFolder {
+    fn drop(&mut self) {
+        let Some(folder) = self.0.take() else {
+            return;
+        };
+        let remove = move || drop(std::fs::remove_dir_all(folder));
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(remove)),
+            Err(_) => remove(),
+        }
+    }
+}
+
+fn upload_named(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\0'])
 }
 
 fn write_upload(folder: &Path, path: &Path, content: &[u8]) -> io::Result<()> {

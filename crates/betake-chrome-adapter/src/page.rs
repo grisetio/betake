@@ -1088,6 +1088,12 @@ impl ChromePage {
         };
         *lock(&self.chooser) = Some(waiting);
         let reply = self.run(frame, click, true).await?;
+        if reply.get("value").is_none() {
+            return Ok(Chosen {
+                reply,
+                answered: false,
+            });
+        }
         let Ok(Ok((session, node))) = tokio::time::timeout(FILE_CHOOSER_WAIT, chosen).await else {
             return Ok(Chosen {
                 reply,
@@ -1675,7 +1681,7 @@ async fn handle_activity(session: &CdpPage, event: page::Event, owner: &Owner) {
                     drop(waiting.send((session.session().clone(), node)));
                 }
                 (waiting, _) => {
-                    *lock(&owner.chooser) = waiting;
+                    drop(waiting);
                     owner.events.send(BackendEvent::FileChooserOpened { page });
                 }
             }

@@ -127,6 +127,12 @@ pub struct LoadingFailed {
     pub timestamp: f64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestServedFromCache {
+    pub request_id: RequestId,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GetResponseBody {
@@ -159,11 +165,28 @@ events! {
     "Network.responseReceived" => ResponseReceived,
     "Network.loadingFinished" => LoadingFinished,
     "Network.loadingFailed" => LoadingFailed,
+    "Network.requestServedFromCache" => RequestServedFromCache,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Response, ResponseBody};
+    use super::{Event, RequestServedFromCache, Response, ResponseBody};
+
+    #[test]
+    fn a_request_served_from_cache_names_its_request() {
+        let Some(Ok(Event::RequestServedFromCache(served))) = Event::decode(
+            "Network.requestServedFromCache",
+            serde_json::json!({"requestId": "R1"}),
+        ) else {
+            panic!("the cached request did not decode");
+        };
+        assert_eq!(
+            RequestServedFromCache {
+                request_id: serde_json::from_value(serde_json::json!("R1")).unwrap(),
+            },
+            served
+        );
+    }
 
     #[test]
     fn a_response_header_is_found_whatever_its_case_and_a_non_text_value_is_ignored() {

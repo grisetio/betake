@@ -502,6 +502,12 @@ impl MachineIdentity {
         })
     }
 
+    pub fn from_json_bytes(content: &[u8]) -> Result<Self, MachineIdentityError> {
+        let record: Value = serde_json::from_slice(&marked_json(content))
+            .map_err(|_| MachineIdentityError::Unreadable)?;
+        Self::from_record(record.as_object().ok_or(MachineIdentityError::Malformed)?)
+    }
+
     pub fn encoded(&self) -> Vec<u8> {
         encoded(self)
     }

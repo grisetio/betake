@@ -11,13 +11,20 @@ betake-artifacts = { path = "../betake-artifacts" }
 betake-classifier = { path = "../betake-classifier" }
 betake-core = { path = "../betake-core" }
 betake-firefox = { path = "../betake-firefox" }
+betake-image = { path = "../betake-image" }
 betake-installation = { path = "../betake-installation" }
 betake-journal = { path = "../betake-journal" }
 betake-machine = { path = "../betake-machine" }
+betake-observation = { path = "../betake-observation" }
+betake-page-data = { path = "../betake-page-data" }
 betake-private-fs = { path = "../betake-private-fs" }
 betake-protocol = { path = "../betake-protocol" }
 betake-registry = { path = "../betake-registry" }
+betake-security-watch = { path = "../betake-security-watch", default-features = false }
+betake-values = { path = "../betake-values" }
+base64.workspace = true
 getrandom = "0.4"
+jiff = { workspace = true, features = ["std"] }
 rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }

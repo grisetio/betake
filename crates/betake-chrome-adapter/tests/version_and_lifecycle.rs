@@ -1,10 +1,9 @@
 #![cfg(test)]
 
+mod scripted;
 mod support;
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
@@ -12,47 +11,10 @@ use betake_adapter_protocol::types::{
     LoadState, ObservationFailed, ObservationFailure, SnapshotEntry, Tab,
 };
 use betake_adapter_protocol::{Event, FromAdapter, Outcome, TabId, ops};
-use betake_cdp::EXECUTABLE_IN_DIRECTORY;
 use betake_chrome_adapter::{EMPTY_IDENTITY_DIGEST, pinned_version};
 
+use crate::scripted::{FakeChromeDir, Scripted};
 use crate::support::{AdapterProcess, assert_no_browser_running, processes};
-
-static FAKES: AtomicU64 = AtomicU64::new(0);
-
-struct FakeChromeDir {
-    root: PathBuf,
-}
-
-impl FakeChromeDir {
-    fn new(name: &str, body: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "betake-chrome-adapter-fake-{}-{}-{name}",
-            std::process::id(),
-            FAKES.fetch_add(1, Ordering::Relaxed)
-        ));
-        let executable = root.join(EXECUTABLE_IN_DIRECTORY);
-        if let Some(parent) = executable.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(
-            &executable,
-            format!(
-                "#!/bin/sh\nPATH='{}'\nFAKE='{}'\n{body}",
-                std::env::var("PATH").unwrap(),
-                root.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Self { root }
-    }
-}
-
-impl Drop for FakeChromeDir {
-    fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.root));
-    }
-}
 
 #[tokio::test(flavor = "current_thread")]
 async fn refuses_a_browser_of_another_version_and_leaves_no_process() {
@@ -79,6 +41,13 @@ exec sleep 1000
             Capability::PageScript,
             Capability::View,
             Capability::Input,
+            Capability::PageData,
+            Capability::PageActivity,
+            Capability::Uploads,
+            Capability::Dialogs,
+            Capability::Downloads,
+            Capability::FrameStream,
+            Capability::Window,
         ])
     );
     assert_eq!(
@@ -167,50 +136,6 @@ async fn closing_adapter_input_stops_the_running_fake_browser() {
             .all(|listed| listed.pid != browser_pid || listed.zombie())
     );
     assert!(!profile.exists());
-}
-
-struct Scripted {
-    fake: FakeChromeDir,
-}
-
-impl Scripted {
-    fn new(scenario: &str) -> Self {
-        let fake = FakeChromeDir::new(
-            scenario,
-            &format!(
-                "printf '%s %s\\n' \"$$\" \"$HOME\" > \"$FAKE/started\"\n\
-                 exec '{}' '{}' '{scenario}' \"$FAKE/log\" <&3 >&4 3<&- 4>&-\n",
-                env!("CARGO_BIN_EXE_betake-scripted-chrome"),
-                pinned_version()
-            ),
-        );
-        Self { fake }
-    }
-
-    fn logged(&self, method: &str) -> Vec<serde_json::Value> {
-        let log = std::fs::read_to_string(self.fake.root.join("log")).unwrap_or_default();
-        let written = log.rsplit_once('\n').map_or("", |(written, _)| written);
-        written
-            .lines()
-            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-            .filter(|logged| logged["method"] == method)
-            .collect()
-    }
-
-    fn sent(&self, method: &str) -> Vec<serde_json::Value> {
-        self.logged(method)
-            .into_iter()
-            .map(|logged| logged["params"].clone())
-            .collect()
-    }
-
-    async fn started(&self) -> AdapterProcess {
-        let mut adapter = AdapterProcess::spawn(Some(&self.fake.root));
-        adapter.connect().await;
-        adapter.next().await;
-        assert_eq!(adapter.call(ops::Start {}).await.1, Ok(()));
-        adapter
-    }
 }
 
 async fn open_tab(adapter: &mut AdapterProcess, name: &str) -> TabId {

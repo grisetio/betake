@@ -298,7 +298,7 @@ fn values_that_are_not_utf8_are_kept_as_paths_and_refused_as_choices() {
     assert_eq!(odd(), settings.data_dir.path().as_os_str());
     assert_eq!(odd(), settings.addons[0].path().as_os_str());
     assert_eq!(
-        Err(SettingsError::UnknownEngine),
+        Err(SettingsError::UnknownEngine { isolated: false }),
         read("BETAKE_BROKER_ENGINE")
     );
     assert_eq!(

@@ -203,7 +203,7 @@ with its license, source repository, pinned version, and local changes.
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability
-- License: Apache-2.0, copied at `licenses/readability-Apache-2.0.txt` and included in the wheel
+- License: Apache-2.0, copied at `licenses/readability-Apache-2.0.txt` and included in the wheel; `crates/betake-broker/src/web_reader.rs` also embeds `src/betake/readability.js` in the Rust broker binary
 - Pinned version: `@mozilla/readability` 0.6.0, commit `4d5dd0bbe0bfbc44e219dc86865131e79639e30b`
 - Copied unchanged: `Readability.js` as `src/betake/readability.js`, SHA-256
   `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream
@@ -541,6 +541,74 @@ with its license, source repository, pinned version, and local changes.
     is its offset in its run of decimal digits.
   - The UUID and integer checks only answer whether CPython would parse the
     text; they build no value.
+
+## python-pillow/Pillow separable resampling, decoding limits and mode conversion
+
+- Source repository: https://github.com/python-pillow/Pillow
+- License: MIT-CMU, copied at `licenses/pillow-MIT-CMU.txt`. It is not included
+  in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 13.0.0, the release `pyproject.toml` pins
+- Adapted into `crates/betake-image/src/resample.rs`: separable horizontal and
+  vertical resampling (`ResampleFilter::Bilinear`, `ResampleFilter::Bicubic`,
+  `ResampleFilter::Lanczos`) with 22-bit fixed-point coefficients from
+  `src/libImaging/Resample.c`, and the box handling of `_resize` in
+  `src/_imaging.c`: the box is converted to `float` before it is checked, a
+  whole-pixel box of the output's size is a plain crop of the truncated box
+  that zero-fills pixels past the source, as `ImagingCrop` in
+  `src/libImaging/Crop.c` does, and a coefficient table over `INT_MAX` bytes
+  fails as Pillow's `MemoryError` does.
+- Adapted into `crates/betake-image/src/codec.rs`: `rgb_to_luma` uses Pillow's
+  ITU-R 601-2 fixed-point weights `(19595 * R + 38470 * G + 7471 * B + 32768) >> 16`
+  from `src/libImaging/Convert.c`; `MAX_IMAGE_PIXELS` and the
+  decompression-bomb check from `_decompression_bomb_check` in
+  `src/PIL/Image.py`; 16-bit grayscale PNG samples clamp to 255 as `I;16`
+  converts in `src/libImaging/Convert.c`, and other 16-bit PNG samples keep
+  their high byte as the `;16B` raw modes unpack in `src/libImaging/Unpack.c`.
+- Local changes:
+  - Resampling operates only on 8-bit 1-channel (`L`) and 3-channel (`RGB`)
+    buffers with no `reducing_gap` pre-reduction and no SIMD/unsafe paths.
+  - Only the three filters used by `betake` (bilinear, bicubic with `a = -0.5`,
+    Lanczos-3) are implemented.
+  - The horizontal pass covers every row the vertical pass reads, as Pillow's
+    does; other buffers fail as `ImageError::TooLarge` when they cannot be
+    allocated, where Python raises `MemoryError`.
+
+## numpy/numpy argsort quicksort
+
+- Source repository: https://github.com/numpy/numpy
+- License: BSD-3-Clause, copied at `licenses/numpy-BSD-3-Clause.txt`. It is not
+  included in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 2.5.3, the release `pyproject.toml` pins
+- Adapted into `crates/betake-image/src/python.rs`: `numpy_argsort` from
+  `aquicksort_` in `numpy/_core/src/npysort/quicksort.hpp` and `aheapsort_` in
+  `numpy/_core/src/npysort/npysort_heapsort.h`, the scalar introsort
+  `np.argsort` runs for `float64` wherever NumPy does not dispatch to
+  x86-simd-sort, so keys at equal distance keep NumPy's order there.
+- Platform scope: NumPy builds x86-simd-sort into its x86 and x86-64 wheels
+  alone (`use_intel_sort` in `numpy/_core/meson.build`), and compiles its
+  argsort for the `X86_V4` and `X86_V3` targets only. `X86_V3` is the
+  x86-64-v3 level and needs AVX, AVX2, FMA3, BMI, BMI2, LZCNT, F16C and MOVBE
+  together; `X86_V4` adds AVX-512 F, CD, VL, BW and DQ. On a CPU that meets
+  either target, `aquicksort_dispatch` hands every ascending 32- and 64-bit
+  argsort to it, and equal keys can then land in another order. aarch64, and an
+  x86-64 build or CPU that falls back to the scalar introsort, match the port.
+  Every betake host and CI runner is aarch64: oracle on Linux and the Apple
+  Silicon Mac. On an x86-64 host that dispatches to x86-simd-sort, the Python
+  `ink_weight` can seed other clusters than the Rust port, and the tied-colour
+  vector in `tests/test_image_vectors.py` can differ (#788).
+- Local changes: indices and the partition stack are Rust values instead of
+  pointers.
+
+## python/cpython float sum
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. It is not included
+  in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-image/src/python.rs`: `python_sum` from the
+  float path of `builtin_sum_impl` in `Python/bltinmodule.c`, Neumaier's
+  compensated summation after the integer start `0`.
+- Local changes: it sums only floats.
 
 ## python/cpython fnmatch in page waits
 

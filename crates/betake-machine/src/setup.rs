@@ -203,6 +203,18 @@ pub struct SetupReport {
 }
 
 impl SetupReport {
+    pub fn new(
+        previous: Option<MachineIdentity>,
+        identity: MachineIdentity,
+        built_in_display: bool,
+    ) -> Self {
+        Self {
+            previous,
+            identity,
+            built_in_display,
+        }
+    }
+
     pub fn previous(&self) -> Option<&MachineIdentity> {
         self.previous.as_ref()
     }
@@ -397,6 +409,12 @@ impl MachineSetup {
             }),
         }
         Ok(())
+    }
+
+    pub fn adopt(&mut self, report: SetupReport) {
+        self.current = Some(report.identity.clone());
+        self.built_in_display = report.built_in_display;
+        self.reports.push(report);
     }
 
     pub fn take_reports(&mut self) -> Vec<SetupReport> {

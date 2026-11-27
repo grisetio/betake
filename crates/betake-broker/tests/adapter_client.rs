@@ -174,6 +174,10 @@ impl Engine {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test outside the broker bounds its scenario on real time"
+)]
 fn run<F: Future>(scenario: F) -> F::Output {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -1020,6 +1024,10 @@ fn a_driver_dropped_before_it_runs_or_aborted_while_running_ends_its_link() {
     assert_eq!((unrun, aborted), (lost.clone(), lost));
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test outside the broker polls on real time"
+)]
 async fn until(done: impl Fn() -> bool) {
     while !done() {
         tokio::time::sleep(Duration::from_millis(1)).await;

@@ -6,10 +6,12 @@ use betake_adapter_protocol::{HoldId, StreamId, TabId};
 use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
 
-use crate::backend::{FrameInfo, FrameKey, PageKey};
+use crate::backend::{DialogKey, DownloadEnd, DownloadKey, FrameInfo, FrameKey, PageKey};
 use crate::refusal::Refusal;
 use crate::target::TOP_FRAME;
 use crate::values::SETTLE_REQUEST_HOLD;
+
+pub(crate) const MAX_PENDING_DOWNLOADS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FrameRow {
@@ -73,13 +75,15 @@ pub(crate) struct TabState {
     pub(crate) title: String,
     pub(crate) frames: FrameTable,
     pub(crate) requests: HashMap<String, Instant>,
-    pub(crate) dialog: Option<Dialog>,
+    pub(crate) dialog: Option<(DialogKey, Dialog)>,
     pub(crate) holds: BTreeSet<HoldId>,
     pub(crate) streams: BTreeSet<StreamId>,
     pub(crate) pointer: Option<(f64, f64)>,
     pub(crate) held: Option<Point>,
+    pub(crate) downloads: Vec<DownloadKey>,
     pub(crate) closing: usize,
     pub(crate) paused: bool,
+    pub(crate) framing: bool,
     changed: watch::Sender<u64>,
 }
 
@@ -96,8 +100,10 @@ impl TabState {
             streams: BTreeSet::new(),
             pointer: None,
             held: None,
+            downloads: Vec::new(),
             closing: 0,
             paused: false,
+            framing: false,
             changed: watch::Sender::new(0),
         }
     }
@@ -119,11 +125,20 @@ impl TabState {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Download {
+    pub(crate) suggested: String,
+    pub(crate) declared: Option<String>,
+    pub(crate) end: Option<DownloadEnd>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Tabs {
     tabs: HashMap<TabId, TabState>,
     pages: HashMap<PageKey, TabId>,
     withheld: HashMap<PageKey, (TabId, usize)>,
+    downloads: HashMap<DownloadKey, Download>,
+    ended: watch::Sender<u64>,
     minted: u64,
 }
 
@@ -157,6 +172,9 @@ impl Tabs {
     pub(crate) fn close(&mut self, tab: &TabId) -> Option<TabState> {
         let state = self.tabs.remove(tab)?;
         self.pages.remove(&state.page);
+        for download in &state.downloads {
+            self.downloads.remove(download);
+        }
         state.touch();
         Some(state)
     }
@@ -186,6 +204,9 @@ impl Tabs {
 
     pub(crate) fn drain(&mut self) -> Vec<(TabId, BTreeSet<StreamId>)> {
         self.pages.clear();
+        self.downloads.clear();
+        self.ended
+            .send_modify(|revision| *revision = revision.wrapping_add(1));
         let mut closed: Vec<_> = self
             .tabs
             .drain()
@@ -236,9 +257,60 @@ impl Tabs {
         }
     }
 
+    pub(crate) fn start_download(
+        &mut self,
+        page: PageKey,
+        key: DownloadKey,
+        download: Download,
+    ) -> Option<TabId> {
+        let tab = self.pages.get(&page)?.clone();
+        let state = self.tabs.get_mut(&tab)?;
+        if state.downloads.len() >= MAX_PENDING_DOWNLOADS || self.downloads.contains_key(&key) {
+            return None;
+        }
+        state.downloads.push(key.clone());
+        state.touch();
+        self.downloads.insert(key, download);
+        Some(tab)
+    }
+
+    pub(crate) fn end_download(&mut self, key: &DownloadKey, end: DownloadEnd) {
+        if let Some(download) = self.downloads.get_mut(key)
+            && download.end.is_none()
+        {
+            download.end = Some(end);
+            self.ended
+                .send_modify(|revision| *revision = revision.wrapping_add(1));
+        }
+    }
+
+    pub(crate) fn download_ends(&self) -> watch::Receiver<u64> {
+        self.ended.subscribe()
+    }
+
+    pub(crate) fn ended(&self, keys: &[DownloadKey]) -> bool {
+        keys.iter().all(|key| {
+            self.downloads
+                .get(key)
+                .is_none_or(|download| download.end.is_some())
+        })
+    }
+
+    pub(crate) fn download(&self, key: &DownloadKey) -> Option<&Download> {
+        self.downloads.get(key)
+    }
+
+    pub(crate) fn take_download(&mut self, key: &DownloadKey) -> Option<Download> {
+        self.downloads.remove(key)
+    }
+
     pub(crate) fn end_stream(&mut self, stream: StreamId) -> Option<PageKey> {
         self.tabs.values_mut().find_map(|state| {
-            (state.streams.remove(&stream) && state.streams.is_empty()).then_some(state.page)
+            let idle = state.streams.remove(&stream) && state.streams.is_empty();
+            if idle {
+                state.framing = false;
+            }
+            idle.then_some(state.page)
         })
     }
 }

@@ -122,7 +122,10 @@ impl<B: Backend> Drop for Abandoned<B> {
         let Some((tab, page)) = self.tab.take() else {
             return;
         };
-        self.core.tabs().close(&tab);
+        let closed = self.core.tabs().close(&tab);
+        if let Some(state) = closed {
+            self.core.mirror.discard(state.downloads);
+        }
         let core = Arc::clone(&self.core);
         self.core
             .clean_up(async move { drop(core.backend.close_page(page).await) });
@@ -236,11 +239,17 @@ async fn resume<B: Backend>(core: Arc<Shared<B>>, page: PageKey) {
         }
         resuming && !state.streams.is_empty()
     });
-    if resuming && core.backend.start_frames(page).await.is_err() {
-        let mut tabs = core.tabs();
-        let Some((_, state)) = tabs.on_page(page) else {
-            return;
-        };
+    if !resuming {
+        return;
+    }
+    let started = core.backend.start_frames(page).await;
+    let mut tabs = core.tabs();
+    let Some((_, state)) = tabs.on_page(page) else {
+        return;
+    };
+    if started.is_ok() {
+        state.framing = true;
+    } else {
         for stream in std::mem::take(&mut state.streams) {
             core.mirror.emit(Event::StreamEnded {
                 stream,
@@ -268,6 +277,7 @@ pub(crate) async fn close_tab<B: Backend>(
         let _serial = core.streaming.lock().await;
         if let Some((_, state)) = core.tabs().on_page(page) {
             state.paused = true;
+            state.framing = false;
         }
         drop(core.backend.stop_frames(page).await);
     }
@@ -282,6 +292,7 @@ pub(crate) async fn close_tab<B: Backend>(
     let mut tabs = core.tabs();
     tabs.forget_withheld_close(page);
     if let Some((_, state)) = tabs.close_page(page) {
+        core.mirror.discard(state.downloads);
         for stream in state.streams {
             core.mirror.emit(Event::StreamEnded {
                 stream,
@@ -383,19 +394,33 @@ pub(crate) async fn answer_dialog<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::AnswerDialog,
 ) -> Result<(), Refusal> {
-    let (page, dialog) = {
-        let tabs = core.tabs();
-        let state = tabs.get(&call.tab_id)?;
-        (state.page, state.dialog.clone())
+    let (page, key, dialog) = {
+        let mut tabs = core.tabs();
+        let state = tabs.get_mut(&call.tab_id)?;
+        let kind = state
+            .dialog
+            .as_ref()
+            .ok_or(Refusal::NotFound("no dialog is open"))?
+            .1
+            .kind;
+        if call.text.is_some() && kind != DialogKind::Prompt {
+            return Err(Refusal::InvalidTarget("only a prompt dialog takes text"));
+        }
+        let (key, dialog) = state
+            .dialog
+            .take()
+            .ok_or(Refusal::NotFound("no dialog is open"))?;
+        state.touch();
+        core.mirror.emit(Event::DialogClosed {
+            tab_id: call.tab_id.clone(),
+        });
+        (state.page, key, dialog)
     };
-    let dialog = dialog.ok_or(Refusal::NotFound("no dialog is open"))?;
-    if call.text.is_some() && dialog.kind != DialogKind::Prompt {
-        return Err(Refusal::InvalidTarget("only a prompt dialog takes text"));
-    }
     let text = (call.accept && dialog.kind == DialogKind::Prompt)
         .then(|| call.text.unwrap_or(dialog.default_value));
-    core.backend.answer_dialog(page, call.accept, text).await?;
-    core.mirror.dialog_closed(page);
+    core.backend
+        .answer_dialog(page, key, call.accept, text)
+        .await?;
     Ok(())
 }
 
@@ -426,17 +451,22 @@ pub(crate) async fn stream_frames_open<B: Backend>(
         if state.closing > 0 {
             return Err(Refusal::TabClosed);
         }
+        let starts = !state.framing;
         state.streams.insert(stream);
-        state.page
+        (state.page, starts)
     };
+    let (page, starts) = page;
     let mut unopened = Unopened {
         core: Arc::clone(&core),
         stream: Some(stream),
     };
-    core.backend.start_frames(page).await?;
+    if starts {
+        core.backend.start_frames(page).await?;
+    }
     unopened.stream = None;
     if let Some((_, state)) = core.tabs().on_page(page) {
         state.paused = false;
+        state.framing = true;
     }
     drop(serial);
     Ok(())
@@ -464,6 +494,13 @@ pub(crate) async fn size_window<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::SizeWindow,
 ) -> Result<(), Refusal> {
+    if call
+        .size
+        .as_ref()
+        .is_some_and(|size| size.width <= 0 || size.height <= 0)
+    {
+        return Err(Refusal::InvalidTarget("a window size must be positive"));
+    }
     let page = core.page(&call.tab_id)?;
     Ok(core.backend.size_window(page, call.size).await?)
 }

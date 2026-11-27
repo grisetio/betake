@@ -9,8 +9,9 @@ use betake_core::{
 };
 use betake_journal::SkillHash;
 use betake_protocol::{
-    Accepted, ErrorReply, Failure, FrameDecoder, Hello, Message, Minor, NonEmptyText, Object,
-    ProtocolRange, Refusal, Request, RequestError, SessionError, Welcome, admit, encode_frame,
+    Accepted, Admission, ClockCommand, ErrorReply, Failure, FrameDecoder, HarnessOperation, Hello,
+    Message, Minor, NonEmptyText, Object, Outcome, ProtocolRange, ProtocolVersion, Refusal,
+    Request, RequestError, SessionError, TerminalResult, Welcome, admit_with, encode_frame,
     ensure_operation_available, negotiate,
 };
 use betake_registry::{ArgumentName, CommonOption};
@@ -19,9 +20,8 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 
 use crate::broker::{Admitted, Broker, Submitted};
-use crate::failure::wire_code;
+use crate::failure::{RequestFailure, wire_code};
 use crate::race::{First, first};
-use crate::requests::Recorded;
 use crate::usage::ClientUsage;
 
 const READ_BYTES: usize = 64 * 1024;
@@ -30,6 +30,7 @@ enum Stop {
     PeerGone,
     Refused(Box<Refusal>),
     Failed(AdmissionError),
+    Protocol(RequestFailure),
 }
 
 impl<Error: Into<Refusal>> From<Error> for Stop {
@@ -113,31 +114,25 @@ fn admitted(broker: &Broker, request: &Request, minor: &Minor) -> Result<Admitte
     }
     let arguments = wire::check(registered, &request.arguments)
         .map_err(|refusal| RequestError::Arguments(refusal.detail()))?;
-    let queue_timeout_ms = arguments
-        .integer(ArgumentName::QueueTimeoutMs)
-        .map_or(0, |timeout| {
+    let milliseconds = |name: ArgumentName| {
+        arguments.integer(name).map(|timeout| {
             timeout
                 .as_i64()
                 .and_then(|timeout| u64::try_from(timeout).ok())
                 .unwrap_or(u64::MAX)
-        });
+        })
+    };
+    let queue_timeout_ms = milliseconds(ArgumentName::QueueTimeoutMs).unwrap_or(0);
+    let execution_timeout_ms = milliseconds(ArgumentName::TimeoutMs);
     Ok(match Command::parse(operation, &arguments) {
         Ok(command) => Admitted::Ready {
             operation,
             command,
             queue_deadline: Deadline::new(broker.clock.monotonic(), queue_timeout_ms),
+            execution_timeout_ms,
         },
         Err(refusal) => Admitted::NotBuilt(refusal),
     })
-}
-
-fn terminal_frame(recorded: &Recorded, debug: bool) -> Vec<u8> {
-    let with_trace = recorded.debug.as_ref().filter(|_| debug).and_then(|trace| {
-        let mut terminal = recorded.terminal.clone();
-        terminal.debug = Some(trace.clone());
-        encode_frame(&terminal.to_object()).ok()
-    });
-    with_trace.unwrap_or_else(|| recorded.frame.clone())
 }
 
 async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
@@ -149,19 +144,22 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
         return Err(Refusal::PeerNotAccepted.into());
     }
     let hello = Hello::parse(&peer.receive().await?)?;
-    admit(hello.role, false)?;
+    let admission = admit_with(
+        hello.role,
+        broker.clock.controls().is_some(),
+        broker.harness_control,
+    )?;
     let session = session_of(&hello)?;
+    if let Admission::Clock = admission {
+        return serve_clock(broker, peer, &hello, session).await;
+    }
+    if let Admission::Harness = admission {
+        return serve_harness(broker, peer, &hello, session).await;
+    }
     broker.enter(session);
     let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
     let minor = version.minor.clone();
-    let name = |words: String| NonEmptyText::new(words).ok_or(Stop::PeerGone);
-    let welcome = Welcome::new(
-        version,
-        name(broker.instance.to_string())?,
-        name(session.to_string())?,
-        name(session.to_string())?,
-    );
-    peer.send(&welcome).await?;
+    peer.send(&welcome(broker, version, session)?).await?;
 
     let request = Request::parse(&peer.receive().await?)?;
     let _presence = broker.begin(session);
@@ -209,7 +207,62 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
         .ok()
         .and_then(|progress| progress.terminal().cloned())
         .ok_or(Stop::PeerGone)?;
-    peer.write(&terminal_frame(&recorded, request.debug)).await
+    let delivery = broker.deliver(session, &recorded, request.debug);
+    peer.write(&delivery.frame).await?;
+    if let Some(claim) = delivery.claim {
+        claim.delivered();
+    }
+    Ok(())
+}
+
+fn welcome(broker: &Broker, version: ProtocolVersion, session: SessionId) -> Result<Welcome, Stop> {
+    let name = |words: String| NonEmptyText::new(words).ok_or(Stop::PeerGone);
+    Ok(Welcome::new(
+        version,
+        name(broker.instance.to_string())?,
+        name(session.to_string())?,
+        name(session.to_string())?,
+    ))
+}
+
+async fn serve_clock<Stream: AsyncRead + AsyncWrite + Unpin>(
+    broker: &Rc<Broker>,
+    peer: &mut Peer<Stream>,
+    hello: &Hello,
+    session: SessionId,
+) -> Result<(), Stop> {
+    let Some(clock) = broker.clock.controls().cloned() else {
+        return Err(Stop::PeerGone);
+    };
+    let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
+    peer.send(&welcome(broker, version, session)?).await?;
+    let request = Request::parse(&peer.receive().await?)?;
+    let command = ClockCommand::parse(&request)?;
+    let mut gone = [0; 1];
+    let answered = first(clock.answer(command), peer.stream.read(&mut gone)).await;
+    let First::Left(reading) = answered else {
+        return Err(Stop::PeerGone);
+    };
+    let terminal = TerminalResult::new(request.request_id, Outcome::Succeeded(reading.to_result()));
+    peer.send(&terminal).await
+}
+
+async fn serve_harness<Stream: AsyncRead + AsyncWrite + Unpin>(
+    broker: &Rc<Broker>,
+    peer: &mut Peer<Stream>,
+    hello: &Hello,
+    session: SessionId,
+) -> Result<(), Stop> {
+    let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
+    peer.send(&welcome(broker, version, session)?).await?;
+    let request = Request::parse(&peer.receive().await?)?;
+    let operation = HarnessOperation::parse(&request)?;
+    let result = broker
+        .run_harness(operation, session)
+        .await
+        .map_err(Stop::Protocol)?;
+    let terminal = TerminalResult::new(request.request_id, Outcome::Succeeded(result));
+    peer.send(&terminal).await
 }
 
 fn failure_reply(failure: &AdmissionError) -> Option<ErrorReply> {
@@ -217,6 +270,10 @@ fn failure_reply(failure: &AdmissionError) -> Option<ErrorReply> {
         code: wire_code(failure.code()),
         detail: NonEmptyText::new(failure.to_string())?,
     }))
+}
+
+fn protocol_reply(failure: &RequestFailure) -> Option<ErrorReply> {
+    Some(ErrorReply::new(&failure.to_wire()?))
 }
 
 pub async fn serve(broker: Rc<Broker>, stream: UnixStream) {
@@ -241,6 +298,7 @@ async fn answer<Stream: AsyncRead + AsyncWrite + Unpin>(
         Ok(()) | Err(Stop::PeerGone) => None,
         Err(Stop::Refused(refusal)) => Some(refusal.to_reply()),
         Err(Stop::Failed(failure)) => failure_reply(&failure),
+        Err(Stop::Protocol(failure)) => protocol_reply(&failure),
     };
     if let Some(reply) = reply {
         let _ = peer.send(&reply).await;
@@ -355,6 +413,7 @@ mod tests {
                 terminal: TerminalResult::new(id, Outcome::Succeeded(Object::new())),
                 frame: vec![0; 16 * 1024 * 1024],
                 debug: None,
+                eligible_for_security_warning: false,
             })));
             let (mut client, server) = UnixStream::pair().expect("pair");
             broker.connections.spawn(serve(Rc::clone(&broker), server));
@@ -390,6 +449,7 @@ mod tests {
                 terminal: TerminalResult::new(id.clone(), Outcome::Succeeded(Object::new())),
                 frame: Vec::new(),
                 debug: None,
+                eligible_for_security_warning: false,
             })));
             let (mut client, server) = UnixStream::pair().expect("pair");
             broker.connections.spawn(serve(Rc::clone(&broker), server));
@@ -471,6 +531,7 @@ mod tests {
                     operation: Operation::ViewStatus,
                     command: Command::ViewStatus,
                     queue_deadline: Deadline::new(broker.clock.monotonic(), 60_000),
+                    execution_timeout_ms: None,
                 },
             );
             let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));

@@ -150,3 +150,21 @@ This covers the journal schema, the machine identity, the security hold file, th
 The extension archive in the profile is the one exception, compared member by member and not by its bytes. What must match is the members: the same names in the same order, each with the same contents, in an archive that Python's zip reader opens. Its compression need not match: Python deflates the members, and the Rust adapter stores them uncompressed, for the reason given under [parity with the extension](#parity-with-the-firefox-extension-is-on-the-parsed-value-2026-11-20-orchestrator-under-552). Each adapter rewrites the archive when its bytes differ from what it would write, so a profile that alternates between the two has its archive rewritten at each switch, and the way back still holds.
 
 The authority record is the sharp case. It stores its owner's start time as text. If the two implementations wrote it differently, each would judge the other's live record dead and take the profile. Python's text depends on the locale on macOS, so that is fixed in Python first, and Rust then matches it.
+
+## Image measurement decodes PNG and WebP only (2026-11-25, orchestrator under #552)
+
+The browser hands the broker PNG: the Firefox capture encodes every screenshot as PNG. The Rust image crate decodes PNG and WebP, the two formats whose pixels it reproduces exactly from Pillow 13.0.0, and refuses every other format as unidentified, as it already did for the formats Pillow opens beyond these.
+
+Rejected:
+
+- A pure-Rust JPEG decoder. On 4:4:4 and 4:2:0 JPEGs that Pillow encoded at quality 92, the jpeg-decoder crate differs from Pillow's libjpeg-turbo 3.2.0 by up to 3 levels and zune-jpeg by up to 9, even without chroma subsampling, and no measurement tolerance can promise an agent the same answer.
+- libjpeg-turbo compiled into the binary, because its IJG licence is outside the allow list in `deny.toml` and its build needs CMake and NASM.
+- A port of libjpeg-turbo's decoder, a large port for a format no capture produces.
+
+Accepted risk: if an engine ever captures JPEG, measurement fails where Python's succeeded. The decode vectors pin the refusal, so that change cannot pass unnoticed.
+
+## Image measurement breaks ink colour ties as NumPy does on aarch64 (2026-11-25, orchestrator under #639)
+
+`ink_weight` seeds its colour clusters from NumPy's default argsort of the distances, which is not stable, so equal distances fall in whatever order the sort leaves them. The Rust port reproduces the scalar introsort that NumPy 2.5.3 runs on aarch64, and on x86-64 builds or CPUs that fall back to it. NumPy's x86-64 builds hand the same argsort to x86-simd-sort on CPUs that meet its X86_V3 or X86_V4 dispatch target, and there ties can fall in another order.
+
+Accepted risk: every betake host and CI runner is aarch64, oracle on Linux and the Apple Silicon Mac, so the tied-colour vector in `tests/test_image_vectors.py` carries no platform guard. On an x86-64 host that dispatches to x86-simd-sort, its Python check can fail, and rewriting the vectors there would break the Rust check. Seeding the clusters independently of tie order would remove the risk (#788).

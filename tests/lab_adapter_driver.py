@@ -38,8 +38,11 @@ FAKE_CAPABILITIES: Final = (
     "core",
     "observe",
     "page_script",
+    "page_data",
     "page_activity",
+    "uploads",
     "dialogs",
+    "downloads",
     "frame_stream",
     "window",
 )

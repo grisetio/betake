@@ -457,6 +457,9 @@ impl Journey {
                 tab,
                 direction: *direction,
             },
+            Route::SettleChallenge { .. } => {
+                return self.broken(Fault::UnexpectedPacing, run);
+            }
         };
         let call = self.ask(ask, run);
         self.at(State::Navigating { call, tab })
@@ -724,6 +727,7 @@ impl Journey {
             | Route::Traverse { .. }
             | Route::NewTab { .. }
             | Route::Restore { .. } => self.record(arrival, run),
+            Route::SettleChallenge { .. } => Self::ended(arrival, None),
         }
     }
 
@@ -740,7 +744,7 @@ impl Journey {
         let shows_file = match self.route {
             Route::Open { .. } | Route::Reload { .. } | Route::Traverse { .. } => true,
             Route::NewTab { .. } => arrival.refusal.is_none(),
-            Route::Restore { .. } => false,
+            Route::Restore { .. } | Route::SettleChallenge { .. } => false,
         };
         if shows_file {
             let call = self.ask(Ask::ShownFile { tab: arrival.tab }, run);
@@ -984,7 +988,27 @@ impl<E, F> Navigation<E, F> {
             turn: None,
             calls: 0,
         };
-        let progress = journey.pace(&mut run);
+        let progress = match &journey.route {
+            Route::SettleChallenge { tab, page } => {
+                let tab = *tab;
+                let page = (**page).clone();
+                let load = run.world.loads.landed(tab);
+                journey.read(
+                    Visit {
+                        tab,
+                        page,
+                        walled: false,
+                    },
+                    Purpose::Landing { load },
+                    &mut run,
+                )
+            }
+            Route::Open { .. }
+            | Route::Reload { .. }
+            | Route::Traverse { .. }
+            | Route::NewTab { .. }
+            | Route::Restore { .. } => journey.pace(&mut run),
+        };
         Stepped {
             progress,
             effects: run.effects,

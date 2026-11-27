@@ -1,32 +1,50 @@
 use std::collections::{HashMap, HashSet};
+use std::fs::{DirBuilder, OpenOptions};
+use std::io::{self, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    BrowserMode, Capability, HistoryDirection, LaunchConfiguration, LaunchFailed,
-    LaunchFailureCause, LoadState, ShownDocument, ShownFile, WindowRoom, WindowSize,
+    BrowserMode, Capability, DownloadWait, HistoryDirection, LaunchConfiguration, LaunchFailed,
+    LaunchFailureCause, LoadState, MediaBody, ShownDocument, ShownFile, UploadFile, WindowRoom,
+    WindowSize,
 };
-use betake_cdp::protocol::browser;
+use betake_cdp::protocol::browser::{
+    self, Bounds, CancelDownload, DownloadBehavior, DownloadGuid, DownloadState,
+    GetWindowForTarget, SetDownloadBehavior, SetWindowBounds, WindowForTarget, WindowState,
+};
 use betake_cdp::protocol::target::{
     self, BrowserContextId, CloseTarget, CreateBrowserContext, CreateTarget, DetachFromTarget,
     DisposeBrowserContext, SessionId, SetAutoAttach, SetDiscoverTargets, TargetFilterEntry,
     TargetId, TargetInfo, TargetType,
 };
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
+use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
-    Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
+    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
+    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use crate::download_folder::DownloadFolder;
 use crate::error::{launch_failed, map_failure};
 use crate::page::ChromePage;
 use crate::pin::{EMPTY_IDENTITY_DIGEST, pinned_version, verify_version};
 
 const GRACEFUL_CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
+const WINDOW_SETTLE: Duration = Duration::from_secs(1);
+const WINDOW_POLL: Duration = Duration::from_millis(20);
+const UPLOADS: &str = "betake-uploads";
+const UNWRITTEN: &str = "the file could not be written for the browser";
+const DOWNLOADS: &str = "betake-downloads";
+const UNREAD: &str = "the download could not be read";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -51,10 +69,20 @@ struct BrowserState {
     target_contexts: HashMap<TargetId, BrowserContextId>,
     pending_opens: HashMap<BrowserContextId, oneshot::Sender<AttachedNewPage>>,
     closing: HashMap<TargetId, Vec<oneshot::Sender<()>>>,
+    uploads: HashMap<PageKey, Vec<PathBuf>>,
+    downloads: HashMap<String, ChromeDownload>,
+}
+
+struct ChromeDownload {
+    guid: DownloadGuid,
+    context: BrowserContextId,
+    running: bool,
+    too_large: bool,
 }
 
 struct Forgotten {
     page: Option<(PageKey, Arc<ChromePage>)>,
+    uploads: Vec<PathBuf>,
     dispose: Option<BrowserContextId>,
     closers: Vec<oneshot::Sender<()>>,
 }
@@ -64,6 +92,8 @@ impl BrowserState {
         self.pending_opens.clear();
         self.closing.clear();
         self.targets.clear();
+        self.uploads.clear();
+        self.downloads.clear();
         self.contexts.clear();
         self.target_contexts.clear();
         self.pages.drain().map(|(_, page)| page).collect()
@@ -88,6 +118,10 @@ impl BrowserState {
             .remove(target_id)
             .and_then(|key| self.pages.remove(&key).map(|page| (key, page)));
         let closers = self.closing.remove(target_id).unwrap_or_default();
+        let uploads = page
+            .as_ref()
+            .and_then(|(key, _)| self.uploads.remove(key))
+            .unwrap_or_default();
         let dispose = self.target_contexts.remove(target_id).filter(|context_id| {
             let emptied = self.contexts.get_mut(context_id).is_some_and(|members| {
                 members.remove(target_id);
@@ -100,6 +134,7 @@ impl BrowserState {
         }
         Forgotten {
             page,
+            uploads,
             dispose,
             closers,
         }
@@ -115,6 +150,9 @@ impl BrowserState {
 
 struct Running {
     browser: Arc<Browser>,
+    scratch: PathBuf,
+    downloads: Arc<DownloadFolder>,
+    uploads: AtomicU64,
     events: EventSink,
     state: Arc<Mutex<BrowserState>>,
     control: mpsc::UnboundedSender<BrowserControl>,
@@ -128,6 +166,26 @@ impl Running {
             .get(&page_key)
             .cloned()
             .ok_or(Failure::Gone)
+    }
+
+    async fn window(&self, page: &ChromePage) -> Result<WindowForTarget, Failure> {
+        self.browser
+            .call(GetWindowForTarget {
+                target_id: page.target_id().clone(),
+            })
+            .await
+            .map_err(map_failure)
+    }
+
+    async fn resize(&self, window: &WindowForTarget, bounds: Bounds) -> Result<(), Failure> {
+        self.browser
+            .call(SetWindowBounds {
+                window_id: window.window_id,
+                bounds,
+            })
+            .await
+            .map(drop)
+            .map_err(map_failure)
     }
 
     async fn sync_browser_events(&self) {
@@ -347,8 +405,16 @@ fn handle_browser_event(
     state: &Mutex<BrowserState>,
     events: &EventSink,
 ) {
-    let CdpEvent::Target(target_event) = event else {
-        return;
+    let target_event = match event {
+        CdpEvent::Target(target_event) => target_event,
+        CdpEvent::Browser(browser_event) => {
+            handle_download_event(browser, browser_event, state, events);
+            return;
+        }
+        CdpEvent::Page(_)
+        | CdpEvent::Network(_)
+        | CdpEvent::Runtime(_)
+        | CdpEvent::Unrecognized(_) => return,
     };
     match target_event {
         target::Event::AttachedToTarget(attached) => {
@@ -457,6 +523,13 @@ fn handle_browser_event(
                 page.shutdown(Failure::Gone);
                 events.send(BackendEvent::PageClosed { page: page_key });
             }
+            if !forgotten.uploads.is_empty() {
+                tokio::task::spawn_blocking(move || {
+                    for folder in forgotten.uploads {
+                        drop(std::fs::remove_dir_all(folder));
+                    }
+                });
+            }
             dispose_then_release(browser, forgotten.dispose, forgotten.closers);
         }
         target::Event::TargetCrashed(crashed) => {
@@ -476,6 +549,87 @@ fn handle_browser_event(
     }
 }
 
+fn handle_download_event(
+    browser: &Arc<Browser>,
+    event: browser::Event,
+    state: &Mutex<BrowserState>,
+    events: &EventSink,
+) {
+    match event {
+        browser::Event::DownloadWillBegin(began) => {
+            let found = {
+                let guard = lock(state);
+                guard.pages.iter().find_map(|(key, page)| {
+                    let owns = page.target_id().as_str() == began.frame_id.as_str()
+                        || page.owns_frame(&began.frame_id);
+                    let context = guard.target_contexts.get(page.target_id())?;
+                    owns.then(|| (*key, Arc::clone(page), context.clone()))
+                })
+            };
+            let Some((page_key, page, context)) = found else {
+                return;
+            };
+            let declared = page.download_began(&began.url);
+            lock(state).downloads.insert(
+                began.guid.as_str().to_owned(),
+                ChromeDownload {
+                    guid: began.guid.clone(),
+                    context,
+                    running: true,
+                    too_large: false,
+                },
+            );
+            events.send(BackendEvent::DownloadStarted {
+                page: page_key,
+                download: DownloadKey::new(began.guid.as_str()),
+                suggested: began.suggested_filename,
+                declared,
+            });
+        }
+        browser::Event::DownloadProgress(progress) => {
+            let past_limit =
+                progress.received_bytes.max(progress.total_bytes) > DOWNLOAD_MAX_BYTES as f64;
+            let (end, cancel) = {
+                let mut guard = lock(state);
+                let Some(download) = guard.downloads.get_mut(progress.guid.as_str()) else {
+                    return;
+                };
+                match progress.state {
+                    DownloadState::InProgress if past_limit && !download.too_large => {
+                        download.too_large = true;
+                        let cancel = CancelDownload {
+                            guid: download.guid.clone(),
+                            browser_context_id: download.context.clone(),
+                        };
+                        (DownloadEnd::TooLarge, Some(cancel))
+                    }
+                    DownloadState::InProgress => return,
+                    DownloadState::Completed => {
+                        download.running = false;
+                        if past_limit || download.too_large {
+                            (DownloadEnd::TooLarge, None)
+                        } else {
+                            (DownloadEnd::Completed, None)
+                        }
+                    }
+                    DownloadState::Canceled => {
+                        download.running = false;
+                        (DownloadEnd::Failed, None)
+                    }
+                }
+            };
+            if let Some(cancel) = cancel {
+                let browser = Arc::clone(browser);
+                tokio::spawn(async move { drop(browser.call(cancel).await) });
+            }
+            events.send(BackendEvent::DownloadEnded {
+                download: DownloadKey::new(progress.guid.as_str()),
+                end,
+            });
+        }
+    }
+}
+
 impl Backend for ChromeBackend {
     const ENGINE: &'static str = "chrome";
     const CAPABILITIES: &'static [Capability] = &[
@@ -484,6 +638,13 @@ impl Backend for ChromeBackend {
         Capability::PageScript,
         Capability::View,
         Capability::Input,
+        Capability::PageData,
+        Capability::PageActivity,
+        Capability::Uploads,
+        Capability::Dialogs,
+        Capability::Downloads,
+        Capability::FrameStream,
+        Capability::Window,
     ];
 
     fn version(&self) -> String {
@@ -500,6 +661,16 @@ impl Backend for ChromeBackend {
             Err(mismatch) => {
                 browser.close().await;
                 return Err(mismatch);
+            }
+        };
+        let downloads = match DownloadFolder::create(browser.profile().join(DOWNLOADS)) {
+            Ok(downloads) => Arc::new(downloads),
+            Err(error) => {
+                browser.close().await;
+                return Err(LaunchFailed {
+                    cause: LaunchFailureCause::Unclassified,
+                    detail: format!("the download folder could not be made: {error}"),
+                });
             }
         };
         let setup = async {
@@ -540,6 +711,9 @@ impl Backend for ChromeBackend {
             Arc::clone(&self.running),
         ));
         let running = Arc::new(Running {
+            scratch: browser.profile().to_owned(),
+            downloads,
+            uploads: AtomicU64::new(0),
             browser,
             events,
             state,
@@ -599,6 +773,16 @@ impl Backend for ChromeBackend {
             browser: Arc::clone(&running.browser),
             context_id: Some(context_id.clone()),
         };
+        running
+            .browser
+            .call(SetDownloadBehavior {
+                behavior: DownloadBehavior::AllowAndName,
+                browser_context_id: context_id.clone(),
+                download_path: running.downloads.path().to_owned(),
+                events_enabled: true,
+            })
+            .await
+            .map_err(map_failure)?;
         running
             .browser
             .call(CreateTarget::blank_in_context(context_id.clone()))
@@ -719,34 +903,117 @@ impl Backend for ChromeBackend {
         running.page(page_key)?.shown_file().await
     }
 
-    async fn answer_dialog(&self, _: PageKey, _: bool, _: Option<String>) -> Result<(), Failure> {
-        Err(Failure::Engine(
-            "dialogs capability is not declared".to_owned(),
-        ))
+    async fn answer_dialog(
+        &self,
+        page_key: PageKey,
+        key: DialogKey,
+        accept: bool,
+        text: Option<String>,
+    ) -> Result<(), Failure> {
+        let running = self.current()?;
+        running
+            .page(page_key)?
+            .answer_dialog(key, accept, text)
+            .await
     }
 
-    async fn start_frames(&self, _: PageKey) -> Result<(), Failure> {
-        Err(Failure::Engine(
-            "frame_stream capability is not declared".to_owned(),
-        ))
+    async fn start_frames(&self, page_key: PageKey) -> Result<(), Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.start_frames().await
     }
 
-    async fn stop_frames(&self, _: PageKey) -> Result<(), Failure> {
-        Err(Failure::Engine(
-            "frame_stream capability is not declared".to_owned(),
-        ))
+    async fn stop_frames(&self, page_key: PageKey) -> Result<(), Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.stop_frames().await
     }
 
-    async fn window_room(&self, _: PageKey) -> Result<Option<WindowRoom>, Failure> {
-        Err(Failure::Engine(
-            "window capability is not declared".to_owned(),
-        ))
+    async fn window_room(&self, page_key: PageKey) -> Result<Option<WindowRoom>, Failure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        let window = running.window(&page).await?;
+        let normal = lock(&page.normal).unwrap_or(window.bounds);
+        let Some([inner_width, inner_height, screen_bottom]) = sides(&page.viewport().await?)
+        else {
+            return Ok(None);
+        };
+        let (Some(width), Some(height)) = (window.bounds.width, window.bounds.height) else {
+            return Ok(None);
+        };
+        let (Some(normal_width), Some(normal_height)) = (normal.width, normal.height) else {
+            return Ok(None);
+        };
+        Ok(Some(WindowRoom {
+            normal: WindowSize {
+                width: normal_width,
+                height: normal_height,
+            },
+            chrome: WindowSize {
+                width: (width - inner_width).max(0),
+                height: (height - inner_height).max(0),
+            },
+            available_height: (screen_bottom - normal.top.unwrap_or(0)).max(0),
+        }))
     }
 
-    async fn size_window(&self, _: PageKey, _: Option<WindowSize>) -> Result<(), Failure> {
-        Err(Failure::Engine(
-            "window capability is not declared".to_owned(),
-        ))
+    async fn size_window(
+        &self,
+        page_key: PageKey,
+        size: Option<WindowSize>,
+    ) -> Result<(), Failure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        let window = running.window(&page).await?;
+        let normal = *lock(&page.normal);
+        let restoring = size.is_none();
+        let wanted = match size {
+            Some(size) => Bounds {
+                width: Some(size.width),
+                height: Some(size.height),
+                ..Bounds::default()
+            },
+            None => {
+                let Some(normal) = normal else {
+                    return Ok(());
+                };
+                Bounds {
+                    window_state: None,
+                    ..normal
+                }
+            }
+        };
+        if window
+            .bounds
+            .window_state
+            .is_some_and(|state| state != WindowState::Normal)
+        {
+            running
+                .resize(
+                    &window,
+                    Bounds {
+                        window_state: Some(WindowState::Normal),
+                        ..Bounds::default()
+                    },
+                )
+                .await?;
+        }
+        running.resize(&window, wanted).await?;
+        {
+            let mut normal = lock(&page.normal);
+            if restoring {
+                *normal = None;
+            } else {
+                normal.get_or_insert(window.bounds);
+            }
+        }
+        let settle = tokio::time::Instant::now() + WINDOW_SETTLE;
+        while tokio::time::Instant::now() < settle {
+            let now = running.window(&page).await?.bounds;
+            if now.width == wanted.width && now.height == wanted.height {
+                break;
+            }
+            tokio::time::sleep(WINDOW_POLL).await;
+        }
+        Ok(())
     }
 
     async fn capture_screenshot(
@@ -789,5 +1056,287 @@ impl Backend for ChromeBackend {
             .page(page_key)?
             .laid_out_segments(frame, document, handle)
             .await
+    }
+
+    async fn upload(
+        &self,
+        page_key: PageKey,
+        frame: &FrameKey,
+        click: Evaluation,
+        file: UploadFile,
+    ) -> Result<Chosen, EvaluateFailure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        if !upload_named(&file.name) {
+            return Err(Failure::Engine(UNWRITTEN.to_owned()).into());
+        }
+        let folder = running
+            .scratch
+            .join(UPLOADS)
+            .join(running.uploads.fetch_add(1, Ordering::Relaxed).to_string());
+        let path = folder.join(&file.name);
+        let mut written = UploadFolder::new(folder);
+        let wrote = tokio::task::spawn_blocking(written.writer(path.clone(), file.content)).await;
+        if !matches!(wrote, Ok(Ok(()))) {
+            written.remove().await;
+            return Err(Failure::Engine(UNWRITTEN.to_owned()).into());
+        }
+        let chosen = page.upload(frame, click, path).await;
+        if matches!(chosen, Ok(Chosen { answered: true, .. })) {
+            let mut state = lock(&running.state);
+            if state.pages.contains_key(&page_key)
+                && let Some(folder) = written.keep()
+            {
+                state.uploads.entry(page_key).or_default().push(folder);
+            }
+        }
+        written.remove().await;
+        chosen
+    }
+
+    async fn await_download(
+        &self,
+        page_key: PageKey,
+        since: Duration,
+        wait: Duration,
+    ) -> Result<DownloadWait, Failure> {
+        let running = self.current()?;
+        running.sync_browser_events().await;
+        running.page(page_key)?.await_download(since, wait).await
+    }
+
+    async fn read_download(&self, download: &DownloadKey) -> Result<Option<Bytes>, Failure> {
+        let running = self.current()?;
+        let known = lock(&running.state)
+            .downloads
+            .contains_key(download.as_str());
+        if !known {
+            return Err(Failure::Gone);
+        }
+        let folder = Arc::clone(&running.downloads);
+        let guid = download.as_str().to_owned();
+        match tokio::task::spawn_blocking(move || folder.read(&guid, DOWNLOAD_MAX_BYTES)).await {
+            Ok(Ok(content)) => Ok(content),
+            Ok(Err(_)) | Err(_) => Err(Failure::Engine(UNREAD.to_owned())),
+        }
+    }
+
+    async fn json_responses(
+        &self,
+        page_key: PageKey,
+        wait: Duration,
+    ) -> Result<CapturedJson, Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.json_responses(wait).await
+    }
+
+    async fn received_media(
+        &self,
+        page_key: PageKey,
+        url: &str,
+        wait: Duration,
+    ) -> Result<Option<MediaBody>, Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.received_media(url, wait).await
+    }
+
+    async fn expect_media(
+        &self,
+        page_key: PageKey,
+        url: &str,
+    ) -> Result<MediaExpectation, Failure> {
+        let running = self.current()?;
+        Ok(running.page(page_key)?.expect_media(url))
+    }
+
+    async fn media_arrival(
+        &self,
+        page_key: PageKey,
+        expected: MediaExpectation,
+        drawn: bool,
+        wait: Duration,
+    ) -> Result<MediaArrival, Failure> {
+        let running = self.current()?;
+        running
+            .page(page_key)?
+            .media_arrival(expected, drawn, wait)
+            .await
+    }
+
+    async fn discard_download(&self, download: &DownloadKey) {
+        let Ok(running) = self.current() else {
+            return;
+        };
+        let Some(removed) = lock(&running.state).downloads.remove(download.as_str()) else {
+            return;
+        };
+        if removed.running {
+            drop(
+                running
+                    .browser
+                    .call(CancelDownload {
+                        guid: removed.guid,
+                        browser_context_id: removed.context,
+                    })
+                    .await,
+            );
+        }
+        let folder = Arc::clone(&running.downloads);
+        let guid = download.as_str().to_owned();
+        drop(tokio::task::spawn_blocking(move || folder.remove(&guid)).await);
+    }
+}
+
+struct UploadFolder {
+    folder: Option<PathBuf>,
+    abandoned: Arc<Mutex<bool>>,
+}
+
+impl UploadFolder {
+    fn new(folder: PathBuf) -> Self {
+        Self {
+            folder: Some(folder),
+            abandoned: Arc::new(Mutex::new(false)),
+        }
+    }
+
+    fn writer(
+        &self,
+        path: PathBuf,
+        content: Bytes,
+    ) -> impl FnOnce() -> io::Result<()> + Send + 'static + use<> {
+        let folder = self.folder.clone();
+        let abandoned = Arc::clone(&self.abandoned);
+        move || {
+            let abandoned = lock(&abandoned);
+            match folder {
+                Some(folder) if !*abandoned => write_upload(&folder, &path, &content),
+                Some(_) | None => Err(io::Error::from(io::ErrorKind::NotFound)),
+            }
+        }
+    }
+
+    fn keep(&mut self) -> Option<PathBuf> {
+        self.folder.take()
+    }
+
+    fn remover(&mut self) -> Option<impl FnOnce() + Send + 'static + use<>> {
+        let folder = self.folder.take()?;
+        let abandoned = Arc::clone(&self.abandoned);
+        Some(move || {
+            let mut abandoned = lock(&abandoned);
+            *abandoned = true;
+            drop(std::fs::remove_dir_all(folder));
+        })
+    }
+
+    async fn remove(mut self) {
+        if let Some(remove) = self.remover() {
+            drop(tokio::task::spawn_blocking(remove).await);
+        }
+    }
+}
+
+impl Drop for UploadFolder {
+    fn drop(&mut self) {
+        let Some(remove) = self.remover() else {
+            return;
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(remove)),
+            Err(_) => remove(),
+        }
+    }
+}
+
+fn upload_named(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\0'])
+}
+
+fn write_upload(folder: &Path, path: &Path, content: &[u8]) -> io::Result<()> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)?;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(content)
+}
+
+fn sides(viewport: &Value) -> Option<[i64; 3]> {
+    let read = |index: usize| {
+        viewport
+            .get(index)
+            .and_then(Value::as_f64)
+            .filter(|side| side.is_finite())
+            .map(|side| side.round_ties_even() as i64)
+    };
+    Some([read(0)?, read(1)?, read(2)?])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use betake_adapter_protocol::Bytes;
+
+    use super::UploadFolder;
+
+    fn scratch(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("betake-upload-{}-{name}", std::process::id()))
+    }
+
+    fn content() -> Bytes {
+        Bytes::from_static(b"hello")
+    }
+
+    #[tokio::test]
+    async fn an_upload_folder_removed_before_its_write_runs_is_never_written() {
+        let folder = scratch("abandoned");
+        let written = UploadFolder::new(folder.clone());
+        let write = written.writer(folder.join("a.txt"), content());
+        written.remove().await;
+        assert!(tokio::task::spawn_blocking(write).await.unwrap().is_err());
+        assert!(!folder.exists());
+    }
+
+    #[tokio::test]
+    async fn an_upload_folder_is_gone_once_removed_unless_it_was_kept() {
+        let folder = scratch("written");
+        let written = UploadFolder::new(folder.clone());
+        let write = written.writer(folder.join("a.txt"), content());
+        tokio::task::spawn_blocking(write).await.unwrap().unwrap();
+        assert_eq!(std::fs::read(folder.join("a.txt")).unwrap(), b"hello");
+        written.remove().await;
+        assert!(!folder.exists());
+
+        let folder = scratch("kept");
+        let mut kept = UploadFolder::new(folder.clone());
+        let write = kept.writer(folder.join("a.txt"), content());
+        tokio::task::spawn_blocking(write).await.unwrap().unwrap();
+        assert_eq!(kept.keep().as_ref(), Some(&folder));
+        kept.remove().await;
+        assert!(folder.exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_upload_folder_dropped_while_its_write_is_pending_is_left_empty() {
+        let folder = scratch("dropped");
+        let written = UploadFolder::new(folder.clone());
+        let write = written.writer(folder.join("a.txt"), content());
+        drop(written);
+        drop(tokio::task::spawn_blocking(write).await.unwrap());
+        for _ in 0..100 {
+            if !folder.exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{} outlived its upload", folder.display());
     }
 }

@@ -9,7 +9,7 @@ use std::time::Duration;
 use betake_adapter_protocol::types::EngineInfo;
 use betake_adapter_protocol::{
     BrokerSession, Call, Completion, DeadlineMs, Encoded, Event, FromAdapter, MonotonicMs,
-    RequestId, SendError, StreamId, Ticket, Welcome,
+    Operation, RequestId, SendError, StreamId, Ticket, Welcome, ops,
 };
 use betake_core::{Capability, CapabilitySet, Deadline, Monotonic, MonotonicSource};
 use tokio::sync::Notify;
@@ -37,6 +37,7 @@ struct State {
     end: Option<LinkEnd>,
     lost_streams: Vec<StreamId>,
     kill: bool,
+    written_since_sync: bool,
 }
 
 pub(super) struct Shared {
@@ -65,6 +66,7 @@ impl Shared {
                 end: None,
                 lost_streams: Vec::new(),
                 kill: false,
+                written_since_sync: false,
             }),
             mirrors: RefCell::new(Mirrors::default()),
             events: RefCell::new(events),
@@ -233,7 +235,9 @@ impl Shared {
             match state.slots.remove(&id) {
                 Some(Slot::Awaited(_)) => {
                     state.slots.insert(id, Slot::Abandoned);
-                    cancel && matches!(state.session.cancel(ticket), Ok(true))
+                    let cancelled = cancel && matches!(state.session.cancel(ticket), Ok(true));
+                    state.written_since_sync |= cancelled;
+                    cancelled
                 }
                 Some(Slot::Settled(Ok(completion))) => {
                     matches!(state.session.discard(completion), Ok(true))
@@ -262,9 +266,18 @@ impl EngineLink {
     }
 
     pub fn send<C: Call>(&self, call: C, deadline: &Deadline) -> Result<InFlight<C>, EngineError> {
-        let remaining = deadline.remaining_ms(self.shared.clock.now());
-        let deadline = DeadlineMs::new(i64::try_from(remaining).unwrap_or(i64::MAX))
-            .unwrap_or(DeadlineMs::MIN);
+        self.request(call, Some(deadline))
+    }
+
+    pub fn request<C: Call>(
+        &self,
+        call: C,
+        deadline: Option<&Deadline>,
+    ) -> Result<InFlight<C>, EngineError> {
+        let deadline = deadline.map(|deadline| {
+            let remaining = deadline.remaining_ms(self.shared.clock.now());
+            DeadlineMs::new(i64::try_from(remaining).unwrap_or(i64::MAX)).unwrap_or(DeadlineMs::MIN)
+        });
         let ticket = {
             let mut state = self.shared.state.borrow_mut();
             if let Some(end) = state.end {
@@ -280,7 +293,7 @@ impl EngineLink {
             }
             let ticket = state
                 .session
-                .send_within(call, Some(deadline), MAX_QUEUED_BYTES)
+                .send_within(call, deadline, MAX_QUEUED_BYTES)
                 .map_err(|error| match error {
                     SendError::Unsupported(operation) => EngineError::Unsupported(operation),
                     SendError::NotReady | SendError::Closed => EngineError::Lost,
@@ -294,6 +307,7 @@ impl EngineLink {
                     | SendError::Encode(_)) => EngineError::Unsendable(unsendable),
                 })?;
             state.slots.insert(ticket.id(), Slot::Awaited(None));
+            state.written_since_sync |= C::OPERATION != Operation::Sync;
             ticket
         };
         self.shared.outbox.notify_one();
@@ -331,6 +345,21 @@ impl EngineLink {
 
     pub fn ended(&self) -> Option<LinkEnd> {
         self.shared.ended()
+    }
+
+    pub fn synced(&self) -> bool {
+        let state = self.shared.state.borrow();
+        state.end.is_some() || !state.written_since_sync
+    }
+
+    pub async fn sync(&self) {
+        if self.synced() {
+            return;
+        }
+        self.shared.state.borrow_mut().written_since_sync = false;
+        if let Ok(synced) = self.request(ops::Sync {}, None) {
+            let _ = synced.await;
+        }
     }
 
     pub fn close(&self) {

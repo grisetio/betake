@@ -135,7 +135,8 @@ fn constructed(variant: &str, params: &Value) -> Option<(ErrorCode, String)> {
     }
 }
 
-const ONLY_LAB_TABS_RAISE: [ErrorCode; 1] = [ErrorCode::WrongTabKind];
+const NOT_RAISED_AS_OPERATION_ERRORS: [ErrorCode; 2] =
+    [ErrorCode::WrongTabKind, ErrorCode::InvalidRequest];
 
 #[test]
 fn every_error_shows_python_detail_text_under_its_code() {
@@ -157,7 +158,7 @@ fn every_error_shows_python_detail_text_under_its_code() {
         .collect();
     let raised_by_python: HashSet<ErrorCode> = ErrorCode::ALL
         .into_iter()
-        .filter(|code| !ONLY_LAB_TABS_RAISE.contains(code))
+        .filter(|code| !NOT_RAISED_AS_OPERATION_ERRORS.contains(code))
         .collect();
     let all: HashSet<&str> = raised_by_python.iter().map(|code| code.as_str()).collect();
     assert_eq!(codes, all);

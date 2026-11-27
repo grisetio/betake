@@ -1,0 +1,460 @@
+{
+ "max_image_pixels": 89478485,
+ "cases": [
+  {
+   "name": "gray-16-bit-clamps",
+   "input": "decode-gray16.png",
+   "format": "PNG",
+   "width": 6,
+   "height": 1,
+   "gray": [
+    1,
+    128,
+    255,
+    255,
+    255,
+    255
+   ],
+   "rgb": [
+    1,
+    1,
+    1,
+    128,
+    128,
+    128,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "name": "gray-16-bit-transparent-clamps",
+   "input": "decode-gray16-trns.png",
+   "format": "PNG",
+   "width": 6,
+   "height": 1,
+   "gray": [
+    1,
+    128,
+    255,
+    255,
+    255,
+    255
+   ],
+   "rgb": [
+    1,
+    1,
+    1,
+    128,
+    128,
+    128,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "name": "gray-alpha-16-bit-keeps-high-byte",
+   "input": "decode-la16.png",
+   "format": "PNG",
+   "width": 6,
+   "height": 1,
+   "gray": [
+    0,
+    0,
+    0,
+    1,
+    128,
+    255
+   ],
+   "rgb": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    128,
+    128,
+    128,
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "name": "rgb-16-bit-keeps-high-byte",
+   "input": "decode-rgb16.png",
+   "format": "PNG",
+   "width": 6,
+   "height": 1,
+   "gray": [
+    29,
+    29,
+    29,
+    30,
+    128,
+    226
+   ],
+   "rgb": [
+    0,
+    0,
+    255,
+    0,
+    0,
+    255,
+    0,
+    0,
+    255,
+    1,
+    1,
+    254,
+    128,
+    128,
+    127,
+    255,
+    255,
+    0
+   ]
+  },
+  {
+   "name": "rgb-16-bit-transparent-keeps-high-byte",
+   "input": "decode-rgb16-trns.png",
+   "format": "PNG",
+   "width": 6,
+   "height": 1,
+   "gray": [
+    29,
+    29,
+    29,
+    30,
+    128,
+    226
+   ],
+   "rgb": [
+    0,
+    0,
+    255,
+    0,
+    0,
+    255,
+    0,
+    0,
+    255,
+    1,
+    1,
+    254,
+    128,
+    128,
+    127,
+    255,
+    255,
+    0
+   ]
+  },
+  {
+   "name": "rgba-16-bit-keeps-high-byte",
+   "input": "decode-rgba16.png",
+   "format": "PNG",
+   "width": 6,
+   "height": 1,
+   "gray": [
+    29,
+    29,
+    29,
+    30,
+    128,
+    226
+   ],
+   "rgb": [
+    0,
+    0,
+    255,
+    0,
+    0,
+    255,
+    0,
+    0,
+    255,
+    1,
+    1,
+    254,
+    128,
+    128,
+    127,
+    255,
+    255,
+    0
+   ]
+  },
+  {
+   "name": "gray-1-bit-scales",
+   "input": "decode-gray1.png",
+   "format": "PNG",
+   "width": 8,
+   "height": 1,
+   "gray": [
+    255,
+    0,
+    255,
+    255,
+    0,
+    255,
+    0,
+    0
+   ],
+   "rgb": [
+    255,
+    255,
+    255,
+    0,
+    0,
+    0,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    0,
+    0,
+    0,
+    255,
+    255,
+    255,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "gray-2-bit-scales",
+   "input": "decode-gray2.png",
+   "format": "PNG",
+   "width": 8,
+   "height": 1,
+   "gray": [
+    170,
+    255,
+    85,
+    0,
+    85,
+    170,
+    170,
+    85
+   ],
+   "rgb": [
+    170,
+    170,
+    170,
+    255,
+    255,
+    255,
+    85,
+    85,
+    85,
+    0,
+    0,
+    0,
+    85,
+    85,
+    85,
+    170,
+    170,
+    170,
+    170,
+    170,
+    170,
+    85,
+    85,
+    85
+   ]
+  },
+  {
+   "name": "gray-4-bit-scales",
+   "input": "decode-gray4.png",
+   "format": "PNG",
+   "width": 8,
+   "height": 1,
+   "gray": [
+    187,
+    68,
+    102,
+    153,
+    85,
+    170,
+    204,
+    51
+   ],
+   "rgb": [
+    187,
+    187,
+    187,
+    68,
+    68,
+    68,
+    102,
+    102,
+    102,
+    153,
+    153,
+    153,
+    85,
+    85,
+    85,
+    170,
+    170,
+    170,
+    204,
+    204,
+    204,
+    51,
+    51,
+    51
+   ]
+  },
+  {
+   "name": "webp-lossy",
+   "input": "decode-lossy.webp",
+   "format": "WEBP",
+   "width": 60,
+   "height": 40,
+   "gray_sha256": "d3e20ba7987046d5711eeffedd600a8b0c1a68873f3982c065856b2c4c45e7f6",
+   "rgb_sha256": "1d59da38c7b2cd888c062364b0567314af58ff57213f9f2c257ce735c134d385"
+  },
+  {
+   "name": "webp-lossy-alpha",
+   "input": "decode-lossy-alpha.webp",
+   "format": "WEBP",
+   "width": 60,
+   "height": 40,
+   "gray_sha256": "12925eb7059a6643d8e69625e9fe7a31f0d51ace35ec0c07150f47d7ee6e56bf",
+   "rgb_sha256": "21b8411aed445d80e8521d4a95b77a95fa916bac48c74bf45b894c1c819a3214"
+  },
+  {
+   "name": "webp-animated-first-frame",
+   "input": "decode-animated.webp",
+   "format": "WEBP",
+   "width": 60,
+   "height": 40,
+   "gray_sha256": "089a920d0fdf5b23aaf98127f224656c398b90795f35f41d41c3dacbfed7e59d",
+   "rgb_sha256": "2050cfc7fa79db375dd6ab89cc391d88ef6b759dad8789a2b616ebc54a8bc29d"
+  },
+  {
+   "name": "webp-animated-alpha-first-frame",
+   "input": "decode-animated-alpha.webp",
+   "format": "WEBP",
+   "width": 60,
+   "height": 40,
+   "gray_sha256": "e25b64956363ceb65546b727e93a40bf4888dba7d777f314c43cfaba7506a4b5",
+   "rgb_sha256": "f82e82fef6d63d374dc1aa2f1d866829168615a0181f36d357f6aaddfdadb403"
+  },
+  {
+   "name": "webp-animated-blended-first-frame",
+   "input": "decode-animated-blended.webp",
+   "format": "WEBP",
+   "width": 4,
+   "height": 4,
+   "gray_sha256": "748f164db0deb277130f05193b06e14b745740b3448bacb8bf3903ec1e652453",
+   "rgb_sha256": "8917afc0bd77625b53489b9eb72dde5211d76f3db274f71a61d9463b68f4cd60"
+  },
+  {
+   "name": "png-animated-first-frame",
+   "input": "decode-animated.png",
+   "format": "PNG",
+   "width": 60,
+   "height": 40,
+   "gray_sha256": "089a920d0fdf5b23aaf98127f224656c398b90795f35f41d41c3dacbfed7e59d",
+   "rgb_sha256": "2050cfc7fa79db375dd6ab89cc391d88ef6b759dad8789a2b616ebc54a8bc29d"
+  },
+  {
+   "name": "png-animated-default-image",
+   "input": "decode-animated-default.png",
+   "format": "PNG",
+   "width": 60,
+   "height": 40,
+   "gray_sha256": "089a920d0fdf5b23aaf98127f224656c398b90795f35f41d41c3dacbfed7e59d",
+   "rgb_sha256": "2050cfc7fa79db375dd6ab89cc391d88ef6b759dad8789a2b616ebc54a8bc29d"
+  },
+  {
+   "name": "not-an-image",
+   "input": "decode-not-an-image.bin",
+   "error": "UnidentifiedImageError"
+  },
+  {
+   "name": "truncated-pixels",
+   "input": "decode-truncated.png",
+   "error": "OSError"
+  },
+  {
+   "name": "zero-width-header",
+   "input": "decode-zero-width.png",
+   "error": "UnidentifiedImageError"
+  },
+  {
+   "name": "zero-height-header",
+   "input": "decode-zero-height.png",
+   "error": "UnidentifiedImageError"
+  },
+  {
+   "name": "at-pixel-limit",
+   "input": "decode-at-limit.png",
+   "error": "OSError"
+  },
+  {
+   "name": "past-pixel-limit",
+   "input": "decode-past-limit.png",
+   "error": "DecompressionBombError"
+  },
+  {
+   "name": "square-past-pixel-limit",
+   "input": "decode-square-past-limit.png",
+   "error": "DecompressionBombError"
+  },
+  {
+   "name": "jpeg-ycc-420",
+   "input": "decode-ycc-420.jpg",
+   "format": "JPEG",
+   "width": 120,
+   "height": 80,
+   "gray_sha256": "8d1e07afd18fc8a1a993a7613c95d7d9621e5c1fe7f772eb6d221899dcaaa3e5",
+   "rgb_sha256": "2fe514920c992bda5bec2d6711f71b62cd051b99717a2f39ee2a83cc3d2bc1fb"
+  },
+  {
+   "name": "jpeg-cmyk",
+   "input": "decode-cmyk.jpg",
+   "format": "JPEG",
+   "width": 16,
+   "height": 16,
+   "gray_sha256": "ec1376e9341993b5dbc8e378a4089a4a74c87f8101b57e9a42abc2515ae51885",
+   "rgb_sha256": "41948ab2fdf3ec9cc89f1278ef375fd5ed9207f01df174d0b4dd9b362075c838"
+  }
+ ]
+}

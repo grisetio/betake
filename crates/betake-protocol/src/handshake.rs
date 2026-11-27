@@ -12,6 +12,7 @@ wire_enum! {
         Command = "command",
         Events = "events",
         Clock = "clock",
+        Harness = "harness",
     }
 }
 
@@ -19,14 +20,25 @@ wire_enum! {
 pub enum Admission {
     Command,
     Clock,
+    Harness,
 }
 
 pub fn admit(role: ConnectionRole, controllable_clock: bool) -> Result<Admission, HandshakeError> {
+    admit_with(role, controllable_clock, false)
+}
+
+pub fn admit_with(
+    role: ConnectionRole,
+    controllable_clock: bool,
+    harness_control: bool,
+) -> Result<Admission, HandshakeError> {
     match role {
         ConnectionRole::Command => Ok(Admission::Command),
         ConnectionRole::Events => Err(HandshakeError::NotCommandConnection),
         ConnectionRole::Clock if controllable_clock => Ok(Admission::Clock),
         ConnectionRole::Clock => Err(HandshakeError::ClockRoleRefused),
+        ConnectionRole::Harness if harness_control => Ok(Admission::Harness),
+        ConnectionRole::Harness => Err(HandshakeError::HarnessRoleRefused),
     }
 }
 
@@ -140,6 +152,8 @@ pub enum HandshakeError {
     NotCommandConnection,
     #[error("the clock role needs a broker launched with --controllable-clock")]
     ClockRoleRefused,
+    #[error("the harness role needs a broker launched in an isolated test root")]
+    HarnessRoleRefused,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

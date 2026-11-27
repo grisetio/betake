@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use betake_adapter_protocol::ops;
 use betake_adapter_protocol::types::{HistoryDirection, LoadState, Tab as AdapterTab};
 use betake_core::{Command, Deadline, SessionId, TabError, TabId, TabSpace};
@@ -5,7 +7,7 @@ use betake_protocol::{Object, Value};
 use betake_registry::{Engine, Operation, TabUse};
 use betake_values::CanonicalUrl;
 
-use super::{Lab, LabFailure, Running, gate};
+use super::{LAB_TAB_OPERATIONS, Lab, LabFailure, Running, gate};
 use crate::adapter_client::{EngineError, InFlight};
 use crate::broker::Broker;
 use crate::engine::EngineFailure;
@@ -129,10 +131,14 @@ impl Lab {
 
     async fn concluded(
         &self,
-        running: &Running,
+        running: &Rc<Running>,
         outcome: Result<Object, RequestFailure>,
     ) -> Result<Object, RequestFailure> {
         let blocked = running.proxy().refused().await;
+        if running.ended() {
+            self.retire(running);
+            return Err(RequestFailure::from(LabFailure::Stopped).noted(blocked_notice(&blocked)));
+        }
         match outcome {
             Ok(mut result) => {
                 result.insert("engine", engine_value(running));
@@ -210,7 +216,8 @@ impl Lab {
         let requested = requested.and_then(TabId::parse);
         let running = self.running_tab_engine()?;
         let aimed = self.tabs.borrow().gate(session, operation, requested)?;
-        let Some(aimed) = aimed else {
+        let Some(aimed) = aimed.filter(|aimed| LAB_TAB_OPERATIONS.contains(&aimed.operation()))
+        else {
             return Err(LabFailure::NotBuilt(operation).into());
         };
         let deadline = self.deadline(deadline);
@@ -225,19 +232,16 @@ impl Lab {
                 .await
                 .map_err(engine_failure),
             Aimed::PageOpen(admitted) => match command {
-                Command::PageOpen { url, .. } => match self.gate(url) {
-                    Ok(()) => {
-                        let tab = admitted.tab();
-                        let call = ops::Navigate {
-                            tab_id: tab.in_adapter().clone(),
-                            url: url.to_string(),
-                            wait_until,
-                        };
-                        self.navigated(tab.id(), admitted.send(call, &deadline))
-                            .await
-                    }
-                    Err(refused) => Err(refused.into()),
-                },
+                Command::PageOpen { url, .. } => {
+                    let tab = admitted.tab();
+                    let call = ops::Navigate {
+                        tab_id: tab.in_adapter().clone(),
+                        url: url.to_string(),
+                        wait_until,
+                    };
+                    self.navigated(tab.id(), admitted.send(call, &deadline))
+                        .await
+                }
                 Command::RequestStatus { .. }
                 | Command::LogsList(_)
                 | Command::LogsExport(_)

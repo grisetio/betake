@@ -328,12 +328,10 @@ impl Drop for InUse<'_> {
     }
 }
 
-type Started = (Result<Running, LabFailure>, OwnedSemaphorePermit);
-
 pub struct Lab {
     settings: Rc<LabSettings>,
     clock: Clock,
-    running: RefCell<Option<Rc<Running>>>,
+    running: Rc<RefCell<Option<Rc<Running>>>>,
     lifecycle: Arc<Semaphore>,
     commands: Semaphore,
     tasks: Tasks,
@@ -341,7 +339,7 @@ pub struct Lab {
     current: RefCell<HashSet<SessionId>>,
     last_used: Cell<Monotonic>,
     in_use: Cell<usize>,
-    used: Notify,
+    used: Rc<Notify>,
 }
 
 impl Lab {
@@ -351,14 +349,14 @@ impl Lab {
             last_used: Cell::new(clock.monotonic()),
             settings: Rc::new(settings),
             clock,
-            running: RefCell::new(None),
+            running: Rc::new(RefCell::new(None)),
             lifecycle: Arc::new(Semaphore::new(1)),
             commands: Semaphore::new(1),
             tasks: Tasks::default(),
             tabs: RefCell::new(tabs),
             current: RefCell::new(HashSet::new()),
             in_use: Cell::new(0),
-            used: Notify::new(),
+            used: Rc::new(Notify::new()),
         }
     }
 
@@ -431,29 +429,42 @@ impl Lab {
             directory,
             deadline: *deadline,
         };
-        let (sender, receiver) = oneshot::channel::<Started>();
+        let (sender, receiver) = oneshot::channel::<Result<Rc<Running>, LabFailure>>();
+        let slot = Rc::clone(&self.running);
+        let used = Rc::clone(&self.used);
         self.tasks.spawn(async move {
+            let _turn: OwnedSemaphorePermit = turn;
             if let Some(retired) = retired {
                 retired.processes.stop().await;
             }
-            let started = starting.start().await;
-            if let Err((Ok(abandoned), _turn)) = sender.send((started, turn)) {
-                abandoned.processes.stop().await;
-            }
+            let reply = match starting.start().await {
+                Ok(abandoned) if sender.is_closed() => {
+                    abandoned.processes.stop().await;
+                    return;
+                }
+                Ok(running) => {
+                    let running = Rc::new(running);
+                    *slot.borrow_mut() = Some(Rc::clone(&running));
+                    used.notify_one();
+                    Ok(running)
+                }
+                Err(failure) => Err(failure),
+            };
+            drop(sender.send(reply));
         });
-        let (started, _turn) = receiver
+        receiver
             .await
-            .map_err(|_| LabFailure::Start("the broker is stopping".to_owned()))?;
-        let running = Rc::new(started?);
-        *self.running.borrow_mut() = Some(Rc::clone(&running));
-        self.used.notify_one();
-        Ok(running)
+            .map_err(|_| LabFailure::Start("the broker is stopping".to_owned()))?
     }
 
-    fn running_tab_engine(&self) -> Result<Rc<Running>, LabFailure> {
-        let running = self.running.borrow().clone().ok_or(LabFailure::Stopped)?;
-        if !running.ended() {
-            return Ok(running);
+    fn retire(&self, ended: &Rc<Running>) {
+        let current = self
+            .running
+            .borrow()
+            .as_ref()
+            .is_some_and(|running| Rc::ptr_eq(running, ended));
+        if !current {
+            return;
         }
         if let Some(crashed) = self.take_running() {
             let lifecycle = Arc::clone(&self.lifecycle);
@@ -462,7 +473,15 @@ impl Lab {
                 crashed.processes.stop().await;
             });
         }
-        Err(LabFailure::Stopped)
+    }
+
+    fn running_tab_engine(&self) -> Result<Rc<Running>, LabFailure> {
+        let running = self.running.borrow().clone().ok_or(LabFailure::Stopped)?;
+        if running.ended() {
+            self.retire(&running);
+            return Err(LabFailure::Stopped);
+        }
+        Ok(running)
     }
 
     pub fn forget_session(&self, session: SessionId) {

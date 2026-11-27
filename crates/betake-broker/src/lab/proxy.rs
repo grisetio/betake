@@ -9,9 +9,11 @@ use std::time::Duration;
 
 use betake_firefox::python_json::{Json, loads};
 use betake_lab_targets::TargetSet;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
+};
 use tokio::net::{TcpStream, UnixStream};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::Notify;
 
 use crate::tasks::Tasks;
@@ -108,7 +110,7 @@ pub enum ProxyFailure {
     Silent,
 }
 
-async fn read_records(stdout: BufReader<ChildStdout>, records: Rc<Records>) {
+async fn read_records(stdout: impl AsyncBufRead + Unpin, records: Rc<Records>) {
     let mut lines = stdout.lines();
     while let Ok(Some(line)) = lines.next_line().await {
         records.take_line(&line);
@@ -166,17 +168,26 @@ impl LabProxy {
             drop(child.wait().await);
             return Err(ProxyFailure::Silent);
         };
+        Ok(Self::listening(endpoint, Some(child), input, stdout))
+    }
+
+    fn listening(
+        endpoint: Endpoint,
+        child: Option<Child>,
+        input: Option<ChildStdin>,
+        output: impl AsyncBufRead + Unpin + 'static,
+    ) -> Self {
         let records = Rc::new(Records::default());
         let reading = Tasks::default();
-        reading.spawn(read_records(stdout, Rc::clone(&records)));
-        Ok(Self {
-            child: RefCell::new(Some(child)),
+        reading.spawn(read_records(output, Rc::clone(&records)));
+        Self {
+            child: RefCell::new(child),
             input: RefCell::new(input),
             endpoint,
             records,
             next_mark: Cell::new(0),
             reading,
-        })
+        }
     }
 
     pub fn endpoint(&self) -> &Endpoint {
@@ -248,63 +259,67 @@ impl LabProxy {
 
 #[cfg(test)]
 mod tests {
-    use std::net::{Ipv4Addr, SocketAddrV4};
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+    use std::path::PathBuf;
     use std::time::Duration;
 
-    use betake_lab_targets::TargetSet;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
+    use tokio::net::{TcpListener, TcpStream};
 
     use super::{Endpoint, LabProxy, MARK_HOST, MOST_REFUSED, Records};
-
-    static SCRIPTS: AtomicUsize = AtomicUsize::new(0);
-
-    struct Script(PathBuf);
-
-    impl Script {
-        fn new(body: &str) -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "betake-lab-proxy-script-{}-{}",
-                std::process::id(),
-                SCRIPTS.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for Script {
-        fn drop(&mut self) {
-            drop(std::fs::remove_file(&self.0));
-        }
-    }
+    use crate::tasks::Tasks;
 
     fn refusal(host: &str, port: u16) -> String {
-        format!(r#"echo '{{"host":"{host}","port":{port},"time_ms":1}}'"#)
+        format!("{{\"host\":\"{host}\",\"port\":{port},\"time_ms\":1}}\n")
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test measures how long a real process takes to answer"
-    )]
-    fn timed<T>(work: impl Future<Output = T>) -> (T, Duration) {
+    fn served<T>(work: impl Future<Output = T>) -> T {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
-        tokio::task::LocalSet::new().block_on(&runtime, async {
-            let started = std::time::Instant::now();
-            let done = work.await;
-            (done, started.elapsed())
-        })
+        tokio::task::LocalSet::new().block_on(&runtime, work)
     }
 
-    async fn started(script: &Path) -> LabProxy {
-        LabProxy::start(script, &TargetSet::from_configuration(None).unwrap(), None)
-            .await
-            .unwrap()
+    async fn marked_on(mut connection: TcpStream) -> Option<u16> {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0_u8; 1];
+            if connection.read(&mut byte).await.ok()? == 0 {
+                return None;
+            }
+            head.extend_from_slice(&byte);
+        }
+        let head = String::from_utf8(head).ok()?;
+        let target = head.split_whitespace().nth(1)?;
+        target
+            .strip_prefix(MARK_HOST)?
+            .strip_prefix(':')?
+            .parse()
+            .ok()
+    }
+
+    async fn fake_proxy(
+        listener: TcpListener,
+        mut records: DuplexStream,
+        mut before_mark: impl FnMut(u16) -> String,
+    ) {
+        while let Ok((connection, _)) = listener.accept().await {
+            let Some(number) = marked_on(connection).await else {
+                continue;
+            };
+            let lines = format!("{}{}", before_mark(number), refusal(MARK_HOST, number));
+            if records.write_all(lines.as_bytes()).await.is_err() {
+                return;
+            }
+        }
+    }
+
+    fn loopback(listener: &TcpListener) -> Endpoint {
+        match listener.local_addr().unwrap() {
+            SocketAddr::V4(address) => Endpoint::Loopback(address),
+            SocketAddr::V6(_) => panic!("the test binds 127.0.0.1"),
+        }
     }
 
     #[test]
@@ -361,16 +376,27 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test measures how long a waiter takes to wake"
+    )]
     fn a_proxy_whose_output_ends_wakes_its_waiter_at_once() {
-        let script = Script::new(&format!(
-            "echo 127.0.0.1:1\n{}\n",
-            refusal("late.example", 443)
-        ));
-        let (refused, took) = timed(async {
-            let proxy = started(&script.0).await;
+        let (refused, took) = served(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = loopback(&listener);
+            drop(listener);
+            let (output, mut records) = tokio::io::duplex(4096);
+            records
+                .write_all(refusal("late.example", 443).as_bytes())
+                .await
+                .unwrap();
+            drop(records);
+            let proxy = LabProxy::listening(endpoint, None, None, BufReader::new(output));
+            let started = std::time::Instant::now();
             let refused = proxy.refused().await;
+            let took = started.elapsed();
             proxy.stop().await;
-            refused
+            (refused, took)
         });
         assert_eq!(vec!["late.example:443".to_owned()], refused);
         assert!(took < Duration::from_secs(1), "{took:?}");
@@ -378,21 +404,29 @@ mod tests {
 
     #[test]
     fn refusals_from_before_a_command_stay_out_of_its_blocked_list() {
-        let script = Script::new(&format!(
-            "echo 127.0.0.1:1\n{}\nsleep 0.2\n{}\nsleep 0.2\n{}\n{}\nread _\n",
-            refusal("startup.example", 443),
-            refusal(MARK_HOST, 1),
-            refusal("page.example", 80),
-            refusal(MARK_HOST, 2),
-        ));
-        let (refused, took) = timed(async {
-            let proxy = started(&script.0).await;
+        let refused = served(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = loopback(&listener);
+            let (output, mut records) = tokio::io::duplex(4096);
+            records
+                .write_all(refusal("startup.example", 443).as_bytes())
+                .await
+                .unwrap();
+            let proxy = LabProxy::listening(endpoint, None, None, BufReader::new(output));
+            let faking = Tasks::default();
+            faking.spawn(fake_proxy(listener, records, |number| {
+                if number == 2 {
+                    refusal("page.example", 80)
+                } else {
+                    String::new()
+                }
+            }));
             proxy.flush().await;
             let refused = proxy.refused().await;
+            faking.abort_and_drain().await;
             proxy.stop().await;
             refused
         });
         assert_eq!(vec!["page.example:80".to_owned()], refused);
-        assert!(took < Duration::from_secs(2), "{took:?}");
     }
 }

@@ -51,7 +51,7 @@ Rejected: each adapter starting its own sandbox, because each could forget.
 
 ## Linux: namespaces and a socket-family filter (2026-11-20, orchestrator under #552)
 
-The engine runs under bubblewrap in fresh namespaces, with a root that holds only the engine's files. Its network namespace has only its own loopback, so nothing depends on a rule that names what to block. A seccomp filter allows only a few socket families, because some families, such as the one that reaches a cloud server's hypervisor, are not confined by a network namespace.
+The engine runs under bubblewrap in fresh namespaces, with a root that holds the engine's files and, read-only, what [The sandbox reads the Nix store and the adapter's directory](#the-sandbox-reads-the-nix-store-and-the-adapters-directory-2026-11-27-orchestrator-under-552) names, and nothing of the user's. Its network namespace has only its own loopback, so nothing depends on a rule that names what to block. A seccomp filter allows only a few socket families, because some families, such as the one that reaches a cloud server's hypervisor, are not confined by a network namespace.
 
 Without unprivileged user namespaces there is no airtight route, and the lab is then unavailable rather than weaker.
 
@@ -91,7 +91,7 @@ Rejected: refusing to start the macOS sandbox until the user accepts, because th
 
 Not tried: a proxy on a Unix socket, which Seatbelt can name by path. It changes what #659 hands the engine, and whether Chrome on the Mac can use such a proxy is unverified.
 
-## macOS: Chrome does not start in the lab until the reviewed service list exists (2026-11-27, implementer of #670)
+## macOS: Chrome does not start in the lab until the reviewed service list exists (2026-11-27, orchestrator under #552)
 
 Evidence from macOS 26.5 on Apple silicon, with the pinned Chrome for Testing, through lab open. Under the profile with no system services, Chrome aborts with SIGABRT before its first page. With every Mach lookup and Mach registration allowed, it starts, but it exits with status 21, because it cannot create its single-instance socket in its profile directory. It needs Unix sockets to bind, connect and accept inside the scratch directory as well. With these three rules added, a loopback page loads through the proxy, and an embed from a non-target is listed as blocked. #661 owns the reviewed list. Until it lands, lab open fails closed on the Mac with one line, and the live test in `crates/betake-broker/tests/lab.rs` runs only when the user opts in.
 
@@ -103,7 +103,7 @@ Delete this entry once #661 ships the list and the live test passes by default.
 - The sandbox is as tight as a reviewed list of system services. Sockets are closed by rule. Work that services outside the process tree do for the engine is limited to that list, which is reviewed and tested, not proven, and a system update can change what a service does. A service that reaches the network or another program for its caller is never added.
 - Real windows for [design sessions](direction.md#design-sessions-2026-11-15-user) will need window-server services in the profile. That widens the reviewed list, and the work that adds them records the widening here.
 
-## The sandbox reads the Nix store and the adapter's directory (2026-11-27, implementer of #670)
+## The sandbox reads the Nix store and the adapter's directory (2026-11-27, orchestrator under #552)
 
 The adapter, the engine and the libraries they load live in the Nix store, and the broker does not know their closure, so the whole store is readable. On Linux the system directories are readable too, for the shell that starts Chrome and for hosts that are not NixOS. The adapter's own directory is readable because the broker finds it beside itself. Nothing in them is writable, and the store holds no secrets by Nix's design.
 
@@ -111,13 +111,13 @@ Accepted risk: a compromised engine can read every path in the store, including 
 
 Rejected: binding only the engine's closure, because nix-hosts computes it at build time and would have to hand the broker a list it cannot check.
 
-## The blocked list names everything the proxy refused, the engine's own traffic included (2026-11-27, implementer of #670)
+## The blocked list names everything the proxy refused, the engine's own traffic included (2026-11-27, orchestrator under #552)
 
 The proxy cannot tell a page's request from the browser's update checks. A result therefore lists every host the proxy refused while the command ran. An agent may see Google's hosts there without the page asking for them.
 
 Rejected: filtering known browser hosts, because the list would never be complete, and a page could hide behind it.
 
-## A quiet lab engine stops (2026-11-27, implementer of #670)
+## A quiet lab engine stops (2026-11-27, orchestrator under #552)
 
 The engine, its adapter and the proxy stop after a quiet period without a lab command, and the next lab open starts them again. An idle Chrome holds memory, and a running engine is an open door for as long as it runs. Stopping closes the lab tabs, and a command aimed at one says so in one line, naming lab open.
 

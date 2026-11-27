@@ -274,6 +274,22 @@ impl BrowserProcesses {
         Ok(window)
     }
 
+    pub fn begin_close_scratch(
+        &mut self,
+        table: &impl ProcessTable,
+        clock: &impl Clock,
+    ) -> Result<GracefulWindow, CloseRefused> {
+        let window = GracefulWindow {
+            tracker: self.id,
+            deadline: clock.now() + self.policy.graceful_timeout,
+            claim: ClaimId::next(),
+        };
+        if self.survey(table).is_err() && !self.tracking() {
+            return Err(CloseRefused::Unsurveyed);
+        }
+        Ok(window)
+    }
+
     pub fn close(
         &mut self,
         lease: &ProfileLease,
@@ -593,4 +609,127 @@ fn is_pinned_browser(record: &ProcessRecord, executables: &[String]) -> bool {
 
 fn is_orphan(record: &ProcessRecord, live: &Live<'_>) -> bool {
     record.parent_pid <= INIT_PID || !live.contains_key(&record.parent_pid)
+}
+
+#[cfg(test)]
+mod scratch_tests {
+    use std::path::Path;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+    use crate::table::ProcessKey;
+
+    struct ManualClock(AtomicU64);
+
+    impl Clock for ManualClock {
+        fn now(&self) -> Duration {
+            Duration::from_millis(self.0.load(Ordering::Relaxed))
+        }
+
+        fn sleep(&self, duration: Duration) {
+            self.0.fetch_add(
+                u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
+                Ordering::Relaxed,
+            );
+        }
+    }
+
+    struct FakeTable {
+        records: Mutex<Vec<ProcessRecord>>,
+        immune: Vec<(i64, Signal)>,
+        sent: Mutex<Vec<(i64, Signal)>>,
+    }
+
+    impl crate::table::sealed::Sealed for FakeTable {}
+
+    impl ProcessTable for FakeTable {
+        fn snapshot(&self) -> Result<Vec<ProcessRecord>, ProcessTableError> {
+            Ok(self.records.lock().unwrap().clone())
+        }
+
+        fn send(&self, process: &ProcessKey, signal: Signal) {
+            self.sent.lock().unwrap().push((process.pid(), signal));
+            if !self.immune.contains(&(process.pid(), signal)) {
+                self.records
+                    .lock()
+                    .unwrap()
+                    .retain(|record| record.pid != process.pid());
+            }
+        }
+    }
+
+    #[test]
+    fn scratch_close_escalates_and_exits_without_a_lease() {
+        let policy = ShutdownPolicy::new(
+            Duration::from_millis(20),
+            Duration::from_millis(20),
+            Duration::from_millis(20),
+            Duration::from_millis(10),
+        )
+        .unwrap();
+        let profile = Path::new("/tmp/scratch-test/profile");
+        let table = FakeTable {
+            records: Mutex::new(vec![ProcessRecord {
+                pid: 500,
+                parent_pid: 100,
+                started: "t0".into(),
+                command: format!("/firefox -no-remote -profile {}", profile.display()),
+                defunct: false,
+            }]),
+            immune: vec![(500, Signal::Terminate)],
+            sent: Mutex::new(Vec::new()),
+        };
+
+        let clock = ManualClock(AtomicU64::new(0));
+        let mut processes = BrowserProcesses::new(profile, 100, policy);
+        processes.adopt(&table);
+        let window = processes.begin_close_scratch(&table, &clock).unwrap();
+        let outcome = processes.finish_close(window, &table, &clock).unwrap();
+
+        assert!(matches!(
+            outcome,
+            CloseOutcome::Exited {
+                phase: ClosePhase::Kill,
+                ..
+            }
+        ));
+        assert_eq!(
+            *table.sent.lock().unwrap(),
+            vec![(500, Signal::Terminate), (500, Signal::Kill)]
+        );
+        assert!(!processes.tracking());
+    }
+
+    #[test]
+    fn close_scratch_reports_stuck_when_process_survives_kill() {
+        let policy = ShutdownPolicy::new(
+            Duration::from_millis(10),
+            Duration::from_millis(10),
+            Duration::from_millis(10),
+            Duration::from_millis(5),
+        )
+        .unwrap();
+        let profile = Path::new("/tmp/scratch-stuck/profile");
+        let table = FakeTable {
+            records: Mutex::new(vec![ProcessRecord {
+                pid: 501,
+                parent_pid: 100,
+                started: "t0".into(),
+                command: format!("/firefox -no-remote -profile {}", profile.display()),
+                defunct: false,
+            }]),
+            immune: vec![(501, Signal::Terminate), (501, Signal::Kill)],
+            sent: Mutex::new(Vec::new()),
+        };
+
+        let clock = ManualClock(AtomicU64::new(0));
+        let mut processes = BrowserProcesses::new(profile, 100, policy);
+        processes.adopt(&table);
+        let window = processes.begin_close_scratch(&table, &clock).unwrap();
+        let outcome = processes.finish_close(window, &table, &clock).unwrap();
+
+        assert!(matches!(outcome, CloseOutcome::Stuck));
+    }
 }

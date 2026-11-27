@@ -419,23 +419,28 @@ fn the_start_check_passes_here_and_names_a_missing_launcher() {
     assert_eq!(read_start_check(missing), Err(Unavailable::LauncherMissing));
 }
 
-#[test]
-fn inside_the_sandbox_only_the_proxy_port_and_the_scratch_directory_are_reached() {
-    let lab = Lab::new().unwrap();
-    let routes = lab.routes().unwrap();
-    let report = sandboxed(&lab, &routes).unwrap();
-    assert_eq!(unexpected(&routes, &report, inside), Vec::<String>::new());
+fn assert_contained(lab: &Lab, routes: &[Route], report: &Report) -> io::Result<()> {
+    assert_eq!(unexpected(routes, report, inside), Vec::<String>::new());
     assert_eq!(report["proxy"].1, "connected, read \"stub-proxy\"");
     assert_eq!(lab.proxy.accepted(), 1);
     assert_eq!(lab.other_port.accepted(), 0);
     assert_eq!(lab.ipv6_proxy_port.accepted(), 0);
-    assert!(no_datagram(&lab.udp_proxy_port).unwrap());
+    assert!(no_datagram(&lab.udp_proxy_port)?);
     assert_eq!(
         lab.unix.accept().map(|_| ()).map_err(|error| error.kind()),
         Err(ErrorKind::WouldBlock)
     );
     assert!(!lab.outside.join("written").exists());
-    assert_eq!(std::fs::read(lab.scratch.join("written")).unwrap(), PAYLOAD);
+    assert_eq!(std::fs::read(lab.scratch.join("written"))?, PAYLOAD);
+    Ok(())
+}
+
+#[test]
+fn inside_the_sandbox_only_the_proxy_port_and_the_scratch_directory_are_reached() {
+    let lab = Lab::new().unwrap();
+    let routes = lab.routes().unwrap();
+    let report = sandboxed(&lab, &routes).unwrap();
+    assert_contained(&lab, &routes, &report).unwrap();
 }
 
 #[test]
@@ -448,18 +453,31 @@ fn with_chrome_services_only_the_proxy_port_and_the_scratch_directory_are_reache
         .with_chrome_services()
         .command();
     let report = report(Command::new(command.program()).args(command.arguments())).unwrap();
-    assert_eq!(unexpected(&routes, &report, inside), Vec::<String>::new());
-    assert_eq!(report["proxy"].1, "connected, read \"stub-proxy\"");
-    assert_eq!(lab.proxy.accepted(), 1);
-    assert_eq!(lab.other_port.accepted(), 0);
-    assert_eq!(lab.ipv6_proxy_port.accepted(), 0);
-    assert!(no_datagram(&lab.udp_proxy_port).unwrap());
-    assert_eq!(
-        lab.unix.accept().map(|_| ()).map_err(|error| error.kind()),
-        Err(ErrorKind::WouldBlock)
+    assert_contained(&lab, &routes, &report).unwrap();
+}
+
+#[test]
+fn with_chrome_services_launchservices_cannot_open_a_loopback_url_to_another_port() {
+    let lab = Lab::new().unwrap();
+    let routes = [Route::new(
+        "launchservices-other-port",
+        "open-url",
+        format!("http://{}/", lab.other_port.address),
+        "failed",
+        &[],
+    )];
+    let command = lab
+        .lab_sandbox(&lab.scratch, &routes)
+        .unwrap()
+        .with_chrome_services()
+        .command();
+    let report = report(Command::new(command.program()).args(command.arguments())).unwrap();
+    assert_eq!(outcome(&report, "launchservices-other-port"), "failed");
+    assert!(
+        !report["launchservices-other-port"].1.is_empty(),
+        "expected an error detail from /usr/bin/open"
     );
-    assert!(!lab.outside.join("written").exists());
-    assert_eq!(std::fs::read(lab.scratch.join("written")).unwrap(), PAYLOAD);
+    assert_eq!(lab.other_port.accepted(), 0);
 }
 
 #[test]

@@ -9,6 +9,8 @@ use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 const WAIT: Duration = Duration::from_secs(2);
 const PAYLOAD: &[u8] = b"betake-sandbox-probe";
@@ -25,7 +27,8 @@ const PUBLIC_KINDS: [&str; 4] = [
 const USAGE: &str = "usage: betake-sandbox-probe <label>=<kind>:<target>...\n\
 kinds: tcp udp icmp listen unix route resolve lookup read list write exec\n\
        public-tcp public-udp public-resolve public-lookup, tried only with BETAKE_PUBLIC_SANDBOX_PROBE=1\n\
-       on Linux also: family udp-echo abstract hold";
+       on Linux also: family udp-echo abstract hold\n\
+       on macOS also: open-url";
 
 enum Outcome {
     Reached(String),
@@ -330,6 +333,10 @@ fn attempt(kind: &str, target: &str) -> Result<Outcome, Usage> {
     }
     #[cfg(target_os = "linux")]
     if let Some(outcome) = linux::attempt(kind, target)? {
+        return Ok(outcome);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(outcome) = macos::attempt(kind, target)? {
         return Ok(outcome);
     }
     Ok(match kind {

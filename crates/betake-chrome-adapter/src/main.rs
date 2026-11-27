@@ -30,6 +30,9 @@ fn parse_arguments(arguments: impl IntoIterator<Item = String>) -> Result<Launch
             }
         }
     }
+    if config.engine_sandbox == EngineSandbox::Disabled && config.proxy.is_none() {
+        return Err("--no-sandbox requires --proxy".to_owned());
+    }
     Ok(config)
 }
 
@@ -97,6 +100,11 @@ mod tests {
                 engine_sandbox: EngineSandbox::Disabled,
             })
         );
+    }
+
+    #[test]
+    fn no_sandbox_without_proxy_is_refused() {
+        assert!(parse_arguments(["--no-sandbox".to_owned()]).is_err());
     }
 
     #[test]

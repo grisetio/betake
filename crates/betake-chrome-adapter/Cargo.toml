@@ -12,6 +12,7 @@ betake-core = { path = "../betake-core" }
 betake-lab-adapter = { path = "../betake-lab-adapter" }
 betake-page-data = { path = "../betake-page-data" }
 betake-protocol = { path = "../betake-protocol" }
+betake-sandbox = { path = "../betake-sandbox" }
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -19,6 +20,11 @@ tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "sy
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["net", "process", "test-util"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+betake-image = { path = "../betake-image" }
+betake-lab-proxy = { path = "../betake-lab-proxy" }
+betake-lab-targets = { path = "../betake-lab-targets" }
 
 [lints]
 workspace = true

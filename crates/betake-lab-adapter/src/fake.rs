@@ -4,17 +4,18 @@ use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    BrowserMode, Capability, Dialog, DialogKind, Frame, HistoryDirection, LaunchConfiguration,
-    LaunchFailed, LoadState, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
-    WindowRoom, WindowSize,
+    BrowserMode, Capability, Dialog, DialogKind, DownloadWait, Frame, HistoryDirection,
+    JsonResponse, LaunchConfiguration, LaunchFailed, LoadState, MediaBody, NavigationFailureReason,
+    ShownDocument, ShownDocumentState, ShownFile, UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::backend::{
-    Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
-    KeyEvent, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
+    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
+    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use crate::scripts;
 
@@ -25,8 +26,14 @@ pub const REFUSES: &str = "https://fake.test/refused";
 pub const OPENS_A_PAGE: &str = "https://fake.test/popup";
 pub const OPENED_PAGE: &str = "https://fake.test/opened";
 pub const CONFIRMS: &str = "https://fake.test/confirm";
+pub const CONFIRMS_TWICE: &str = "https://fake.test/confirm-twice";
+pub const PROMPTS: &str = "https://fake.test/prompt";
 pub const FRAMED: &str = "https://fake.test/framed";
 pub const INNER: &str = "https://fake.test/inner";
+pub const NO_CHOOSER: &str = "https://fake.test/no-chooser";
+pub const PICTURE: &str = "https://fake.test/picture.png";
+pub const CACHED_PICTURE: &str = "https://fake.test/cached.png";
+pub const PNG_BYTES: &[u8] = b"\x89PNG fake";
 pub const TITLE_SCRIPT: &str = "() => document.title";
 pub const ECHO_SCRIPT: &str = "(value) => value";
 pub const THROWING_SCRIPT: &str = "() => { throw new Error('no'); }";
@@ -54,6 +61,12 @@ struct State {
     gates: HashMap<&'static str, watch::Receiver<bool>>,
     hogs: HashMap<&'static str, Duration>,
     failing: HashSet<&'static str>,
+    downloads: HashMap<DownloadKey, Bytes>,
+    media: Value,
+    canvas: Option<Value>,
+    expected: Vec<String>,
+    dialogs: u64,
+    follow_ups: HashSet<PageKey>,
 }
 
 #[derive(Debug)]
@@ -199,6 +212,43 @@ impl FakeBackend {
         }
     }
 
+    pub fn start_download(&self, download: &str, suggested: &str, declared: Option<&str>) {
+        let (events, page) = {
+            let state = self.state();
+            (state.events.clone(), state.pages.keys().min().copied())
+        };
+        if let (Some(events), Some(page)) = (events, page) {
+            events.send(BackendEvent::DownloadStarted {
+                page,
+                download: DownloadKey::new(download),
+                suggested: suggested.to_owned(),
+                declared: declared.map(str::to_owned),
+            });
+        }
+    }
+
+    pub fn end_download(&self, download: &str, end: DownloadEnd, content: &'static [u8]) {
+        let download = DownloadKey::new(download);
+        let events = {
+            let mut state = self.state();
+            state
+                .downloads
+                .insert(download.clone(), Bytes::from_static(content));
+            state.events.clone()
+        };
+        if let Some(events) = events {
+            events.send(BackendEvent::DownloadEnded { download, end });
+        }
+    }
+
+    pub fn show_media(&self, described: Value) {
+        self.state().media = described;
+    }
+
+    pub fn draw_canvas(&self, drawn: Value) {
+        self.state().canvas = Some(drawn);
+    }
+
     pub fn crash(&self) {
         let events = {
             let mut state = self.state();
@@ -277,15 +327,14 @@ impl FakeBackend {
                 title: String::new(),
             });
         }
-        if url == CONFIRMS {
-            events.send(BackendEvent::DialogOpened {
-                page,
-                dialog: Dialog {
-                    kind: DialogKind::Confirm,
-                    message: "Proceed?".to_owned(),
-                    default_value: String::new(),
-                },
-            });
+        if url == CONFIRMS || url == CONFIRMS_TWICE {
+            if url == CONFIRMS_TWICE {
+                self.state().follow_ups.insert(page);
+            }
+            self.confirm(events, page, "Proceed?");
+        }
+        if url == PROMPTS {
+            self.open_dialog(events, page, DialogKind::Prompt, "Name?", "Ada");
         }
         Ok(())
     }
@@ -322,6 +371,34 @@ impl FakeBackend {
         json!({"ready": true, "document": document, "url": url, "entries": entries})
     }
 
+    fn confirm(&self, events: &EventSink, page: PageKey, message: &str) {
+        self.open_dialog(events, page, DialogKind::Confirm, message, "");
+    }
+
+    fn open_dialog(
+        &self,
+        events: &EventSink,
+        page: PageKey,
+        kind: DialogKind,
+        message: &str,
+        default_value: &str,
+    ) {
+        let key = {
+            let mut state = self.state();
+            state.dialogs += 1;
+            DialogKey(state.dialogs)
+        };
+        events.send(BackendEvent::DialogOpened {
+            page,
+            key,
+            dialog: Dialog {
+                kind,
+                message: message.to_owned(),
+                default_value: default_value.to_owned(),
+            },
+        });
+    }
+
     fn ran(
         &self,
         page: PageKey,
@@ -342,6 +419,20 @@ impl FakeBackend {
             json!({"frames": [], "parts": [{"text": "Fake page\n"}]})
         } else if source == scripts::CONNECTED || source == scripts::VISIBILITY {
             json!(true)
+        } else if source == scripts::EMBEDDED_DATA {
+            json!({
+                "scripts": [["json-ld", "", "{\"@type\":\"Thing\"}"], ["unknown", "", "x"]],
+                "meta": [["description", "A fake page"], ["broken"]],
+            })
+        } else if source == scripts::MEDIA {
+            self.state().media.clone()
+        } else if source == scripts::CANVAS_PNG {
+            self.state()
+                .canvas
+                .clone()
+                .unwrap_or_else(|| json!("data:image/png;base64,iVBORw=="))
+        } else if source == scripts::LOAD_MEDIA {
+            json!(argument.get("arg") != Some(&json!(NEVER_LOADS)))
         } else if source == scripts::LINK_URL {
             json!("https://fake.test/more")
         } else if source == scripts::LOOK_SETTLE {
@@ -448,8 +539,11 @@ impl Backend for FakeBackend {
         Capability::Core,
         Capability::Observe,
         Capability::PageScript,
+        Capability::PageData,
         Capability::PageActivity,
+        Capability::Uploads,
         Capability::Dialogs,
+        Capability::Downloads,
         Capability::FrameStream,
         Capability::Window,
     ];
@@ -633,12 +727,18 @@ impl Backend for FakeBackend {
 
     async fn answer_dialog(
         &self,
-        _: PageKey,
+        page: PageKey,
+        key: DialogKey,
         accept: bool,
         text: Option<String>,
     ) -> Result<(), Failure> {
-        self.started(&format!("answer_dialog {accept} {text:?}"))
-            .map(drop)
+        let events = self.started(&format!("answer_dialog {} {accept} {text:?}", key.0))?;
+        self.pass("answer_dialog").await;
+        let follows = accept && self.state().follow_ups.remove(&page);
+        if follows {
+            self.confirm(&events, page, "Again?");
+        }
+        Ok(())
     }
 
     async fn start_frames(&self, page: PageKey) -> Result<(), Failure> {
@@ -691,6 +791,7 @@ impl Backend for FakeBackend {
 
     async fn dispatch_mouse(&self, _: PageKey, events: Vec<MouseEvent>) -> Result<(), Failure> {
         self.started("dispatch_mouse")?;
+        self.pass("dispatch_mouse").await;
         for event in events {
             let kind = match event {
                 MouseEvent::Move { buttons: 0, .. } => "mouse_move",
@@ -715,5 +816,111 @@ impl Backend for FakeBackend {
 
     async fn insert_text(&self, _: PageKey, text: &str) -> Result<(), Failure> {
         self.started(&format!("insert_text {text}")).map(drop)
+    }
+
+    async fn upload(
+        &self,
+        page: PageKey,
+        frame: &FrameKey,
+        click: Evaluation,
+        file: UploadFile,
+    ) -> Result<Chosen, EvaluateFailure> {
+        self.started(&format!("upload {} {}", file.name, file.content.len()))?;
+        let reply = self.evaluate(page, frame, click).await?;
+        let shown = self.state().pages.get(&page).map(|shown| shown.url.clone());
+        Ok(Chosen {
+            reply,
+            answered: shown.as_deref() != Some(NO_CHOOSER),
+        })
+    }
+
+    async fn await_download(
+        &self,
+        _page: PageKey,
+        since: Duration,
+        wait: Duration,
+    ) -> Result<DownloadWait, Failure> {
+        self.started(&format!(
+            "await_download {} {}",
+            since.as_millis(),
+            wait.as_millis()
+        ))?;
+        Ok(DownloadWait {
+            started: false,
+            loading: None,
+        })
+    }
+
+    async fn read_download(&self, download: &DownloadKey) -> Result<Option<Bytes>, Failure> {
+        self.started(&format!("read_download {}", download.as_str()))?;
+        Ok(self.state().downloads.get(download).cloned())
+    }
+
+    async fn json_responses(&self, page: PageKey, wait: Duration) -> Result<CapturedJson, Failure> {
+        self.started(&format!("json_responses {}", wait.as_millis()))?;
+        let shown = self.state().pages.contains_key(&page);
+        if !shown {
+            return Err(Failure::Gone);
+        }
+        Ok(CapturedJson {
+            responses: vec![JsonResponse {
+                sequence: 3,
+                url: "https://fake.test/api".to_owned(),
+                size: 11,
+                content: Bytes::from_static(b"{\"ok\":true}"),
+            }],
+            loading: 1,
+        })
+    }
+
+    async fn received_media(
+        &self,
+        _page: PageKey,
+        url: &str,
+        wait: Duration,
+    ) -> Result<Option<MediaBody>, Failure> {
+        self.started(&format!("received_media {url} {}", wait.as_millis()))?;
+        Ok((url == PICTURE).then(|| MediaBody {
+            content: Bytes::from_static(PNG_BYTES),
+            declared_type: Some("image/png".to_owned()),
+        }))
+    }
+
+    async fn expect_media(&self, _page: PageKey, url: &str) -> Result<MediaExpectation, Failure> {
+        self.started(&format!("expect_media {url}"))?;
+        let mut state = self.state();
+        state.expected.push(url.to_owned());
+        Ok(MediaExpectation(state.expected.len() as u64 - 1))
+    }
+
+    async fn media_arrival(
+        &self,
+        _page: PageKey,
+        expected: MediaExpectation,
+        drawn: bool,
+        _wait: Duration,
+    ) -> Result<MediaArrival, Failure> {
+        let url = usize::try_from(expected.0)
+            .ok()
+            .and_then(|index| self.state().expected.get(index).cloned())
+            .ok_or(Failure::Gone)?;
+        self.started(&format!("media_arrival {url} {drawn}"))?;
+        Ok(match (url.as_str(), drawn) {
+            (PICTURE, true) => MediaArrival::Body(MediaBody {
+                content: Bytes::from_static(PNG_BYTES),
+                declared_type: Some("image/png".to_owned()),
+            }),
+            (CACHED_PICTURE, true) => MediaArrival::MemoryCached,
+            (_, true) => MediaArrival::Revalidated,
+            (_, false) => MediaArrival::Unloaded,
+        })
+    }
+
+    async fn discard_download(&self, download: &DownloadKey) {
+        let mut state = self.state();
+        state
+            .calls
+            .push(format!("discard_download {}", download.as_str()));
+        state.downloads.remove(download);
     }
 }

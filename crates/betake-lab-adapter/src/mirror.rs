@@ -1,14 +1,14 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use betake_adapter_protocol::types::{
-    DialogKind, LaunchConfiguration, PageLoad, PageOpened, StreamEndReason,
+    Dialog, DialogKind, LaunchConfiguration, PageLoad, PageOpened, StreamEndReason,
 };
 use betake_adapter_protocol::{AdapterSession, Encoded, Event, RequestId, SendError};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::backend::{BackendEvent, PageKey, PageKeys};
-use crate::tabs::Tabs;
+use crate::backend::{BackendEvent, DialogKey, DownloadKey, PageKey, PageKeys};
+use crate::tabs::{Download, Tabs};
 
 pub(crate) const QUEUED_ITEMS: usize = 16_384;
 const QUEUED_FRAMES: usize = 64;
@@ -18,7 +18,8 @@ pub(crate) type Answer = Box<dyn FnOnce(&mut AdapterSession) -> Result<(), SendE
 
 pub(crate) enum Timeline {
     Emit(Event),
-    Dismiss(PageKey),
+    Dismiss(PageKey, DialogKey),
+    Discard(DownloadKey),
     Answer {
         id: RequestId,
         opens_stream: bool,
@@ -73,7 +74,8 @@ impl std::fmt::Debug for Timeline {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Emit(event) => write!(formatter, "Emit({})", event.name()),
-            Self::Dismiss(page) => write!(formatter, "Dismiss({page:?})"),
+            Self::Dismiss(page, key) => write!(formatter, "Dismiss({page:?}, {key:?})"),
+            Self::Discard(download) => write!(formatter, "Discard({})", download.as_str()),
             Self::Answer { id, .. } => write!(formatter, "Answer({id})"),
             Self::Write(_) => formatter.write_str("Write"),
         }
@@ -178,15 +180,22 @@ impl Mirror {
         self.launched(None);
     }
 
+    pub(crate) fn discard(&self, downloads: Vec<DownloadKey>) {
+        for download in downloads {
+            self.send(Timeline::Discard(download));
+        }
+    }
+
     pub(crate) fn launched(&self, configuration: Option<LaunchConfiguration>) {
         self.emit(Event::LaunchConfiguration { configuration });
     }
 
-    pub(crate) fn dialog_closed(&self, page: PageKey) {
+    pub(crate) fn dialog_closed(&self, page: PageKey, key: DialogKey) {
         let mut tabs = self.tabs();
         if let Some((tab_id, state)) = tabs.on_page(page)
-            && state.dialog.take().is_some()
+            && state.dialog.as_ref().is_some_and(|(held, _)| *held == key)
         {
+            state.dialog = None;
             state.touch();
             self.emit(Event::DialogClosed { tab_id });
         }
@@ -218,6 +227,7 @@ impl Mirror {
                 let Some((tab_id, state)) = tabs.close_page(page) else {
                     return;
                 };
+                self.discard(state.downloads);
                 for stream in state.streams {
                     self.emit(Event::StreamEnded {
                         stream,
@@ -270,34 +280,60 @@ impl Mirror {
                     self.emit(Event::NetworkRequestEnded { tab_id, request });
                 }
             }
-            BackendEvent::DialogOpened { page, dialog } => {
+            BackendEvent::DialogOpened { page, key, dialog } => {
                 let Some((tab_id, state)) = tabs.on_page(page) else {
+                    self.send(Timeline::Dismiss(page, key));
                     return;
                 };
                 let held = !state.holds.is_empty()
                     && state.dialog.is_none()
                     && dialog.kind != DialogKind::Alert;
-                self.emit(Event::DialogOpened {
-                    tab_id,
-                    dialog: dialog.clone(),
-                    held,
-                });
                 if held {
-                    state.dialog = Some(dialog);
+                    self.emit(Event::DialogOpened {
+                        tab_id,
+                        dialog: dialog.clone(),
+                        held,
+                    });
+                    state.dialog = Some((key, dialog));
                     state.touch();
                 } else {
-                    self.send(Timeline::Dismiss(page));
+                    self.emit(Event::DialogOpened {
+                        tab_id,
+                        dialog: Dialog {
+                            default_value: String::new(),
+                            ..dialog
+                        },
+                        held,
+                    });
+                    self.send(Timeline::Dismiss(page, key));
                 }
             }
-            BackendEvent::DialogClosed { page } => {
+            BackendEvent::DialogClosed { page, key } => {
                 drop(tabs);
-                self.dialog_closed(page);
+                self.dialog_closed(page, key);
             }
             BackendEvent::FileChooserOpened { page } => {
                 if let Some((tab_id, _)) = tabs.on_page(page) {
                     self.emit(Event::FileChooserOpened { tab_id });
                 }
             }
+            BackendEvent::DownloadStarted {
+                page,
+                download,
+                suggested,
+                declared,
+            } => {
+                let started = Download {
+                    suggested,
+                    declared,
+                    end: None,
+                };
+                match tabs.start_download(page, download.clone(), started) {
+                    Some(tab_id) => self.emit(Event::DownloadStarted { tab_id }),
+                    None => self.send(Timeline::Discard(download)),
+                }
+            }
+            BackendEvent::DownloadEnded { download, end } => tabs.end_download(&download, end),
             BackendEvent::Frame { page, frame } => {
                 if let Some((_, state)) = tabs.on_page(page) {
                     for stream in &state.streams {

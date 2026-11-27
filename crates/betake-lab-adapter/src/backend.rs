@@ -1,11 +1,13 @@
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    Capability, Dialog, Frame, HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState,
-    NavigationFailureReason, ShownDocument, ShownFile, WindowRoom, WindowSize,
+    Capability, Dialog, DownloadWait, Frame, HistoryDirection, JsonResponse, LaunchConfiguration,
+    LaunchFailed, LoadState, MediaBody, NavigationFailureReason, ShownDocument, ShownFile,
+    UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::Value;
 
@@ -116,6 +118,52 @@ pub struct Evaluation {
     pub owners: Vec<FrameKey>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DialogKey(pub u64);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DownloadKey(Arc<str>);
+
+impl DownloadKey {
+    pub fn new(key: &str) -> Self {
+        Self(Arc::from(key))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadEnd {
+    Completed,
+    Failed,
+    TooLarge,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CapturedJson {
+    pub responses: Vec<JsonResponse>,
+    pub loading: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MediaExpectation(pub u64);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MediaArrival {
+    Body(MediaBody),
+    Revalidated,
+    MemoryCached,
+    Unloaded,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chosen {
+    pub reply: Value,
+    pub answered: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Failure {
     #[error("the page or frame is gone")]
@@ -179,13 +227,25 @@ pub enum BackendEvent {
     },
     DialogOpened {
         page: PageKey,
+        key: DialogKey,
         dialog: Dialog,
     },
     DialogClosed {
         page: PageKey,
+        key: DialogKey,
     },
     FileChooserOpened {
         page: PageKey,
+    },
+    DownloadStarted {
+        page: PageKey,
+        download: DownloadKey,
+        suggested: String,
+        declared: Option<String>,
+    },
+    DownloadEnded {
+        download: DownloadKey,
+        end: DownloadEnd,
     },
     Frame {
         page: PageKey,
@@ -284,6 +344,7 @@ pub trait Backend: Send + Sync + 'static {
     fn answer_dialog(
         &self,
         page: PageKey,
+        key: DialogKey,
         accept: bool,
         text: Option<String>,
     ) -> impl Future<Output = Result<(), Failure>> + Send;
@@ -336,4 +397,53 @@ pub trait Backend: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<Vec<String>>, Failure>> + Send {
         std::future::ready(Ok(None))
     }
+
+    fn upload(
+        &self,
+        page: PageKey,
+        frame: &FrameKey,
+        click: Evaluation,
+        file: UploadFile,
+    ) -> impl Future<Output = Result<Chosen, EvaluateFailure>> + Send;
+
+    fn await_download(
+        &self,
+        page: PageKey,
+        since: Duration,
+        wait: Duration,
+    ) -> impl Future<Output = Result<DownloadWait, Failure>> + Send;
+
+    fn read_download(
+        &self,
+        download: &DownloadKey,
+    ) -> impl Future<Output = Result<Option<Bytes>, Failure>> + Send;
+
+    fn discard_download(&self, download: &DownloadKey) -> impl Future<Output = ()> + Send;
+
+    fn json_responses(
+        &self,
+        page: PageKey,
+        wait: Duration,
+    ) -> impl Future<Output = Result<CapturedJson, Failure>> + Send;
+
+    fn received_media(
+        &self,
+        page: PageKey,
+        url: &str,
+        wait: Duration,
+    ) -> impl Future<Output = Result<Option<MediaBody>, Failure>> + Send;
+
+    fn expect_media(
+        &self,
+        page: PageKey,
+        url: &str,
+    ) -> impl Future<Output = Result<MediaExpectation, Failure>> + Send;
+
+    fn media_arrival(
+        &self,
+        page: PageKey,
+        expected: MediaExpectation,
+        drawn: bool,
+        wait: Duration,
+    ) -> impl Future<Output = Result<MediaArrival, Failure>> + Send;
 }

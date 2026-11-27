@@ -25,21 +25,27 @@ from betake.firefox_page import (
 from betake.observation import DIALOG_ROLES, INTERACTIVE_ROLES, NAMED_REF_ROLES
 from betake.output_bounds import normalize_rendered_text, render_page_text
 from betake.page_activity import SETTLE_REQUEST_HOLD_SECONDS
+from betake.page_data import DATA_EMBEDDED_MAX_SCRIPTS, DATA_META_MAX_TAGS
 from betake.page_scripts import (
     ATTRIBUTE_SCRIPT,
     BEHIND_DIALOG_SCRIPT,
     CLICKABLE_SCAN_BUDGET,
+    EMBEDDED_DATA_SCRIPT,
     GEOMETRY_SCRIPT,
     INERT_SCAN_LIMIT,
     INERTNESS_SCRIPT,
     INPUT_TYPE_SCRIPT,
     LINK_URL_SCRIPT,
+    LOAD_MEDIA_SCRIPT,
     LOOK_FRAME_LIMIT,
     LOOK_QUIET_MS,
     LOOK_SETTLE_MS,
     LOOK_SETTLE_SCRIPT,
+    MEDIA_RESPONSE_WAIT_SECONDS,
+    MEDIA_SCRIPT,
     MIN_MARK_SIDE,
     NEAR_ANIMATIONS_SCRIPT,
+    PAGE_DATA_WAIT_SECONDS,
     ROW_TEXT_SCAN_CHARS,
     ROW_TEXT_SCRIPT,
     SAME_ELEMENT_SCRIPT,
@@ -63,6 +69,7 @@ SCRIPTS: Final = {
     "box": BOX_SOURCE,
     "clickables": CLICKABLES_SOURCE,
     "connected": CONNECTED_SOURCE,
+    "embedded_data": EMBEDDED_DATA_SCRIPT,
     "frame_boxes": FRAME_BOXES_SOURCE,
     "frame_origin": FRAME_ORIGIN_SOURCE,
     "geometry": GEOMETRY_SCRIPT,
@@ -70,7 +77,9 @@ SCRIPTS: Final = {
     "input_type": INPUT_TYPE_SCRIPT,
     "link_url": LINK_URL_SCRIPT,
     "live": LIVE_SOURCE,
+    "load_media": LOAD_MEDIA_SCRIPT,
     "look_settle": LOOK_SETTLE_SCRIPT,
+    "media": MEDIA_SCRIPT,
     "near_animations": NEAR_ANIMATIONS_SCRIPT,
     "observe": OBSERVE_SOURCE,
     "rendered_body": RENDERED_BODY_SOURCE,
@@ -159,6 +168,8 @@ def _plain(parts: RenderedSpec) -> list[object]:
 VALUES: Final = {
     "aria_roles": sorted(ARIA_ROLES),
     "clickable_scan_budget": CLICKABLE_SCAN_BUDGET,
+    "data_embedded_max_scripts": DATA_EMBEDDED_MAX_SCRIPTS,
+    "data_meta_max_tags": DATA_META_MAX_TAGS,
     "dialog_roles": sorted(DIALOG_ROLES),
     "frame_ready_ms": round(FRAME_READY_SECONDS * 1000),
     "inert_scan_limit": INERT_SCAN_LIMIT,
@@ -168,8 +179,10 @@ VALUES: Final = {
     "look_frame_limit": LOOK_FRAME_LIMIT,
     "look_quiet_ms": LOOK_QUIET_MS,
     "look_settle_ms": LOOK_SETTLE_MS,
+    "media_wait_ms": round(MEDIA_RESPONSE_WAIT_SECONDS * 1000),
     "min_mark_side": MIN_MARK_SIDE,
     "named_ref_roles": sorted(NAMED_REF_ROLES),
+    "page_data_wait_ms": round(PAGE_DATA_WAIT_SECONDS * 1000),
     "rendered_texts": [
         {
             "parts": _plain(parts),

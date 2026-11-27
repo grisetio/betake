@@ -14,6 +14,9 @@ const LATE_RELOAD_LOAD: Duration = Duration::from_millis(300);
 const DISPOSE_STALL: Duration = Duration::from_millis(2000);
 const FRAME_NETWORK_STALL: Duration = Duration::from_millis(500);
 const POPUP_SETUP_STALL: Duration = Duration::from_millis(500);
+const SELF_CLOSE: Duration = Duration::from_millis(200);
+const FRAME_DIALOG: Duration = Duration::from_millis(100);
+const FRAME_DETACH: Duration = Duration::from_millis(400);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scenario {
@@ -30,6 +33,7 @@ enum Scenario {
     FramesStall,
     ViewAndInput,
     ViewScale2,
+    Activity,
 }
 
 impl Scenario {
@@ -48,6 +52,7 @@ impl Scenario {
             "frames-stall" => Self::FramesStall,
             "view-and-input" => Self::ViewAndInput,
             "view-scale-2" => Self::ViewScale2,
+            "activity" => Self::Activity,
             _ => return None,
         })
     }
@@ -88,6 +93,21 @@ const REMOTE_OWNER: i64 = 12;
 const INSTALL_OPENING: &str = "() => {\n  if (typeof globalThis.betakePage";
 const TINY_PNG_BASE64: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const VIEWPORT_OPENING: &str = "() => [innerWidth, innerHeight";
+const FRAME_JPEG: &str = "/9j/2Q==";
+const CHOOSE_CALL: &str = "element.click();";
+const CHOSEN_NODE: i64 = 9;
+const WINDOW_TOP: i64 = 20;
+const WINDOW_CHROME_HEIGHT: i64 = 80;
+const SCREEN_BOTTOM: i64 = 900;
+const NORMAL_WINDOW: (i64, i64) = (1280, 800);
+const SAVED: &[u8] = b"%PDF";
+const API_URL: &str = "https://lab.test/api";
+const PICTURE_URL: &str = "https://lab.test/pic.png";
+const STALLED_URL: &str = "https://lab.test/stalled.png";
+const PICTURE_BODY: &str = "iVBORw==";
+const LOAD_MEDIA_CALL: &str = "const image = new Image();";
+const LARGE_BYTES: i64 = 30 * 1024 * 1024;
 
 type Deferred = Box<dyn FnOnce(&mut Chrome) + Send>;
 
@@ -109,6 +129,9 @@ struct Chrome {
     outbox: Vec<Value>,
     deferred: Vec<(Duration, Deferred)>,
     closing: bool,
+    windows: HashMap<i64, (i64, i64)>,
+    download_path: Option<String>,
+    stale_clicks: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -126,6 +149,32 @@ fn reply_to(message: &Value, outcome: (&str, Value)) -> Value {
 }
 
 impl Chrome {
+    fn loaded(
+        &mut self,
+        session: &str,
+        frame: &str,
+        request: &str,
+        kind: &str,
+        url: &str,
+        mime_type: &str,
+    ) {
+        self.emit(
+            "Network.requestWillBeSent",
+            json!({"requestId": request, "loaderId": "L0", "request": {"url": url, "method": "GET"}, "type": kind, "frameId": frame, "timestamp": 1.0}),
+            Some(session),
+        );
+        self.emit(
+            "Network.responseReceived",
+            json!({"requestId": request, "loaderId": "L0", "type": kind, "response": {"url": url, "status": 200, "mimeType": mime_type, "headers": {"Content-Type": mime_type}}, "frameId": frame, "timestamp": 1.0}),
+            Some(session),
+        );
+        self.emit(
+            "Network.loadingFinished",
+            json!({"requestId": request, "encodedDataLength": 8, "timestamp": 1.0}),
+            Some(session),
+        );
+    }
+
     fn emit(&mut self, method: &str, params: Value, session: Option<&str>) {
         let mut message = json!({"method": method, "params": params});
         if let Some(session) = session {
@@ -147,6 +196,192 @@ impl Chrome {
 
     fn later(&mut self, after: Duration, action: impl FnOnce(&mut Self) + Send + 'static) {
         self.deferred.push((after, Box::new(action)));
+    }
+
+    fn window(&self, window: i64) -> (i64, i64) {
+        self.windows.get(&window).copied().unwrap_or(NORMAL_WINDOW)
+    }
+
+    fn activity(&mut self, message: &Value, method: &str, session: &str, target_id: &str) -> bool {
+        let Some(frame) = self
+            .targets
+            .get(target_id)
+            .map(|target| target.frame.clone())
+        else {
+            return false;
+        };
+        let params = &message["params"];
+        match method {
+            "Page.navigate" => {
+                self.answer(message, json!({"frameId": frame}));
+                let url = params["url"].as_str().unwrap_or_default();
+                let fragment = url.rsplit_once('#').map_or("", |(_, fragment)| fragment);
+                let dialog = |kind: &str, text: &str| json!({"url": url, "message": text, "type": kind, "hasBrowserHandler": false, "defaultPrompt": if kind == "prompt" { "Ada" } else { "" }});
+                match fragment {
+                    "confirm" => self.emit(
+                        "Page.javascriptDialogOpening",
+                        dialog("confirm", "Proceed?"),
+                        Some(session),
+                    ),
+                    "prompt" => self.emit(
+                        "Page.javascriptDialogOpening",
+                        dialog("prompt", "Name?"),
+                        Some(session),
+                    ),
+                    "stale-click" => self.stale_clicks = true,
+                    "frame-dialog" => {
+                        let child = format!("{session}-frame");
+                        let child_target = format!("{target_id}-frame");
+                        let context = self
+                            .targets
+                            .get(target_id)
+                            .map(|target| target.context.clone())
+                            .unwrap_or_default();
+                        self.frame_sessions.insert(child.clone());
+                        self.emit(
+                            "Target.attachedToTarget",
+                            json!({
+                                "sessionId": child,
+                                "targetInfo": {
+                                    "targetId": child_target,
+                                    "type": "iframe",
+                                    "title": "",
+                                    "url": "http://remote.test/",
+                                    "attached": true,
+                                    "browserContextId": context,
+                                },
+                                "waitingForDebugger": false,
+                            }),
+                            Some(session),
+                        );
+                        let inside = dialog("confirm", "Inside?");
+                        let opening = child.clone();
+                        self.later(FRAME_DIALOG, move |chrome| {
+                            chrome.emit("Page.javascriptDialogOpening", inside, Some(&opening));
+                        });
+                        let parent = session.to_owned();
+                        self.later(FRAME_DETACH, move |chrome| {
+                            chrome.frame_sessions.remove(&child);
+                            chrome.emit(
+                                "Target.detachedFromTarget",
+                                json!({"sessionId": child, "targetId": child_target}),
+                                Some(&parent),
+                            );
+                        });
+                    }
+                    "closes-itself" => {
+                        self.emit(
+                            "Network.requestWillBeSent",
+                            json!({"requestId": "I9", "loaderId": "L0", "request": {"url": STALLED_URL, "method": "GET"}, "type": "Image", "frameId": frame, "timestamp": 1.0}),
+                            Some(session),
+                        );
+                        let target_id = target_id.to_owned();
+                        self.later(SELF_CLOSE, move |chrome| chrome.destroy(&target_id));
+                    }
+                    "chooser" => self.emit(
+                        "Page.fileChooserOpened",
+                        json!({"frameId": frame, "mode": "selectSingle", "backendNodeId": 7}),
+                        Some(session),
+                    ),
+                    "download" => {
+                        if let Some(path) = &self.download_path {
+                            drop(std::fs::write(format!("{path}/G1"), SAVED));
+                        }
+                        self.emit(
+                            "Browser.downloadWillBegin",
+                            json!({"frameId": frame, "guid": "G1", "url": url, "suggestedFilename": "Q3 report.pdf"}),
+                            None,
+                        );
+                        self.emit(
+                            "Browser.downloadProgress",
+                            json!({"guid": "G1", "totalBytes": SAVED.len(), "receivedBytes": SAVED.len(), "state": "completed"}),
+                            None,
+                        );
+                    }
+                    "data" => {
+                        self.loaded(session, &frame, "J1", "Fetch", API_URL, "application/json");
+                        self.loaded(session, &frame, "I1", "Image", PICTURE_URL, "image/png");
+                    }
+                    "large" => {
+                        self.emit(
+                            "Browser.downloadWillBegin",
+                            json!({"frameId": frame, "guid": "G2", "url": url, "suggestedFilename": "big.bin"}),
+                            None,
+                        );
+                        self.emit(
+                            "Browser.downloadProgress",
+                            json!({"guid": "G2", "totalBytes": LARGE_BYTES, "receivedBytes": 0, "state": "inProgress"}),
+                            None,
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            "Page.handleJavaScriptDialog" => {
+                self.answer(message, json!({}));
+                self.emit(
+                    "Page.javascriptDialogClosed",
+                    json!({"result": params["accept"], "userInput": params["promptText"].as_str().unwrap_or_default()}),
+                    Some(session),
+                );
+            }
+            "Page.startScreencast" => {
+                self.answer(message, json!({}));
+                self.emit(
+                    "Page.screencastFrame",
+                    json!({"data": FRAME_JPEG, "metadata": {"offsetTop": 0, "pageScaleFactor": 1, "deviceWidth": 800, "deviceHeight": 600, "scrollOffsetX": 0, "scrollOffsetY": 0}, "sessionId": 1}),
+                    Some(session),
+                );
+            }
+            "Page.createIsolatedWorld" => self.create_world(message, session, &[&frame]),
+            "Runtime.callFunctionOn"
+                if params["functionDeclaration"]
+                    .as_str()
+                    .is_some_and(|function| function.starts_with(VIEWPORT_OPENING)) =>
+            {
+                let (width, height) = self.window(window_of(target_id));
+                self.answer(
+                    message,
+                    json!({"result": {"type": "object", "value": [width, height - WINDOW_CHROME_HEIGHT, SCREEN_BOTTOM]}}),
+                );
+            }
+            "Network.getResponseBody" => match params["requestId"].as_str() {
+                Some("J1") => self.answer(
+                    message,
+                    json!({"body": "{\"ok\": true}", "base64Encoded": false}),
+                ),
+                Some("I1" | "I2") => self.answer(
+                    message,
+                    json!({"body": PICTURE_BODY, "base64Encoded": true}),
+                ),
+                _ => self.refuse(message, "No resource with given identifier found"),
+            },
+            "Runtime.callFunctionOn" => {
+                self.call_function(message, session);
+                let loads = params["functionDeclaration"]
+                    .as_str()
+                    .is_some_and(|function| function.contains(LOAD_MEDIA_CALL));
+                if loads {
+                    let url = params["arguments"][0]["value"]["arg"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    self.loaded(session, &frame, "I2", "Image", &url, "image/png");
+                }
+                let chooses = params["functionDeclaration"]
+                    .as_str()
+                    .is_some_and(|function| function.contains(CHOOSE_CALL));
+                if chooses && params["userGesture"] == json!(true) && !self.stale_clicks {
+                    self.emit(
+                        "Page.fileChooserOpened",
+                        json!({"frameId": frame, "mode": "selectSingle", "backendNodeId": CHOSEN_NODE}),
+                        Some(session),
+                    );
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn info(&self, target_id: &str) -> Value {
@@ -315,6 +550,39 @@ impl Chrome {
                 } else {
                     self.answer(message, json!({}));
                 }
+            }
+            "Browser.getWindowForTarget" if self.scenario == Scenario::Activity => {
+                let window = window_of(params["targetId"].as_str().unwrap_or_default());
+                let (width, height) = self.window(window);
+                self.answer(
+                    message,
+                    json!({"windowId": window, "bounds": {"left": 0, "top": WINDOW_TOP, "width": width, "height": height, "windowState": "normal"}}),
+                );
+            }
+            "Browser.setWindowBounds" if self.scenario == Scenario::Activity => {
+                let window = params["windowId"].as_i64().unwrap_or_default();
+                let bounds = &params["bounds"];
+                let (width, height) = self.window(window);
+                self.windows.insert(
+                    window,
+                    (
+                        bounds["width"].as_i64().unwrap_or(width),
+                        bounds["height"].as_i64().unwrap_or(height),
+                    ),
+                );
+                self.answer(message, json!({}));
+            }
+            "Browser.setDownloadBehavior" if self.scenario == Scenario::Activity => {
+                self.download_path = params["downloadPath"].as_str().map(str::to_owned);
+                self.answer(message, json!({}));
+            }
+            "Browser.cancelDownload" if self.scenario == Scenario::Activity => {
+                self.answer(message, json!({}));
+                self.emit(
+                    "Browser.downloadProgress",
+                    json!({"guid": params["guid"], "totalBytes": LARGE_BYTES, "receivedBytes": LARGE_BYTES, "state": "canceled"}),
+                    None,
+                );
             }
             "Browser.close" => {
                 self.answer(message, json!({}));
@@ -535,7 +803,9 @@ impl Chrome {
             let argument = argument.unwrap_or_default();
             let document = format!("doc-{context}");
             let receiver = &argument["receiver"];
-            if !receiver.is_null() && receiver["$document"] != json!(document) {
+            if (!receiver.is_null() && receiver["$document"] != json!(document))
+                || (self.stale_clicks && function.contains(CHOOSE_CALL))
+            {
                 json!({"stale": true})
             } else if function.contains("betakePage.observe(spec)") {
                 let owners = arguments.get(1..).unwrap_or_default();
@@ -701,6 +971,11 @@ impl Chrome {
         let context = target.context.clone();
         let popup = target.opener.is_some();
         let top = target.frame.clone();
+        if self.scenario == Scenario::Activity
+            && self.activity(message, method, session, &target_id)
+        {
+            return;
+        }
         match method {
             "Page.enable" => {
                 let message = message.clone();
@@ -826,6 +1101,13 @@ impl Chrome {
             self.browser_command(message, &method, &params);
         }
     }
+}
+
+fn window_of(target_id: &str) -> i64 {
+    target_id
+        .strip_prefix('T')
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_default()
 }
 
 struct Wire {
@@ -955,6 +1237,9 @@ fn main() -> ExitCode {
         outbox: Vec::new(),
         deferred: Vec::new(),
         closing: false,
+        windows: HashMap::new(),
+        download_path: None,
+        stale_clicks: false,
     };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()

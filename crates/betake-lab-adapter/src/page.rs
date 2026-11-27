@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use betake_adapter_protocol::TabId;
+use betake_adapter_protocol::types::UploadFile;
 use serde_json::{Map, Value, json};
 
 use crate::backend::{Backend, EvaluateFailure, Evaluation, Failure, FrameKey, PageKey};
@@ -67,13 +68,58 @@ impl<'a, B: Backend> Runner<'a, B> {
             .backend
             .evaluate(self.page, frame, evaluation)
             .await
-            .map_err(|failure| match failure {
-                EvaluateFailure::Thrown(_) => Ran::Thrown,
-                EvaluateFailure::Failure(Failure::Gone) => left.clone(),
-                EvaluateFailure::Failure(failure @ (Failure::Stopped | Failure::Engine(_))) => {
-                    Ran::Refused(failure.into())
-                }
-            })
+            .map_err(|failure| ran(failure, left))
+    }
+
+    fn evaluation(
+        &self,
+        frame: u32,
+        source: &str,
+        arg: Value,
+        receiver: Option<&Target>,
+    ) -> Option<(FrameKey, Evaluation)> {
+        let row = self.row(frame)?;
+        let children: Vec<&FrameRow> = self
+            .rows
+            .iter()
+            .filter(|child| child.parent == Some(frame))
+            .collect();
+        let evaluation = Evaluation {
+            function: scripts::call(source),
+            argument: json!({
+                "frames": children.iter().map(|child| child.index).collect::<Vec<_>>(),
+                "receiver": receiver.map(Target::marker),
+                "arg": arg,
+            }),
+            owners: children.iter().map(|child| child.key.clone()).collect(),
+        };
+        Some((row.key.clone(), evaluation))
+    }
+
+    pub(crate) async fn upload(
+        &self,
+        target: &Target,
+        file: UploadFile,
+        visible: impl FnOnce(),
+    ) -> Result<bool, Ran> {
+        if !self.connected(target).await? {
+            return Err(Ran::Stale);
+        }
+        visible();
+        let (frame, click) = self
+            .evaluation(target.frame, scripts::CHOOSE, Value::Null, Some(target))
+            .ok_or(Ran::Stale)?;
+        let chosen = self
+            .core
+            .backend
+            .upload(self.page, &frame, click, file)
+            .await
+            .map_err(|failure| ran(failure, &Ran::Stale))?;
+        if missing(&chosen.reply) {
+            return Err(Ran::Stale);
+        }
+        outcome(chosen.reply)?;
+        Ok(chosen.answered)
     }
 
     pub(crate) async fn run(
@@ -91,30 +137,16 @@ impl<'a, B: Backend> Runner<'a, B> {
         if receiver.is_some_and(|receiver| receiver.frame != frame) {
             return Err(Ran::Stale);
         }
-        let Some(row) = self.row(frame) else {
+        let Some((key, evaluation)) = self.evaluation(frame, source, arg, receiver) else {
             return Err(left);
         };
-        let children: Vec<&FrameRow> = self
-            .rows
-            .iter()
-            .filter(|child| child.parent == Some(frame))
-            .collect();
-        let evaluation = Evaluation {
-            function: scripts::call(source),
-            argument: json!({
-                "frames": children.iter().map(|child| child.index).collect::<Vec<_>>(),
-                "receiver": receiver.map(Target::marker),
-                "arg": arg,
-            }),
-            owners: children.iter().map(|child| child.key.clone()).collect(),
-        };
-        let mut reply = self.evaluate(&row.key, evaluation.clone(), &left).await?;
+        let mut reply = self.evaluate(&key, evaluation.clone(), &left).await?;
         if missing(&reply) {
             let install = self
                 .core
                 .tabs()
                 .on_page(self.page)
-                .map(|(_, state)| state.frames.install(&row.key))
+                .map(|(_, state)| state.frames.install(&key))
                 .ok_or_else(|| left.clone())?;
             let installing = install.lock().await;
             let install = Evaluation {
@@ -122,25 +154,14 @@ impl<'a, B: Backend> Runner<'a, B> {
                 argument: Value::Null,
                 owners: Vec::new(),
             };
-            self.evaluate(&row.key, install, &left).await?;
+            self.evaluate(&key, install, &left).await?;
             drop(installing);
-            reply = self.evaluate(&row.key, evaluation, &left).await?;
+            reply = self.evaluate(&key, evaluation, &left).await?;
             if missing(&reply) {
                 return Err(left);
             }
         }
-        let Value::Object(mut outcome) = reply else {
-            return Err(Ran::Malformed);
-        };
-        if let Some(value) = outcome.remove("value") {
-            Ok(value)
-        } else if outcome.get("stale") == Some(&Value::Bool(true)) {
-            Err(Ran::Stale)
-        } else if outcome.contains_key("thrown") {
-            Err(Ran::Thrown)
-        } else {
-            Err(Ran::Malformed)
-        }
+        outcome(reply)
     }
 
     pub(crate) async fn connected(&self, target: &Target) -> Result<bool, Ran> {
@@ -245,6 +266,31 @@ impl<'a, B: Backend> Runner<'a, B> {
             current = parent;
         }
         (current == crate::target::TOP_FRAME).then_some(offset)
+    }
+}
+
+fn ran(failure: EvaluateFailure, left: &Ran) -> Ran {
+    match failure {
+        EvaluateFailure::Thrown(_) => Ran::Thrown,
+        EvaluateFailure::Failure(Failure::Gone) => left.clone(),
+        EvaluateFailure::Failure(failure @ (Failure::Stopped | Failure::Engine(_))) => {
+            Ran::Refused(failure.into())
+        }
+    }
+}
+
+fn outcome(reply: Value) -> Result<Value, Ran> {
+    let Value::Object(mut outcome) = reply else {
+        return Err(Ran::Malformed);
+    };
+    if let Some(value) = outcome.remove("value") {
+        Ok(value)
+    } else if outcome.get("stale") == Some(&Value::Bool(true)) {
+        Err(Ran::Stale)
+    } else if outcome.contains_key("thrown") {
+        Err(Ran::Thrown)
+    } else {
+        Err(Ran::Malformed)
     }
 }
 

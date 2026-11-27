@@ -8,11 +8,12 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Bounds, Capabilities, Capability, Dialog, DialogKind, ElementMatch, ErrorCode,
-    Frame, HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState, LookupKind,
-    ObservationFailed, ObservationFailure, PageLoad, PageOpened, PlainFailure, Point,
-    ShownDocument, ShownFile, SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab,
-    WindowRoom, WindowSize,
+    AdapterError, Bounds, Capabilities, Capability, Dialog, DialogKind, DownloadFailure,
+    DownloadWait, DownloadedFile, ElementMatch, EmbeddedDataKind, EmbeddedScript, ErrorCode, Frame,
+    HistoryDirection, JsonResponse, LaunchConfiguration, LaunchFailed, LoadState, LookupKind,
+    Media, MediaBody, MediaKind, MetaTag, ObservationFailed, ObservationFailure, PageData,
+    PageLoad, PageOpened, PlainFailure, Point, ShownDocument, ShownFile, SnapshotEntry,
+    SnapshotFrame, SnapshotNode, StreamEndReason, Tab, UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
@@ -21,11 +22,13 @@ use betake_adapter_protocol::{
     ops,
 };
 use betake_lab_adapter::fake::{
-    CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, OPENED_PAGE,
-    OPENS_A_PAGE, PNG, REFUSES, SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
+    CACHED_PICTURE, CONFIRMS, CONFIRMS_TWICE, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG,
+    NEVER_LOADS, NO_CHOOSER, OPENED_PAGE, OPENS_A_PAGE, PICTURE, PNG, PNG_BYTES, PROMPTS, REFUSES,
+    SLOW_SCRIPT, THROWING_SCRIPT, TITLE_SCRIPT,
 };
 use betake_lab_adapter::{
-    Backend, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent,
+    Backend, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey, EvaluateFailure,
+    Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation,
     MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
 };
 use serde_json::Value;
@@ -967,6 +970,71 @@ async fn streaming(lab: &mut Lab) -> StreamId {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_second_stream_shares_the_frames_the_first_started() {
+    let mut lab = Lab::started().await;
+    streaming(&mut lab).await;
+    let second = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.finish(&second).await.1.unwrap();
+    assert_eq!(frame_calls(&lab), ["start_frames"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_size_that_is_not_positive_is_refused_before_the_engine() {
+    let mut lab = Lab::started().await;
+    for (width, height) in [(0, 600), (800, -1)] {
+        assert_eq!(
+            lab.call(ops::SizeWindow {
+                tab_id: tab(),
+                size: Some(WindowSize { width, height }),
+            })
+            .await,
+            (
+                Vec::new(),
+                Err(failed(
+                    ErrorCode::InvalidTarget,
+                    "a window size must be positive"
+                ))
+            )
+        );
+    }
+    assert!(
+        !lab.backend
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("size_window"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_opened_while_a_cancelled_one_is_released_starts_its_own_frames() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("start_frames");
+    let first = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let second = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&first).unwrap());
+    assert_eq!(lab.finish(&first).await.1, Err(AdapterError::Cancelled));
+    gate.open();
+    lab.finish(&second).await.1.unwrap();
+    assert_eq!(lab.call(ops::Sync {}).await.1, Ok(()));
+    assert_eq!(frame_calls(&lab), ["start_frames", "start_frames"]);
+
+    let (_, closed) = lab
+        .call(ops::StreamClose {
+            stream: StreamId::from(second.id()),
+        })
+        .await;
+    assert_eq!(closed, Ok(()));
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "start_frames", "stop_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_stream_whose_frames_cannot_resume_after_a_cancelled_close_ends_as_failed() {
     let mut lab = Lab::started().await;
     let stream = streaming(&mut lab).await;
@@ -1352,7 +1420,7 @@ async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
         .collect();
     assert_eq!(
         answers,
-        ["answer_dialog true None", "answer_dialog false None"]
+        ["answer_dialog 1 true None", "answer_dialog 2 false None"]
     );
 }
 
@@ -1467,10 +1535,11 @@ macro_rules! delegate_backend {
             async fn answer_dialog(
                 &self,
                 page: PageKey,
+                key: DialogKey,
                 accept: bool,
                 text: Option<String>,
             ) -> Result<(), Failure> {
-                self.0.answer_dialog(page, accept, text).await
+                self.0.answer_dialog(page, key, accept, text).await
             }
 
             async fn start_frames(&self, page: PageKey) -> Result<(), Failure> {
@@ -1516,6 +1585,71 @@ macro_rules! delegate_backend {
             async fn insert_text(&self, page: PageKey, text: &str) -> Result<(), Failure> {
                 self.0.insert_text(page, text).await
             }
+
+            async fn upload(
+                &self,
+                page: PageKey,
+                frame: &FrameKey,
+                click: Evaluation,
+                file: UploadFile,
+            ) -> Result<Chosen, EvaluateFailure> {
+                self.0.upload(page, frame, click, file).await
+            }
+
+            async fn await_download(
+                &self,
+                page: PageKey,
+                since: Duration,
+                wait: Duration,
+            ) -> Result<DownloadWait, Failure> {
+                self.0.await_download(page, since, wait).await
+            }
+
+            async fn read_download(
+                &self,
+                download: &DownloadKey,
+            ) -> Result<Option<Bytes>, Failure> {
+                self.0.read_download(download).await
+            }
+
+            async fn discard_download(&self, download: &DownloadKey) {
+                self.0.discard_download(download).await;
+            }
+
+            async fn json_responses(
+                &self,
+                page: PageKey,
+                wait: Duration,
+            ) -> Result<CapturedJson, Failure> {
+                self.0.json_responses(page, wait).await
+            }
+
+            async fn received_media(
+                &self,
+                page: PageKey,
+                url: &str,
+                wait: Duration,
+            ) -> Result<Option<MediaBody>, Failure> {
+                self.0.received_media(page, url, wait).await
+            }
+
+            async fn expect_media(
+                &self,
+                page: PageKey,
+                url: &str,
+            ) -> Result<MediaExpectation, Failure> {
+                self.0.expect_media(page, url).await
+            }
+
+            async fn media_arrival(
+                &self,
+                page: PageKey,
+                expected: MediaExpectation,
+                drawn: bool,
+                wait: Duration,
+            ) -> Result<MediaArrival, Failure> {
+                self.0.media_arrival(page, expected, drawn, wait).await
+            }
         }
     };
 }
@@ -1524,7 +1658,7 @@ delegate_backend!(CoreOnly, "core-only", &[Capability::Core]);
 delegate_backend!(
     UnservedBackend,
     "unserved",
-    &[Capability::Core, Capability::Uploads]
+    &[Capability::Core, Capability::PageSignals]
 );
 delegate_backend!(CorelessBackend, "coreless", &[Capability::Observe]);
 delegate_backend!(
@@ -1536,6 +1670,7 @@ delegate_backend!(
         Capability::PageScript,
         Capability::View,
         Capability::Input,
+        Capability::Uploads,
     ]
 );
 
@@ -1543,7 +1678,7 @@ delegate_backend!(
 async fn an_undeclared_capability_gets_unsupported_operation_and_invalid_sets_are_refused() {
     assert!(matches!(
         declared::<UnservedBackend>(),
-        Err(ServeError::Unserved(Capability::Uploads))
+        Err(ServeError::Unserved(Capability::PageSignals))
     ));
     assert!(matches!(
         declared::<CorelessBackend>(),
@@ -2131,6 +2266,62 @@ async fn started_view_and_input() -> Lab {
     lab.start().await
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_upload_waits_for_the_input_before_it_and_marks_its_own_input_visible() {
+    let mut lab = started_view_and_input().await;
+    let gate = lab.backend.gate("dispatch_mouse");
+    let click = lab.send(
+        ops::Click {
+            tab_id: tab(),
+            target: ElementTarget::new("0:main:e2").unwrap(),
+            point: None,
+        },
+        30_000,
+    );
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let upload = lab.send(
+        ops::Upload {
+            tab_id: tab(),
+            file: UploadFile {
+                name: "notes.txt".to_owned(),
+                content: Bytes::from_static(b"notes"),
+            },
+            target: ElementTarget::new("0:main:e3").unwrap(),
+        },
+        30_000,
+    );
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let uploads = |lab: &Lab| {
+        lab.backend
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("upload"))
+            .count()
+    };
+    assert_eq!(uploads(&lab), 0);
+
+    gate.open();
+    let (mut events, clicked) = lab.finish(&click).await;
+    assert_eq!(clicked, Ok(()));
+    let (more, uploaded) = lab.finish(&upload).await;
+    assert_eq!(uploaded, Ok(()));
+    events.extend(more);
+    assert_eq!(uploads(&lab), 1);
+    assert_eq!(
+        events,
+        [
+            Event::InputVisible {
+                request_id: click.id()
+            },
+            Event::InputVisible {
+                request_id: upload.id()
+            },
+        ]
+    );
+}
+
 fn point(x: f64, y: f64) -> Point {
     Point {
         x: FiniteF64::new(x).unwrap(),
@@ -2287,4 +2478,465 @@ async fn a_failed_watch_capture_does_not_abort_click_at_or_release_drag() {
         .filter(|call| call == "mouse_release")
         .count();
     assert_eq!(releases, 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_marks_its_input_visible_and_is_refused_when_no_chooser_takes_the_file() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let upload = |name: &str, token: &str| ops::Upload {
+        tab_id: tab(),
+        file: UploadFile {
+            name: name.to_owned(),
+            content: Bytes::from_static(b"notes"),
+        },
+        target: target(token).unwrap(),
+    };
+
+    let given = lab.send(upload("notes.txt", "0:main:e3"), 30_000);
+    assert_eq!(
+        lab.finish(&given).await,
+        (
+            vec![Event::InputVisible {
+                request_id: given.id()
+            }],
+            Ok(())
+        )
+    );
+    assert_eq!(
+        lab.call(upload("notes.txt", "0:old:e3")).await,
+        (
+            Vec::new(),
+            Err(failed(ErrorCode::StaleRef, "element is detached"))
+        )
+    );
+    assert_eq!(
+        lab.call(upload("a/b", "0:main:e3")).await,
+        (
+            Vec::new(),
+            Err(failed(
+                ErrorCode::InvalidTarget,
+                "the file has a name or size a page cannot receive"
+            ))
+        )
+    );
+    lab.navigate(NO_CHOOSER).await.1.unwrap();
+    let unanswered = lab.send(upload("notes.txt", "0:main:e3"), 30_000);
+    assert_eq!(
+        lab.finish(&unanswered).await,
+        (
+            vec![Event::InputVisible {
+                request_id: unanswered.id()
+            }],
+            Err(failed(
+                ErrorCode::InvalidTarget,
+                "the element is no file input and opened no file chooser"
+            ))
+        )
+    );
+    let uploads: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("upload"))
+        .collect();
+    assert_eq!(uploads, ["upload notes.txt 5", "upload notes.txt 5"]);
+}
+
+fn download_calls(lab: &Lab) -> Vec<String> {
+    lab.backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.contains("_download"))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn downloads_are_kept_per_tab_until_taken_and_an_unfinished_one_is_cancelled() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let started = Event::DownloadStarted { tab_id: tab() };
+    let take = ops::TakeDownloads {
+        tab_id: tab(),
+        timeout_ms: 1000,
+    };
+    let wait = ops::AwaitDownload {
+        tab_id: tab(),
+        since_ms: 250,
+        timeout_ms: 1000,
+    };
+    let not_started = DownloadWait {
+        started: false,
+        loading: None,
+    };
+
+    assert_eq!(lab.call(wait.clone()).await, (Vec::new(), Ok(not_started)));
+    lab.backend.start_download(
+        "d1",
+        "Q3 report.pdf",
+        Some("application/pdf; charset=binary"),
+    );
+    lab.backend.start_download("d2", "big.bin", None);
+    lab.backend.start_download("d3", "notes.txt", None);
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (vec![started.clone(); 3], Ok(()))
+    );
+    assert_eq!(
+        lab.call(wait).await,
+        (
+            Vec::new(),
+            Ok(DownloadWait {
+                started: true,
+                loading: None
+            })
+        )
+    );
+    lab.backend
+        .end_download("d1", DownloadEnd::Completed, b"%PDF");
+    lab.backend.end_download("d2", DownloadEnd::TooLarge, b"");
+    let asked = Instant::now();
+    assert_eq!(
+        lab.call(take.clone()).await,
+        (
+            Vec::new(),
+            Ok(vec![
+                DownloadedFile {
+                    name: "Q3_report.pdf".to_owned(),
+                    mime_type: "application/pdf".to_owned(),
+                    content: Bytes::from_static(b"%PDF"),
+                    failure: None,
+                },
+                DownloadedFile {
+                    name: "big.bin".to_owned(),
+                    mime_type: "application/octet-stream".to_owned(),
+                    content: Bytes::new(),
+                    failure: Some(DownloadFailure::TooLarge),
+                },
+                DownloadedFile {
+                    name: "notes.txt".to_owned(),
+                    mime_type: "text/plain".to_owned(),
+                    content: Bytes::new(),
+                    failure: Some(DownloadFailure::Unfinished),
+                },
+            ])
+        )
+    );
+    assert_eq!(asked.elapsed(), Duration::from_secs(1));
+    assert_eq!(lab.call(take).await, (Vec::new(), Ok(Vec::new())));
+    assert_eq!(
+        download_calls(&lab),
+        [
+            "await_download 250 1000",
+            "read_download d1",
+            "discard_download d1",
+            "discard_download d2",
+            "discard_download d3",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_download_past_the_tab_limit_or_left_on_a_closed_tab_is_discarded() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    for index in 0..9 {
+        lab.backend
+            .start_download(&format!("d{index}"), "file.bin", None);
+    }
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(
+        (events, synced),
+        (vec![Event::DownloadStarted { tab_id: tab() }; 8], Ok(()))
+    );
+    assert_eq!(download_calls(&lab), ["discard_download d8"]);
+    lab.backend.close_pages();
+    assert_eq!(lab.call(ops::Sync {}).await.1, Ok(()));
+    let mut discarded = download_calls(&lab);
+    discarded.sort();
+    assert_eq!(
+        discarded,
+        (0..9)
+            .map(|index| format!("discard_download d{index}"))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn page_data_joins_the_engine_s_json_responses_to_the_page_s_embedded_data() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    assert_eq!(
+        lab.call(ops::PageData { tab_id: tab() }).await,
+        (
+            Vec::new(),
+            Ok(PageData {
+                responses: vec![JsonResponse {
+                    sequence: 3,
+                    url: "https://fake.test/api".to_owned(),
+                    size: 11,
+                    content: Bytes::from_static(b"{\"ok\":true}"),
+                }],
+                embedded: vec![EmbeddedScript {
+                    kind: EmbeddedDataKind::JsonLd,
+                    name: String::new(),
+                    text: "{\"@type\":\"Thing\"}".to_owned(),
+                }],
+                loading: 1,
+                meta: vec![MetaTag {
+                    name: "description".to_owned(),
+                    content: "A fake page".to_owned(),
+                }],
+            })
+        )
+    );
+    assert!(
+        lab.backend
+            .calls()
+            .contains(&"json_responses 1000".to_owned())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn find_media_reads_the_source_or_body_the_ref_shows() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let find = || ops::FindMedia {
+        tab_id: tab(),
+        target: target("0:main:e3").unwrap(),
+    };
+    let shown = |kind, url: Option<&str>, body: Option<(&'static [u8], &str)>| Media {
+        kind,
+        url: url.map(str::to_owned),
+        body: body.map(|(content, declared)| MediaBody {
+            content: Bytes::from_static(content),
+            declared_type: Some(declared.to_owned()),
+        }),
+    };
+
+    lab.backend.show_media(serde_json::json!({
+        "kind": "image", "base": "https://fake.test/page", "src": "small.png", "currentSrc": "",
+        "srcsets": ["big.png 800w, small.png 200w"], "layoutWidth": 200.0,
+    }));
+    assert_eq!(
+        lab.call(find()).await.1,
+        Ok(shown(
+            MediaKind::Image,
+            Some("https://fake.test/big.png"),
+            None
+        ))
+    );
+    lab.backend
+        .show_media(serde_json::json!({"kind": "svg", "markup": "<svg/>"}));
+    assert_eq!(
+        lab.call(find()).await.1,
+        Ok(shown(
+            MediaKind::Svg,
+            None,
+            Some((b"<svg/>", "image/svg+xml"))
+        ))
+    );
+    lab.backend
+        .show_media(serde_json::json!({"kind": "canvas", "self": true}));
+    assert_eq!(
+        lab.call(find()).await.1,
+        Ok(shown(
+            MediaKind::Canvas,
+            None,
+            Some((b"\x89PNG", "image/png"))
+        ))
+    );
+    let inline = "data:image/gif;base64,R0lG";
+    lab.backend.show_media(
+        serde_json::json!({"kind": "background", "base": "https://fake.test/page", "src": inline}),
+    );
+    assert_eq!(
+        lab.call(find()).await.1,
+        Ok(shown(
+            MediaKind::Background,
+            Some(inline),
+            Some((b"GIF", "image/gif"))
+        ))
+    );
+    lab.backend.show_media(serde_json::json!({
+        "kind": "image", "base": "https://fake.test/page", "src": "", "currentSrc": "",
+        "srcsets": [], "layoutWidth": 10,
+    }));
+    assert_eq!(
+        lab.call(find()).await.1,
+        Err(failed(ErrorCode::NotFound, "the ref's image has no source"))
+    );
+    lab.backend.show_media(Value::Null);
+    assert_eq!(
+        lab.call(find()).await.1,
+        Err(failed(
+            ErrorCode::NotFound,
+            "the ref shows no image, SVG, background image, video poster, or canvas"
+        ))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn media_is_read_from_the_engine_s_responses_or_loaded_by_the_page() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let picture = MediaBody {
+        content: Bytes::from_static(PNG_BYTES),
+        declared_type: Some("image/png".to_owned()),
+    };
+    let received = |url: &str| ops::ReceivedMedia {
+        tab_id: tab(),
+        url: url.to_owned(),
+    };
+    let request = |url: &str| ops::RequestMedia {
+        tab_id: tab(),
+        url: url.to_owned(),
+    };
+
+    assert_eq!(
+        lab.call(received(PICTURE)).await.1,
+        Ok(Some(picture.clone()))
+    );
+    assert_eq!(lab.call(received(CACHED_PICTURE)).await.1, Ok(None));
+    assert_eq!(lab.call(request(PICTURE)).await.1, Ok(picture));
+    assert_eq!(
+        lab.call(request(CACHED_PICTURE)).await.1,
+        Err(failed(
+            ErrorCode::NotFound,
+            "the browser drew the image from its memory cache, and those bytes cannot be read without a request the page would not make"
+        ))
+    );
+    assert_eq!(
+        lab.call(request(NEVER_LOADS)).await.1,
+        Err(failed(
+            ErrorCode::NotFound,
+            "the browser could not load the media"
+        ))
+    );
+    let media: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.contains("media"))
+        .collect();
+    assert_eq!(
+        media,
+        [
+            format!("received_media {PICTURE} 2000"),
+            format!("received_media {CACHED_PICTURE} 2000"),
+            format!("expect_media {PICTURE}"),
+            format!("media_arrival {PICTURE} true"),
+            format!("expect_media {CACHED_PICTURE}"),
+            format!("media_arrival {CACHED_PICTURE} true"),
+            format!("expect_media {NEVER_LOADS}"),
+            format!("media_arrival {NEVER_LOADS} false"),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dialog_answered_is_claimed_once_and_the_one_it_opens_stays_held() {
+    let mut lab = Lab::started().await;
+    let confirm = |message: &str| Dialog {
+        kind: DialogKind::Confirm,
+        message: message.to_owned(),
+        default_value: String::new(),
+    };
+    let answer = || ops::AnswerDialog {
+        tab_id: tab(),
+        accept: true,
+        text: None,
+    };
+    let hold = lab.send(ops::HoldDialogs { tab_id: tab() }, 30_000);
+    assert_eq!(lab.finish(&hold).await, (Vec::new(), Ok(())));
+    let (events, _) = lab.navigate(CONFIRMS_TWICE).await;
+    assert_eq!(
+        events.last(),
+        Some(&Event::DialogOpened {
+            tab_id: tab(),
+            dialog: confirm("Proceed?"),
+            held: true,
+        })
+    );
+
+    let gate = lab.backend.gate("answer_dialog");
+    let first = lab.send(answer(), 30_000);
+    lab.flush().await;
+    let twice = lab.send(answer(), 30_000);
+    let (mut events, again) = lab.finish(&twice).await;
+    assert_eq!(again, Err(failed(ErrorCode::NotFound, "no dialog is open")));
+    gate.open();
+    let (more, answered) = lab.finish(&first).await;
+    events.extend(more);
+    assert_eq!(answered, Ok(()));
+    let (synced, _) = lab.call(ops::Sync {}).await;
+    events.extend(synced);
+    assert_eq!(
+        events,
+        [
+            Event::DialogClosed { tab_id: tab() },
+            Event::DialogOpened {
+                tab_id: tab(),
+                dialog: confirm("Again?"),
+                held: true,
+            },
+        ]
+    );
+    assert_eq!(
+        lab.call(answer()).await,
+        (vec![Event::DialogClosed { tab_id: tab() }], Ok(()))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unheld_prompt_is_reported_without_its_default_and_dismissed() {
+    let mut lab = Lab::started().await;
+    let (events, _) = lab.navigate(PROMPTS).await;
+    assert_eq!(
+        events.last(),
+        Some(&Event::DialogOpened {
+            tab_id: tab(),
+            dialog: Dialog {
+                kind: DialogKind::Prompt,
+                message: "Name?".to_owned(),
+                default_value: String::new(),
+            },
+            held: false,
+        })
+    );
+    lab.quiet().await;
+    assert!(
+        lab.backend
+            .calls()
+            .contains(&"answer_dialog 1 false None".to_owned())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_canvas_the_page_may_not_read_or_that_has_no_pixels_is_refused_plainly() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let find = || ops::FindMedia {
+        tab_id: tab(),
+        target: target("0:main:e3").unwrap(),
+    };
+    lab.backend
+        .show_media(serde_json::json!({"kind": "canvas", "self": true}));
+    for (drawn, detail) in [
+        (
+            serde_json::json!({"tainted": true}),
+            "the ref's canvas shows pixels from another site, which the page may not read",
+        ),
+        (
+            serde_json::json!("data:,"),
+            "the ref's canvas has no pixels",
+        ),
+        (Value::Null, "the ref's canvas has gone"),
+    ] {
+        lab.backend.draw_canvas(drawn);
+        assert_eq!(
+            lab.call(find()).await.1,
+            Err(failed(ErrorCode::NotFound, detail))
+        );
+    }
 }

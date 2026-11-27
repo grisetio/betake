@@ -1,9 +1,10 @@
 use serde_json::Value;
 
-use crate::protocol::{network, page, runtime, target};
+use crate::protocol::{browser, network, page, runtime, target};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    Browser(browser::Event),
     Target(target::Event),
     Page(page::Event),
     Network(network::Event),
@@ -20,6 +21,9 @@ pub struct Unrecognized {
 impl Event {
     pub(crate) fn decode(method: String, params: Value) -> Self {
         let decoded = match method.split_once('.').map(|(domain, _)| domain) {
+            Some("Browser") => {
+                browser::Event::decode(&method, params).map(|e| e.map(Self::Browser))
+            }
             Some("Target") => target::Event::decode(&method, params).map(|e| e.map(Self::Target)),
             Some("Page") => page::Event::decode(&method, params).map(|e| e.map(Self::Page)),
             Some("Network") => {

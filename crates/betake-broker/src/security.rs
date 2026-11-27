@@ -31,9 +31,7 @@ fn value(json: &JsonValue) -> Value {
     match json {
         JsonValue::Null => Value::Null,
         JsonValue::Bool(flag) => Value::Bool(*flag),
-        JsonValue::Int(digits) => digits
-            .parse::<i64>()
-            .map_or(Value::Null, |number| Value::Integer(Integer::from(number))),
+        JsonValue::Int(digits) => Integer::parse(digits).map_or(Value::Null, Value::Integer),
         JsonValue::Float(number) => FiniteF64::new(*number).map_or(Value::Null, Value::Float),
         JsonValue::Str(text) => Value::String(JsonString::from_units(text.units().to_vec())),
         JsonValue::List(items) => Value::Array(items.iter().map(value).collect()),

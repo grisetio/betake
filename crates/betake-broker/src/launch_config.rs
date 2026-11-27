@@ -19,9 +19,7 @@ fn json_value(json: &Json) -> Value {
     match json {
         Json::Null => Value::Null,
         Json::Bool(flag) => Value::Bool(*flag),
-        Json::Integer(digits) => digits
-            .parse::<i64>()
-            .map_or(Value::Null, |number| Value::Integer(Integer::from(number))),
+        Json::Integer(digits) => Integer::parse(digits).map_or(Value::Null, Value::Integer),
         Json::Float(number) => FiniteF64::new(*number).map_or(Value::Null, Value::Float),
         Json::Text(text) => Value::String(text.clone()),
         Json::Array(items) => Value::Array(items.iter().map(json_value).collect()),
@@ -38,10 +36,9 @@ fn json_value(json: &Json) -> Value {
 fn pref_value(pref: &Pref) -> Value {
     match pref {
         Pref::Bool(flag) => Value::Bool(*flag),
-        Pref::Integer(number) => number
-            .digits()
-            .parse::<i64>()
-            .map_or(Value::Null, |number| Value::Integer(Integer::from(number))),
+        Pref::Integer(number) => {
+            Integer::parse(number.digits()).map_or(Value::Null, Value::Integer)
+        }
         Pref::Text(text) => Value::String(JsonString::from(text.as_str())),
     }
 }
@@ -114,4 +111,26 @@ pub fn adapter_config(
     config.insert("firefox_app_copy_dir", optional_path(app_copy_dir));
     config.insert("isolated_test_root", Value::Null);
     compact(&config)
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_firefox::python_json::Json;
+    use betake_protocol::{Integer, Value};
+
+    use super::json_value;
+
+    #[test]
+    fn an_integer_wider_than_64_bits_keeps_its_digits() {
+        assert_eq!(
+            Value::Array(vec![
+                Value::Integer(Integer::parse("99999999999999999999").expect("an integer")),
+                Value::Integer(Integer::from(-3_i64)),
+            ]),
+            json_value(&Json::Array(vec![
+                Json::Integer("99999999999999999999".to_owned()),
+                Json::Integer("-3".to_owned()),
+            ]))
+        );
+    }
 }

@@ -13,7 +13,8 @@ use betake_installation::{
     AdapterCommand as CommandSource, DataDir, Environment, SearchEnginePlace,
     Settings as Installation, SettingsError as InstallationError, Sources, Variable,
 };
-use betake_machine::load_machine_identity;
+use betake_machine::{MachineIdentity, load_machine_identity};
+use betake_protocol::JsonString;
 use thiserror::Error;
 
 use crate::adapter_client::AdapterCommand;
@@ -106,11 +107,8 @@ impl Settings {
         };
         let read_file = |path: &Path| std::fs::read(path);
         let load_identity = |path: &Path| -> Result<Json, String> {
-            load_machine_identity(path).map_err(|error| error.to_string())?;
-            std::fs::read(path)
-                .ok()
-                .and_then(|content| loads(&content))
-                .ok_or_else(|| "the identity file is not JSON".to_owned())
+            let identity = load_machine_identity(path).map_err(|error| error.to_string())?;
+            identity_record(&identity).ok_or_else(|| "the identity does not encode".to_owned())
         };
         let search_engines: Vec<SearchEnginePlace> = SEARCH_ENGINES
             .iter()
@@ -124,8 +122,8 @@ impl Settings {
             load_identity: &load_identity,
             search_engines: &search_engines,
         };
-        let broker = Installation::broker_from_env(&environment, &sources, source)?;
         let installation = Installation::from_env_with(&environment, &sources, source)?;
+        let broker = installation.broker_view()?;
         let release: Option<Release> = match &broker.browser_dir {
             Some(browser_dir) => {
                 let platform = Platform::current();
@@ -172,6 +170,53 @@ impl Settings {
             }),
         })
     }
+}
+
+const IDENTITY_RECORD: [(&str, &[&str]); 12] = [
+    ("version", &[]),
+    ("screen", &["width", "height"]),
+    ("available", &["left", "top", "width", "height"]),
+    ("pixel_ratio", &[]),
+    ("colour_depth", &[]),
+    ("hdr", &[]),
+    ("refresh_rate", &[]),
+    ("graphics", &["vendor", "renderer"]),
+    ("fonts", &[]),
+    ("logical_cores", &[]),
+    ("time_zone", &[]),
+    ("languages", &[]),
+];
+
+fn take(members: &mut Vec<(JsonString, Json)>, name: &str) -> Option<(JsonString, Json)> {
+    let name = JsonString::from(name);
+    let index = members.iter().position(|(key, _)| *key == name)?;
+    Some(members.remove(index))
+}
+
+fn ordered(json: Json, order: &[&str]) -> Json {
+    let Json::Object(mut members) = json else {
+        return json;
+    };
+    let mut kept: Vec<(JsonString, Json)> = order
+        .iter()
+        .filter_map(|name| take(&mut members, name))
+        .collect();
+    kept.extend(members);
+    Json::Object(kept)
+}
+
+fn identity_record(identity: &MachineIdentity) -> Option<Json> {
+    let Json::Object(mut members) = loads(&identity.encoded())? else {
+        return None;
+    };
+    let mut record = Vec::with_capacity(members.len());
+    for (name, nested) in IDENTITY_RECORD {
+        if let Some((key, value)) = take(&mut members, name) {
+            record.push((key, ordered(value, nested)));
+        }
+    }
+    record.extend(members);
+    Some(Json::Object(record))
 }
 
 fn adapter_command(command: &[u8]) -> Result<Vec<OsString>, SettingsError> {
@@ -391,5 +436,74 @@ mod tests {
                 written["private_idle_stop_seconds"]
             ])
         );
+    }
+
+    #[test]
+    fn the_launch_config_carries_the_checked_identity_in_the_order_python_records_it() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/machine");
+        let vectors: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(fixtures.join("identity.json")).expect("identity vectors"),
+        )
+        .expect("JSON");
+        let stored = vectors["stored"][0]["file"]
+            .as_str()
+            .expect("a stored file");
+        let directory =
+            std::env::temp_dir().join(format!("betake-settings-identity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("scratch directory");
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
+            .expect("private directory");
+        let path = directory.join("identity.json");
+        std::fs::write(&path, stored).expect("identity");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+            .expect("private file");
+        let settings = read(
+            &[
+                ("BETAKE_SOCKET_PATH", "/run/s"),
+                ("BETAKE_DATA_DIR", "/data"),
+                ("BETAKE_RUNTIME_DIR", "/runtime"),
+                ("BETAKE_ADAPTER_COMMAND", "[\"fake-adapter\"]"),
+                (
+                    "BETAKE_MACHINE_IDENTITY",
+                    path.to_str().expect("a UTF-8 path"),
+                ),
+            ],
+            &[],
+        );
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+        let config = settings
+            .expect("settings")
+            .launcher
+            .config
+            .expect("a launch config");
+        let raw = String::from_utf8(config.contents).expect("UTF-8");
+        let identity = raw
+            .split_once("\"machine_identity\":")
+            .map(|(_, identity)| identity)
+            .expect("an identity");
+        let positions: Vec<Option<usize>> = [
+            "{\"version\":",
+            "\"screen\":{\"width\":",
+            "\"available\":{\"left\":",
+            "\"pixel_ratio\":",
+            "\"colour_depth\":",
+            "\"hdr\":",
+            "\"refresh_rate\":",
+            "\"graphics\":{\"vendor\":",
+            "\"fonts\":",
+            "\"logical_cores\":",
+            "\"time_zone\":",
+            "\"languages\":",
+            "\"browser_output\":",
+        ]
+        .iter()
+        .map(|key| identity.find(key))
+        .collect();
+        assert!(positions.iter().all(Option::is_some), "{identity}");
+        assert!(positions.is_sorted(), "{identity}");
     }
 }

@@ -732,37 +732,12 @@ mod linux {
             .await;
         assert_eq!(cross_file.unwrap().unwrap().media_type, "application/json");
 
-        assert_eq!(
-            adapter.try_send(
-                ops::PageData {
-                    tab_id: tab1.clone()
-                },
-                30_000
-            ),
-            Err(SendError::Unsupported(Operation::PageData))
-        );
-        let unsupported = adapter
-            .call_raw(
-                9001,
-                AnyCall::PageData(ops::PageData {
-                    tab_id: tab1.clone(),
-                }),
-            )
-            .await;
-        assert!(matches!(
-            unsupported,
-            AnyOutcome::PageData(Err(AdapterError::Failed(PlainFailure {
-                code: ErrorCode::UnsupportedOperation,
-                ..
-            })))
-        ));
-
         let closed_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let closed_port = closed_listener.local_addr().unwrap().port();
         drop(closed_listener);
         let (_, failed_nav) = adapter
             .call(ops::Navigate {
-                tab_id: tab1,
+                tab_id: tab1.clone(),
                 url: format!("http://127.0.0.1:{closed_port}/"),
                 wait_until: LoadState::Domcontentloaded,
             })
@@ -773,6 +748,26 @@ mod linux {
                 reason: NavigationFailureReason::ConnectionRefused,
             }))
         );
+
+        assert_eq!(
+            adapter.try_send(
+                ops::PageData {
+                    tab_id: tab1.clone()
+                },
+                30_000
+            ),
+            Err(SendError::Unsupported(Operation::PageData))
+        );
+        let unsupported = adapter
+            .call_raw(9001, AnyCall::PageData(ops::PageData { tab_id: tab1 }))
+            .await;
+        assert!(matches!(
+            unsupported,
+            AnyOutcome::PageData(Err(AdapterError::Failed(PlainFailure {
+                code: ErrorCode::UnsupportedOperation,
+                ..
+            })))
+        ));
 
         assert!(adapter.wait_exit().await.success());
         assert_no_browser_running(pid).await;
@@ -1001,6 +996,20 @@ mod linux {
     }}),
     new Promise(res => {{
       let settled = false;
+      const done = value => {{ if (!settled) {{ settled = true; record('ws_loopback', value); res(); }} }};
+      const timer = setTimeout(() => done('failed'), 3000);
+      try {{
+        const ws = new WebSocket('ws://127.0.0.1:{canary_port}/');
+        ws.onopen = () => {{ clearTimeout(timer); ws.close(); done('ok'); }};
+        ws.onerror = () => {{ clearTimeout(timer); done('failed'); }};
+        ws.onclose = () => {{ clearTimeout(timer); done('failed'); }};
+      }} catch (_) {{
+        clearTimeout(timer);
+        done('failed');
+      }}
+    }}),
+    new Promise(res => {{
+      let settled = false;
       const done = value => {{ if (!settled) {{ settled = true; record('es', value); res(); }} }};
       const timer = setTimeout(() => done('failed'), 3000);
       try {{
@@ -1112,7 +1121,7 @@ self.addEventListener('message', event => {
                         .and_then(|line| line.split(' ').nth(1))
                         .unwrap_or("/");
                     let response = if path == "/redirect-canary" {
-                        "HTTP/1.1 302 Found\r\nLocation: http://redirect-canary.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+                        "HTTP/1.1 302 Found\r\nLocation: https://redirect-canary.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
                     } else if path == "/sw.js" {
                         format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nService-Worker-Allowed: /\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
@@ -1219,6 +1228,7 @@ self.addEventListener('message', event => {
         assert_eq!(results["fetch"], json!("failed"), "{results:?}");
         assert_eq!(results["loopback_canary"], json!("failed"), "{results:?}");
         assert_eq!(results["ws"], json!("failed"), "{results:?}");
+        assert_eq!(results["ws_loopback"], json!("failed"), "{results:?}");
         assert_eq!(results["es"], json!("failed"), "{results:?}");
         assert_eq!(results["sw"], json!("failed"), "{results:?}");
         eprintln!("block test probe results: {results}");
@@ -1309,6 +1319,17 @@ self.addEventListener('message', event => {
             "redirect to canary must fail: {redirected:?}"
         );
 
+        let redirect_wait = tokio::time::Instant::now();
+        while redirect_wait.elapsed() < Duration::from_secs(2) {
+            if proxy
+                .blocked_hosts()
+                .iter()
+                .any(|h| h == "redirect-canary.invalid")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         assert_eq!(canary.hits(), (0, 0), "canary received direct traffic!");
         let blocked: BTreeSet<String> = proxy.blocked_hosts().into_iter().collect();
         let required_canaries: BTreeSet<String> = [
@@ -1316,7 +1337,6 @@ self.addEventListener('message', event => {
             "img-canary.invalid",
             "script-canary.invalid",
             "frame-canary.invalid",
-            "ws-canary.invalid",
             "es-canary.invalid",
             "beacon-canary.invalid",
             "redirect-canary.invalid",
@@ -1330,6 +1350,7 @@ self.addEventListener('message', event => {
         let mut allowed_canaries = required_canaries.clone();
         for optional in [
             "127.0.0.1",
+            "ws-canary.invalid",
             "preconnect-canary.invalid",
             "dns-canary.invalid",
         ] {

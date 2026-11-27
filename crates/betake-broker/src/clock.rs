@@ -97,6 +97,10 @@ impl Clock {
         }
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the clock module is where the system clock is waited on"
+    )]
     pub async fn sleep_until(&self, at: Monotonic) {
         match self {
             Self::System(clock) => {

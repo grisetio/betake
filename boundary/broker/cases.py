@@ -4,7 +4,7 @@ import json
 import re
 import signal
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Final, cast
 
@@ -15,13 +15,14 @@ REPOSITORY_ROOT: Final = HERE.parents[1]
 CASES_DIRECTORY: Final = HERE / "cases"
 CASE_FILE: Final = "case.json"
 CASE_KEYS: Final = frozenset({"launch", "place", "steps", "timeout"})
-LAUNCH_KEYS: Final = frozenset({"clock", "adapter"})
+LAUNCH_KEYS: Final = frozenset({"clock", "adapter", "arguments", "environment"})
 PLACE_KEYS: Final = frozenset({"text", "kind", "mode"})
 PLACE_KINDS: Final = ("file", "directory", "dead-socket", "live-socket")
 PLACES: Final = ("data", "runtime", "run", "home")
 CONNECTION: Final = re.compile(r"[a-z][a-z0-9-]*")
 MODE: Final = re.compile(r"0[0-7]{3}")
 SIGNALLED: Final = re.compile(r"signal [1-9][0-9]?")
+VARIABLE: Final = re.compile(r"BETAKE_[A-Z0-9_]+")
 DEFAULT_TIMEOUT_SECONDS: Final = 15.0
 MAX_TIMEOUT_SECONDS: Final = 120.0
 
@@ -78,7 +79,23 @@ class Exit:
     status: int | str | None
 
 
-type Step = Send | Receive | Closed | HangUp | Journal | Files | Adapter | Signal | Exit
+@dataclass(frozen=True)
+class Output:
+    text: str | None
+
+
+type Step = (
+    Send
+    | Receive
+    | Closed
+    | HangUp
+    | Journal
+    | Files
+    | Adapter
+    | Signal
+    | Exit
+    | Output
+)
 
 STEP_FIELDS: Final[Mapping[str, frozenset[str]]] = {
     "send": frozenset({"frame"}),
@@ -90,6 +107,7 @@ STEP_FIELDS: Final[Mapping[str, frozenset[str]]] = {
     "adapter": frozenset(),
     "signal": frozenset(),
     "exit": frozenset(),
+    "output": frozenset(),
 }
 
 
@@ -109,6 +127,8 @@ class Case:
     place: Mapping[str, Placed]
     steps: tuple[Step, ...]
     timeout: float
+    arguments: tuple[str, ...] = ()
+    environment: Mapping[str, str | None] = field(default_factory=dict)
 
 
 def relative(path: Path) -> str:
@@ -275,6 +295,12 @@ class _Reader:
                     f"{label}.signal must name a signal such as 'TERM'",
                 )
                 return Signal(cast("str", subject))
+            case "output":
+                self.require(
+                    subject is None or isinstance(subject, str),
+                    f"{label}.output must be null or the text the broker printed",
+                )
+                return Output(cast("str | None", subject))
             case _:
                 self.require(
                     subject is None
@@ -312,6 +338,20 @@ def load(name: str) -> Case:
         reader.mapping(script, f"launch.adapter[{number}]")
         for number, script in enumerate(cast("list[object]", scripts))
     )
+    arguments = launch.get("arguments", [])
+    reader.require(
+        isinstance(arguments, list)
+        and all(isinstance(argument, str) for argument in arguments),
+        "launch.arguments must be a list of strings",
+    )
+    environment = reader.mapping(launch.get("environment", {}), "launch.environment")
+    reader.require(
+        all(VARIABLE.fullmatch(name) is not None for name in environment)
+        and all(
+            value is None or isinstance(value, str) for value in environment.values()
+        ),
+        "launch.environment must map BETAKE_ variables to a string, or null to unset one",
+    )
     place = reader.mapping(fields.get("place", {}), "place")
     steps = fields.get("steps")
     reader.require(
@@ -345,4 +385,6 @@ def load(name: str) -> Case:
         place={path: reader.placed(path, value) for path, value in place.items()},
         steps=read,
         timeout=float(cast("float", timeout)),
+        arguments=tuple(cast("list[str]", arguments)),
+        environment=cast("dict[str, str | None]", environment),
     )

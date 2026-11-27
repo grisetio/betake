@@ -1,0 +1,5839 @@
+{
+ "scenarios": [
+  {
+   "name": "a linked install and add-ons that follow the launch",
+   "steps": [
+    {
+     "write": [
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "app/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "file",
+       "path": "app/libxul.so",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "path": "app/application.ini",
+       "text": "[App]\nVersion=1.0\nBuildID=1\n"
+      },
+      {
+       "kind": "file",
+       "path": "app/browser/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "file",
+       "path": "app/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "path": "app/distribution/extensions/langpack.xpi",
+       "text": "langpack"
+      },
+      {
+       "kind": "file",
+       "path": "addons/ublock/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "addons/ublock/assets/assets.json",
+       "text": "{\n  \"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13,\n    \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]},\n  \"ublock-filters\" : {\"content\":\"filters\",\"title\":\"uBlock filters – Ads\",\n    \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": -0,\n    \"round\": 1e3, \"small\": 1.5E-7, \"tie\": 5e-324},\n  \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true,\n    \"title\": \"Phishing \\ud83d\\udc1f 🐟 \\ud83d\",\n    \"contentURL\": [\"https://phishing.invalid/list.txt\",\n      \"assets/thirdparties/phishing-filter/phishing-filter.txt\"],\n    \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\\\/\\b\\f\\n\\r\\t\\u007f\"},\n  \"twice\": 1, \"empty\": [[], {}, [1, [2, {\"a\": null}]]], \"twice\": [true]\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/ublock/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked",
+       "target": "js"
+      },
+      {
+       "kind": "file",
+       "path": "addons/consent/manifest.json",
+       "text": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "lists/phishing.txt",
+       "text": "||phishing.invalid^\n"
+      },
+      {
+       "kind": "file",
+       "path": "profile/extensions/driver@live-web.invalid.xpi",
+       "text": "former"
+      },
+      {
+       "kind": "file",
+       "path": "profile/extensions/stale@example.org",
+       "text": "/gone"
+      },
+      {
+       "kind": "file",
+       "path": "profile/extensions/other.xpi",
+       "text": "kept"
+      },
+      {
+       "kind": "file",
+       "path": "profile/extensions/.gdpr@cavi.au.dk.staged",
+       "text": "left"
+      },
+      {
+       "kind": "link",
+       "path": "profile/extensions/kept-link",
+       "target": "{root}/lists/phishing.txt"
+      },
+      {
+       "kind": "file",
+       "path": "profile/extensions/kept-directory/inside",
+       "text": "kept"
+      }
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/ublock"
+       ],
+       [
+        "gdpr@cavi.au.dk",
+        "addons/consent"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true",
+       "-ExtensionSettings__driver@betake.invalid__updates_disabled",
+       "true",
+       "-3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__1",
+       "curben-phishing",
+       "-3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__0",
+       "user-filters",
+       "-DefaultSerialGuardSetting",
+       "<integer>3</integer>"
+      ],
+      "prefs": [
+       [
+        "extensions.autoDisableScopes",
+        0
+       ],
+       [
+        "browser.shell.checkDefaultBrowser",
+        false
+       ],
+       [
+        "startup.homepage_welcome_url",
+        ""
+       ],
+       [
+        "intl.accept_languages",
+        "fr-FR, \"é\" \\ 🐟"
+       ],
+       [
+        "toolkit.startup.max_resumed_crashes",
+        -1
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "executable": "profile-home/install/firefox"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/consent"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/consent/manifest.json",
+       "text": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/ublock/assets/assets.json",
+       "text": "{\n  \"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13,\n    \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]},\n  \"ublock-filters\" : {\"content\":\"filters\",\"title\":\"uBlock filters – Ads\",\n    \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": -0,\n    \"round\": 1e3, \"small\": 1.5E-7, \"tie\": 5e-324},\n  \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true,\n    \"title\": \"Phishing \\ud83d\\udc1f 🐟 \\ud83d\",\n    \"contentURL\": [\"https://phishing.invalid/list.txt\",\n      \"assets/thirdparties/phishing-filter/phishing-filter.txt\"],\n    \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\\\/\\b\\f\\n\\r\\t\\u007f\"},\n  \"twice\": 1, \"empty\": [[], {}, [1, [2, {\"a\": null}]]], \"twice\": [true]\n}\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/ublock/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/ublock/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/application.ini",
+       "text": "[App]\nVersion=1.0\nBuildID=1\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/browser"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/browser/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/distribution"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/distribution/extensions"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/distribution/extensions/langpack.xpi",
+       "text": "langpack"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "app/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/libxul.so",
+       "text": "xul"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "lists"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "lists/phishing.txt",
+       "text": "||phishing.invalid^\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/extensions/gdpr@cavi.au.dk",
+       "text": "{root}/addons/consent"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile/extensions/kept-directory"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile/extensions/kept-directory/inside",
+       "text": "kept"
+      },
+      {
+       "kind": "link",
+       "path": "profile/extensions/kept-link",
+       "target": "{root}/lists/phishing.txt"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile/extensions/other.xpi",
+       "text": "kept"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/extensions/uBlock0@raymondhill.net",
+       "text": "{root}/profile-home/addons/uBlock0@raymondhill.net"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"extensions.autoDisableScopes\", 0);\nuser_pref(\"browser.shell.checkDefaultBrowser\", false);\nuser_pref(\"startup.homepage_welcome_url\", \"\");\nuser_pref(\"intl.accept_languages\", \"fr-FR, \\\"\\u00e9\\\" \\\\ \\ud83d\\udc1f\");\nuser_pref(\"toolkit.startup.max_resumed_crashes\", -1);\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/assets.json",
+       "text": "{\"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13, \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]}, \"ublock-filters\": {\"content\": \"filters\", \"title\": \"uBlock filters \\u2013 Ads\", \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": 0, \"round\": 1000.0, \"small\": 1.5e-07, \"tie\": 5e-324}, \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true, \"title\": \"Phishing \\ud83d\\udc1f \\ud83d\\udc1f \\ud83d\", \"contentURL\": [\"https://phishing.invalid/list.txt\", \"assets/thirdparties/phishing-filter/phishing-filter.txt\"], \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\/\\b\\f\\n\\r\\t\\u007f\\u007f\"}, \"twice\": [true], \"empty\": [[], {}, [1, [2, {\"a\": null}]]]}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties/phishing-filter"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties/phishing-filter/phishing-filter.txt",
+       "text": "||phishing.invalid^\n"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/betake-shipped.json",
+       "text": "{\"ublock\": \"{root}/addons/ublock\", \"phishing_list\": \"08009c3949f4225c6f91881215d1139be8b74a1b2e5d199261c3861291a2c8a0\"}"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked.js",
+       "text": "start"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/application.ini",
+       "target": "{root}/app/application.ini"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/browser",
+       "target": "{root}/app/browser"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/distribution"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/distribution/extensions",
+       "target": "{root}/app/distribution/extensions"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/install/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"3rdparty\": {\n      \"Extensions\": {\n        \"uBlock0@raymondhill.net\": {\n          \"toOverwrite\": {\n            \"filterLists\": [\n              \"user-filters\",\n              \"curben-phishing\"\n            ]\n          }\n        }\n      }\n    },\n    \"DefaultSerialGuardSetting\": 3,\n    \"DisableAppUpdate\": true,\n    \"ExtensionSettings\": {\n      \"driver@betake.invalid\": {\n        \"updates_disabled\": true\n      }\n    }\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "700",
+       "path": "profile-home/install/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/libxul.so",
+       "target": "{root}/app/libxul.so"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      }
+     ]
+    },
+    {
+     "remove": [
+      "app/libxul.so"
+     ]
+    },
+    {
+     "write": [
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "app/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "file",
+       "path": "app/libmozgtk.so",
+       "text": "gtk"
+      },
+      {
+       "kind": "file",
+       "path": "profile-home/install/scratch",
+       "text": "left over"
+      },
+      {
+       "kind": "file",
+       "path": "profile-home/install/left/over",
+       "text": "left over"
+      },
+      {
+       "kind": "file",
+       "path": "profile-home/install/distribution/old",
+       "text": "left over"
+      },
+      {
+       "kind": "file",
+       "path": "lists/phishing.txt",
+       "text": "||newer.invalid^\n"
+      }
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/ublock"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "executable": "profile-home/install/firefox"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/consent"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/consent/manifest.json",
+       "text": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/ublock/assets/assets.json",
+       "text": "{\n  \"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13,\n    \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]},\n  \"ublock-filters\" : {\"content\":\"filters\",\"title\":\"uBlock filters – Ads\",\n    \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": -0,\n    \"round\": 1e3, \"small\": 1.5E-7, \"tie\": 5e-324},\n  \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true,\n    \"title\": \"Phishing \\ud83d\\udc1f 🐟 \\ud83d\",\n    \"contentURL\": [\"https://phishing.invalid/list.txt\",\n      \"assets/thirdparties/phishing-filter/phishing-filter.txt\"],\n    \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\\\/\\b\\f\\n\\r\\t\\u007f\"},\n  \"twice\": 1, \"empty\": [[], {}, [1, [2, {\"a\": null}]]], \"twice\": [true]\n}\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/ublock/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/ublock/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/application.ini",
+       "text": "[App]\nVersion=1.0\nBuildID=1\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/browser"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/browser/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/distribution"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/distribution/extensions"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/distribution/extensions/langpack.xpi",
+       "text": "langpack"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "app/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/libmozgtk.so",
+       "text": "gtk"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "lists"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "lists/phishing.txt",
+       "text": "||newer.invalid^\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile/extensions/kept-directory"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile/extensions/kept-directory/inside",
+       "text": "kept"
+      },
+      {
+       "kind": "link",
+       "path": "profile/extensions/kept-link",
+       "target": "{root}/lists/phishing.txt"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile/extensions/other.xpi",
+       "text": "kept"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/extensions/uBlock0@raymondhill.net",
+       "text": "{root}/profile-home/addons/uBlock0@raymondhill.net"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/assets.json",
+       "text": "{\"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13, \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]}, \"ublock-filters\": {\"content\": \"filters\", \"title\": \"uBlock filters \\u2013 Ads\", \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": 0, \"round\": 1000.0, \"small\": 1.5e-07, \"tie\": 5e-324}, \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true, \"title\": \"Phishing \\ud83d\\udc1f \\ud83d\\udc1f \\ud83d\", \"contentURL\": [\"https://phishing.invalid/list.txt\", \"assets/thirdparties/phishing-filter/phishing-filter.txt\"], \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\/\\b\\f\\n\\r\\t\\u007f\\u007f\"}, \"twice\": [true], \"empty\": [[], {}, [1, [2, {\"a\": null}]]]}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties/phishing-filter"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties/phishing-filter/phishing-filter.txt",
+       "text": "||newer.invalid^\n"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/betake-shipped.json",
+       "text": "{\"ublock\": \"{root}/addons/ublock\", \"phishing_list\": \"7420b16fe72513dd2b83ba2087cc5c54e5589d2b4e9e4924b5cdacfb65af325e\"}"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked.js",
+       "text": "start"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/application.ini",
+       "target": "{root}/app/application.ini"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/browser",
+       "target": "{root}/app/browser"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/distribution"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/distribution/extensions",
+       "target": "{root}/app/distribution/extensions"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/install/distribution/policies.json",
+       "text": "{\n  \"policies\": {}\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "700",
+       "path": "profile-home/install/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/libmozgtk.so",
+       "target": "{root}/app/libmozgtk.so"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      }
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": null,
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "executable": "profile-home/install/firefox"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/consent"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/consent/manifest.json",
+       "text": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/ublock/assets/assets.json",
+       "text": "{\n  \"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13,\n    \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]},\n  \"ublock-filters\" : {\"content\":\"filters\",\"title\":\"uBlock filters – Ads\",\n    \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": -0,\n    \"round\": 1e3, \"small\": 1.5E-7, \"tie\": 5e-324},\n  \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true,\n    \"title\": \"Phishing \\ud83d\\udc1f 🐟 \\ud83d\",\n    \"contentURL\": [\"https://phishing.invalid/list.txt\",\n      \"assets/thirdparties/phishing-filter/phishing-filter.txt\"],\n    \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\\\/\\b\\f\\n\\r\\t\\u007f\"},\n  \"twice\": 1, \"empty\": [[], {}, [1, [2, {\"a\": null}]]], \"twice\": [true]\n}\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/ublock/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/ublock/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/application.ini",
+       "text": "[App]\nVersion=1.0\nBuildID=1\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/browser"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/browser/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/distribution"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/distribution/extensions"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/distribution/extensions/langpack.xpi",
+       "text": "langpack"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "app/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/libmozgtk.so",
+       "text": "gtk"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "lists"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "lists/phishing.txt",
+       "text": "||newer.invalid^\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile/extensions/kept-directory"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile/extensions/kept-directory/inside",
+       "text": "kept"
+      },
+      {
+       "kind": "link",
+       "path": "profile/extensions/kept-link",
+       "target": "{root}/lists/phishing.txt"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile/extensions/other.xpi",
+       "text": "kept"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/assets.json",
+       "text": "{\"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13, \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]}, \"ublock-filters\": {\"content\": \"filters\", \"title\": \"uBlock filters \\u2013 Ads\", \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": 0, \"round\": 1000.0, \"small\": 1.5e-07, \"tie\": 5e-324}, \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true, \"title\": \"Phishing \\ud83d\\udc1f \\ud83d\\udc1f \\ud83d\", \"contentURL\": [\"https://phishing.invalid/list.txt\", \"assets/thirdparties/phishing-filter/phishing-filter.txt\"], \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\/\\b\\f\\n\\r\\t\\u007f\\u007f\"}, \"twice\": [true], \"empty\": [[], {}, [1, [2, {\"a\": null}]]]}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties/phishing-filter"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties/phishing-filter/phishing-filter.txt",
+       "text": "||newer.invalid^\n"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/betake-shipped.json",
+       "text": "{\"ublock\": \"{root}/addons/ublock\", \"phishing_list\": \"7420b16fe72513dd2b83ba2087cc5c54e5589d2b4e9e4924b5cdacfb65af325e\"}"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked.js",
+       "text": "start"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/application.ini",
+       "target": "{root}/app/application.ini"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/browser",
+       "target": "{root}/app/browser"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/distribution"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/distribution/extensions",
+       "target": "{root}/app/distribution/extensions"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/install/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"DisableAppUpdate\": true\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "700",
+       "path": "profile-home/install/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/libmozgtk.so",
+       "target": "{root}/app/libmozgtk.so"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a phishing list uBlock Origin cannot take refuses the launch",
+   "steps": [
+    {
+     "write": [
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "app/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "file",
+       "path": "app/libxul.so",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "path": "app/application.ini",
+       "text": "[App]\nVersion=1.0\nBuildID=1\n"
+      },
+      {
+       "kind": "file",
+       "path": "app/browser/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "file",
+       "path": "app/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "path": "app/distribution/extensions/langpack.xpi",
+       "text": "langpack"
+      },
+      {
+       "kind": "file",
+       "path": "addons/ublock/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "addons/ublock/assets/assets.json",
+       "text": "{\n  \"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13,\n    \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]},\n  \"ublock-filters\" : {\"content\":\"filters\",\"title\":\"uBlock filters – Ads\",\n    \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": -0,\n    \"round\": 1e3, \"small\": 1.5E-7, \"tie\": 5e-324},\n  \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true,\n    \"title\": \"Phishing \\ud83d\\udc1f 🐟 \\ud83d\",\n    \"contentURL\": [\"https://phishing.invalid/list.txt\",\n      \"assets/thirdparties/phishing-filter/phishing-filter.txt\"],\n    \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\\\/\\b\\f\\n\\r\\t\\u007f\"},\n  \"twice\": 1, \"empty\": [[], {}, [1, [2, {\"a\": null}]]], \"twice\": [true]\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/ublock/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked",
+       "target": "js"
+      },
+      {
+       "kind": "file",
+       "path": "addons/unlisted/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "addons/unlisted/assets/assets.json",
+       "text": "{\"ublock-filters\": {}}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/unlisted/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/unlisted/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/unlisted/linked",
+       "target": "js"
+      },
+      {
+       "kind": "file",
+       "path": "addons/listless/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "addons/listless/assets/assets.json",
+       "text": "[\"curben-phishing\"]"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/listless/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/listless/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/listless/linked",
+       "target": "js"
+      },
+      {
+       "kind": "file",
+       "path": "addons/sourceless/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "addons/sourceless/assets/assets.json",
+       "text": "{\"curben-phishing\": {\"contentURL\": null}}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/sourceless/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/sourceless/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/sourceless/linked",
+       "target": "js"
+      },
+      {
+       "kind": "file",
+       "path": "addons/numbered/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "addons/numbered/assets/assets.json",
+       "text": "{\"curben-phishing\": {\"contentURL\": [1]}}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/numbered/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/numbered/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/numbered/linked",
+       "target": "js"
+      },
+      {
+       "kind": "file",
+       "path": "addons/broken/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "addons/broken/assets/assets.json",
+       "text": "{\"curben-phishing\": {},}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/broken/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/broken/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/broken/linked",
+       "target": "js"
+      },
+      {
+       "kind": "file",
+       "path": "addons/latin/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "addons/latin/assets/assets.json",
+       "text": "{\"curben-phishing\": {\"title\": \"caf\\u00e9\"}}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/latin/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/latin/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/latin/linked",
+       "target": "js"
+      },
+      {
+       "kind": "file",
+       "path": "addons/assetless/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "file",
+       "path": "lists/phishing.txt",
+       "text": "||phishing.invalid^\n"
+      },
+      {
+       "kind": "file",
+       "path": "lists/blank.txt",
+       "text": " \u000b\f\t\r\n"
+      }
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/ublock"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/absent.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "refused": "the phishing list at {root}/lists/absent.txt is unreadable"
+     }
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/ublock"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/blank.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "refused": "the phishing list at {root}/lists/blank.txt is empty"
+     }
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/unlisted"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "refused": "uBlock Origin at {root}/addons/unlisted lists no phishing list"
+     }
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/listless"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "refused": "uBlock Origin at {root}/addons/listless lists no phishing list"
+     }
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/sourceless"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "refused": "uBlock Origin lists the phishing list without sources"
+     }
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/numbered"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "refused": "uBlock Origin lists the phishing list without sources"
+     }
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/broken"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "refused": "uBlock Origin at {root}/addons/broken could not take the phishing list"
+     }
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/assetless"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "refused": "uBlock Origin at {root}/addons/assetless could not take the phishing list"
+     }
+    },
+    {
+     "prepare": {
+      "addons": [
+       [
+        "uBlock0@raymondhill.net",
+        "addons/latin"
+       ]
+      ],
+      "app": "app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": "lists/phishing.txt",
+      "platform": "linux",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "executable": "profile-home/install/firefox"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/assetless"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/assetless/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/broken"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/broken/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/broken/assets/assets.json",
+       "text": "{\"curben-phishing\": {},}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/broken/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/broken/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/broken/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/broken/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/broken/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/latin"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/latin/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/latin/assets/assets.json",
+       "text": "{\"curben-phishing\": {\"title\": \"caf\\u00e9\"}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/latin/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/latin/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/latin/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/latin/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/latin/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/listless"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/listless/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/listless/assets/assets.json",
+       "text": "[\"curben-phishing\"]"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/listless/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/listless/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/listless/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/listless/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/listless/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/numbered"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/numbered/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/numbered/assets/assets.json",
+       "text": "{\"curben-phishing\": {\"contentURL\": [1]}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/numbered/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/numbered/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/numbered/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/numbered/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/numbered/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/sourceless"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/sourceless/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/sourceless/assets/assets.json",
+       "text": "{\"curben-phishing\": {\"contentURL\": null}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/sourceless/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/sourceless/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/sourceless/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/sourceless/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/sourceless/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/ublock/assets/assets.json",
+       "text": "{\n  \"assets.json\": {\"content\": \"internal\", \"updateAfter\": 13,\n    \"contentURL\": [\"https://ublock.invalid/assets.json\", \"assets/assets.json\"]},\n  \"ublock-filters\" : {\"content\":\"filters\",\"title\":\"uBlock filters – Ads\",\n    \"off\": false, \"ratio\": 0.5, \"wide\": 12345678901234567890, \"zero\": -0,\n    \"round\": 1e3, \"small\": 1.5E-7, \"tie\": 5e-324},\n  \"curben-phishing\": {\"content\": \"filters\", \"group\": \"malware\", \"off\": true,\n    \"title\": \"Phishing \\ud83d\\udc1f 🐟 \\ud83d\",\n    \"contentURL\": [\"https://phishing.invalid/list.txt\",\n      \"assets/thirdparties/phishing-filter/phishing-filter.txt\"],\n    \"cdnURLs\": null, \"escapes\": \"\\u00e9\\\"\\\\\\/\\b\\f\\n\\r\\t\\u007f\"},\n  \"twice\": 1, \"empty\": [[], {}, [1, [2, {\"a\": null}]]], \"twice\": [true]\n}\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/ublock/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/ublock/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/ublock/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/ublock/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/unlisted"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/unlisted/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/unlisted/assets/assets.json",
+       "text": "{\"ublock-filters\": {}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "addons/unlisted/js"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "addons/unlisted/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "link",
+       "path": "addons/unlisted/linked",
+       "target": "js"
+      },
+      {
+       "kind": "link",
+       "path": "addons/unlisted/linked.js",
+       "target": "js/start.js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "addons/unlisted/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/application.ini",
+       "text": "[App]\nVersion=1.0\nBuildID=1\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/browser"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/browser/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/distribution"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "app/distribution/extensions"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/distribution/extensions/langpack.xpi",
+       "text": "langpack"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "app/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "app/libxul.so",
+       "text": "xul"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "lists"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "lists/blank.txt",
+       "text": " \u000b\f\t\r\n"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "lists/phishing.txt",
+       "text": "||phishing.invalid^\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/extensions/uBlock0@raymondhill.net",
+       "text": "{root}/profile-home/addons/uBlock0@raymondhill.net"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/assets.json",
+       "text": "{\"curben-phishing\": {\"title\": \"caf\\u00e9\", \"contentURL\": [\"assets/thirdparties/phishing-filter/phishing-filter.txt\"]}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties/phishing-filter"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/assets/thirdparties/phishing-filter/phishing-filter.txt",
+       "text": "||phishing.invalid^\n"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/betake-shipped.json",
+       "text": "{\"ublock\": \"{root}/addons/latin\", \"phishing_list\": \"08009c3949f4225c6f91881215d1139be8b74a1b2e5d199261c3861291a2c8a0\"}"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/js"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/js/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked/start.js",
+       "text": "start"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/linked.js",
+       "text": "start"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/addons/uBlock0@raymondhill.net/manifest.json",
+       "text": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/application.ini",
+       "target": "{root}/app/application.ini"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/browser",
+       "target": "{root}/app/browser"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/distribution"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/distribution/extensions",
+       "target": "{root}/app/distribution/extensions"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/install/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"DisableAppUpdate\": true\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "700",
+       "path": "profile-home/install/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/libxul.so",
+       "target": "{root}/app/libxul.so"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "generated_on": "darwin",
+   "name": "one copy of the app serves the persistent and the private install",
+   "steps": [
+    {
+     "write": [
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "link",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "browser/Firefox.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "file",
+       "path": "browser/Firefox.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app"
+      }
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [],
+      "app": "browser/Firefox.app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": null,
+      "platform": "macos",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "executable": "profile-home/install/Contents/MacOS/firefox"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "browser"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "browser/Firefox.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "browser/Firefox.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/.app.lock",
+       "text": ""
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "profile-home/app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Firefox.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "profile-home/app.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/install/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/install/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/install/Contents/Resources/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"DisableAppUpdate\": true\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "profile-home/install/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Firefox.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "profile-home/install.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      }
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [],
+      "app": "browser/Firefox.app",
+      "app_copy_home": "profile-home",
+      "home": "scratch/home",
+      "phishing_list": null,
+      "platform": "macos",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "false"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "scratch/profile"
+     },
+     "result": {
+      "executable": "scratch/home/install/Contents/MacOS/firefox"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "browser"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "browser/Firefox.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "browser/Firefox.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/.app.lock",
+       "text": ""
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "profile-home/app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Firefox.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "profile-home/app.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/install/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/install/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/install/Contents/Resources/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"DisableAppUpdate\": true\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "profile-home/install/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Firefox.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "profile-home/install.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "scratch"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "scratch/home/install/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "scratch/home/install/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "scratch/home/install/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "scratch/home/install/Contents/Resources/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"DisableAppUpdate\": false\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "scratch/home/install/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Firefox.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "scratch/home/install.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/tmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "scratch/profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "scratch/profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      }
+     ]
+    },
+    {
+     "write": [
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "link",
+       "path": "browser/Newer.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "browser/Newer.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "file",
+       "path": "browser/Newer.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app"
+      }
+     ]
+    },
+    {
+     "remove": [
+      "profile-home/install/Contents/MacOS/XUL"
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [],
+      "app": "browser/Newer.app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": null,
+      "platform": "macos",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "executable": "profile-home/install/Contents/MacOS/firefox"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "browser"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "browser/Firefox.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "browser/Firefox.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "link",
+       "path": "browser/Newer.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "browser/Newer.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "browser/Newer.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/.app.lock",
+       "text": ""
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/app/Contents/MacOS/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "profile-home/app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Newer.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "profile-home/app.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/install/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/install/Contents/MacOS/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/install/Contents/Resources/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"DisableAppUpdate\": true\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "profile-home/install/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Newer.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "profile-home/install.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "scratch"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "scratch/home/install/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "scratch/home/install/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "scratch/home/install/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/install/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "scratch/home/install/Contents/Resources/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"DisableAppUpdate\": false\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "scratch/home/install/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Firefox.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "scratch/home/install.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/home/tmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "scratch/profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "scratch/profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "scratch/profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      }
+     ]
+    },
+    {
+     "remove_scratch": "scratch",
+     "result": {}
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "browser"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "browser/Firefox.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Firefox.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "browser/Firefox.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "browser/Firefox.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "link",
+       "path": "browser/Newer.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "browser/Newer.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "browser/Newer.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "browser/Newer.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/.app.lock",
+       "text": ""
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/app/Contents/MacOS/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "profile-home/app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "profile-home/app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Newer.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "profile-home/app.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/install/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/install/Contents/MacOS/firefox",
+       "text": "newer launcher"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/install/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/install/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/install/Contents/Resources/distribution/policies.json",
+       "text": "{\n  \"policies\": {\n    \"DisableAppUpdate\": true\n  }\n}\n"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "profile-home/install/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "executable": "{root}/browser/Newer.app/Contents/MacOS/firefox",
+       "kind": "identity",
+       "mode": "600",
+       "path": "profile-home/install.source"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "generated_on": "darwin",
+   "name": "a copy interrupted before its directories opened blocks every launch",
+   "steps": [
+    {
+     "write": [
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "link",
+       "path": "Firefox.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "Firefox.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "file",
+       "path": "Firefox.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/.app.staged/Contents/MacOS/firefox",
+       "text": "half"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "profile-home/.app.staged/Contents/MacOS"
+      }
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [],
+      "app": "Firefox.app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": null,
+      "platform": "macos",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "os_error": "PermissionError"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS/XUL",
+       "text": "xul"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "Firefox.app/Contents/MacOS/firefox-bin",
+       "target": "firefox"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS/plugin-container.app"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/MacOS/plugin-container.app/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/Resources"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "Firefox.app/Contents/Resources/distribution"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "Firefox.app/Contents/Resources/distribution/policies.json",
+       "text": "{}"
+      },
+      {
+       "kind": "file",
+       "mode": "444",
+       "path": "Firefox.app/Contents/Resources/omni.ja",
+       "text": "omni"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/.app.lock",
+       "text": ""
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/.app.staged"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "profile-home/.app.staged/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "555",
+       "path": "profile-home/.app.staged/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "555",
+       "path": "profile-home/.app.staged/Contents/MacOS/firefox",
+       "text": "half"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      }
+     ]
+    }
+   ],
+   "unprivileged": true
+  },
+  {
+   "generated_on": "darwin",
+   "name": "an app that is a symbolic link is refused",
+   "steps": [
+    {
+     "write": [
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "build/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "build/Contents/MacOS"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "build/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "build"
+      },
+      {
+       "kind": "link",
+       "path": "Firefox.app",
+       "target": "{root}/build"
+      }
+     ]
+    },
+    {
+     "prepare": {
+      "addons": [],
+      "app": "Firefox.app",
+      "app_copy_home": null,
+      "home": "profile-home",
+      "phishing_list": null,
+      "platform": "macos",
+      "policy_arguments": [
+       "-DisableAppUpdate",
+       "true"
+      ],
+      "prefs": [
+       [
+        "browser.startup.page",
+        0
+       ],
+       [
+        "termsofuse.acceptedDate",
+        "1794160023000"
+       ]
+      ],
+      "profile": "profile"
+     },
+     "result": {
+      "unsafe": "protected path is not a directory: {root}/profile-home/app"
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "link",
+       "path": "Firefox.app",
+       "target": "{root}/build"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "build"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "build/Contents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "build/Contents/MacOS"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "build/Contents/MacOS/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile/extensions"
+      },
+      {
+       "kind": "archive",
+       "mode": "600",
+       "path": "profile/extensions/driver@betake.invalid.xpi"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile/user.js",
+       "text": "user_pref(\"browser.startup.page\", 0);\nuser_pref(\"termsofuse.acceptedDate\", \"1794160023000\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "profile-home/.app.lock",
+       "text": ""
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Documents"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/Downloads"
+      },
+      {
+       "kind": "link",
+       "path": "profile-home/app",
+       "target": "{root}/build"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "profile-home/tmp"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "only OpenH264 and its install prefs reach the private profile",
+   "steps": [
+    {
+     "write": [
+      {
+       "kind": "file",
+       "path": "main-installed/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-installed/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-installed/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-installed/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-installed/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-unrecorded/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\n\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-unrecorded/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-unrecorded/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-unrecorded/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-unrecorded/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-other-version/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.1\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-other-version/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-other-version/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-other-version/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-other-version/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-no-info/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-no-info/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-no-info/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-no-info/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-no-info/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-linked-library/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-linked-library/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-linked-library/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-linked-library/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-linked-library/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-linux-library/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-linux-library/gmp-gmpopenh264/2.6.0/libgmpopenh264.so",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-linux-library/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-linux-library/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-linux-library/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-leaving/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"../../outside\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-leaving/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-leaving/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-leaving/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-leaving/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-parent/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"..\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-parent/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-parent/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-parent/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-parent/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-nameless/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-nameless/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-nameless/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-nameless/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-nameless/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-numeric/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", 2.6);\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-numeric/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-numeric/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-numeric/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-numeric/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "file",
+       "path": "main-taken/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-taken/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "path": "main-taken/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "path": "main-taken/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "path": "main-taken/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-installed"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-unrecorded"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-other-version"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-no-info"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-linked-library"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-linux-library"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-leaving"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-parent"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-nameless"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-numeric"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-taken"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-absent"
+      },
+      {
+       "kind": "file",
+       "path": "private-taken/gmp-gmpopenh264/kept",
+       "text": "there before"
+      }
+     ]
+    },
+    {
+     "remove": [
+      "main-no-info/gmp-gmpopenh264/2.6.0/gmpopenh264.info"
+     ]
+    },
+    {
+     "remove": [
+      "main-linked-library/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib"
+     ]
+    },
+    {
+     "write": [
+      {
+       "kind": "link",
+       "path": "main-linked-library/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "target": "{root}/main-linked-library/prefs.js"
+      }
+     ]
+    },
+    {
+     "carry": {
+      "source": "main-installed",
+      "target": "private-installed"
+     },
+     "result": {
+      "carried": [
+       "gmp-gmpopenh264"
+      ]
+     }
+    },
+    {
+     "carry": {
+      "source": "main-unrecorded",
+      "target": "private-unrecorded"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-other-version",
+      "target": "private-other-version"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-no-info",
+      "target": "private-no-info"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-linked-library",
+      "target": "private-linked-library"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-linux-library",
+      "target": "private-linux-library"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-leaving",
+      "target": "private-leaving"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-parent",
+      "target": "private-parent"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-nameless",
+      "target": "private-nameless"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-numeric",
+      "target": "private-numeric"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-taken",
+      "target": "private-taken"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "carry": {
+      "source": "main-absent",
+      "target": "private-absent"
+     },
+     "result": {
+      "carried": []
+     }
+    },
+    {
+     "tree": [
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-installed/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-installed/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-installed/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-installed/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-installed/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-installed/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-leaving/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-leaving/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-leaving/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-leaving/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-leaving/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-leaving/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"../../outside\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-linked-library/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-linked-library/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "link",
+       "path": "main-linked-library/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "target": "{root}/main-linked-library/prefs.js"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linked-library/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-linked-library/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-linked-library/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-linux-library/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-linux-library/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-linux-library/gmp-gmpopenh264/2.6.0/libgmpopenh264.so",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-linux-library/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-linux-library/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-linux-library/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-nameless/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-nameless/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-nameless/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-nameless/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-nameless/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-nameless/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-no-info/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-no-info/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-no-info/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-no-info/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-no-info/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-numeric/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-numeric/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-numeric/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-numeric/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-numeric/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-numeric/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", 2.6);\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-other-version/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-other-version/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-other-version/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-other-version/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-other-version/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-other-version/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.1\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-parent/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-parent/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-parent/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-parent/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-parent/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-parent/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"..\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-taken/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-taken/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-taken/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-taken/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-taken/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-taken/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\nuser_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded/gmp"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded/gmp/Darwin_aarch64-gcc3"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-unrecorded/gmp/Darwin_aarch64-gcc3/gmp-gmpopenh264/id/salt",
+       "text": "storage"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-unrecorded/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "755",
+       "path": "main-unrecorded/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded/gmp-widevinecdm"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "main-unrecorded/gmp-widevinecdm/4.10.3112.0"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-unrecorded/gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
+       "text": "widevine"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "main-unrecorded/prefs.js",
+       "text": "// Mozilla User Preferences\n\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"browser.startup.homepage\", \"https://mail.example/\");\nuser_pref(\"media.gmp-widevinecdm.version\", \"4.10.3112.0\");\nuser_pref(\"media.gmp-manager.lastCheck\" , 1);\nuser_pref(\"media.gmp-manager\\\\.buildID\", \"escaped\");\n\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-absent"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-installed"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-installed/gmp-gmpopenh264"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-installed/gmp-gmpopenh264/2.6.0"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "private-installed/gmp-gmpopenh264/2.6.0/gmpopenh264.info",
+       "text": "info"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "private-installed/gmp-gmpopenh264/2.6.0/libgmpopenh264.dylib",
+       "text": "library"
+      },
+      {
+       "kind": "file",
+       "mode": "600",
+       "path": "private-installed/prefs.js",
+       "text": "user_pref(\"media.gmp-gmpopenh264.version\", \"2.6.0\");\nuser_pref(\"media.gmp-gmpopenh264.abi\", \"aarch64-gcc3\");\nuser_pref(\"media.gmp-gmpopenh264.hashValue\", \"d695\");\nuser_pref(\"media.gmp-gmpopenh264.lastUpdate\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastDownload\", 1794160023);\nuser_pref(\"media.gmp-gmpopenh264.lastInstallStart\", 1794160023);\n  user_pref(\"media.gmp-manager.lastCheck\", 1794160023);\t\nuser_pref(\"media.gmp-manager.buildID\", \"20261102114232\");\n"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-leaving"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-linked-library"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-linux-library"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-nameless"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-no-info"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-numeric"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-other-version"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-parent"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-taken"
+      },
+      {
+       "kind": "dir",
+       "mode": "700",
+       "path": "private-unrecorded"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a removed scratch leaves only what it cannot delete",
+   "steps": [
+    {
+     "write": [
+      {
+       "kind": "file",
+       "path": "outside/kept",
+       "text": "kept"
+      },
+      {
+       "kind": "file",
+       "path": "scratch/profile/prefs.js",
+       "text": "prefs"
+      },
+      {
+       "kind": "file",
+       "mode": "500",
+       "path": "scratch/home/install/firefox",
+       "text": "launcher"
+      },
+      {
+       "kind": "link",
+       "path": "scratch/home/outside",
+       "target": "{root}/outside"
+      },
+      {
+       "kind": "file",
+       "path": "scratch/home/locked/inside",
+       "text": "held"
+      },
+      {
+       "kind": "dir",
+       "mode": "500",
+       "path": "scratch/home/locked"
+      },
+      {
+       "kind": "link",
+       "path": "linked-scratch",
+       "target": "outside"
+      }
+     ]
+    },
+    {
+     "remove_scratch": "scratch",
+     "result": {}
+    },
+    {
+     "remove_scratch": "linked-scratch",
+     "result": {}
+    },
+    {
+     "remove_scratch": "absent",
+     "result": {}
+    },
+    {
+     "tree": [
+      {
+       "kind": "link",
+       "path": "linked-scratch",
+       "target": "outside"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "outside"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "outside/kept",
+       "text": "kept"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "scratch"
+      },
+      {
+       "kind": "dir",
+       "mode": "default",
+       "path": "scratch/home"
+      },
+      {
+       "kind": "dir",
+       "mode": "500",
+       "path": "scratch/home/locked"
+      },
+      {
+       "kind": "file",
+       "mode": "default",
+       "path": "scratch/home/locked/inside",
+       "text": "held"
+      }
+     ]
+    }
+   ],
+   "unprivileged": true
+  }
+ ]
+}

@@ -99,7 +99,7 @@ macro_rules! operations {
         }
 
         impl Operation {
-            pub fn capabilities(self) -> &'static [Capability] {
+            pub const fn capabilities(self) -> &'static [Capability] {
                 match self {
                     $(Self::$name => &[$(Capability::$capability),+],)*
                 }

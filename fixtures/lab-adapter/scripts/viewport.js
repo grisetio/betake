@@ -1,0 +1,1 @@
+() => [window.innerWidth, window.innerHeight]

@@ -36,6 +36,7 @@ wire_enum! {
         UnknownOutcome = "unknown_outcome",
         UnsupportedOperation = "unsupported_operation",
         WaitTimeout = "wait_timeout",
+        WrongTabKind = "wrong_tab_kind",
     }
 }
 

@@ -1,0 +1,978 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{File, OpenOptions};
+use std::io::Write as _;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde_json::{Map, Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, Stdout};
+use tokio::sync::Mutex as AsyncMutex;
+
+const RELOAD_PAUSE: Duration = Duration::from_millis(300);
+const LATE_RELOAD_LOAD: Duration = Duration::from_millis(300);
+const DISPOSE_STALL: Duration = Duration::from_millis(2000);
+const FRAME_NETWORK_STALL: Duration = Duration::from_millis(500);
+const POPUP_SETUP_STALL: Duration = Duration::from_millis(500);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scenario {
+    Plain,
+    Lingers,
+    CloseStallsOnce,
+    PopupWhileClosing,
+    FirstReloadRefused,
+    LateStaleReload,
+    DisposeStalls,
+    FrameRequest,
+    PopupSetupStalls,
+    Frames,
+    FramesStall,
+    ViewAndInput,
+    ViewScale2,
+}
+
+impl Scenario {
+    fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "plain" => Self::Plain,
+            "lingers" => Self::Lingers,
+            "close-stalls-once" => Self::CloseStallsOnce,
+            "popup-while-closing" => Self::PopupWhileClosing,
+            "first-reload-refused" => Self::FirstReloadRefused,
+            "late-stale-reload" => Self::LateStaleReload,
+            "dispose-stalls" => Self::DisposeStalls,
+            "frame-request" => Self::FrameRequest,
+            "popup-setup-stalls" => Self::PopupSetupStalls,
+            "frames" => Self::Frames,
+            "frames-stall" => Self::FramesStall,
+            "view-and-input" => Self::ViewAndInput,
+            "view-scale-2" => Self::ViewScale2,
+            _ => return None,
+        })
+    }
+
+    fn framed(self) -> bool {
+        matches!(self, Self::Frames | Self::FramesStall)
+    }
+
+    fn view_and_input(self) -> bool {
+        matches!(self, Self::ViewAndInput | Self::ViewScale2)
+    }
+
+    fn scripted_world(self) -> bool {
+        self.framed() || self.view_and_input()
+    }
+}
+
+struct Target {
+    context: String,
+    session: String,
+    frame: String,
+    loader: String,
+    url: String,
+    title: String,
+    opener: Option<String>,
+}
+
+struct World {
+    session: String,
+    frame: String,
+    generation: u64,
+    installed: bool,
+}
+
+const SAME_FRAME: &str = "same";
+const SAME_OWNER: i64 = 11;
+const REMOTE_OWNER: i64 = 12;
+const INSTALL_OPENING: &str = "() => {\n  if (typeof globalThis.betakePage";
+const TINY_PNG_BASE64: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+type Deferred = Box<dyn FnOnce(&mut Chrome) + Send>;
+
+struct Chrome {
+    pinned: String,
+    scenario: Scenario,
+    targets: BTreeMap<String, Target>,
+    sessions: HashMap<String, String>,
+    frame_sessions: HashSet<String>,
+    enabled: HashSet<String>,
+    contexts: u64,
+    created: u64,
+    loaders: u64,
+    closes: u64,
+    reloads: u64,
+    stale_reload: Option<String>,
+    worlds: HashMap<i64, World>,
+    generations: HashMap<String, u64>,
+    outbox: Vec<Value>,
+    deferred: Vec<(Duration, Deferred)>,
+    closing: bool,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn reply_to(message: &Value, outcome: (&str, Value)) -> Value {
+    let mut reply = Map::new();
+    reply.insert("id".to_owned(), message["id"].clone());
+    reply.insert(outcome.0.to_owned(), outcome.1);
+    if let Some(session) = message.get("sessionId") {
+        reply.insert("sessionId".to_owned(), session.clone());
+    }
+    Value::Object(reply)
+}
+
+impl Chrome {
+    fn emit(&mut self, method: &str, params: Value, session: Option<&str>) {
+        let mut message = json!({"method": method, "params": params});
+        if let Some(session) = session {
+            message["sessionId"] = json!(session);
+        }
+        self.outbox.push(message);
+    }
+
+    fn answer(&mut self, message: &Value, result: Value) {
+        self.outbox.push(reply_to(message, ("result", result)));
+    }
+
+    fn refuse(&mut self, message: &Value, text: &str) {
+        self.outbox.push(reply_to(
+            message,
+            ("error", json!({"code": -32000, "message": text})),
+        ));
+    }
+
+    fn later(&mut self, after: Duration, action: impl FnOnce(&mut Self) + Send + 'static) {
+        self.deferred.push((after, Box::new(action)));
+    }
+
+    fn info(&self, target_id: &str) -> Value {
+        let Some(target) = self.targets.get(target_id) else {
+            return Value::Null;
+        };
+        let mut described = json!({
+            "targetId": target_id,
+            "type": "page",
+            "title": target.title,
+            "url": target.url,
+            "attached": true,
+            "browserContextId": target.context,
+        });
+        if let Some(opener) = &target.opener {
+            described["openerId"] = json!(opener);
+        }
+        described
+    }
+
+    fn create(&mut self, context: String, opener: Option<String>) -> String {
+        self.created += 1;
+        let number = self.created;
+        let target_id = format!("T{number}");
+        let session = format!("S{number}");
+        self.targets.insert(
+            target_id.clone(),
+            Target {
+                context,
+                session: session.clone(),
+                frame: format!("F{number}"),
+                loader: format!("L{number}-initial"),
+                url: "about:blank".to_owned(),
+                title: String::new(),
+                opener,
+            },
+        );
+        self.sessions.insert(session.clone(), target_id.clone());
+        let info = self.info(&target_id);
+        self.emit(
+            "Target.targetCreated",
+            json!({"targetInfo": info.clone()}),
+            None,
+        );
+        self.emit(
+            "Target.attachedToTarget",
+            json!({"sessionId": session, "targetInfo": info, "waitingForDebugger": true}),
+            None,
+        );
+        target_id
+    }
+
+    fn destroy(&mut self, target_id: &str) {
+        let Some(target) = self.targets.remove(target_id) else {
+            return;
+        };
+        self.sessions.remove(&target.session);
+        self.emit(
+            "Target.detachedFromTarget",
+            json!({"sessionId": target.session, "targetId": target_id}),
+            None,
+        );
+        self.emit(
+            "Target.targetDestroyed",
+            json!({"targetId": target_id}),
+            None,
+        );
+    }
+
+    fn load(&mut self, target_id: &str, title: String) {
+        self.loaders += 1;
+        let loader = format!("L{}", self.loaders);
+        let Some(target) = self.targets.get_mut(target_id) else {
+            return;
+        };
+        target.loader.clone_from(&loader);
+        target.title = title;
+        let session = target.session.clone();
+        let frame = target.frame.clone();
+        let url = target.url.clone();
+        *self.generations.entry(session.clone()).or_default() += 1;
+        if !self.enabled.contains(&session) {
+            return;
+        }
+        if self.scenario.framed() {
+            self.emit(
+                "Runtime.executionContextsCleared",
+                json!({}),
+                Some(&session),
+            );
+        }
+        self.emit(
+            "Page.frameNavigated",
+            json!({"frame": {"id": frame, "loaderId": loader, "url": url}, "type": "Navigation"}),
+            Some(&session),
+        );
+        self.emit(
+            "Page.lifecycleEvent",
+            json!({"frameId": frame, "loaderId": loader, "name": "DOMContentLoaded", "timestamp": 1}),
+            Some(&session),
+        );
+    }
+
+    fn close_target(&mut self, message: &Value, target_id: &str) {
+        self.closes += 1;
+        let first = self.closes == 1;
+        let Some(context) = self.targets.get(target_id).map(|t| t.context.clone()) else {
+            self.refuse(message, "No target with given id found");
+            return;
+        };
+        if first && self.scenario == Scenario::CloseStallsOnce {
+            return;
+        }
+        if first && self.scenario == Scenario::PopupWhileClosing {
+            self.create(context, Some(target_id.to_owned()));
+        }
+        self.answer(message, json!({"success": true}));
+        self.destroy(target_id);
+    }
+
+    fn browser_command(&mut self, message: &Value, method: &str, params: &Value) {
+        match method {
+            "Browser.getVersion" => {
+                let product = format!("Chrome/{}", self.pinned);
+                self.answer(
+                    message,
+                    json!({
+                        "protocolVersion": "1.3",
+                        "product": product,
+                        "revision": "scripted",
+                        "userAgent": "",
+                        "jsVersion": "",
+                    }),
+                );
+            }
+            "Target.createBrowserContext" => {
+                self.contexts += 1;
+                let context = format!("C{}", self.contexts);
+                self.answer(message, json!({"browserContextId": context}));
+            }
+            "Target.createTarget" => {
+                let context = params["browserContextId"].as_str().unwrap_or_default();
+                let target_id = self.create(context.to_owned(), None);
+                self.answer(message, json!({"targetId": target_id}));
+            }
+            "Target.closeTarget" => {
+                let target_id = params["targetId"].as_str().unwrap_or_default().to_owned();
+                self.close_target(message, &target_id);
+            }
+            "Target.disposeBrowserContext" => {
+                let context = params["browserContextId"].as_str().unwrap_or_default();
+                let doomed: Vec<String> = self
+                    .targets
+                    .iter()
+                    .filter(|(_, target)| target.context == context)
+                    .map(|(target_id, _)| target_id.clone())
+                    .collect();
+                for target_id in doomed {
+                    self.destroy(&target_id);
+                }
+                if self.scenario == Scenario::DisposeStalls {
+                    let message = message.clone();
+                    self.later(DISPOSE_STALL, move |chrome| {
+                        chrome.answer(&message, json!({}));
+                    });
+                } else {
+                    self.answer(message, json!({}));
+                }
+            }
+            "Browser.close" => {
+                self.answer(message, json!({}));
+                self.closing = self.scenario != Scenario::Lingers;
+            }
+            _ => self.answer(message, json!({})),
+        }
+    }
+
+    fn reload(&mut self, message: &Value, target_id: &str) {
+        self.reloads += 1;
+        let reloads = self.reloads;
+        if self.scenario == Scenario::LateStaleReload {
+            if reloads == 1 {
+                self.stale_reload = Some(target_id.to_owned());
+                return;
+            }
+            if let Some(stale) = self.stale_reload.take() {
+                self.load(&stale, "Reload 1".to_owned());
+            }
+            self.answer(message, json!({}));
+            let target_id = target_id.to_owned();
+            self.later(LATE_RELOAD_LOAD, move |chrome| {
+                chrome.load(&target_id, format!("Reload {reloads}"));
+            });
+            return;
+        }
+        if reloads == 1 {
+            let message = message.clone();
+            let target_id = target_id.to_owned();
+            self.later(RELOAD_PAUSE, move |chrome| {
+                if chrome.scenario == Scenario::FirstReloadRefused {
+                    chrome.refuse(&message, "reload refused");
+                } else {
+                    chrome.answer(&message, json!({}));
+                    chrome.load(&target_id, "Reload 1".to_owned());
+                }
+            });
+            return;
+        }
+        self.answer(message, json!({}));
+        self.load(target_id, format!("Reload {reloads}"));
+    }
+
+    fn attach_frame(&mut self, target_id: &str) {
+        let Some(target) = self.targets.get(target_id) else {
+            return;
+        };
+        let session = target.session.clone();
+        let context = target.context.clone();
+        let frame_session = format!("{session}-frame");
+        if !self.frame_sessions.insert(frame_session.clone()) {
+            return;
+        }
+        self.emit(
+            "Target.attachedToTarget",
+            json!({
+                "sessionId": frame_session,
+                "targetInfo": {
+                    "targetId": format!("{target_id}-frame"),
+                    "type": "iframe",
+                    "title": "",
+                    "url": "http://frame.test/",
+                    "attached": true,
+                    "browserContextId": context,
+                },
+                "waitingForDebugger": true,
+            }),
+            Some(&session),
+        );
+        self.emit(
+            "Network.requestWillBeSent",
+            json!({
+                "requestId": format!("{target_id}-frame-request"),
+                "loaderId": format!("{target_id}-frame-loader"),
+                "request": {"url": "http://frame.test/script.js", "method": "GET"},
+                "type": "Script",
+                "frameId": format!("{target_id}-frame"),
+                "timestamp": 1,
+            }),
+            Some(&frame_session),
+        );
+    }
+
+    fn remote_frame(session: &str) -> Option<String> {
+        session
+            .strip_suffix("-frame")
+            .map(|page| format!("{page}-remote"))
+    }
+
+    fn attach_remote(&mut self, session: &str, target_id: &str) {
+        let Some(context) = self.targets.get(target_id).map(|t| t.context.clone()) else {
+            return;
+        };
+        let frame_session = format!("{session}-frame");
+        if !self.frame_sessions.insert(frame_session.clone()) {
+            return;
+        }
+        let Some(remote) = Self::remote_frame(&frame_session) else {
+            return;
+        };
+        self.emit(
+            "Target.attachedToTarget",
+            json!({
+                "sessionId": frame_session,
+                "targetInfo": {
+                    "targetId": remote,
+                    "type": "iframe",
+                    "title": "",
+                    "url": "http://remote.test/",
+                    "attached": true,
+                    "browserContextId": context,
+                },
+                "waitingForDebugger": true,
+            }),
+            Some(session),
+        );
+    }
+
+    fn create_world(&mut self, message: &Value, session: &str, frames: &[&str]) {
+        let frame = message["params"]["frameId"].as_str().unwrap_or_default();
+        if !frames.contains(&frame) {
+            self.refuse(message, "No frame for given id found");
+            return;
+        }
+        let page = session.strip_suffix("-frame").unwrap_or(session);
+        let generation = self.generations.get(page).copied().unwrap_or_default();
+        let context = i64::try_from(self.worlds.len()).unwrap_or_default() + 1;
+        self.worlds.insert(
+            context,
+            World {
+                session: session.to_owned(),
+                frame: frame.to_owned(),
+                generation,
+                installed: false,
+            },
+        );
+        self.answer(message, json!({"executionContextId": context}));
+    }
+
+    fn frame_owner(&mut self, message: &Value, remote: &str) {
+        let owner = match message["params"]["frameId"].as_str() {
+            Some(SAME_FRAME) => SAME_OWNER,
+            Some(frame) if frame == remote => REMOTE_OWNER,
+            Some(_) | None => {
+                self.refuse(message, "Frame with the given id was not found.");
+                return;
+            }
+        };
+        self.answer(message, json!({"backendNodeId": owner}));
+    }
+
+    fn resolve_node(&mut self, message: &Value) {
+        let params = &message["params"];
+        let object = format!(
+            "owner-{}-{}",
+            params["backendNodeId"], params["executionContextId"]
+        );
+        self.answer(
+            message,
+            json!({"object": {"type": "object", "objectId": object}}),
+        );
+    }
+
+    fn observed(frame: &str, document: &str, frames: &Value, owners: &[Value]) -> Value {
+        let context = document.strip_prefix("doc-").unwrap_or_default();
+        let held = |owner: i64| {
+            let object = json!(format!("owner-{owner}-{context}"));
+            owners
+                .iter()
+                .position(|known| known["objectId"] == object)
+                .map_or(Value::Null, |index| frames[index].clone())
+        };
+        let entries = match frame {
+            SAME_FRAME => {
+                json!([{"depth": 0, "role": "button", "name": "Same process", "ref": "1"}])
+            }
+            frame if frame.ends_with("-remote") => {
+                json!([{"depth": 0, "role": "button", "name": "Other process", "ref": "1"}])
+            }
+            _ => {
+                let mut same = json!({"depth": 0, "role": "iframe", "ref": "2"});
+                let mut remote = json!({"depth": 0, "role": "iframe", "ref": "3"});
+                for (entry, owner) in [(&mut same, SAME_OWNER), (&mut remote, REMOTE_OWNER)] {
+                    let frame = held(owner);
+                    if !frame.is_null() {
+                        entry["frame"] = frame;
+                    }
+                }
+                json!([{"depth": 0, "role": "heading", "name": "Scripted top", "ref": "1"}, same, remote])
+            }
+        };
+        json!({"ready": true, "document": document, "url": format!("http://{frame}.test/"), "entries": entries})
+    }
+
+    fn call_function(&mut self, message: &Value, session: &str) {
+        let params = &message["params"];
+        let context = params["executionContextId"].as_i64().unwrap_or_default();
+        let page = session.strip_suffix("-frame").unwrap_or(session);
+        let generation = self.generations.get(page).copied().unwrap_or_default();
+        let Some(world) = self
+            .worlds
+            .get_mut(&context)
+            .filter(|world| world.session == session && world.generation == generation)
+        else {
+            self.refuse(message, "Cannot find context with specified id");
+            return;
+        };
+        let function = params["functionDeclaration"].as_str().unwrap_or_default();
+        let value = if function.starts_with(INSTALL_OPENING) {
+            world.installed = true;
+            json!({"installed": true})
+        } else if !world.installed {
+            json!({"missing": true})
+        } else {
+            let arguments = params["arguments"].as_array().cloned().unwrap_or_default();
+            let argument = arguments.first().map(|first| first["value"].clone());
+            let argument = argument.unwrap_or_default();
+            let document = format!("doc-{context}");
+            let receiver = &argument["receiver"];
+            if !receiver.is_null() && receiver["$document"] != json!(document) {
+                json!({"stale": true})
+            } else if function.contains("betakePage.observe(spec)") {
+                let owners = arguments.get(1..).unwrap_or_default();
+                if self.scenario == Scenario::FramesStall
+                    && owners.iter().any(|owner| owner.get("objectId").is_some())
+                {
+                    return;
+                }
+                json!({"value": Self::observed(&world.frame, &document, &argument["frames"], owners)})
+            } else if function.contains("element.isConnected") {
+                json!({"value": true})
+            } else if self.scenario.view_and_input() {
+                Self::view_and_input_call(self.scenario, function, &document, &argument)
+            } else {
+                json!({"value": null})
+            }
+        };
+        self.answer(
+            message,
+            json!({"result": {"type": "object", "value": value}}),
+        );
+    }
+
+    fn view_and_input_call(
+        scenario: Scenario,
+        function: &str,
+        document: &str,
+        argument: &Value,
+    ) -> Value {
+        let value = if function.contains("window.innerWidth, window.innerHeight") {
+            json!([1280, 800])
+        } else if function.contains("window.scrollX, window.scrollY") {
+            json!([12, 340])
+        } else if function.contains("window.devicePixelRatio") {
+            json!(if scenario == Scenario::ViewScale2 {
+                2.0
+            } else {
+                1.0
+            })
+        } else if function.contains("getBoundingClientRect") && function.contains("box.x") {
+            json!([10.0, 20.0, 120.0, 40.0])
+        } else if function.contains("elementFromPoint") && function.contains("contains(hit)") {
+            json!(true)
+        } else if function.contains("mark === target")
+            || function.contains("betakePage.frameElements()")
+        {
+            json!([])
+        } else if function.contains("betakeClickable.controls") {
+            json!({
+                "found": [{ "$element": "c1", "$document": document }],
+                "described": {
+                    "details": [[30.0, 40.0, 90.0, 30.0, "Action"]],
+                    "absorbed": [],
+                }
+            })
+        } else if function.contains("saveableMedia") {
+            let count = argument
+                .pointer("/arg/media")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            Value::Array(vec![Value::Bool(true); count])
+        } else if function.contains("betakeLabInput.viewport()") {
+            json!({
+                "width": 1280,
+                "height": 800,
+                "clientWidth": 1280,
+                "clientHeight": 800,
+                "scrollX": 12,
+                "scrollY": 340,
+            })
+        } else if function.contains("betakeLabInput.actionable(") {
+            json!({
+                "ready": true,
+                "box": [10.0, 20.0, 120.0, 40.0],
+                "view": {
+                    "width": 1280,
+                    "height": 800,
+                    "clientWidth": 1280,
+                    "clientHeight": 800,
+                    "scrollX": 12,
+                    "scrollY": 340,
+                }
+            })
+        } else if function.contains("betakeLabInput.covering(")
+            || function.contains("betakeLabInput.frameCovering(")
+            || function.contains("betakeLabInput.focusedElement()")
+        {
+            Value::Null
+        } else if function.contains("betakeLabInput.reveal(") {
+            json!({ "stranded": false })
+        } else if function.contains("betakeLabInput.choice(") {
+            json!({
+                "checkable": false,
+                "type": null,
+                "hidden": null,
+                "labelled": false,
+                "checked": null,
+                "focused": false,
+            })
+        } else if function.contains("betakeLabInput.typable(") {
+            json!("line")
+        } else if function.contains("betakeLabInput.typingFocus(") {
+            json!({ "focused": true })
+        } else {
+            Value::Null
+        };
+        json!({"value": value})
+    }
+
+    fn frames_command(&mut self, message: &Value, method: &str, session: &str) -> bool {
+        let Some(remote) = Self::remote_frame(session) else {
+            return false;
+        };
+        let page_frame = session
+            .strip_suffix("-frame")
+            .and_then(|page| self.sessions.get(page))
+            .and_then(|target_id| self.targets.get(target_id))
+            .map(|target| target.frame.clone());
+        match method {
+            "Page.getFrameTree" => self.answer(
+                message,
+                json!({"frameTree": {"frame": {"id": remote, "parentId": page_frame, "loaderId": "LR", "url": "http://remote.test/"}}}),
+            ),
+            "Page.createIsolatedWorld" => self.create_world(message, session, &[&remote]),
+            "Runtime.callFunctionOn" => self.call_function(message, session),
+            _ => return false,
+        }
+        true
+    }
+
+    fn frame_command(&mut self, message: &Value, method: &str) {
+        let session = message["sessionId"].as_str().unwrap_or_default().to_owned();
+        if self.scenario.framed() && self.frames_command(message, method, &session) {
+            return;
+        }
+        if method == "Network.enable" && self.scenario == Scenario::FrameRequest {
+            let message = message.clone();
+            self.later(FRAME_NETWORK_STALL, move |chrome| {
+                chrome.answer(&message, json!({}));
+            });
+        } else {
+            self.answer(message, json!({}));
+        }
+    }
+
+    fn page_command(&mut self, message: &Value, method: &str) {
+        let session = message["sessionId"].as_str().unwrap_or_default();
+        if self.frame_sessions.contains(session) {
+            self.frame_command(message, method);
+            return;
+        }
+        let Some(target_id) = self.sessions.get(session).cloned() else {
+            self.refuse(message, "Session with given id not found");
+            return;
+        };
+        let Some(target) = self.targets.get(&target_id) else {
+            self.refuse(message, "Session with given id not found");
+            return;
+        };
+        let frame = json!({"id": target.frame, "loaderId": target.loader, "url": target.url});
+        let entry = json!({"id": 1, "url": target.url, "title": target.title});
+        let title = target.title.clone();
+        let context = target.context.clone();
+        let popup = target.opener.is_some();
+        let top = target.frame.clone();
+        match method {
+            "Page.enable" => {
+                let message = message.clone();
+                let session = session.to_owned();
+                let enable = move |chrome: &mut Self| {
+                    chrome.enabled.insert(session);
+                    chrome.answer(&message, json!({}));
+                };
+                if popup && self.scenario == Scenario::PopupSetupStalls {
+                    self.later(POPUP_SETUP_STALL, enable);
+                } else {
+                    enable(self);
+                }
+            }
+            "Runtime.runIfWaitingForDebugger" => {
+                self.answer(message, json!({}));
+                if self.scenario == Scenario::PopupSetupStalls && self.created == 1 {
+                    self.create(context, Some(target_id));
+                }
+            }
+            "Page.getFrameTree" if self.scenario.framed() => {
+                let same = json!({"frame": {"id": SAME_FRAME, "parentId": top, "loaderId": "LS", "url": "http://same.test/"}});
+                self.answer(
+                    message,
+                    json!({"frameTree": {"frame": frame, "childFrames": [same]}}),
+                );
+            }
+            "Page.getFrameTree" => self.answer(message, json!({"frameTree": {"frame": frame}})),
+            "Target.setAutoAttach" if self.scenario.framed() => {
+                self.answer(message, json!({}));
+                self.attach_remote(session, &target_id);
+            }
+            "Page.createIsolatedWorld" if self.scenario.scripted_world() => {
+                self.create_world(message, session, &[&top, SAME_FRAME]);
+            }
+            "DOM.getFrameOwner" if self.scenario.framed() => {
+                let remote = format!("{session}-remote");
+                self.frame_owner(message, &remote);
+            }
+            "DOM.resolveNode" if self.scenario.framed() => self.resolve_node(message),
+            "Runtime.callFunctionOn" if self.scenario.scripted_world() => {
+                let session = session.to_owned();
+                self.call_function(message, &session);
+            }
+            "Page.getLayoutMetrics" if self.scenario.view_and_input() => {
+                let metrics = if self.scenario == Scenario::ViewScale2 {
+                    json!({
+                        "layoutViewport": {
+                            "pageX": 24,
+                            "pageY": 680,
+                            "clientWidth": 2560,
+                            "clientHeight": 1600,
+                        },
+                        "cssLayoutViewport": {
+                            "pageX": 12,
+                            "pageY": 340,
+                            "clientWidth": 1280,
+                            "clientHeight": 800,
+                        },
+                        "cssVisualViewport": {
+                            "pageX": 20.0,
+                            "pageY": 400.0,
+                            "clientWidth": 640.0,
+                            "clientHeight": 400.0,
+                            "scale": 2.0,
+                        }
+                    })
+                } else {
+                    json!({
+                        "layoutViewport": {
+                            "pageX": 12,
+                            "pageY": 340,
+                            "clientWidth": 1280,
+                            "clientHeight": 800,
+                        },
+                        "cssLayoutViewport": {
+                            "pageX": 12,
+                            "pageY": 340,
+                            "clientWidth": 1280,
+                            "clientHeight": 800,
+                        },
+                        "cssVisualViewport": {
+                            "pageX": 12.0,
+                            "pageY": 340.0,
+                            "clientWidth": 1280.0,
+                            "clientHeight": 800.0,
+                            "scale": 1.0,
+                        }
+                    })
+                };
+                self.answer(message, metrics);
+            }
+            "Page.captureScreenshot" if self.scenario.view_and_input() => {
+                self.answer(message, json!({"data": TINY_PNG_BASE64}));
+            }
+            "Page.getNavigationHistory" => {
+                if self.scenario == Scenario::FrameRequest {
+                    self.attach_frame(&target_id);
+                }
+                self.answer(message, json!({"currentIndex": 0, "entries": [entry]}));
+            }
+            "Runtime.evaluate" => {
+                self.answer(
+                    message,
+                    json!({"result": {"type": "string", "value": title}}),
+                );
+            }
+            "Page.reload" => self.reload(message, &target_id),
+            "Page.stopLoading" => {
+                self.stale_reload = None;
+                self.answer(message, json!({}));
+            }
+            _ => self.answer(message, json!({})),
+        }
+    }
+
+    fn command(&mut self, message: &Value) {
+        let method = message["method"].as_str().unwrap_or_default().to_owned();
+        if message.get("sessionId").is_some() {
+            self.page_command(message, &method);
+        } else {
+            let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+            self.browser_command(message, &method, &params);
+        }
+    }
+}
+
+struct Wire {
+    output: AsyncMutex<Stdout>,
+    chrome: Mutex<Chrome>,
+}
+
+struct Taken {
+    outbox: Vec<Value>,
+    deferred: Vec<(Duration, Deferred)>,
+    closing: bool,
+}
+
+impl Wire {
+    fn take(&self, run: impl FnOnce(&mut Chrome)) -> Taken {
+        let mut chrome = lock(&self.chrome);
+        run(&mut chrome);
+        Taken {
+            outbox: std::mem::take(&mut chrome.outbox),
+            deferred: std::mem::take(&mut chrome.deferred),
+            closing: chrome.closing,
+        }
+    }
+
+    async fn write(&self, outbox: Vec<Value>) -> bool {
+        let mut output = self.output.lock().await;
+        for message in outbox {
+            let mut bytes = message.to_string().into_bytes();
+            bytes.push(0);
+            if output.write_all(&bytes).await.is_err() {
+                return false;
+            }
+        }
+        output.flush().await.is_ok()
+    }
+}
+
+fn schedule(wire: &Arc<Wire>, deferred: Vec<(Duration, Deferred)>) {
+    for (after, action) in deferred {
+        let wire = Arc::clone(wire);
+        tokio::spawn(async move {
+            tokio::time::sleep(after).await;
+            let taken = wire.take(action);
+            if wire.write(taken.outbox).await {
+                schedule(&wire, taken.deferred);
+            }
+        });
+    }
+}
+
+async fn deliver(wire: &Arc<Wire>, run: impl FnOnce(&mut Chrome)) -> bool {
+    let taken = wire.take(run);
+    let written = wire.write(taken.outbox).await;
+    schedule(wire, taken.deferred);
+    written && !taken.closing
+}
+
+async fn run(chrome: Chrome, mut log: File) -> Result<(), String> {
+    let lingers = chrome.scenario == Scenario::Lingers;
+    let wire = Arc::new(Wire {
+        output: AsyncMutex::new(tokio::io::stdout()),
+        chrome: Mutex::new(chrome),
+    });
+    let mut input = tokio::io::stdin();
+    let mut buffered = Vec::new();
+    loop {
+        let read = input
+            .read_buf(&mut buffered)
+            .await
+            .map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        while let Some(end) = buffered.iter().position(|&byte| byte == 0) {
+            let frame: Vec<u8> = buffered.drain(..=end).collect();
+            let message: Value = serde_json::from_slice(frame.get(..end).unwrap_or_default())
+                .map_err(|error| error.to_string())?;
+            let logged = json!({
+                "method": message["method"],
+                "params": message.get("params").cloned().unwrap_or_else(|| json!({})),
+                "sessionId": message.get("sessionId").cloned().unwrap_or_default(),
+            });
+            writeln!(log, "{logged}").map_err(|error| error.to_string())?;
+            if !deliver(&wire, |chrome| chrome.command(&message)).await {
+                return Ok(());
+            }
+        }
+    }
+    if lingers {
+        std::future::pending::<()>().await;
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let [pinned, scenario, log_path] = arguments.as_slice() else {
+        eprintln!("usage: betake-scripted-chrome PINNED SCENARIO LOG");
+        return ExitCode::FAILURE;
+    };
+    let Some(scenario) = Scenario::named(scenario) else {
+        eprintln!("betake-scripted-chrome: unknown scenario {scenario}");
+        return ExitCode::FAILURE;
+    };
+    let log = match OpenOptions::new().create(true).append(true).open(log_path) {
+        Ok(log) => log,
+        Err(error) => {
+            eprintln!("betake-scripted-chrome: {log_path}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let chrome = Chrome {
+        pinned: pinned.clone(),
+        scenario,
+        targets: BTreeMap::new(),
+        sessions: HashMap::new(),
+        frame_sessions: HashSet::new(),
+        enabled: HashSet::new(),
+        contexts: 0,
+        created: 0,
+        loaders: 0,
+        closes: 0,
+        reloads: 0,
+        stale_reload: None,
+        worlds: HashMap::new(),
+        generations: HashMap::new(),
+        outbox: Vec::new(),
+        deferred: Vec::new(),
+        closing: false,
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("betake-scripted-chrome: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = runtime.block_on(run(chrome, log));
+    runtime.shutdown_background();
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("betake-scripted-chrome: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}

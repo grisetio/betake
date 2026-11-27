@@ -1,0 +1,20 @@
+{
+  "launch": {
+    "arguments": [
+      "--help"
+    ]
+  },
+  "steps": [
+    {
+      "exit": 1
+    },
+    {
+      "output": "betake-broker: the only argument is --controllable-clock; every setting is read from the environment\n"
+    },
+    {
+      "files": {
+        "home": "directory 0700"
+      }
+    }
+  ]
+}

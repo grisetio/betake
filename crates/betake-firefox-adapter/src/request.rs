@@ -36,6 +36,13 @@ impl Cancel {
         }
     }
 
+    pub fn pass_on(&self) {
+        if self.state.get() == CancelState::Observed {
+            self.state.set(CancelState::Raised);
+            self.raised.notify_waiters();
+        }
+    }
+
     pub fn observe(&self) -> bool {
         let raised = self.state.get() == CancelState::Raised;
         if raised {
@@ -58,8 +65,9 @@ impl Cancel {
 #[derive(Debug)]
 pub struct Request {
     pub id: RequestId,
-    pub deadline: Deadline,
+    deadline: Deadline,
     pub cancel: Cancel,
+    input_visible: Cell<bool>,
 }
 
 impl Request {
@@ -68,13 +76,45 @@ impl Request {
             id,
             deadline: Deadline::after(Duration::from_millis(deadline.get().unsigned_abs())),
             cancel: Cancel::default(),
+            input_visible: Cell::new(false),
         }
+    }
+
+    pub fn deadline(&self) -> &Deadline {
+        &self.deadline
+    }
+
+    pub fn first_visible_input(&self) -> bool {
+        !self.input_visible.replace(true)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_deadline_paused_by_a_wait_keeps_its_remaining_time() {
+        let request = Request::received(RequestId::new(1).unwrap(), DeadlineMs::new(100).unwrap());
+        let paused = request.deadline().pause();
+        tokio::time::advance(Duration::from_millis(60)).await;
+        drop(paused);
+        assert_eq!(request.deadline().remaining_ms(), 100);
+        assert!(request.first_visible_input());
+        assert!(!request.first_visible_input());
+    }
+
+    #[test]
+    fn a_cancel_passed_on_is_seen_once_more_and_only_after_it_was_seen() {
+        let cancel = Cancel::default();
+        cancel.pass_on();
+        assert!(!cancel.observe());
+        cancel.raise();
+        assert!(cancel.observe());
+        cancel.pass_on();
+        assert!(cancel.observe());
+        assert!(!cancel.observe());
+    }
 
     #[tokio::test]
     async fn a_cancel_is_observed_once_so_cleanup_can_run() {

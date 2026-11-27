@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Final, cast
 from unittest import mock
 
-from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
 from betake.deadlines import DeadlineExpired
 from betake.driver import LaunchConfiguration
 from betake.firefox_addons import addon_id, addon_policy_arguments, enabled_addons
@@ -65,6 +64,7 @@ from betake.ublock_policy import (
     shipped_filter_lists,
     ublock_policy_arguments,
 )
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 FIXTURE_ROOT: Final = (
     Path(__file__).resolve().parents[1] / "fixtures" / "firefox" / "launch"

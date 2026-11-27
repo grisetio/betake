@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::io;
+use std::path::PathBuf;
 
 use rustix::io::Errno;
 
@@ -77,30 +78,41 @@ pub enum LaunchError {
     TimedOut,
     #[error(transparent)]
     Os(#[from] io::Error),
+    #[error("{}: {source}", .path.display())]
+    OsAt {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("{detail}")]
     Failed {
         detail: String,
         #[source]
         source: Option<Box<LaunchError>>,
     },
+    #[error("'{python_type}' object has no attribute '{attribute}'")]
+    MissingAttribute {
+        python_type: &'static str,
+        attribute: &'static str,
+    },
 }
 
 impl LaunchError {
-    pub(crate) fn check(cause: LaunchFailureCause, detail: &str) -> Self {
+    pub fn check(cause: LaunchFailureCause, detail: &str) -> Self {
         Self::Check {
             cause,
             detail: detail.to_owned(),
         }
     }
 
-    pub(crate) fn failed(detail: String) -> Self {
+    pub fn failed(detail: String) -> Self {
         Self::Failed {
             detail,
             source: None,
         }
     }
 
-    pub(crate) fn failed_by(detail: String, source: impl Into<LaunchError>) -> Self {
+    pub fn failed_by(detail: String, source: impl Into<LaunchError>) -> Self {
         Self::Failed {
             detail,
             source: Some(Box::new(source.into())),
@@ -140,7 +152,11 @@ pub fn classify_launch_failure(error: &LaunchError) -> LaunchFailureCause {
             Some(Link::Launch(LaunchError::Failed { source, .. })) => {
                 source.as_deref().map(Link::Launch)
             }
-            Some(Link::Launch(LaunchError::Os(os)) | Link::Os(os)) => {
+            Some(Link::Launch(LaunchError::MissingAttribute { .. })) => None,
+            Some(
+                Link::Launch(LaunchError::Os(os) | LaunchError::OsAt { source: os, .. })
+                | Link::Os(os),
+            ) => {
                 if let Some(cause) = os_cause(os) {
                     return cause;
                 }

@@ -4,9 +4,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use betake_firefox::wire::command::{
-    AbckCookie, Codec, Command, Crop, CropChange, DataWatch, Direction, DocumentWatch, FrameSource,
-    FrameTarget, InputRun, JsonWatch, MediaWatch, Method, Point, Profile, Rect, Request, Size,
-    StreamChange, StreamStart, StreamTuning,
+    AbckCookie, Codec, Command, Crop, CropChange, DataWatch, Direction, FrameSource, FrameTarget,
+    InputRun, Method, Point, Profile, Rect, Request, Size, StreamChange, StreamStart, StreamTuning,
 };
 use betake_firefox::wire::error::{
     ErrorClass, ExtensionError, Outcome, channel_lost, navigation_reason,
@@ -399,24 +398,7 @@ fn control(change: StreamChange) -> Command {
 }
 
 fn data_watch() -> DataWatch {
-    DataWatch {
-        json: JsonWatch {
-            kinds: texts(&["fetch", "xhr"]),
-            types: texts(&["application/json", "application/x-json", "text/json"]),
-            family: texts(&["application/", "+json"]),
-            max_body_bytes: 2 * 1024 * 1024,
-            max_reading: 8,
-        },
-        media: MediaWatch {
-            max_entries: 256,
-            max_bytes: 32 * 1024 * 1024,
-            max_body_bytes: 25 * 1024 * 1024,
-        },
-        document: DocumentWatch {
-            page_types: texts(&["application/xhtml+xml", "text/html"]),
-            max_body_bytes: 25 * 1024 * 1024,
-        },
-    }
+    DataWatch::default_watch()
 }
 
 fn page_cookies() -> Command {

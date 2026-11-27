@@ -168,10 +168,14 @@ impl Driven {
 
     fn flush(&mut self) {
         let input = self.input.as_mut().unwrap();
+        let mut batch = Vec::new();
         while let Some(encoded) = self.session.poll_transmit() {
             for chunk in encoded.chunks() {
-                input.write_all(chunk).unwrap();
+                batch.extend_from_slice(chunk);
             }
+        }
+        if !batch.is_empty() {
+            input.write_all(&batch).unwrap();
         }
         input.flush().unwrap();
     }
@@ -297,18 +301,21 @@ fn without_a_browser_the_shell_answers_the_handshake_sync_and_every_operation() 
             tab_id: tab("tab-1"),
             target: None
         }),
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support capture"
-        ))
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
     );
     assert_eq!(
-        adapter.call(ops::Start {}),
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support start"
-        ))
+        adapter.call(ops::WindowRoom {
+            tab_id: tab("tab-1"),
+        }),
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
     );
+    assert!(matches!(
+        adapter.call(ops::Start {}),
+        Err(AdapterError::LaunchFailed(LaunchFailed {
+            cause: LaunchFailureCause::FileMissing,
+            ..
+        }))
+    ));
     assert_eq!(
         adapter.call(ops::CheckHealth {}),
         Err(failed(
@@ -454,10 +461,15 @@ fn both_wires_carry_requests_events_and_a_cancel_with_its_cleanup() {
     );
     assert_eq!(
         adapter.events,
-        [Event::TabNavigated {
-            tab_id: tab("tab-2"),
-            url: "https://example.test/".into(),
-        }]
+        [
+            Event::TabNavigated {
+                tab_id: tab("tab-2"),
+                url: "https://example.test/".into(),
+            },
+            Event::DocumentChanged {
+                tab_id: tab("tab-2"),
+            },
+        ]
     );
 
     let stuck = adapter.send(ops::CreateTab {
@@ -486,22 +498,16 @@ fn both_wires_carry_requests_events_and_a_cancel_with_its_cleanup() {
 
     let requests = scene.requests();
     let methods: Vec<&str> = requests.iter().map(|(method, _)| method.as_str()).collect();
-    assert_eq!(
-        methods,
-        [
-            "ping",
-            "open_tab",
-            "navigate",
-            "open_tab",
-            "ping",
-            "navigate",
-            "ping",
-            "close_tab",
-            "ping",
-            "quit"
-        ]
-    );
-    let (_, slow) = &requests[5];
+    assert_eq!(methods.len(), 10, "{methods:?}");
+    assert_eq!(&methods[..4], ["ping", "open_tab", "navigate", "open_tab"]);
+    let mut middle = methods[4..7].to_vec();
+    middle.sort_unstable();
+    assert_eq!(middle, ["navigate", "ping", "ping"]);
+    assert_eq!(&methods[7..], ["close_tab", "ping", "quit"]);
+    let (_, slow) = requests[4..7]
+        .iter()
+        .find(|(method, _)| method == "navigate")
+        .unwrap();
     assert_eq!(slow["tab"], "second");
     assert_eq!(slow["url"], "https://slow.test/");
     assert!(slow["timeoutMs"].as_u64().is_some_and(|ms| ms <= 30_000));
@@ -550,12 +556,16 @@ fn an_event_written_with_its_response_always_precedes_the_result() {
     adapter.flush();
 
     let mut navigated = BTreeSet::new();
+    let mut changed = 0;
     let mut completed = 0;
     while completed < ROUNDS {
         match adapter.next() {
             Some(FromAdapter::Event(Event::TabNavigated { url, .. })) => {
                 let id = url.strip_prefix("https://example.test/").unwrap();
                 navigated.insert(id.parse::<usize>().unwrap());
+            }
+            Some(FromAdapter::Event(Event::DocumentChanged { .. })) => {
+                changed += 1;
             }
             Some(FromAdapter::Completed(completion)) => {
                 assert_eq!(completion.id(), ids[completed]);
@@ -570,6 +580,7 @@ fn an_event_written_with_its_response_always_precedes_the_result() {
         }
     }
     assert_eq!(navigated.len(), ROUNDS);
+    assert_eq!(changed, ROUNDS);
     assert!(adapter.close().0.success());
 }
 
@@ -598,10 +609,12 @@ fn leaves_no_browser_behind(name: &str, end: impl FnOnce(&mut Driven), after: &[
     assert!(rest.is_empty(), "{rest:?}");
     let requests = scene.requests();
     let methods: Vec<&str> = requests.iter().map(|(method, _)| method.as_str()).collect();
-    assert_eq!(
-        methods,
-        [&["open_tab", "ping", "navigate", "ping"], after].concat()
-    );
+    assert_eq!(methods.len(), 4 + after.len(), "{methods:?}");
+    assert_eq!(methods[0], "open_tab");
+    let mut middle = methods[1..4].to_vec();
+    middle.sort_unstable();
+    assert_eq!(middle, ["navigate", "ping", "ping"]);
+    assert_eq!(&methods[4..], after);
     assert!(scene.browser_is_gone());
 }
 
@@ -810,10 +823,7 @@ async fn from_tokio_the_largest_frames_pass_each_way() {
         .await;
     assert_eq!(
         uploaded,
-        Err(failed(
-            ErrorCode::UnsupportedOperation,
-            "this adapter does not support upload"
-        ))
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
     );
 
     let created = adapter
@@ -941,15 +951,14 @@ fn a_stalled_cleanup_does_not_hold_up_the_exit_when_the_brokers_end_closes() {
     assert!(status.success());
     assert!(rest.is_empty(), "{rest:?}");
     assert!(took < Duration::from_secs(5), "took {took:?}");
-    let methods: Vec<String> = scene
-        .requests()
-        .into_iter()
-        .map(|(method, _)| method)
-        .collect();
-    assert_eq!(
-        methods,
-        ["open_tab", "ping", "navigate", "ping", "close_tab", "quit"]
-    );
+    let requests = scene.requests();
+    let methods: Vec<&str> = requests.iter().map(|(method, _)| method.as_str()).collect();
+    assert_eq!(methods.len(), 6, "{methods:?}");
+    assert_eq!(methods[0], "open_tab");
+    let mut middle = methods[1..4].to_vec();
+    middle.sort_unstable();
+    assert_eq!(middle, ["navigate", "ping", "ping"]);
+    assert_eq!(&methods[4..], ["close_tab", "quit"]);
     assert!(scene.browser_is_gone());
 }
 

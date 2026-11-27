@@ -35,10 +35,11 @@ pub enum ErrorCode {
     UnknownOutcome,
     UnsupportedOperation,
     WaitTimeout,
+    WrongTabKind,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::AuthenticationFailed,
         Self::BrowserCannotStart,
         Self::BrowserCrashed,
@@ -72,6 +73,7 @@ impl ErrorCode {
         Self::UnknownOutcome,
         Self::UnsupportedOperation,
         Self::WaitTimeout,
+        Self::WrongTabKind,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -109,6 +111,7 @@ impl ErrorCode {
             Self::UnknownOutcome => "unknown_outcome",
             Self::UnsupportedOperation => "unsupported_operation",
             Self::WaitTimeout => "wait_timeout",
+            Self::WrongTabKind => "wrong_tab_kind",
         }
     }
 }

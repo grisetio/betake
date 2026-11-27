@@ -15,14 +15,21 @@ path = "src/bin/betake-fake-browser.rs"
 
 [dependencies]
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
+betake-core = { path = "../betake-core" }
 betake-firefox = { path = "../betake-firefox" }
+betake-machine = { path = "../betake-machine" }
+betake-page-data = { path = "../betake-page-data" }
+betake-private-fs = { path = "../betake-private-fs" }
+betake-profile-guard = { path = "../betake-profile-guard" }
 betake-protocol = { path = "../betake-protocol" }
+rustix = { workspace = true, features = ["fs", "process"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "process", "time", "sync", "signal", "io-util", "macros"] }
 
 [dev-dependencies]
-rustix = { workspace = true, features = ["process"] }
+betake-profile-guard = { path = "../betake-profile-guard", features = ["recorded"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

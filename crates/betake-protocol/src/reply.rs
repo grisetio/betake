@@ -19,6 +19,21 @@ pub enum InvalidMessage {
     Clock(#[from] ClockError),
 }
 
+impl InvalidMessage {
+    fn detail(&self) -> JsonString {
+        match self {
+            Self::Request(RequestError::Arguments(refusal)) => {
+                let mut units: Vec<u16> = "invalid_request: ".encode_utf16().collect();
+                units.extend_from_slice(refusal.units());
+                JsonString::from_units(units)
+            }
+            Self::Frame(_) | Self::Handshake(_) | Self::Request(_) | Self::Clock(_) => {
+                JsonString::from(self.to_string())
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
     #[error("peer was not accepted")]
@@ -44,7 +59,12 @@ impl Refusal {
     pub fn to_reply(&self) -> ErrorReply {
         ErrorReply {
             code: self.code(),
-            detail: JsonString::from(self.to_string()),
+            detail: match self {
+                Self::Invalid(invalid) => invalid.detail(),
+                Self::PeerNotAccepted | Self::Session(_) | Self::Negotiation(_) => {
+                    JsonString::from(self.to_string())
+                }
+            },
             extra: Object::new(),
         }
     }
@@ -190,5 +210,25 @@ pub fn result_reply(
             Err(ReplyError::ReturnedAnotherRequest)
         }
         reply @ (Reply::Message(_) | Reply::Error(_)) => Ok(reply),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Refusal;
+    use crate::request::RequestError;
+    use crate::value::JsonString;
+
+    #[test]
+    fn an_argument_refusal_keeps_a_lone_surrogate_in_its_detail() {
+        let mut refusal: Vec<u16> = "unknown arguments: ".encode_utf16().collect();
+        refusal.push(0xDC80);
+        let reply =
+            Refusal::from(RequestError::Arguments(JsonString::from_units(refusal))).to_reply();
+        let mut expected: Vec<u16> = "invalid_request: unknown arguments: "
+            .encode_utf16()
+            .collect();
+        expected.push(0xDC80);
+        assert_eq!(expected.as_slice(), reply.detail.units());
     }
 }

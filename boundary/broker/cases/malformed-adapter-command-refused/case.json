@@ -1,0 +1,20 @@
+{
+  "launch": {
+    "environment": {
+      "BETAKE_ADAPTER_COMMAND": "[\"betake-adapter\", 1]"
+    }
+  },
+  "steps": [
+    {
+      "exit": 1
+    },
+    {
+      "output": "betake-broker: BETAKE_ADAPTER_COMMAND must be a JSON array of strings\n"
+    },
+    {
+      "files": {
+        "home": "directory 0700"
+      }
+    }
+  ]
+}

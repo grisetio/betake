@@ -155,6 +155,30 @@ class RunTests(Scratch):
             REWRITE,
         )
 
+    def test_checked_in_tabs_navigation_session_validates(self) -> None:
+        steps = adapter_client.load_steps(
+            BOUNDARY / "adapter_sessions" / "tabs-navigation" / "steps.jsonl"
+        )
+        self.assertGreater(len(steps), 0)
+
+    def test_checked_in_observation_view_data_session_validates(self) -> None:
+        steps = adapter_client.load_steps(
+            BOUNDARY / "adapter_sessions" / "observation-view-data" / "steps.jsonl"
+        )
+        self.assertGreater(len(steps), 0)
+
+    def test_checked_in_input_session_validates(self) -> None:
+        steps = adapter_client.load_steps(
+            BOUNDARY / "adapter_sessions" / "input" / "steps.jsonl"
+        )
+        self.assertGreater(len(steps), 0)
+
+    def test_checked_in_dialogs_downloads_session_validates(self) -> None:
+        steps = adapter_client.load_steps(
+            BOUNDARY / "adapter_sessions" / "dialogs-downloads" / "steps.jsonl"
+        )
+        self.assertGreater(len(steps), 0)
+
     def test_closing_early_leaves_the_request_in_flight_unanswered(self) -> None:
         finished = self.session(
             {"replies": [{"operation": "settle", "await_cancel": True}]},
@@ -838,6 +862,73 @@ class DiffTests(Scratch):
         self.assert_outcome(
             client(self.directory, "diff", "left.jsonl", "right.jsonl"),
             "left.jsonl:2 and right.jsonl:2 differ at result\n- 0.0\n+ 0\n",
+            "",
+            1,
+        )
+
+    def test_ignore_attachment_bytes_keeps_count_dimensions_and_marks(self) -> None:
+        left_view = (
+            '{"type":"result","request_id":1,"operation":"capture_view",'
+            '"status":"succeeded","result":{"png":0,"width":800,"height":600,'
+            '"marks":[{"x":10.0,"y":20.0,"width":30.0,"height":15.0}],'
+            '"clickables":[],"origin":{"x":0.0,"y":0.0},"scroll":{"x":0.0,"y":0.0},'
+            '"media":[]},"attachments":[{"bytes":1000,"sha256":"aaa"}]}\n'
+        )
+        right_same_shape = left_view.replace(
+            '{"bytes":1000,"sha256":"aaa"}', '{"bytes":1024,"sha256":"bbb"}'
+        )
+        right_diff_width = right_same_shape.replace('"width":800', '"width":801')
+        right_diff_count = left_view.replace(
+            '[{"bytes":1000,"sha256":"aaa"}]',
+            '[{"bytes":1000,"sha256":"aaa"},{"bytes":10,"sha256":"ccc"}]',
+        )
+        self.write("left.jsonl", left_view)
+        self.write("same_shape.jsonl", right_same_shape)
+        self.write("diff_width.jsonl", right_diff_width)
+        self.write("diff_count.jsonl", right_diff_count)
+
+        self.assert_outcome(
+            client(self.directory, "diff", "left.jsonl", "same_shape.jsonl"),
+            "left.jsonl:1 and same_shape.jsonl:1 differ at attachments[0].bytes\n"
+            "- 1000\n+ 1024\n",
+            "",
+            1,
+        )
+        self.assert_outcome(
+            client(
+                self.directory,
+                "diff",
+                "--ignore-attachment-bytes",
+                "left.jsonl",
+                "same_shape.jsonl",
+            ),
+            "no difference in 1 lines\n",
+            "",
+            0,
+        )
+        self.assert_outcome(
+            client(
+                self.directory,
+                "diff",
+                "--ignore-attachment-bytes",
+                "left.jsonl",
+                "diff_width.jsonl",
+            ),
+            "left.jsonl:1 and diff_width.jsonl:1 differ at result.width\n"
+            "- 800\n+ 801\n",
+            "",
+            1,
+        )
+        self.assert_outcome(
+            client(
+                self.directory,
+                "diff",
+                "--ignore-attachment-bytes",
+                "left.jsonl",
+                "diff_count.jsonl",
+            ),
+            "left.jsonl:1 and diff_count.jsonl:1 differ at attachments[1]\n"
+            "- absent\n+ {}\n",
             "",
             1,
         )

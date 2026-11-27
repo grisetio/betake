@@ -286,6 +286,10 @@ impl ResponseTap {
         self.in_flight.holding(tab, now)
     }
 
+    pub fn requests(&self, tab: &TabId) -> impl Iterator<Item = &NetworkRequest> {
+        self.in_flight.requests(tab)
+    }
+
     pub fn in_flight(&self, tab: &TabId, now: Duration, within: Duration) -> usize {
         self.in_flight.started_within(tab, now, within)
     }

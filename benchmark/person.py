@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import json
+import queue
+import re
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
 from types import TracebackType
 from typing import Final, Protocol, Self
 
@@ -25,7 +25,9 @@ from benchmark.mail_fixtures import (
 )
 
 VIEW_ASSETS: Final = ("", "viewer.js", "viewer.css")
-NOTICE_POLL_SECONDS: Final = 0.2
+VIEW_LINK: Final = re.compile(r"http://127\.0\.0\.1:[0-9]+/h/[A-Za-z0-9_-]+/")
+ESCAPED_SLASH: Final = "\\/"
+LINK_POLL_SECONDS: Final = 0.2
 FIRST_FRAME_SECONDS: Final = 20.0
 SIGNED_IN_SECONDS: Final = 20.0
 LOOK_SECONDS: Final = 1.0
@@ -117,13 +119,8 @@ def open_view(url: str) -> ScriptedViewer | None:
     return viewer if isinstance(viewer, ScriptedViewer) else None
 
 
-def read_view_url(viewer_file: Path) -> str | None:
-    try:
-        view = json.loads(viewer_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    url = view.get("url") if isinstance(view, dict) else None
-    return url if isinstance(url, str) else None
+def view_links(text: str) -> list[str]:
+    return VIEW_LINK.findall(text.replace(ESCAPED_SLASH, "/"))
 
 
 def attend_once(url: str, person: Person, site: FixtureSite) -> Attendance:
@@ -144,19 +141,25 @@ def attend_once(url: str, person: Person, site: FixtureSite) -> Attendance:
 class Attendant:
     person: Person
     site: FixtureSite
-    viewer_file: Path
     attended: list[Attendance] = field(default_factory=list)
+    _links: queue.SimpleQueue[str] = field(default_factory=queue.SimpleQueue)
+    _noticed: set[str] = field(default_factory=set)
     _stopping: threading.Event = field(default_factory=threading.Event)
     _thread: threading.Thread | None = None
 
+    def notice(self, text: str) -> None:
+        for link in view_links(text):
+            if link not in self._noticed:
+                self._noticed.add(link)
+                self._links.put(link)
+
     def _watch(self) -> None:
-        seen: set[str] = set()
         while not self._stopping.is_set():
-            url = read_view_url(self.viewer_file)
-            if url is not None and url not in seen:
-                seen.add(url)
-                self.attended.append(attend_once(url, self.person, self.site))
-            self._stopping.wait(NOTICE_POLL_SECONDS)
+            try:
+                url = self._links.get(timeout=LINK_POLL_SECONDS)
+            except queue.Empty:
+                continue
+            self.attended.append(attend_once(url, self.person, self.site))
 
     def __enter__(self) -> Self:
         self._thread = threading.Thread(target=self._watch, daemon=True)

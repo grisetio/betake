@@ -1,0 +1,20 @@
+{
+  "launch": {
+    "environment": {
+      "BETAKE_BROKER_ENGINE": "chrome"
+    }
+  },
+  "steps": [
+    {
+      "exit": 1
+    },
+    {
+      "output": "betake-broker: BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'\n"
+    },
+    {
+      "files": {
+        "home": "directory 0700"
+      }
+    }
+  ]
+}

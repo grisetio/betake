@@ -6,7 +6,7 @@ use crate::command::{BrowserScope, Command, PageScope};
 use crate::connection::{Connection, EVENT_BACKLOG_BYTES, Events, Pending};
 use crate::error::{Disconnect, Error};
 use crate::event::Event;
-use crate::process::{self, Executable, LaunchConfig, Owner};
+use crate::process::{self, Executable, Owner};
 use crate::protocol::browser::{GetVersion, Version};
 use crate::protocol::target::{AttachToTarget, CreateTarget, SessionId, TargetId};
 
@@ -41,14 +41,7 @@ pub struct Browser {
 
 impl Browser {
     pub async fn launch(executable: &Executable) -> Result<Self, Error> {
-        Self::launch_with(executable, &LaunchConfig::default()).await
-    }
-
-    pub async fn launch_with(
-        executable: &Executable,
-        config: &LaunchConfig,
-    ) -> Result<Self, Error> {
-        let launched = process::launch(executable, config)?;
+        let launched = process::launch(executable)?;
         let (connection, events) = Connection::start(
             launched.commands,
             launched.replies,

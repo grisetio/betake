@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 
 pub(crate) use betake_pipe::{Launched, Owner};
@@ -46,20 +46,12 @@ pub const LAUNCH_FLAGS: &[&str] = &[
     "--disable-features=MediaRouter,DialMediaRouteProvider",
 ];
 
-const NO_PROXY: &str = "--proxy-server=127.0.0.1:0";
-
-const THROUGH_THE_LAB_PROXY: &[&str] = &[
-    "--proxy-bypass-list=<-loopback>",
-    #[cfg(target_os = "macos")]
-    "--no-sandbox",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LabProxy(SocketAddrV4);
+pub struct LabProxy(LoopbackProxy);
 
 impl LabProxy {
     pub fn at(address: SocketAddrV4) -> Option<Self> {
-        (*address.ip() == Ipv4Addr::LOCALHOST && address.port() != 0).then_some(Self(address))
+        LoopbackProxy::at(address).ok().map(Self)
     }
 
     pub fn from_environment() -> Result<Option<Self>, Error> {
@@ -77,22 +69,8 @@ impl LabProxy {
     }
 
     pub fn address(self) -> SocketAddrV4 {
-        self.0
+        self.0.address()
     }
-}
-
-pub fn launch_flags(proxy: Option<LabProxy>) -> Vec<String> {
-    let mut flags: Vec<String> = LAUNCH_FLAGS
-        .iter()
-        .map(|flag| match (*flag, proxy) {
-            (NO_PROXY, Some(proxy)) => format!("--proxy-server=http://{}", proxy.address()),
-            (flag, _) => flag.to_owned(),
-        })
-        .collect();
-    if proxy.is_some() {
-        flags.extend(THROUGH_THE_LAB_PROXY.iter().map(|flag| (*flag).to_owned()));
-    }
-    flags
 }
 
 const PROFILE_PREFIX: &str = "betake-cdp-";
@@ -117,60 +95,30 @@ impl Executable {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LaunchConfig {
-    pub proxy: Option<LoopbackProxy>,
-    pub engine_sandbox: EngineSandbox,
-}
-
-impl Default for LaunchConfig {
-    fn default() -> Self {
-        Self {
-            proxy: None,
-            engine_sandbox: EngineSandbox::Enabled,
-        }
-    }
-}
-
-fn arguments(config: &LaunchConfig, env_proxy: Option<LabProxy>, profile: &Path) -> Vec<OsString> {
-    if let Some(proxy) = config.proxy {
-        return sandbox_chrome_flags(
-            proxy,
-            profile,
-            HostPlatform::current(),
-            config.engine_sandbox,
-        );
-    }
-    if let Some(proxy) = env_proxy.and_then(|proxy| LoopbackProxy::at(proxy.address()).ok()) {
+fn arguments(proxy: Option<LabProxy>, profile: &Path) -> Vec<OsString> {
+    if let Some(proxy) = proxy {
         let engine_sandbox = if cfg!(target_os = "macos") {
             EngineSandbox::Disabled
         } else {
-            config.engine_sandbox
+            EngineSandbox::Enabled
         };
-        return sandbox_chrome_flags(proxy, profile, HostPlatform::current(), engine_sandbox);
+        return sandbox_chrome_flags(proxy.0, profile, HostPlatform::current(), engine_sandbox);
     }
     let mut flags: Vec<OsString> = LAUNCH_FLAGS.iter().map(OsString::from).collect();
-    if config.engine_sandbox == EngineSandbox::Disabled {
-        flags.push(OsString::from("--no-sandbox"));
-    }
     let mut user_data_dir = OsString::from("--user-data-dir=");
     user_data_dir.push(profile);
     flags.push(user_data_dir);
     flags
 }
 
-pub(crate) fn launch(executable: &Executable, config: &LaunchConfig) -> Result<Launched, Error> {
-    let env_proxy = if config.proxy.is_some() {
-        None
-    } else {
-        LabProxy::from_environment()?
-    };
+pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
+    let proxy = LabProxy::from_environment()?;
     betake_pipe::launch(
         &executable.0,
         "betake-cdp",
         PROFILE_PREFIX,
         |profile, command| {
-            command.args(arguments(config, env_proxy, profile));
+            command.args(arguments(proxy, profile));
             if let Some(parent) = profile.parent() {
                 command.env("MAC_CHROMIUM_TMPDIR", parent);
             }
@@ -186,31 +134,35 @@ mod tests {
     use std::net::{Ipv4Addr, SocketAddrV4};
     use std::path::Path;
 
-    use betake_sandbox::chrome::EngineSandbox;
-    use betake_sandbox::macos::LoopbackProxy;
-
-    use super::{LAUNCH_FLAGS, LabProxy, LaunchConfig, arguments, launch_flags};
+    use super::{LAUNCH_FLAGS, LabProxy, arguments};
 
     #[test]
-    fn without_a_lab_proxy_the_flags_are_the_launch_flags() {
-        assert_eq!(LAUNCH_FLAGS, launch_flags(None));
+    fn without_a_lab_proxy_the_arguments_are_the_launch_flags_and_user_data_dir() {
+        let mut expected: Vec<OsString> = LAUNCH_FLAGS.iter().map(OsString::from).collect();
+        expected.push(OsString::from("--user-data-dir=/tmp/profile"));
+        assert_eq!(expected, arguments(None, Path::new("/tmp/profile")));
     }
 
     #[test]
-    fn a_lab_proxy_carries_loopback_too() {
+    fn a_lab_proxy_uses_the_quiet_sandbox_chrome_flags() {
         let proxy = LabProxy::at(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3128));
-        let flags = launch_flags(proxy);
-        assert!(flags.contains(&"--proxy-server=http://127.0.0.1:3128".to_owned()));
-        assert!(!flags.contains(&"--proxy-server=127.0.0.1:0".to_owned()));
-        assert!(flags.contains(&"--proxy-bypass-list=<-loopback>".to_owned()));
+        let flags = arguments(proxy, Path::new("/tmp/lab-profile"));
+        assert!(flags.contains(&OsString::from("--proxy-server=http://127.0.0.1:3128")));
+        assert!(!flags.contains(&OsString::from("--proxy-server=127.0.0.1:0")));
+        assert!(flags.contains(&OsString::from("--proxy-bypass-list=<-loopback>")));
+        assert!(flags.contains(&OsString::from(
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
+        )));
         assert_eq!(
             cfg!(target_os = "macos"),
-            flags.contains(&"--no-sandbox".to_owned())
+            flags.contains(&OsString::from("--no-sandbox"))
         );
         assert_eq!(
-            LAUNCH_FLAGS.len() + if cfg!(target_os = "macos") { 2 } else { 1 },
-            flags.len()
+            cfg!(target_os = "macos"),
+            flags.contains(&OsString::from("--disable-crashpad-for-testing"))
         );
+        assert!(flags.contains(&OsString::from("--user-data-dir=/tmp/lab-profile")));
+        assert_eq!(flags.last(), Some(&OsString::from("about:blank")));
     }
 
     #[test]
@@ -223,42 +175,6 @@ mod tests {
             None,
             LabProxy::at(SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 2), 3128))
         );
-    }
-
-    #[test]
-    fn lab_launch_config_uses_sandbox_chrome_flags() {
-        let proxy = LoopbackProxy::at(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 49152)).unwrap();
-        let flags = arguments(
-            &LaunchConfig {
-                proxy: Some(proxy),
-                engine_sandbox: EngineSandbox::Disabled,
-            },
-            None,
-            Path::new("/tmp/lab-profile"),
-        );
-        assert!(flags.contains(&OsString::from("--proxy-server=http://127.0.0.1:49152")));
-        assert!(flags.contains(&OsString::from("--proxy-bypass-list=<-loopback>")));
-        assert!(flags.contains(&OsString::from("--no-sandbox")));
-        assert!(flags.contains(&OsString::from("--user-data-dir=/tmp/lab-profile")));
-        assert_eq!(flags.last(), Some(&OsString::from("about:blank")));
-    }
-
-    #[test]
-    fn env_lab_proxy_uses_sandbox_chrome_flags() {
-        let proxy = LabProxy::at(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3128));
-        let flags = arguments(
-            &LaunchConfig::default(),
-            proxy,
-            Path::new("/tmp/lab-profile"),
-        );
-        assert!(flags.contains(&OsString::from("--proxy-server=http://127.0.0.1:3128")));
-        assert!(flags.contains(&OsString::from("--proxy-bypass-list=<-loopback>")));
-        assert_eq!(
-            cfg!(target_os = "macos"),
-            flags.contains(&OsString::from("--no-sandbox"))
-        );
-        assert!(flags.contains(&OsString::from("--user-data-dir=/tmp/lab-profile")));
-        assert_eq!(flags.last(), Some(&OsString::from("about:blank")));
     }
 
     #[test]

@@ -22,9 +22,7 @@ use betake_cdp::protocol::target::{
     DisposeBrowserContext, SessionId, SetAutoAttach, SetDiscoverTargets, TargetFilterEntry,
     TargetId, TargetInfo, TargetType,
 };
-use betake_cdp::{
-    Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, LaunchConfig, Page,
-};
+use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
     Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
@@ -216,7 +214,6 @@ impl Running {
 #[derive(Clone, Default)]
 pub struct ChromeBackend {
     executable: Option<Executable>,
-    launch: LaunchConfig,
     lifecycle: Arc<AsyncMutex<()>>,
     running: Arc<Mutex<Option<Arc<Running>>>>,
 }
@@ -229,15 +226,9 @@ impl ChromeBackend {
     pub fn with_executable(executable: Executable) -> Self {
         Self {
             executable: Some(executable),
-            launch: LaunchConfig::default(),
             lifecycle: Arc::new(AsyncMutex::new(())),
             running: Arc::new(Mutex::new(None)),
         }
-    }
-
-    pub fn with_launch(mut self, launch: LaunchConfig) -> Self {
-        self.launch = launch;
-        self
     }
 
     fn resolve_executable(&self) -> Result<Executable, LaunchFailed> {
@@ -664,9 +655,7 @@ impl Backend for ChromeBackend {
         let _guard = self.lifecycle.lock().await;
         self.stop_running().await;
         let executable = self.resolve_executable()?;
-        let mut browser = Browser::launch_with(&executable, &self.launch)
-            .await
-            .map_err(launch_failed)?;
+        let mut browser = Browser::launch(&executable).await.map_err(launch_failed)?;
         let pinned = match verify_version(browser.version()) {
             Ok(pinned) => pinned,
             Err(mismatch) => {

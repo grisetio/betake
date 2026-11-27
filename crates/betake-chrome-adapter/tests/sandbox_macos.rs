@@ -2,7 +2,6 @@
 #![cfg(target_os = "macos")]
 
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::io::{self, Write};
 use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
@@ -15,7 +14,7 @@ use betake_adapter_protocol::types::LoadState;
 use betake_adapter_protocol::{
     BrokerSession, Call, DeadlineMs, Event, FromAdapter, MINORS, Outcome, TabId, ops,
 };
-use betake_cdp::{DIRECTORY_VARIABLE, Executable};
+use betake_cdp::{DIRECTORY_VARIABLE, Executable, LAB_PROXY_VARIABLE};
 use betake_image::decode_rgb;
 use betake_lab_proxy::{Listener, Proxy, SystemResolver, unix_milliseconds};
 use betake_lab_targets::TargetSet;
@@ -168,11 +167,7 @@ impl SandboxedAdapter {
         let resolved_scratch = SandboxPath::resolve(scratch).unwrap();
         let sandbox = LabSandbox {
             adapter: SandboxPath::resolve(adapter_path).unwrap(),
-            adapter_arguments: vec![
-                OsString::from("--proxy"),
-                OsString::from(proxy.address().to_string()),
-                OsString::from("--no-sandbox"),
-            ],
+            adapter_arguments: Vec::new(),
             engine_directory: resolved_chrome.clone(),
             readable,
             scratch: resolved_scratch.clone(),
@@ -189,6 +184,7 @@ impl SandboxedAdapter {
             .env("HOME", resolved_scratch.as_str())
             .env("TMPDIR", resolved_scratch.as_str())
             .env(DIRECTORY_VARIABLE, resolved_chrome.as_str())
+            .env(LAB_PROXY_VARIABLE, proxy.address().to_string())
             .current_dir(resolved_scratch.as_str())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -649,9 +649,11 @@ with its license, source repository, pinned version, and local changes.
     and `minibrowser-wpe/sys`, and drops `libvpx'` and `woff2` which the WPE
     binaries of revision 2336 do not link.
   - Wraps `minibrowser-wpe/bin/MiniBrowser` with `FONTCONFIG_FILE` from
-    `engine/chrome/fontconfig.nix`, `WEBKIT_EXEC_PATH`,
-    `WEBKIT_INJECTED_BUNDLE_PATH`, `WEBKIT_INSPECTOR_RESOURCES_PATH`,
-    `WEBKIT_FORCE_COMPLEX_TEXT`, `GIO_EXTRA_MODULES` and `LD_LIBRARY_PATH`.
+    `engine/chrome/fontconfig.nix`, `__EGL_VENDOR_LIBRARY_FILENAMES`,
+    `GBM_BACKENDS_PATH`, and `LIBGL_DRIVERS_PATH` from `mesa`,
+    `WEBKIT_EXEC_PATH`, `WEBKIT_INJECTED_BUNDLE_PATH`,
+    `WEBKIT_INSPECTOR_RESOURCES_PATH`, `WEBKIT_FORCE_COMPLEX_TEXT`,
+    `GIO_EXTRA_MODULES`, and `LD_LIBRARY_PATH`.
 
 ## WebKit and microsoft/playwright inspector protocol definition
 

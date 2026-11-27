@@ -259,13 +259,15 @@ fn is_word(character: char) -> bool {
 pub fn accepts_text(normalized: &str) -> bool {
     let patterns = &*PATTERNS;
     normalized.char_indices().any(|(index, _)| {
-        let before = &normalized[..index];
+        let (Some(before), Some(after)) = (normalized.get(..index), normalized.get(index..)) else {
+            return false;
+        };
         before
             .chars()
             .next_back()
             .is_none_or(|previous| !is_word(previous))
             && !ends_with_negation(before)
-            && patterns.accept_words.is_match(&normalized[index..])
+            && patterns.accept_words.is_match(after)
     })
 }
 

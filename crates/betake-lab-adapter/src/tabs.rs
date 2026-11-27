@@ -83,6 +83,7 @@ pub(crate) struct TabState {
     pub(crate) downloads: Vec<DownloadKey>,
     pub(crate) closing: usize,
     pub(crate) paused: bool,
+    pub(crate) framing: bool,
     changed: watch::Sender<u64>,
 }
 
@@ -102,6 +103,7 @@ impl TabState {
             downloads: Vec::new(),
             closing: 0,
             paused: false,
+            framing: false,
             changed: watch::Sender::new(0),
         }
     }
@@ -304,7 +306,11 @@ impl Tabs {
 
     pub(crate) fn end_stream(&mut self, stream: StreamId) -> Option<PageKey> {
         self.tabs.values_mut().find_map(|state| {
-            (state.streams.remove(&stream) && state.streams.is_empty()).then_some(state.page)
+            let idle = state.streams.remove(&stream) && state.streams.is_empty();
+            if idle {
+                state.framing = false;
+            }
+            idle.then_some(state.page)
         })
     }
 }

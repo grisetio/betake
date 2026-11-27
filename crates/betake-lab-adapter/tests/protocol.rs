@@ -1006,6 +1006,35 @@ async fn a_window_size_that_is_not_positive_is_refused_before_the_engine() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_stream_opened_while_a_cancelled_one_is_released_starts_its_own_frames() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("start_frames");
+    let first = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let second = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&first).unwrap());
+    assert_eq!(lab.finish(&first).await.1, Err(AdapterError::Cancelled));
+    gate.open();
+    lab.finish(&second).await.1.unwrap();
+    assert_eq!(lab.call(ops::Sync {}).await.1, Ok(()));
+    assert_eq!(frame_calls(&lab), ["start_frames", "start_frames"]);
+
+    let (_, closed) = lab
+        .call(ops::StreamClose {
+            stream: StreamId::from(second.id()),
+        })
+        .await;
+    assert_eq!(closed, Ok(()));
+    assert_eq!(
+        frame_calls(&lab),
+        ["start_frames", "start_frames", "stop_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_stream_whose_frames_cannot_resume_after_a_cancelled_close_ends_as_failed() {
     let mut lab = Lab::started().await;
     let stream = streaming(&mut lab).await;

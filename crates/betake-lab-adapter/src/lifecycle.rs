@@ -239,11 +239,17 @@ async fn resume<B: Backend>(core: Arc<Shared<B>>, page: PageKey) {
         }
         resuming && !state.streams.is_empty()
     });
-    if resuming && core.backend.start_frames(page).await.is_err() {
-        let mut tabs = core.tabs();
-        let Some((_, state)) = tabs.on_page(page) else {
-            return;
-        };
+    if !resuming {
+        return;
+    }
+    let started = core.backend.start_frames(page).await;
+    let mut tabs = core.tabs();
+    let Some((_, state)) = tabs.on_page(page) else {
+        return;
+    };
+    if started.is_ok() {
+        state.framing = true;
+    } else {
         for stream in std::mem::take(&mut state.streams) {
             core.mirror.emit(Event::StreamEnded {
                 stream,
@@ -271,6 +277,7 @@ pub(crate) async fn close_tab<B: Backend>(
         let _serial = core.streaming.lock().await;
         if let Some((_, state)) = core.tabs().on_page(page) {
             state.paused = true;
+            state.framing = false;
         }
         drop(core.backend.stop_frames(page).await);
     }
@@ -444,7 +451,7 @@ pub(crate) async fn stream_frames_open<B: Backend>(
         if state.closing > 0 {
             return Err(Refusal::TabClosed);
         }
-        let starts = state.streams.is_empty() || state.paused;
+        let starts = !state.framing;
         state.streams.insert(stream);
         (state.page, starts)
     };
@@ -459,6 +466,7 @@ pub(crate) async fn stream_frames_open<B: Backend>(
     unopened.stream = None;
     if let Some((_, state)) = core.tabs().on_page(page) {
         state.paused = false;
+        state.framing = true;
     }
     drop(serial);
     Ok(())

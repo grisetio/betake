@@ -1035,7 +1035,9 @@ impl ChromePage {
         let Some(session) = session else {
             return Ok(());
         };
-        let host = self.session(Some(&session))?;
+        let Ok(host) = self.session(Some(&session)) else {
+            return self.open().map(drop);
+        };
         match host
             .call(page::HandleJavaScriptDialog {
                 accept,
@@ -1045,7 +1047,14 @@ impl ChromePage {
         {
             Ok(_) => Ok(()),
             Err(error) if is_refusal(&error) => Ok(()),
-            Err(error) => Err(map_failure(error)),
+            Err(error) => {
+                let failure = map_failure(error);
+                if matches!(failure, Failure::Gone) && session != *self.cdp.session() {
+                    self.open().map(drop)
+                } else {
+                    Err(failure)
+                }
+            }
         }
     }
 

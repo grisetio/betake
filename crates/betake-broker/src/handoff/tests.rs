@@ -114,8 +114,17 @@ fn scenario<Done: std::future::Future<Output = ()>>(
     let clock = Clock::controllable();
     let recorder =
         Recorder::open(&journal, random_uuid().expect("uuid"), clock.wall()).expect("journal");
+    let now = betake_artifacts::Wall::from_micros(clock.wall().as_micros());
     let setup = BrowserSetup {
-        stores: crate::broker::ArtifactStores::default(),
+        stores: crate::broker::ArtifactStores {
+            looks: betake_artifacts::ArtifactStore::open(script.directory.join("looks"), now).ok(),
+            downloads: betake_artifacts::ArtifactStore::open(
+                script.directory.join("downloads"),
+                now,
+            )
+            .ok(),
+            protected: Vec::new(),
+        },
         launcher: Some(script.launcher()),
         security: Security::new(&script.directory, None),
         capture_storage: false,
@@ -1718,4 +1727,313 @@ fn returning_from_handoff_invalidates_refs_and_blocks_blind_reload_until_snapsho
             ok_result(&ask(&broker, agent, "rel2", Command::PageReload { tab: None }).await);
         },
     );
+}
+
+#[test]
+fn returning_from_handoff_forgets_looks_and_only_a_whole_look_lifts_the_point_guard() {
+    let entries = json!([
+        {"kind": "node", "depth": 0, "role": "button", "name": "Continue", "states": [],
+         "target": "t-continue", "interactive": true}
+    ]);
+    let white = "89504e470d0a1a0a0000000d4948445200000010000000100802000000909168360000001449444154789c63f84f226018d530aa61f86a0000afadfd1fbd3c47f10000000049454e44ae426082";
+    let script = Scripted::able(
+        "return-forgets-looks",
+        &["core", "observe", "input", "dialogs", "view", "downloads"],
+        &json!([
+            {"operation": "start", "result": null},
+            created("tab-1", SIGN_IN_URL, "Sign in"),
+            {"operation": "inertness", "result": {"dialogs": [], "inert_controls": 0}, "repeat": true},
+            {"operation": "capture", "repeat": true,
+             "result": {"url": SIGN_IN_URL, "document": {"entries": entries}}},
+            {"operation": "capture_view", "repeat": true,
+             "result": {"png": 0, "width": 16, "height": 16, "marks": [null],
+                        "clickables": [], "origin": {"x": 0, "y": 0},
+                        "scroll": {"x": 0, "y": 0}, "media": []},
+             "attachments_hex": [white]},
+            {"operation": "get_url", "result": SIGN_IN_URL},
+            {"operation": "get_url", "result": "https://accounts.example.com/home"},
+            {"operation": "get_title", "result": "Account"},
+            {"operation": "geometry", "repeat": true,
+             "result": {"scroll": {"x": 0, "y": 0}, "viewport": null, "placements": [
+                 {"box": {"x": 0, "y": 0, "width": 10, "height": 10}, "view": {"x": 0, "y": 0},
+                  "scrolled_within": {"x": 0, "y": 0}, "shown": true}]}},
+            {"operation": "click_at", "result": null, "repeat": true},
+            {"operation": "find", "repeat": true,
+             "result": [{"role": "button", "name": "Continue", "target": "t-continue",
+                         "text": null, "name_mismatch": false}]},
+            {"operation": "hold_dialogs", "result": null, "repeat": true},
+            {"operation": "release_dialogs", "result": null, "repeat": true},
+            {"operation": "capture_pixels", "result": null, "repeat": true},
+            {"operation": "await_download", "result": {"started": false, "loading": null}, "repeat": true},
+            {"operation": "settle", "result": null, "repeat": true},
+            {"operation": "shown_file", "result": null, "repeat": true},
+            {"operation": "take_downloads", "result": [], "repeat": true},
+            {"operation": "stop", "result": null}
+        ]),
+    );
+    let view = Rc::new(StubView::default());
+    let look = || Command::PageImage {
+        tab: None,
+        imaging: betake_core::actions::Imaging::Look {
+            reference: None,
+            region: None,
+        },
+    };
+    let at_point = || Command::PageInput {
+        tab: None,
+        input: betake_core::actions::Input::Click {
+            reference: None,
+            at: Some(betake_core::actions::ImagePoint { x: 3, y: 4 }),
+        },
+    };
+    scenario(
+        &script,
+        HandoffViewSetup::Custom(Rc::clone(&view) as Rc<dyn HandoffView>),
+        |broker| async move {
+            let agent = session("agent");
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "t1",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                )
+                .await,
+            );
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "snap1",
+                    Command::PageSnapshot {
+                        tab: None,
+                        scope: None,
+                        interactive: false,
+                        full: false,
+                    },
+                )
+                .await,
+            );
+            ok_result(&ask(&broker, agent, "look1", look()).await);
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "h1",
+                    Command::TabHandoff {
+                        tab: None,
+                        reason: JsonString::from("Sign in"),
+                        timeout_ms: Integer::from(60_000_i64),
+                    },
+                )
+                .await,
+            );
+            ok_result(&ask(&broker, agent, "tb1", Command::TabTakeBack { tab: None }).await);
+
+            let by_ref = ask(
+                &broker,
+                agent,
+                "click1",
+                Command::PageInput {
+                    tab: None,
+                    input: betake_core::actions::Input::Click {
+                        reference: Some(JsonString::from("@e1")),
+                        at: None,
+                    },
+                },
+            )
+            .await;
+            assert_eq!("stale_ref", err_code(&by_ref).0);
+
+            let blind = ask(&broker, agent, "point1", at_point()).await;
+            assert_eq!("browser_state_changed", err_code(&blind).0);
+
+            let matched = ask(
+                &broker,
+                agent,
+                "match1",
+                Command::PageImage {
+                    tab: None,
+                    imaging: betake_core::actions::Imaging::Match {
+                        boxes: vec![betake_core::actions::ImageBox {
+                            x: 0,
+                            y: 0,
+                            width: 8,
+                            height: 8,
+                        }],
+                        within: None,
+                        loose: false,
+                    },
+                },
+            )
+            .await;
+            let (code, detail) = err_code(&matched);
+            assert_eq!("invalid_target", code);
+            assert!(detail.contains("look"), "{detail}");
+
+            let found = ok_result(&ask(&broker, agent, "find1", find_continue()).await);
+            let Some(Wire::Array(matches)) = found.get("matches") else {
+                panic!("no matches: {found:?}");
+            };
+            let Some(Wire::Object(first)) = matches.first() else {
+                panic!("no match: {matches:?}");
+            };
+            let fresh = JsonString::from(text_field(first, "ref"));
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "look-ref",
+                    Command::PageImage {
+                        tab: None,
+                        imaging: betake_core::actions::Imaging::Look {
+                            reference: Some(fresh),
+                            region: None,
+                        },
+                    },
+                )
+                .await,
+            );
+            let still = ask(&broker, agent, "point-after-ref-look", at_point()).await;
+            assert_eq!("browser_state_changed", err_code(&still).0);
+
+            ok_result(&ask(&broker, agent, "look2", look()).await);
+            ok_result(&ask(&broker, agent, "point2", at_point()).await);
+        },
+    );
+    assert_eq!(1, view_asked(&script, "click_at"));
+}
+
+fn view_asked(script: &Scripted, operation: &str) -> usize {
+    std::fs::read_to_string(script.directory.join("asked-1.jsonl"))
+        .expect("record")
+        .lines()
+        .filter(|line| {
+            let message = serde_json::from_str::<Value>(line).expect("line");
+            message["received"]["type"] == "request"
+                && message["received"]["operation"] == operation
+        })
+        .count()
+}
+
+fn find_continue() -> Command {
+    Command::PageFind {
+        tab: None,
+        lookup: betake_core::Lookup {
+            kind: LookupKind::Text,
+            query: "Continue".to_owned(),
+            name: None,
+        },
+        extent: betake_observation::FindExtent::Full,
+        with_url: false,
+    }
+}
+
+#[test]
+fn a_tab_handed_back_by_timeout_keeps_its_modal_and_forgets_its_dialog_baseline() {
+    let page = json!([
+        {"kind": "node", "depth": 0, "role": "button", "name": "Continue", "states": [],
+         "target": "t-continue", "interactive": true},
+        {"kind": "node", "depth": 0, "role": "dialog", "name": "Notice", "states": [],
+         "target": "d1", "interactive": false}
+    ]);
+    let inside = json!([
+        {"kind": "node", "depth": 0, "role": "dialog", "name": "Notice", "states": [],
+         "target": "d1", "interactive": false}
+    ]);
+    let cover = json!({"dialogs": [{"inert_controls": 1, "escapable": true}], "inert_controls": 1});
+    let script = Scripted::able(
+        "handed-back-modal",
+        &["core", "observe", "input", "downloads"],
+        &json!([
+            {"operation": "start", "result": null},
+            created("tab-1", SIGN_IN_URL, "Sign in"),
+            {"operation": "inertness", "arguments": {"dialogs": []}, "result": cover},
+            {"operation": "inertness", "arguments": {"dialogs": []}, "result": cover},
+            {"operation": "inertness", "arguments": {"dialogs": ["d1"]}, "result": cover},
+            {"operation": "inertness", "arguments": {"dialogs": ["d1"]}, "result": cover},
+            {"operation": "inertness", "arguments": {"dialogs": ["d1"]},
+             "result": {"dialogs": [null], "inert_controls": 0}},
+            {"operation": "inertness", "result": {"dialogs": [], "inert_controls": 0}, "repeat": true},
+            {"operation": "capture", "arguments": {"target": "d1"}, "repeat": true,
+             "result": {"url": SIGN_IN_URL, "document": {"entries": inside}}},
+            {"operation": "capture", "repeat": true,
+             "result": {"url": SIGN_IN_URL, "document": {"entries": page}}},
+            {"operation": "press", "result": null},
+            {"operation": "check_health", "result": null, "repeat": true},
+            {"operation": "get_url", "result": SIGN_IN_URL, "repeat": true},
+            {"operation": "get_title", "result": "Sign in", "repeat": true},
+            {"operation": "settle", "result": null, "repeat": true},
+            {"operation": "shown_file", "result": null, "repeat": true},
+            {"operation": "take_downloads", "result": [], "repeat": true},
+            {"operation": "stop", "result": null}
+        ]),
+    );
+    let view = Rc::new(StubView::default());
+    let snapshot = || Command::PageSnapshot {
+        tab: None,
+        scope: None,
+        interactive: false,
+        full: false,
+    };
+    let asked = &script;
+    scenario(
+        &script,
+        HandoffViewSetup::Custom(Rc::clone(&view) as Rc<dyn HandoffView>),
+        |broker| async move {
+            let agent = session("agent");
+            let tab = TabId::parse("tab-1").expect("tab");
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "t1",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                )
+                .await,
+            );
+            ok_result(
+                &ask(
+                    &broker,
+                    agent,
+                    "h1",
+                    Command::TabHandoff {
+                        tab: None,
+                        reason: JsonString::from("Sign in"),
+                        timeout_ms: Integer::from(60_000_i64),
+                    },
+                )
+                .await,
+            );
+            let baseline = broker.resume_changes(agent, tab);
+            broker
+                .dialog_baselines
+                .borrow_mut()
+                .keep((agent, tab), baseline);
+            advance(&broker, 61_000_000).await;
+            settle(&broker).await;
+            assert!(
+                broker
+                    .dialog_baselines
+                    .borrow_mut()
+                    .take((agent, tab))
+                    .is_none()
+            );
+
+            let kept = ok_result(&ask(&broker, agent, "snap1", snapshot()).await);
+            assert!(kept.get("modal").is_some(), "{kept:?}");
+            assert!(kept.get("modal_dismissed").is_none(), "{kept:?}");
+            assert_eq!(0, view_asked(asked, "press"));
+
+            let dismissed = ok_result(&ask(&broker, agent, "snap2", snapshot()).await);
+            assert!(dismissed.get("modal_dismissed").is_some(), "{dismissed:?}");
+        },
+    );
+    assert_eq!(1, view_asked(&script, "press"));
 }

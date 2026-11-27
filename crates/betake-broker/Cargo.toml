@@ -33,6 +33,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 
 [dev-dependencies]
+betake-chrome-adapter = { path = "../betake-chrome-adapter" }
 serde_json.workspace = true
 
 [lints]

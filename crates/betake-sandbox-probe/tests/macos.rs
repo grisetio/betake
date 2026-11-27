@@ -456,6 +456,14 @@ fn with_chrome_services_only_the_proxy_port_and_the_scratch_directory_are_reache
     assert_contained(&lab, &routes, &report).unwrap();
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "waits briefly for any asynchronous LaunchServices callback to connect to the canary"
+)]
+fn settle_launchservices() {
+    std::thread::sleep(Duration::from_millis(150));
+}
+
 #[test]
 fn with_chrome_services_launchservices_cannot_open_a_loopback_url_to_another_port() {
     let lab = Lab::new().unwrap();
@@ -477,6 +485,7 @@ fn with_chrome_services_launchservices_cannot_open_a_loopback_url_to_another_por
         !report["launchservices-other-port"].1.is_empty(),
         "expected an error detail from /usr/bin/open"
     );
+    settle_launchservices();
     assert_eq!(lab.other_port.accepted(), 0);
 }
 

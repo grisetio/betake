@@ -84,6 +84,7 @@ dependencies = [
  "betake-core",
  "betake-lab-adapter",
  "betake-page-data",
+ "betake-protocol",
  "rustix",
  "serde",
  "serde_json",

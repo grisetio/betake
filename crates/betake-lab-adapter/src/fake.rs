@@ -63,6 +63,7 @@ struct State {
     failing: HashSet<&'static str>,
     downloads: HashMap<DownloadKey, Bytes>,
     media: Value,
+    canvas: Option<Value>,
     expected: Vec<String>,
     dialogs: u64,
     follow_ups: HashSet<PageKey>,
@@ -244,6 +245,10 @@ impl FakeBackend {
         self.state().media = described;
     }
 
+    pub fn draw_canvas(&self, drawn: Value) {
+        self.state().canvas = Some(drawn);
+    }
+
     pub fn crash(&self) {
         let events = {
             let mut state = self.state();
@@ -422,7 +427,10 @@ impl FakeBackend {
         } else if source == scripts::MEDIA {
             self.state().media.clone()
         } else if source == scripts::CANVAS_PNG {
-            json!("data:image/png;base64,iVBORw==")
+            self.state()
+                .canvas
+                .clone()
+                .unwrap_or_else(|| json!("data:image/png;base64,iVBORw=="))
         } else if source == scripts::LOAD_MEDIA {
             json!(argument.get("arg") != Some(&json!(NEVER_LOADS)))
         } else if source == scripts::LINK_URL {

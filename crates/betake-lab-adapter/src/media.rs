@@ -24,6 +24,9 @@ const MEDIA_FAILURE: &str = "the ref's media could not be read";
 const LOAD_FAILURE: &str = "the media could not be loaded";
 const NO_MEDIA: &str = "the ref shows no image, SVG, background image, video poster, or canvas";
 const CANVAS_GONE: &str = "the ref's canvas has gone";
+const CANVAS_TAINTED: &str =
+    "the ref's canvas shows pixels from another site, which the page may not read";
+const CANVAS_EMPTY: &str = "the ref's canvas has no pixels";
 const NO_IMAGE_SOURCE: &str = "the ref's image has no source";
 const REVALIDATED: &str = "the browser drew the image from its cache after the site confirmed it unchanged, and those cached bytes cannot be read without a request the page would not make";
 const MEMORY_CACHED: &str = "the browser drew the image from its memory cache, and those bytes cannot be read without a request the page would not make";
@@ -169,10 +172,16 @@ async fn described<B: Backend>(
             let drawn = runner
                 .run(target.frame, scripts::CANVAS_PNG, Value::Null, Some(target))
                 .await?;
+            if drawn.get("tainted") == Some(&Value::Bool(true)) {
+                return Err(Refusal::NotFound(CANVAS_TAINTED).into());
+            }
             let Some(url) = drawn.as_str() else {
                 return Err(Refusal::NotFound(CANVAS_GONE).into());
             };
             let png = data_url_body(url).ok_or(Ran::Malformed)?;
+            if png.content.is_empty() {
+                return Err(Refusal::NotFound(CANVAS_EMPTY).into());
+            }
             Ok(Media {
                 kind,
                 url: None,

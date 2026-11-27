@@ -2846,3 +2846,32 @@ async fn an_unheld_prompt_is_reported_without_its_default_and_dismissed() {
             .contains(&"answer_dialog 1 false None".to_owned())
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_canvas_the_page_may_not_read_or_that_has_no_pixels_is_refused_plainly() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let find = || ops::FindMedia {
+        tab_id: tab(),
+        target: target("0:main:e3").unwrap(),
+    };
+    lab.backend
+        .show_media(serde_json::json!({"kind": "canvas", "self": true}));
+    for (drawn, detail) in [
+        (
+            serde_json::json!({"tainted": true}),
+            "the ref's canvas shows pixels from another site, which the page may not read",
+        ),
+        (
+            serde_json::json!("data:,"),
+            "the ref's canvas has no pixels",
+        ),
+        (Value::Null, "the ref's canvas has gone"),
+    ] {
+        lab.backend.draw_canvas(drawn);
+        assert_eq!(
+            lab.call(find()).await.1,
+            Err(failed(ErrorCode::NotFound, detail))
+        );
+    }
+}

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::Duration;
 
 use betake_cdp::protocol::network::{LoaderId, RequestId};
 use betake_cdp::protocol::page::FrameId;
@@ -6,6 +7,8 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 const DOCUMENT_TYPES: usize = 16;
+const PENDING_LOADS: usize = 64;
+const RETARGET_GRACE: Duration = Duration::from_secs(10);
 const RETARGETED: &str = "net::ERR_ABORTED";
 
 struct DocumentLoad {
@@ -14,7 +17,7 @@ struct DocumentLoad {
     url: String,
     frame: Option<FrameId>,
     loader: LoaderId,
-    retargeted: bool,
+    retargeted: Option<Instant>,
 }
 
 struct Requested {
@@ -46,6 +49,14 @@ impl Loads {
             .send_modify(|revision| *revision = revision.wrapping_add(1));
     }
 
+    fn prune(&mut self) {
+        let now = Instant::now();
+        self.pending.retain(|_, load| {
+            load.retargeted
+                .is_none_or(|at| now.saturating_duration_since(at) < RETARGET_GRACE)
+        });
+    }
+
     fn since(at: Instant, floor: Option<Instant>) -> bool {
         floor.is_none_or(|floor| at >= floor)
     }
@@ -67,6 +78,7 @@ impl Loads {
     }
 
     pub(crate) fn settled(&mut self, frame: &FrameId) {
+        self.prune();
         if self.navigations.remove(frame).is_some() {
             self.touch();
         }
@@ -85,13 +97,24 @@ impl Loads {
             .and_then(|frame| self.navigations.remove(frame))
             .map(|requested| requested.at);
         let at = asked.unwrap_or_else(Instant::now);
+        self.prune();
+        if !self.pending.contains_key(&request) && self.pending.len() >= PENDING_LOADS {
+            let oldest = self
+                .pending
+                .iter()
+                .min_by_key(|(_, load)| load.at)
+                .map(|(request, _)| request.clone());
+            if let Some(oldest) = oldest {
+                self.pending.remove(&oldest);
+            }
+        }
         let load = self.pending.entry(request).or_insert(DocumentLoad {
             at,
             top,
             url: String::new(),
             frame: None,
             loader: loader.clone(),
-            retargeted: false,
+            retargeted: None,
         });
         load.url = url;
         load.loader = loader;
@@ -113,12 +136,13 @@ impl Loads {
         self.navigations.remove(&frame);
         self.frames.insert(frame);
         self.pending.retain(|_, load| load.loader != *loader);
+        self.prune();
         self.touch();
     }
 
     pub(crate) fn finished(&mut self, request: &RequestId) {
         if let Some(load) = self.pending.get_mut(request) {
-            load.retargeted = true;
+            load.retargeted.get_or_insert_with(Instant::now);
         }
     }
 
@@ -130,9 +154,15 @@ impl Loads {
         }
     }
 
+    pub(crate) fn forget(&mut self, request: &RequestId) {
+        if self.pending.remove(request).is_some() {
+            self.touch();
+        }
+    }
+
     pub(crate) fn download_began(&mut self, url: &str) -> Option<String> {
         self.began = Some(Instant::now());
-        self.pending.retain(|_, load| !load.retargeted);
+        self.pending.retain(|_, load| load.retargeted.is_none());
         self.navigations.clear();
         self.touch();
         self.types
@@ -170,7 +200,7 @@ impl Loads {
         let loads = self
             .pending
             .values()
-            .filter(|load| load.top && !load.retargeted)
+            .filter(|load| load.top && load.retargeted.is_none())
             .map(|load| (load.at, &load.url));
         let requested = self
             .navigations
@@ -193,7 +223,7 @@ mod tests {
     use betake_cdp::protocol::page::FrameId;
     use tokio::time::Instant;
 
-    use super::{Loads, Waited};
+    use super::{Loads, PENDING_LOADS, RETARGET_GRACE, Waited};
 
     fn ids(index: usize) -> (RequestId, LoaderId) {
         let id = format!("L{index}");
@@ -266,5 +296,42 @@ mod tests {
             loads.waited(Some(Instant::now() + Duration::from_secs(1))),
             Waited::Idle
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_retargeted_load_no_download_claims_is_dropped_after_its_grace() {
+        let mut loads = Loads::default();
+        let (request, loader) = ids(3);
+        loads.requested(
+            request.clone(),
+            loader,
+            "https://a.test/empty".to_owned(),
+            true,
+            Some(main()),
+        );
+        loads.failed(&request, "net::ERR_ABORTED");
+        loads.settled(&main());
+        assert_eq!(loads.pending.len(), 1);
+        tokio::time::advance(RETARGET_GRACE).await;
+        loads.settled(&main());
+        assert!(loads.pending.is_empty());
+    }
+
+    #[test]
+    fn pending_loads_keep_only_the_newest() {
+        let mut loads = Loads::default();
+        for index in 0..PENDING_LOADS + 2 {
+            let (request, loader) = ids(index);
+            loads.requested(
+                request,
+                loader,
+                format!("https://a.test/{index}"),
+                false,
+                None,
+            );
+        }
+        assert_eq!(loads.pending.len(), PENDING_LOADS);
+        assert!(!loads.pending.contains_key(&ids(0).0));
+        assert!(loads.pending.contains_key(&ids(PENDING_LOADS + 1).0));
     }
 }

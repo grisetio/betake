@@ -41,7 +41,7 @@ pub(crate) const UNCOVERED: &str = script!("uncovered");
 pub(crate) const VALUE: &str = script!("value");
 pub(crate) const VIEWPORT: &str = script!("viewport");
 pub(crate) const VISIBILITY: &str = script!("visibility");
-pub(crate) const CANVAS_PNG: &str = "(element) => {\n  if (!element.isConnected) throw new Error('detached');\n  const canvas = element.localName === 'canvas' ? element : element.querySelector('canvas');\n  return canvas ? canvas.toDataURL('image/png') : null;\n}";
+pub(crate) const CANVAS_PNG: &str = "(element) => {\n  if (!element.isConnected) throw new Error('detached');\n  const canvas = element.localName === 'canvas' ? element : element.querySelector('canvas');\n  if (!canvas) return null;\n  try {\n    return canvas.toDataURL('image/png');\n  } catch (error) {\n    if (error?.name === 'SecurityError') return { tainted: true };\n    throw error;\n  }\n}";
 pub(crate) const CHOOSE: &str = "(element) => {\n  if (!element.isConnected) throw new Error('detached');\n  element.click();\n  return true;\n}";
 
 pub(crate) const INPUT_VIEWPORT: &str = "() => betakeLabInput.viewport()";

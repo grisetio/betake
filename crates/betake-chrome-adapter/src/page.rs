@@ -443,7 +443,9 @@ impl Owner {
     fn fetch_body(&self, fetch: BodyFetch) {
         let host = self.host(&fetch.session);
         let state = Arc::clone(&self.state);
-        lock(&self.children).spawn(async move {
+        let mut children = lock(&self.children);
+        while children.try_join_next().is_some() {}
+        children.spawn(async move {
             let body = match host {
                 Some(host) => host
                     .call(network::GetResponseBody {
@@ -1778,6 +1780,10 @@ fn end_child_session(child: &Arc<CdpPage>, owner: &Owner, requests: HashSet<Requ
         let mut state = lock(&owner.state);
         state.isolated_worlds.cleared(child.session());
         state.hosts.retain(|_, host| host != child.session());
+        for request in &requests {
+            state.capture.failed(request);
+            state.loads.forget(request);
+        }
         requests
             .into_iter()
             .filter(|request| state.in_flight.remove(request))

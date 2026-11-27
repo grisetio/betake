@@ -2,10 +2,13 @@ use std::collections::HashMap;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::JsonResponse;
-use betake_cdp::protocol::network::{RequestId, RequestWillBeSent, ResourceType, ResponseReceived};
+use betake_cdp::protocol::network::{
+    RequestId, RequestWillBeSent, ResourceType, Response, ResponseReceived,
+};
 use betake_cdp::protocol::target::SessionId;
 use betake_lab_adapter::CapturedJson;
 use betake_page_data::response_bodies::{BodyLimits, BodyRead, Responded, ResponseBodies};
+use betake_protocol::Integer;
 use tokio::time::Instant;
 
 use crate::media::{Ended, MediaResponses};
@@ -34,8 +37,34 @@ impl Default for Capture {
     }
 }
 
+const NO_DOCUMENT_STATUSES: [u16; 2] = [204, 205];
+
 fn carries_json(kind: ResourceType) -> bool {
     matches!(kind, ResourceType::Fetch | ResourceType::Xhr)
+}
+
+fn unencoded_length(response: &Response) -> Option<Integer> {
+    let unencoded = response
+        .header("content-encoding")
+        .is_none_or(|encoding| encoding.trim().eq_ignore_ascii_case("identity"));
+    let length = response
+        .header("content-length")?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    unencoded.then(|| Integer::from(length))
+}
+
+fn handed_off(response: &Response) -> bool {
+    NO_DOCUMENT_STATUSES.contains(&response.status)
+        || response
+            .header("content-disposition")
+            .is_some_and(|disposition| {
+                disposition
+                    .trim_start()
+                    .get(..10)
+                    .is_some_and(|kind| kind.eq_ignore_ascii_case("attachment"))
+            })
 }
 
 impl Capture {
@@ -44,11 +73,10 @@ impl Capture {
             Some(kind) if carries_json(kind) => {
                 self.bodies.started((), sent.request_id.clone());
             }
-            Some(ResourceType::Image) => self.media.requested(
-                sent.request_id.clone(),
-                session.clone(),
-                sent.request.url.clone(),
-            ),
+            Some(ResourceType::Image) => {
+                self.media
+                    .requested(sent.request_id.clone(), session.clone(), &sent.request.url);
+            }
             Some(_) | None => {}
         }
     }
@@ -63,10 +91,11 @@ impl Capture {
         let declared = response
             .header("content-type")
             .unwrap_or(&response.mime_type);
+        let length = unencoded_length(response);
         let answered = |navigation| Responded {
             url: &response.url,
             declared: Some(declared),
-            length: None,
+            length: length.as_ref(),
             navigation,
         };
         let kind = received.kind;
@@ -75,10 +104,14 @@ impl Capture {
                 .bodies
                 .responded(&(), &received.request_id, answered(false))
             {
-                self.reads
+                let replaced = self
+                    .reads
                     .insert(received.request_id.clone(), (read, session.clone()));
+                if let Some((replaced, _)) = replaced {
+                    self.bodies.finish(replaced, None);
+                }
             }
-        } else if kind == ResourceType::Document && main_document {
+        } else if kind == ResourceType::Document && main_document && !handed_off(response) {
             if let Some(read) = self
                 .bodies
                 .responded(&(), &received.request_id, answered(true))
@@ -88,6 +121,8 @@ impl Capture {
         } else if kind == ResourceType::Image {
             self.media.responded(
                 &received.request_id,
+                session,
+                &response.url,
                 response.status,
                 response.mime_type.clone(),
             );
@@ -142,5 +177,100 @@ impl Capture {
                 .collect(),
             loading: self.bodies.loading(&()) as i64,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_cdp::protocol::network::{RequestId, RequestWillBeSent, ResponseReceived};
+    use betake_cdp::protocol::target::SessionId;
+    use serde_json::{Value, json};
+
+    use super::Capture;
+
+    fn session() -> SessionId {
+        serde_json::from_value(json!("S1")).unwrap()
+    }
+
+    fn request(id: &str) -> RequestId {
+        serde_json::from_value(json!(id)).unwrap()
+    }
+
+    fn sent(id: &str, kind: &str) -> RequestWillBeSent {
+        serde_json::from_value(json!({
+            "requestId": id,
+            "loaderId": "L1",
+            "request": {"url": "https://a.test/data", "method": "GET"},
+            "type": kind,
+            "timestamp": 0,
+        }))
+        .unwrap()
+    }
+
+    fn received(id: &str, kind: &str, status: u16, headers: Value) -> ResponseReceived {
+        serde_json::from_value(json!({
+            "requestId": id,
+            "type": kind,
+            "response": {
+                "url": "https://a.test/data",
+                "status": status,
+                "mimeType": "application/json",
+                "headers": headers,
+            },
+            "timestamp": 0,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_read_replaced_by_a_second_response_releases_its_slot() {
+        let mut capture = Capture::default();
+        capture.requested(&sent("R1", "Fetch"), &session());
+        let answer = received("R1", "Fetch", 200, json!({}));
+        capture.responded(&answer, &session(), false);
+        capture.responded(&answer, &session(), false);
+        assert_eq!(capture.captured().loading, 1);
+        capture.failed(&request("R1"));
+        assert_eq!(capture.captured().loading, 0);
+        assert!(capture.settled());
+    }
+
+    #[test]
+    fn a_body_declared_past_the_limit_is_not_read_unless_it_is_encoded() {
+        let mut capture = Capture::default();
+        let large = json!({"Content-Length": " 99999999 "});
+        capture.responded(&received("R1", "XHR", 200, large), &session(), false);
+        assert!(capture.finished(&request("R1")).is_none());
+        let encoded = json!({"Content-Length": "99999999", "Content-Encoding": "gzip"});
+        capture.responded(&received("R2", "XHR", 200, encoded), &session(), false);
+        assert!(capture.finished(&request("R2")).is_some());
+    }
+
+    #[test]
+    fn a_main_document_handed_off_to_a_download_is_not_a_navigation() {
+        for (status, headers) in [
+            (204, json!({})),
+            (
+                200,
+                json!({"Content-Disposition": "Attachment; filename=a.bin"}),
+            ),
+        ] {
+            let mut capture = Capture::default();
+            capture.responded(
+                &received("D1", "Document", status, headers),
+                &session(),
+                true,
+            );
+            capture.committed();
+            assert!(capture.settled());
+        }
+        let mut capture = Capture::default();
+        capture.responded(
+            &received("D1", "Document", 200, json!({})),
+            &session(),
+            true,
+        );
+        capture.committed();
+        assert!(!capture.settled());
     }
 }

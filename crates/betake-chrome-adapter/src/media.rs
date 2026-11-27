@@ -18,7 +18,7 @@ pub(crate) enum Ended {
 pub(crate) struct MediaResponse {
     pub(crate) request: RequestId,
     pub(crate) session: SessionId,
-    pub(crate) url: String,
+    urls: Vec<String>,
     pub(crate) status: Option<u16>,
     pub(crate) declared: Option<String>,
     pub(crate) cached: bool,
@@ -26,7 +26,15 @@ pub(crate) struct MediaResponse {
     sequence: u64,
 }
 
+fn unfragmented(url: &str) -> &str {
+    url.split_once('#').map_or(url, |(kept, _)| kept)
+}
+
 impl MediaResponse {
+    fn answers(&self, url: &str) -> bool {
+        self.urls.iter().any(|known| known == unfragmented(url))
+    }
+
     pub(crate) fn readable(&self) -> bool {
         self.ended == Some(Ended::Finished)
             && self
@@ -62,7 +70,15 @@ impl MediaResponses {
             .send_modify(|revision| *revision = revision.wrapping_add(1));
     }
 
-    pub(crate) fn requested(&mut self, request: RequestId, session: SessionId, url: String) {
+    pub(crate) fn requested(&mut self, request: RequestId, session: SessionId, url: &str) {
+        let url = unfragmented(url).to_owned();
+        if let Some(known) = self.loading.get_mut(&request) {
+            if !known.urls.contains(&url) {
+                known.urls.push(url);
+            }
+            self.touch();
+            return;
+        }
         let sequence = self.next;
         self.next = self.next.wrapping_add(1);
         self.loading.insert(
@@ -70,7 +86,7 @@ impl MediaResponses {
             MediaResponse {
                 request,
                 session,
-                url,
+                urls: vec![url],
                 status: None,
                 declared: None,
                 cached: false,
@@ -81,7 +97,17 @@ impl MediaResponses {
         self.touch();
     }
 
-    pub(crate) fn responded(&mut self, request: &RequestId, status: u16, declared: String) {
+    pub(crate) fn responded(
+        &mut self,
+        request: &RequestId,
+        session: &SessionId,
+        url: &str,
+        status: u16,
+        declared: String,
+    ) {
+        if !self.loading.contains_key(request) {
+            self.requested(request.clone(), session.clone(), url);
+        }
         if let Some(response) = self.loading.get_mut(request) {
             response.status = Some(status);
             response.declared = Some(declared);
@@ -112,7 +138,8 @@ impl MediaResponses {
         while self.expected.len() >= EXPECTED_MEDIA {
             self.expected.pop_front();
         }
-        self.expected.push_back((token, url, self.next));
+        self.expected
+            .push_back((token, unfragmented(&url).to_owned(), self.next));
         token
     }
 
@@ -131,14 +158,14 @@ impl MediaResponses {
             .ended
             .iter()
             .rev()
-            .find(|response| response.url == url && response.sequence >= floor);
+            .find(|response| response.answers(url) && response.sequence >= floor);
         if let Some(response) = ended {
             return Found::Ended(response.clone());
         }
         if self
             .loading
             .values()
-            .any(|response| response.url == url && response.sequence >= floor)
+            .any(|response| response.answers(url) && response.sequence >= floor)
         {
             Found::Pending
         } else {
@@ -150,7 +177,7 @@ impl MediaResponses {
         self.ended
             .iter()
             .rev()
-            .find(|response| response.url == url && response.readable())
+            .find(|response| response.answers(url) && response.readable())
             .cloned()
     }
 
@@ -178,8 +205,8 @@ mod tests {
     fn an_expected_image_is_found_only_once_it_loads_after_it_was_expected() {
         let mut media = MediaResponses::default();
         let url = "https://a.test/i.png";
-        media.requested(request(1), session(), url.to_owned());
-        media.responded(&request(1), 200, "image/png".to_owned());
+        media.requested(request(1), session(), url);
+        media.responded(&request(1), &session(), url, 200, "image/png".to_owned());
         media.ended(&request(1), Ended::Finished);
         let token = media.expect(url.to_owned());
         let (expected, floor) = media.unexpect(token).unwrap();
@@ -190,9 +217,9 @@ mod tests {
         assert_eq!(media.unexpect(token), None);
         assert!(media.readable(url).is_some());
 
-        media.requested(request(2), session(), url.to_owned());
+        media.requested(request(2), session(), url);
         assert_eq!(media.find(url, floor), Found::Pending);
-        media.responded(&request(2), 304, "image/png".to_owned());
+        media.responded(&request(2), &session(), url, 304, "image/png".to_owned());
         media.served_from_cache(&request(2));
         media.ended(&request(2), Ended::Finished);
         let Found::Ended(revalidated) = media.find(url, floor) else {
@@ -210,5 +237,50 @@ mod tests {
             media.readable(url).map(|found| found.request),
             Some(request(1))
         );
+    }
+
+    #[test]
+    fn an_image_is_found_by_any_url_of_its_redirects_and_without_its_fragment() {
+        let mut media = MediaResponses::default();
+        media.requested(request(3), session(), "https://a.test/short.png#top");
+        media.requested(request(3), session(), "https://cdn.test/long.png");
+        media.responded(
+            &request(3),
+            &session(),
+            "https://cdn.test/long.png",
+            200,
+            "image/png".to_owned(),
+        );
+        media.ended(&request(3), Ended::Finished);
+        for url in [
+            "https://a.test/short.png",
+            "https://a.test/short.png#other",
+            "https://cdn.test/long.png",
+        ] {
+            assert_eq!(
+                media.readable(url).map(|found| found.request),
+                Some(request(3)),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_image_response_is_kept_when_its_request_named_no_type() {
+        let mut media = MediaResponses::default();
+        let token = media.expect("https://a.test/i.png#x".to_owned());
+        media.responded(
+            &request(4),
+            &session(),
+            "https://a.test/i.png",
+            200,
+            "image/png".to_owned(),
+        );
+        media.ended(&request(4), Ended::Finished);
+        let (url, floor) = media.unexpect(token).unwrap();
+        let Found::Ended(found) = media.find(&url, floor) else {
+            panic!("the untyped image was not kept");
+        };
+        assert!(found.readable());
     }
 }

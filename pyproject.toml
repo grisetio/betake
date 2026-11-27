@@ -29,7 +29,6 @@ dev = [
 [project.scripts]
 betake = "betake.cli:main"
 betake-broker = "betake.installation:serve_installation_from_environment"
-betake-security-watch = "betake.security_watch:entry"
 live-web = "betake.cli:former_name_main"
 
 [build-system]

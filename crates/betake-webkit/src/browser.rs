@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use betake_pipe::ChannelClosed;
 use tokio::sync::watch;
 
 use crate::command::{BrowserScope, Command, PageProxyScope, TargetScope};
@@ -16,9 +17,53 @@ use crate::protocol::playwright::{
 use crate::protocol::target;
 
 #[derive(Debug)]
-pub struct Browser {
+pub struct BrowserEventStream {
     connection: Connection,
     events: BrowserEvents,
+}
+
+impl BrowserEventStream {
+    pub async fn next(&mut self) -> Result<Event, Error> {
+        match self.events.recv().await {
+            Some(event) => Ok(event),
+            None => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
+        }
+    }
+
+    pub fn try_next(&mut self) -> Result<Option<Event>, Error> {
+        match self.events.try_recv() {
+            Ok(event) => Ok(event),
+            Err(ChannelClosed) => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct PageEventStream {
+    connection: Connection,
+    events: PageEvents,
+}
+
+impl PageEventStream {
+    pub async fn next(&mut self) -> Result<PageEvent, Error> {
+        match self.events.recv().await {
+            Some(event) => Ok(event),
+            None => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
+        }
+    }
+
+    pub fn try_next(&mut self) -> Result<Option<PageEvent>, Error> {
+        match self.events.try_recv() {
+            Ok(event) => Ok(event),
+            Err(ChannelClosed) => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Browser {
+    connection: Connection,
+    events: Option<BrowserEvents>,
     info: GetInfoReturn,
     group: u32,
     profile: PathBuf,
@@ -45,7 +90,7 @@ impl Browser {
         let info = connection.call_browser(&GetInfo {}).await?;
         Ok(Self {
             connection,
-            events,
+            events: Some(events),
             info,
             group: launched.group,
             profile: launched.profile,
@@ -65,6 +110,10 @@ impl Browser {
         &self.profile
     }
 
+    pub async fn shutdown(&self) {
+        self.connection.close().await;
+    }
+
     pub async fn close(self) {
         self.connection.close().await;
     }
@@ -76,8 +125,17 @@ impl Browser {
         self.connection.call_browser(&command).await
     }
 
+    pub fn take_events(&mut self) -> Option<BrowserEventStream> {
+        let events = self.events.take()?;
+        Some(BrowserEventStream {
+            connection: self.connection.clone(),
+            events,
+        })
+    }
+
     pub async fn next_event(&mut self) -> Result<Event, Error> {
-        match self.events.recv().await {
+        let events = self.events.as_mut().ok_or(Error::Detached)?;
+        match events.recv().await {
             Some(event) => Ok(event),
             None => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
         }
@@ -85,6 +143,10 @@ impl Browser {
 
     pub fn claim_page(&self, proxy_id: &PageProxyId) -> Result<Page, Error> {
         self.claim_page_in_context(proxy_id, None)
+    }
+
+    pub fn discard_page(&self, proxy_id: &PageProxyId) {
+        drop(self.connection.claim_page(proxy_id));
     }
 
     fn claim_page_in_context(
@@ -101,7 +163,7 @@ impl Browser {
             proxy_id: proxy_id.clone(),
             context_id,
             targets,
-            events,
+            events: Some(events),
         })
     }
 
@@ -116,8 +178,8 @@ impl Browser {
             })
             .await?
             .page_proxy_id;
-        let mut page = self.claim_page_in_context(&proxy_id, Some(context_id))?;
-        let (target_id, paused) = page.wait_for_initial_target().await?;
+        let page = self.claim_page_in_context(&proxy_id, Some(context_id))?;
+        let (target_id, paused) = page.wait_for_target().await?;
         if paused {
             page.call_proxy(target::Resume {
                 target_id: target_id.as_str().to_owned(),
@@ -154,7 +216,7 @@ pub struct Page {
     proxy_id: PageProxyId,
     context_id: Option<ContextId>,
     targets: watch::Receiver<TargetSnapshot>,
-    events: PageEvents,
+    events: Option<PageEvents>,
 }
 
 impl Page {
@@ -174,9 +236,9 @@ impl Page {
         self.targets.borrow().provisional.clone()
     }
 
-    async fn wait_for_initial_target(&mut self) -> Result<(TargetId, bool), Error> {
-        let snapshot = self
-            .targets
+    pub async fn wait_for_target(&self) -> Result<(TargetId, bool), Error> {
+        let mut targets = self.targets.clone();
+        let snapshot = targets
             .wait_for(|snapshot| snapshot.active.is_some())
             .await
             .map_err(|_| self.connection.ended().map_or(Error::Detached, Error::from))?;
@@ -210,8 +272,17 @@ impl Page {
             .await
     }
 
+    pub fn take_events(&mut self) -> Option<PageEventStream> {
+        let events = self.events.take()?;
+        Some(PageEventStream {
+            connection: self.connection.clone(),
+            events,
+        })
+    }
+
     pub async fn next_event(&mut self) -> Result<PageEvent, Error> {
-        match self.events.recv().await {
+        let events = self.events.as_mut().ok_or(Error::Detached)?;
+        match events.recv().await {
             Some(event) => Ok(event),
             None => Err(self.connection.ended().map_or(Error::Detached, Error::from)),
         }

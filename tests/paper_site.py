@@ -19,6 +19,7 @@ CSRF_TOKEN: Final = "csrf-sentinel-6f1c"
 PAPER_AUTHORS: Final = ("Mara Lindqvist", "Jonas Ekholm")
 PLATES_PATH: Final = "/papers/plates.pdf"
 ATLAS_PATH: Final = "/papers/atlas.pdf"
+CORRUPT_PATH: Final = "/papers/corrupt.pdf"
 ATLAS_NAME: Final = "atlas.pdf"
 PLATE_TEXTS: Final = (
     "Atlas of estuary channels",
@@ -71,6 +72,7 @@ def pdf_document(*texts: str, padding: int = 0) -> bytes:
 PAPER: Final = pdf_document("Tidewater sediment survey")
 PLATES: Final = pdf_document(*PLATE_TEXTS)
 ATLAS: Final = pdf_document(*PLATE_TEXTS, padding=ATLAS_PADDING)
+CORRUPT: Final = b"%PDF-1.4\nnot valid pdf data\n"
 RANGE: Final = re.compile(r"bytes=(\d+)-(\d*)")
 
 
@@ -123,6 +125,9 @@ class PaperSite:
                     return
                 if path == PLATES_PATH:
                     self.respond("application/pdf", PLATES)
+                    return
+                if path == CORRUPT_PATH:
+                    self.respond("application/pdf", CORRUPT)
                     return
                 if path == ATLAS_PATH:
                     self.respond_ranged(ATLAS)

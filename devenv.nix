@@ -29,6 +29,7 @@ in
 {
   packages = [
     pkgs._7zz
+    pkgs.curl
     pkgs.openssl
     pkgs.cargo-nextest
     pkgs.cargo-deny

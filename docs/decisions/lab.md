@@ -1,6 +1,6 @@
 # Lab
 
-How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). None of it is built yet. Each entry was decided by the orchestrator under #552, on the user's delegation of 2026-11-20, from the design for #544.
+How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). The proxy is built; the rest is not yet. Each entry was decided by the orchestrator under #552, on the user's delegation of 2026-11-20, from the design for #544.
 
 ## A lab target is an origin the user declared theirs (2026-11-20, orchestrator under #552)
 
@@ -36,6 +36,12 @@ Rejected:
 
 - A task inside the broker, for the reason above.
 - A full HTTP proxy that reuses connections, because it puts more code in the one door, for speed only plain HTTP would notice.
+
+## What the lab proxy can see (2026-11-25, 2026-11-26)
+
+The proxy forwards one plain request per connection rather than checking each request on a kept-alive one, because browsers reuse a proxy connection across origins and one connection keeps one upstream. A name the user listed may resolve to a loopback, private or link-local address, because the user's own sites live there and the user's DNS answers for them.
+
+The proxy never ends TLS, so it checks the name a ClientHello sends but cannot see the Host header inside the tunnel. A tunnel to a name must send that name, because a hello without one lets a shared endpoint choose its default virtual host. A tunnel to an address may send none, because TLS names only DNS hosts. A page can still name the admitted host in its hello and another virtual host on the same endpoint in its encrypted Host header. This risk is accepted, because closing it means terminating TLS with a certificate the lab engine trusts.
 
 ## The sandbox wraps the adapter and the engine, and the broker builds it (2026-11-20, orchestrator under #552)
 
@@ -75,7 +81,7 @@ Rejected:
 
 - A kernel flaw can break either sandbox, and user namespaces add kernel attack surface of their own.
 - The proxy is the one door. A flaw in how it admits a host is a hole, which is why it is small and tested directly.
-- An admitted host is trusted completely. A page on a listed public origin sees the user's address, by the user's choice, and a tunnel to an admitted host carries any bytes.
+- An admitted host is trusted completely. A page on a listed public origin sees the user's address, by the user's choice, and a TLS tunnel to an admitted host carries any bytes after a ClientHello that names it, so it reaches any virtual host that endpoint serves, as [What the lab proxy can see](#what-the-lab-proxy-can-see-2026-11-25-2026-11-26) records.
 - Loopback on any port is admitted by default, so a lab page can reach every service on the user's loopback, and a local service that fetches addresses on request would relay for it. Narrowing the targets to named ports closes this.
 
 ## WebKit is offered on Linux only (2026-11-20, orchestrator under #552)

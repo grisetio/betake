@@ -13,7 +13,7 @@ use thiserror::Error;
 use tokio::sync::Notify;
 
 use crate::adapter_client::{
-    AdapterCommand, ConnectError, EngineError, EngineEvents, EngineLink, connect,
+    AdapterCommand, ConnectError, EngineError, EngineEvents, EngineLink, Mirrors, connect,
 };
 use crate::clock::Clock;
 use crate::tasks::Tasks;
@@ -350,6 +350,9 @@ impl Engine {
     }
 
     pub async fn recover(&self) -> Result<EngineLink, LaunchError> {
+        if let Some(link) = self.alive() {
+            link.with_mirrors(Mirrors::reset);
+        }
         self.launch(ops::Recover {}).await
     }
 
@@ -357,6 +360,7 @@ impl Engine {
         let Some(link) = self.alive() else {
             return Ok(());
         };
+        link.with_mirrors(Mirrors::reset);
         match link.request(ops::Stop {}, None) {
             Ok(stopping) => stopping
                 .await

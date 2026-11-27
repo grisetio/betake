@@ -149,6 +149,7 @@ dependencies = [
  "betake-protocol",
  "betake-registry",
  "betake-values",
+ "regex",
  "serde_json",
  "sha2",
  "thiserror",

@@ -6,6 +6,7 @@ use betake_registry::{ArgumentName, Installed, Operation};
 use betake_values::CanonicalUrl;
 use thiserror::Error;
 
+use crate::actions::{DialogAnswer, Imaging, Input};
 use crate::error_code::ErrorCode;
 use crate::navigation::Direction;
 use crate::python_text::Repr;
@@ -168,6 +169,19 @@ pub enum Command {
         tab: Option<JsonString>,
     },
     MachineSetup,
+    PageInput {
+        tab: Option<JsonString>,
+        input: Input,
+    },
+    DialogAnswer {
+        tab: Option<JsonString>,
+        answer: DialogAnswer,
+    },
+    PageWaitDownload,
+    PageImage {
+        tab: Option<JsonString>,
+        imaging: Imaging,
+    },
 }
 
 impl Command {
@@ -188,8 +202,12 @@ impl Command {
             | Self::TabNew { .. }
             | Self::TabSelect { .. }
             | Self::TabClose { .. }
-            | Self::TabHandoff { .. } => true,
-            Self::RequestStatus { .. }
+            | Self::TabHandoff { .. }
+            | Self::PageInput { .. }
+            | Self::DialogAnswer { .. }
+            | Self::PageImage { .. } => true,
+            Self::PageWaitDownload
+            | Self::RequestStatus { .. }
             | Self::LogsList(_)
             | Self::LogsExport(_)
             | Self::UsageReport(_)
@@ -401,16 +419,7 @@ impl Command {
                 tab: arguments.text(ArgumentName::TabId).cloned(),
             }),
             Operation::MachineSetup => Ok(Self::MachineSetup),
-            Operation::WebSearch
-            | Operation::WebFetch
-            | Operation::PageRead
-            | Operation::PageLook
-            | Operation::PageMatch
-            | Operation::PageMeasure
-            | Operation::PageOrient
-            | Operation::PageSave
-            | Operation::PageData
-            | Operation::PageClick
+            Operation::PageClick
             | Operation::PageHover
             | Operation::PageCheck
             | Operation::PageUncheck
@@ -420,10 +429,34 @@ impl Command {
             | Operation::PageDrag
             | Operation::PageSelect
             | Operation::PageScroll
-            | Operation::PageUpload
-            | Operation::DialogAccept
-            | Operation::DialogDismiss
-            | Operation::PageWaitDownload
+            | Operation::PageUpload => Input::parse(operation, arguments)
+                .map(|input| Self::PageInput { tab: tab(), input })
+                .ok_or(NotBuilt(operation)),
+            Operation::DialogAccept => Ok(Self::DialogAnswer {
+                tab: tab(),
+                answer: DialogAnswer::Accept {
+                    text: utf8(arguments, ArgumentName::Text),
+                },
+            }),
+            Operation::DialogDismiss => Ok(Self::DialogAnswer {
+                tab: tab(),
+                answer: DialogAnswer::Dismiss,
+            }),
+            Operation::PageWaitDownload => Ok(Self::PageWaitDownload),
+            Operation::PageLook
+            | Operation::PageMatch
+            | Operation::PageMeasure
+            | Operation::PageOrient => Imaging::parse(operation, arguments)
+                .map(|imaging| Self::PageImage {
+                    tab: tab(),
+                    imaging,
+                })
+                .ok_or(NotBuilt(operation)),
+            Operation::WebSearch
+            | Operation::WebFetch
+            | Operation::PageRead
+            | Operation::PageSave
+            | Operation::PageData
             | Operation::ViewSetup
             | Operation::DiagnosticsCapturePurge
             | Operation::LabOpen => Err(NotBuilt(operation)),
@@ -439,6 +472,9 @@ mod tests {
     use betake_values::CanonicalUrl;
 
     use super::{Command, Inspection, Lookup, NotBuilt, WaitState, served_operation};
+    use crate::actions::{
+        DialogAnswer, Drag, ImageBox, ImageOffset, ImagePoint, Imaging, Input, ScrollWay,
+    };
     use crate::navigation::Direction;
     use crate::wire::{WireError, check};
 
@@ -777,6 +813,149 @@ mod tests {
         assert_eq!(
             Ok(Command::MachineSetup),
             parsed(Operation::MachineSetup, &[])
+        );
+    }
+
+    fn integers(values: &[i64]) -> Value {
+        Value::Array(
+            values
+                .iter()
+                .map(|value| Value::Integer(Integer::from(*value)))
+                .collect(),
+        )
+    }
+
+    fn string(text: &str) -> Value {
+        Value::String(JsonString::from(text))
+    }
+
+    #[test]
+    fn input_commands_carry_their_ref_points_and_text() {
+        assert_eq!(
+            Ok(Command::PageInput {
+                tab: None,
+                input: Input::Click {
+                    reference: None,
+                    at: Some(ImagePoint { x: 3, y: 4 })
+                },
+            }),
+            parsed(Operation::PageClick, &[("at", integers(&[3, 4]))])
+        );
+        assert_eq!(
+            Ok(Command::PageInput {
+                tab: None,
+                input: Input::Fill {
+                    reference: JsonString::from("@e2"),
+                    text: "hi".to_owned()
+                },
+            }),
+            parsed(
+                Operation::PageFill,
+                &[("ref", string("@e2")), ("text", string("hi"))]
+            )
+        );
+        assert_eq!(
+            Ok(Command::PageInput {
+                tab: None,
+                input: Input::Scroll {
+                    reference: None,
+                    direction: ScrollWay::Up,
+                    pixels: 40
+                },
+            }),
+            parsed(
+                Operation::PageScroll,
+                &[
+                    ("direction", string("up")),
+                    ("pixels", Value::Integer(Integer::from(40_i64)))
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn a_drag_keeps_each_of_its_endpoints_and_flags() {
+        let Ok(Command::PageInput {
+            input: Input::Drag(drag),
+            ..
+        }) = parsed(
+            Operation::PageDrag,
+            &[
+                ("from_point", integers(&[1, 2])),
+                ("by", integers(&[5, -6])),
+                ("hold", Value::Bool(true)),
+                ("measure", integers(&[0, 0, 10, 20])),
+            ],
+        )
+        else {
+            panic!("page.drag parses");
+        };
+        assert_eq!(
+            Drag {
+                reference: None,
+                to_ref: None,
+                from_point: Some(ImagePoint { x: 1, y: 2 }),
+                to_point: None,
+                by: Some(ImageOffset { x: 5, y: -6 }),
+                hold: true,
+                release: false,
+                measure: Some(ImageBox {
+                    x: 0,
+                    y: 0,
+                    width: 10,
+                    height: 20
+                }),
+            },
+            drag
+        );
+    }
+
+    #[test]
+    fn dialog_image_and_download_commands_parse() {
+        assert_eq!(
+            Ok(Command::DialogAnswer {
+                tab: None,
+                answer: DialogAnswer::Accept {
+                    text: Some("yes".to_owned())
+                },
+            }),
+            parsed(Operation::DialogAccept, &[("text", string("yes"))])
+        );
+        assert_eq!(
+            Ok(Command::DialogAnswer {
+                tab: None,
+                answer: DialogAnswer::Dismiss
+            }),
+            parsed(Operation::DialogDismiss, &[])
+        );
+        assert_eq!(
+            Ok(Command::PageWaitDownload),
+            parsed(
+                Operation::PageWaitDownload,
+                &[("download", Value::Bool(true))]
+            )
+        );
+        assert_eq!(
+            Ok(Command::PageImage {
+                tab: None,
+                imaging: Imaging::Match {
+                    boxes: vec![ImageBox {
+                        x: 1,
+                        y: 2,
+                        width: 3,
+                        height: 4
+                    }],
+                    within: None,
+                    loose: true,
+                },
+            }),
+            parsed(
+                Operation::PageMatch,
+                &[
+                    ("boxes", Value::Array(vec![integers(&[1, 2, 3, 4])])),
+                    ("loose", Value::Bool(true)),
+                ]
+            )
         );
     }
 }

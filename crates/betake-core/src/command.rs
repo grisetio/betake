@@ -64,7 +64,57 @@ pub enum Command {
         full: bool,
     },
     ViewStatus,
+    CaptureStart {
+        operation: JsonString,
+        duration_ms: Integer,
+        next_failure: bool,
+    },
     CaptureStatus,
+    CaptureStop,
+    SecurityStatus,
+    PageGetUrl {
+        tab: Option<JsonString>,
+    },
+    PageGetTitle {
+        tab: Option<JsonString>,
+    },
+    PageSnapshot {
+        tab: Option<JsonString>,
+    },
+    TabList,
+    TabNew {
+        private: bool,
+    },
+    TabSelect {
+        tab: JsonString,
+    },
+    TabClose {
+        tab: JsonString,
+    },
+}
+
+impl Command {
+    pub const fn uses_browser(&self) -> bool {
+        match self {
+            Self::PageGetUrl { .. }
+            | Self::PageGetTitle { .. }
+            | Self::PageSnapshot { .. }
+            | Self::TabList
+            | Self::TabNew { .. }
+            | Self::TabSelect { .. }
+            | Self::TabClose { .. } => true,
+            Self::RequestStatus { .. }
+            | Self::LogsList(_)
+            | Self::LogsExport(_)
+            | Self::UsageReport(_)
+            | Self::DetectionReport { .. }
+            | Self::ViewStatus
+            | Self::CaptureStart { .. }
+            | Self::CaptureStatus
+            | Self::CaptureStop
+            | Self::SecurityStatus => false,
+        }
+    }
 }
 
 pub fn served_operation(name: &str) -> Option<Operation> {
@@ -99,7 +149,50 @@ impl Command {
                 full: arguments.is_true(ArgumentName::Full),
             }),
             Operation::ViewStatus => Ok(Self::ViewStatus),
+            Operation::DiagnosticsCaptureStart => Ok(Self::CaptureStart {
+                operation: arguments
+                    .text(ArgumentName::Operation)
+                    .cloned()
+                    .unwrap_or_else(|| JsonString::from("")),
+                duration_ms: arguments
+                    .integer(ArgumentName::DurationMs)
+                    .cloned()
+                    .unwrap_or_else(|| Integer::from(0_i64)),
+                next_failure: arguments.is_true(ArgumentName::NextFailure),
+            }),
             Operation::DiagnosticsCaptureStatus => Ok(Self::CaptureStatus),
+            Operation::DiagnosticsCaptureStop => Ok(Self::CaptureStop),
+            Operation::SecurityStatus => Ok(Self::SecurityStatus),
+            Operation::PageGetUrl => Ok(Self::PageGetUrl {
+                tab: arguments.text(ArgumentName::TabId).cloned(),
+            }),
+            Operation::PageGetTitle => Ok(Self::PageGetTitle {
+                tab: arguments.text(ArgumentName::TabId).cloned(),
+            }),
+            Operation::PageSnapshot
+                if arguments.get(ArgumentName::Ref).is_none()
+                    && !arguments.is_true(ArgumentName::Interactive) =>
+            {
+                Ok(Self::PageSnapshot {
+                    tab: arguments.text(ArgumentName::TabId).cloned(),
+                })
+            }
+            Operation::TabList => Ok(Self::TabList),
+            Operation::TabNew if arguments.get(ArgumentName::Url).is_none() => Ok(Self::TabNew {
+                private: arguments.is_true(ArgumentName::Private),
+            }),
+            Operation::TabSelect => Ok(Self::TabSelect {
+                tab: arguments
+                    .text(ArgumentName::TabId)
+                    .cloned()
+                    .unwrap_or_else(|| JsonString::from("")),
+            }),
+            Operation::TabClose => Ok(Self::TabClose {
+                tab: arguments
+                    .text(ArgumentName::TabId)
+                    .cloned()
+                    .unwrap_or_else(|| JsonString::from("")),
+            }),
             Operation::WebSearch
             | Operation::WebFetch
             | Operation::PageOpen
@@ -134,22 +227,14 @@ impl Command {
             | Operation::PageWaitUrl
             | Operation::PageWaitText
             | Operation::PageWaitDownload
-            | Operation::PageGetUrl
-            | Operation::PageGetTitle
             | Operation::PageGetText
             | Operation::PageGetValue
             | Operation::PageGetAttribute
-            | Operation::TabList
             | Operation::TabNew
-            | Operation::TabSelect
-            | Operation::TabClose
             | Operation::TabHandoff
             | Operation::TabTakeBack
             | Operation::MachineSetup
             | Operation::ViewSetup
-            | Operation::SecurityStatus
-            | Operation::DiagnosticsCaptureStart
-            | Operation::DiagnosticsCaptureStop
             | Operation::DiagnosticsCapturePurge
             | Operation::LabOpen => Err(NotBuilt(operation)),
         }
@@ -288,5 +373,68 @@ mod tests {
             Some(&Value::Integer(Integer::from(120_000_i64))),
             checked.object().get("queue_timeout_ms")
         );
+    }
+
+    #[test]
+    fn a_browser_command_is_parsed_only_in_the_forms_the_broker_serves() {
+        let tab = |name: &str| ("tab_id", Value::String(JsonString::from(name)));
+        assert_eq!(
+            Ok(Command::PageGetUrl {
+                tab: Some(JsonString::from("tab-2"))
+            }),
+            parsed(Operation::PageGetUrl, &[tab("tab-2")])
+        );
+        assert_eq!(
+            Ok(Command::TabNew { private: true }),
+            parsed(Operation::TabNew, &[("private", Value::Bool(true))])
+        );
+        assert_eq!(
+            Ok(Command::TabClose {
+                tab: JsonString::from("tab-1")
+            }),
+            parsed(Operation::TabClose, &[tab("tab-1")])
+        );
+        let url = (
+            "url",
+            Value::String(JsonString::from("https://example.com/")),
+        );
+        assert_eq!(
+            Err(NotBuilt(Operation::TabNew)),
+            parsed(Operation::TabNew, &[url])
+        );
+        assert_eq!(
+            Err(NotBuilt(Operation::PageSnapshot)),
+            parsed(
+                Operation::PageSnapshot,
+                &[("interactive", Value::Bool(true))]
+            )
+        );
+        assert_eq!(
+            Ok(Command::PageSnapshot { tab: None }),
+            parsed(Operation::PageSnapshot, &[])
+        );
+    }
+
+    #[test]
+    fn only_page_and_tab_commands_pass_the_browser_gate() {
+        let browsing = [
+            parsed(Operation::PageGetTitle, &[]),
+            parsed(Operation::TabList, &[]),
+        ];
+        assert!(
+            browsing
+                .iter()
+                .all(|command| command.as_ref().is_ok_and(Command::uses_browser))
+        );
+        let maintenance = [
+            parsed(Operation::SecurityStatus, &[]),
+            parsed(Operation::DiagnosticsCaptureStop, &[]),
+            parsed(Operation::ViewStatus, &[]),
+        ];
+        assert!(maintenance.iter().all(|command| {
+            command
+                .as_ref()
+                .is_ok_and(|command| !command.uses_browser())
+        }));
     }
 }

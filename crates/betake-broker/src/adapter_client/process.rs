@@ -86,6 +86,10 @@ pub struct EngineDriver {
     waits: Waits,
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
+)]
 pub async fn connect(
     command: &AdapterCommand,
     clock: Rc<dyn MonotonicSource>,
@@ -156,6 +160,10 @@ impl Process for Child {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
+)]
 async fn stop(child: &mut impl Process, within: Duration) {
     if tokio::time::timeout(within, child.wait()).await.is_err()
         && let Err(unreaped) = kill(child, within).await
@@ -164,6 +172,10 @@ async fn stop(child: &mut impl Process, within: Duration) {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
+)]
 async fn kill(child: &mut impl Process, within: Duration) -> Result<(), Unreaped> {
     child.start_kill().map_err(Unreaped::Kill)?;
     tokio::time::timeout(within, child.wait())
@@ -294,6 +306,10 @@ fn read_what_is_left(shared: &Shared, stdout: &ChildStdout, chunk: &mut [u8]) ->
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
+)]
 async fn write(shared: &Shared, stdin: &mut ChildStdin, within: Duration) -> LinkEnd {
     loop {
         while let Some(encoded) = shared.next_to_write() {
@@ -313,6 +329,10 @@ async fn write(shared: &Shared, stdin: &mut ChildStdin, within: Duration) -> Lin
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
+)]
 async fn expire(shared: &Shared) -> LinkEnd {
     loop {
         match shared.expire_cleanups() {
@@ -334,6 +354,10 @@ async fn stopped(shared: &Shared) {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
+)]
 async fn reap(
     shared: &Shared,
     child: &mut Child,
@@ -381,6 +405,10 @@ mod tests {
         }
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test of real process waits is bounded on real time"
+    )]
     fn run<F: Future>(scenario: F) -> F::Output {
         tokio::runtime::Builder::new_current_thread()
             .enable_time()

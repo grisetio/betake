@@ -271,22 +271,6 @@ mod wiring {
     }
 
     #[test]
-    fn the_clock_flag_is_refused_after_the_environment_until_the_clock_role_exists() {
-        let root = Root::new();
-        root.place_browser();
-        assert_eq!(
-            (
-                1,
-                "betake-broker: --controllable-clock is not built into this broker yet; \
-                 launch it without the flag\n"
-                    .to_owned()
-            ),
-            root.refusal(&["--controllable-clock"], &[])
-        );
-        assert_eq!(vec!["browser"], root.entries());
-    }
-
-    #[test]
     fn a_data_directory_that_is_a_file_is_refused_in_one_line() {
         let root = Root::new();
         root.place_browser();

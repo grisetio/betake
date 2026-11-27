@@ -210,6 +210,7 @@ impl Instant {
     }
 }
 
+#[cfg(feature = "fetch")]
 pub(crate) fn local_micros(date: Date, hour: i64, minute: i64, second: i64, micro: i64) -> i64 {
     date.days() * MICROS_PER_DAY + ((hour * 60 + minute) * 60 + second) * MICROS_PER_SECOND + micro
 }
@@ -247,6 +248,7 @@ pub(crate) fn offset_isoformat(offset: i64) -> String {
     text
 }
 
+#[cfg(feature = "fetch")]
 pub(crate) const MAX_OFFSET: i64 = MAX_OFFSET_MICROS;
 
 impl PartialEq for Instant {

@@ -134,6 +134,10 @@ impl Running {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test outside the broker bounds its scenario on real time"
+)]
 fn run<F: Future>(scenario: F) -> F::Output {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

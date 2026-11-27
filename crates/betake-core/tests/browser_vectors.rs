@@ -381,3 +381,26 @@ fn a_use_admitted_before_a_restart_is_told_the_browser_changed() {
     lifecycle.release(used, start);
     assert_eq!(0, lifecycle.in_use());
 }
+
+#[test]
+fn maintenance_holds_off_the_idle_stop_without_counting_as_activity() {
+    let mut lifecycle = Lifecycle::<Link>::new(SupervisionPolicy::default());
+    let start = Monotonic::from_micros(0);
+    assert_eq!(None, lifecycle.maintain());
+    assert_eq!(Gate::Wait, lifecycle.gate(start).gate);
+    lifecycle.launched(Ok(1), start).unwrap();
+    let idle = start.saturating_add(IDLE_STOP);
+    let maintained = lifecycle
+        .maintain()
+        .expect("a running browser can be maintained");
+    assert!(matches!(
+        lifecycle.supervise(idle, false),
+        Supervise::Sleep(_)
+    ));
+    lifecycle.end_maintenance(maintained);
+    assert_eq!(0, lifecycle.in_use());
+    assert!(matches!(
+        lifecycle.supervise(idle, false),
+        Supervise::Act(_)
+    ));
+}

@@ -39,7 +39,7 @@ pub enum EngineFailure {
     DeadlineExpired,
     #[error("{UNEXPECTED_FAILURE}")]
     Observation(ObservationFailure),
-    #[error("{UNEXPECTED_FAILURE}")]
+    #[error("{}", betake_observation::VIEWER_DETAIL)]
     ViewerShown,
     #[error("{UNEXPECTED_FAILURE}")]
     Unexpected,
@@ -48,11 +48,10 @@ pub enum EngineFailure {
 impl EngineFailure {
     pub const fn code(&self) -> ErrorCode {
         match self {
-            Self::NotRunning
-            | Self::Lost
-            | Self::Observation(_)
-            | Self::ViewerShown
-            | Self::Unexpected => ErrorCode::BrowserCrashed,
+            Self::NotRunning | Self::Lost | Self::Observation(_) | Self::Unexpected => {
+                ErrorCode::BrowserCrashed
+            }
+            Self::ViewerShown => ErrorCode::ObservationFailed,
             Self::Failed { code, .. } | Self::Driver { code, .. } => *code,
             Self::DeadlineExpired => ErrorCode::WaitTimeout,
         }

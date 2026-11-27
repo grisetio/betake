@@ -282,9 +282,7 @@ fn deadline_failure(operation: Operation) -> RequestFailure {
 fn unexpected_failure(operation: Operation, failure: RequestFailure) -> RequestFailure {
     let unexpected = matches!(
         failure,
-        RequestFailure::Engine(
-            EngineFailure::Unexpected | EngineFailure::Observation(_) | EngineFailure::ViewerShown
-        )
+        RequestFailure::Engine(EngineFailure::Unexpected | EngineFailure::Observation(_))
     );
     if unexpected && action_may_have_started(operation) {
         return OutcomeError::FailedAfterInput.into();

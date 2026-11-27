@@ -25,6 +25,21 @@ const BLOCKED: &str = "blocked.example:80";
 const NOT_A_TARGET: &str = "http://example.com/";
 const LIVE_VARIABLE: &str = "BETAKE_LAB_LIVE";
 const QUIET_US: u64 = 15 * 60 * 1_000_000;
+#[cfg(target_os = "linux")]
+const STAGED: [&str; 5] = [
+    "betake",
+    "betake-broker",
+    "betake-lab-proxy",
+    "betake-chrome-adapter",
+    "betake-lab-init",
+];
+#[cfg(not(target_os = "linux"))]
+const STAGED: [&str; 4] = [
+    "betake",
+    "betake-broker",
+    "betake-lab-proxy",
+    "betake-chrome-adapter",
+];
 
 static ROOTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -89,6 +104,10 @@ struct Root(PathBuf);
 
 impl Root {
     fn new() -> Self {
+        Self::with("proxied")
+    }
+
+    fn with(scenario: &str) -> Self {
         let number = ROOTS.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir()
             .canonicalize()
@@ -97,8 +116,9 @@ impl Root {
         drop(fs::remove_dir_all(&path));
         DirBuilder::new().mode(0o700).create(&path).unwrap();
         let root = Self(path);
+        root.stage();
         root.place_firefox();
-        root.place_chrome();
+        root.place_chrome(scenario);
         DirBuilder::new()
             .mode(0o700)
             .create(root.path("tmp"))
@@ -112,6 +132,16 @@ impl Root {
 
     fn text(&self, name: &str) -> String {
         self.path(name).to_str().unwrap().to_owned()
+    }
+
+    fn stage(&self) {
+        DirBuilder::new()
+            .mode(0o700)
+            .create(self.path("bin"))
+            .unwrap();
+        for name in STAGED {
+            fs::copy(program(name), self.path("bin").join(name)).unwrap();
+        }
     }
 
     fn place_firefox(&self) {
@@ -132,7 +162,7 @@ impl Root {
         }
     }
 
-    fn place_chrome(&self) {
+    fn place_chrome(&self, scenario: &str) {
         let executable = self.path("chrome").join(EXECUTABLE_IN_DIRECTORY);
         fs::create_dir_all(executable.parent().unwrap()).unwrap();
         let scripted = self.path("chrome").join("betake-scripted-chrome");
@@ -140,7 +170,7 @@ impl Root {
         fs::write(
             &executable,
             format!(
-                "#!/bin/sh\nexec '{}' '{}' proxied \"$HOME/log\" \"$@\" <&3 >&4 3<&- 4>&-\n",
+                "#!/bin/sh\nexec '{}' '{}' {scenario} \"$HOME/log\" \"$@\" <&3 >&4 3<&- 4>&-\n",
                 scripted.display(),
                 pinned_version()
             ),
@@ -177,7 +207,7 @@ impl Root {
     }
 
     fn broker(&self, arguments: &[&str]) -> Broker {
-        let mut child = Command::new(BROKER)
+        let mut child = Command::new(self.path("bin/betake-broker"))
             .args(arguments)
             .env_clear()
             .envs(self.variables())
@@ -206,7 +236,7 @@ impl Root {
             status,
             stdout,
             stderr,
-        } = Command::new(program("betake"))
+        } = Command::new(self.path("bin/betake"))
             .args(arguments)
             .env_clear()
             .envs(self.variables())
@@ -229,6 +259,16 @@ impl Root {
             .collect();
         names.sort();
         names
+    }
+
+    fn cleared(&self) -> Vec<String> {
+        for _ in 0..ATTEMPTS {
+            if self.scratch().is_empty() {
+                break;
+            }
+            pause();
+        }
+        self.scratch()
     }
 
     fn frames(&self, frames: &[Value]) -> Vec<Value> {
@@ -309,6 +349,20 @@ fn parents() -> Vec<(i32, i32)> {
         .collect()
 }
 
+#[cfg(target_os = "linux")]
+fn name_of(pid: i32) -> String {
+    fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn name_of(pid: i32) -> String {
+    let listed = Command::new("/bin/ps")
+        .args(["-o", "comm=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8(listed.stdout).unwrap()
+}
+
 #[cfg(not(target_os = "linux"))]
 fn parents() -> Vec<(i32, i32)> {
     let listed = Command::new("/bin/ps")
@@ -339,6 +393,7 @@ fn descendants(ancestor: i32) -> Vec<i32> {
         index += 1;
     }
     found.retain(|pid| *pid != ancestor);
+    found.sort_unstable();
     found
 }
 
@@ -475,8 +530,7 @@ fn a_quiet_lab_engine_stops_and_the_next_lab_open_starts_it_again() {
     if !sandbox_available() {
         return;
     }
-    let root = Root::new();
-    let site = format!("http://127.0.0.1:{}/", fixture_site());
+    let (root, site) = site_root();
     let mut broker = root.broker(&["--controllable-clock"]);
     let opened = |tab: &str| {
         let (code, out, err) = root.betake(&["lab", "open", &site], &[]);
@@ -515,7 +569,15 @@ fn a_quiet_lab_engine_stops_and_the_next_lab_open_starts_it_again() {
         wait_until_gone(&started),
         "a quiet engine kept running"
     );
-    assert_eq!(Vec::<String>::new(), root.scratch());
+    assert_eq!(Vec::<String>::new(), root.cleared());
+
+    let (code, out, err) = root.betake(&["open", NOT_A_TARGET], &[]);
+    assert_eq!(
+        (1, String::new(), true),
+        (code, out, err.starts_with("site_blocked: ")),
+        "the gate answers before it looks for an engine: {err}"
+    );
+    assert_eq!(1, err.lines().count(), "{err}");
 
     for arguments in [&["get", "url"][..], &["get", "url", "--tab", "lab-1"]] {
         let (code, out, err) = root.betake(arguments, &[]);
@@ -534,6 +596,91 @@ fn a_quiet_lab_engine_stops_and_the_next_lab_open_starts_it_again() {
 
     opened("lab-2");
     assert_eq!(1, root.scratch().len());
+    let restarted = descendants(broker.pid());
+    assert!(broker.stop().success());
+    assert_eq!(Vec::<i32>::new(), wait_until_gone(&restarted));
+    assert_eq!(Vec::<String>::new(), root.scratch());
+}
+
+fn site_root() -> (Root, String) {
+    let root = Root::new();
+    let site = format!("http://127.0.0.1:{}/", fixture_site());
+    (root, site)
+}
+
+#[test]
+fn a_lab_open_that_times_out_while_the_engine_starts_leaves_nothing_running() {
+    if !sandbox_available() {
+        return;
+    }
+    let root = Root::with("silent");
+    let mut broker = root.broker(&[]);
+    let frames = root.frames(&[
+        hello("command"),
+        json!({
+            "type": "request",
+            "request_id": "r-slow",
+            "operation": "lab.open",
+            "arguments": {"url": "http://127.0.0.1:9/", "timeout_ms": 1500},
+        }),
+    ]);
+    let result = frames.last().unwrap();
+    assert_eq!("failed", result["status"], "{frames:?}");
+    let mut gone = false;
+    for _ in 0..ATTEMPTS {
+        if descendants(broker.pid()).is_empty() && root.scratch().is_empty() {
+            gone = true;
+            break;
+        }
+        pause();
+    }
+    assert!(
+        gone,
+        "left {:?} and {:?}",
+        descendants(broker.pid()),
+        root.scratch()
+    );
+    assert!(broker.stop().success());
+}
+
+#[test]
+fn a_lab_engine_whose_adapter_dies_is_stopped_and_its_tab_says_so() {
+    if !sandbox_available() {
+        return;
+    }
+    let (root, site) = site_root();
+    let mut broker = root.broker(&[]);
+    let (code, out, err) = root.betake(&["lab", "open", &site], &[]);
+    assert_eq!(0, code, "{out}{err}");
+    let started = descendants(broker.pid());
+    let adapter = started
+        .iter()
+        .copied()
+        .find(|pid| name_of(*pid).contains("betake-chrome-a"))
+        .unwrap_or_else(|| panic!("no adapter among {started:?}"));
+    kill_process(Pid::from_raw(adapter).unwrap(), Signal::KILL).unwrap();
+    assert_eq!(Vec::<i32>::new(), wait_until_gone(&[adapter]));
+
+    let (code, out, err) = root.betake(&["get", "url"], &[]);
+    assert_eq!(
+        (
+            1,
+            String::new(),
+            "not_found: the lab engine has stopped, which closed its tabs; \
+             run betake lab open URL for a new lab tab\n"
+                .to_owned()
+        ),
+        (code, out, err)
+    );
+    assert_eq!(
+        Vec::<i32>::new(),
+        wait_until_gone(&started),
+        "the proxy or the engine outlived the adapter"
+    );
+    assert_eq!(Vec::<String>::new(), root.cleared());
+
+    let (code, out, err) = root.betake(&["lab", "open", &site], &[]);
+    assert_eq!(0, code, "{out}{err}");
     let restarted = descendants(broker.pid());
     assert!(broker.stop().success());
     assert_eq!(Vec::<i32>::new(), wait_until_gone(&restarted));

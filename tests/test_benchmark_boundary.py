@@ -441,12 +441,13 @@ class ParityTests(unittest.TestCase):
             ],
         )
 
-    def test_the_binary_names_are_the_project_s_entry_points(self) -> None:
+    def test_the_binary_names_are_the_project_s_binaries(self) -> None:
         project = tomllib.loads((REPOSITORY / "pyproject.toml").read_text("utf-8"))
-        self.assertLessEqual(
-            {binaries.CLI_NAME, binaries.BROKER_NAME},
-            set(project["project"]["scripts"]),
+        cli = tomllib.loads(
+            (REPOSITORY / "crates" / "betake-cli" / "Cargo.toml").read_text("utf-8")
         )
+        self.assertIn(binaries.BROKER_NAME, project["project"]["scripts"])
+        self.assertIn(binaries.CLI_NAME, {target["name"] for target in cli["bin"]})
 
     def test_a_refused_target_and_a_person_s_active_time_are_the_broker_s(
         self,

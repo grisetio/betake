@@ -157,11 +157,9 @@ for package in json.load(sys.stdin)["packages"]:
     echo "package: $skill lacks the file SKILL.md; make nix/package.nix write it with betake-skill" >&2
     status=1
   else
-    expected="$scratch/SKILL.md"
-    python -m betake.skill >"$expected"
-    if ! cmp -s "$expected" "$skill/SKILL.md"; then
-      echo "package: $skill/SKILL.md differs from python -m betake.skill; make crates/betake-cli/src/skill.rs render src/betake/skill.py's text:" >&2
-      diff "$expected" "$skill/SKILL.md" | head -n 12 >&2 || true
+    if ! cmp -s boundary/cli/skill.md "$skill/SKILL.md"; then
+      echo "package: $skill/SKILL.md differs from boundary/cli/skill.md; make nix/package.nix write it with betake-skill and no lab engine installed:" >&2
+      diff boundary/cli/skill.md "$skill/SKILL.md" | head -n 12 >&2 || true
       status=1
     fi
     if [ -x "$out/bin/betake" ]; then

@@ -36,7 +36,7 @@ tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test
 tests.navigation_oracle	broker-core	dropped	open	drives the Python broker on a controllable clock and records what each navigation asks, answers and journals, for tests.test_navigation_vectors; goes with betake.broker
 tests.network_fingerprint_fixture	stays-python	stays	open	serves the network fingerprint cases; needs the presented identity from the Firefox adapter; loses betake.firefox_identity, betake.protected_fs
 tests.presented_device_case	stays-python	stays	open	serves the presented device case; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.driver
-tests.protocol_vectors	cli	dropped	open	writes fixtures/protocol/v1/v1.0/reserialized from the Python protocol package; the checked-in vectors stay as the Rust messages' contract and the generator goes with the Python package
+tests.protocol_vectors	cli	dropped	done	wrote fixtures/protocol/v1/v1.0/reserialized from the Python protocol package; deleted in #717, and the checked-in vectors stay as the Rust messages' contract
 tests.site_lock	stays-python	stays	open	locks an in-process broker to one site and writes its load file; was benchmark/broker_main.py, which no harness ran (#621); needs the site lock and load file as launch configuration of BETAKE_BROKER_BIN; loses betake.broker, betake.firefox_driver, betake.firefox_signals, betake.journal, betake.page_classifier, betake.protocol
 tests.site_urls	stays-python	stays	open	names the site of a URL for tests.site_lock; needs the registrable site rule from the broker; loses betake.page_classifier
 tests.tailnet_helper_support	broker-core	broker-boundary	open	becomes the scripted fake tailnet helper the broker boundary needs
@@ -47,7 +47,7 @@ tests.test_action_changes.HoverSurroundingsTests	broker-core	broker-boundary	ope
 tests.test_action_changes.ModalReportTests	broker-core	broker-boundary	open	
 tests.test_action_changes.ReplacementTests	broker-core	broker-boundary	open	
 tests.test_action_changes.ReporterTests	broker-core	broker-boundary	open	
-tests.test_action_report_rendering	cli	cli-boundary	covered	
+tests.test_action_report_rendering	cli	cli-boundary	done	deleted in #717; the CLI boundary cases pin it on each binary
 tests.test_action_reports	broker-core	broker-boundary	open	
 tests.test_adapter_process.AdapterClockBarrierTests	broker-core	rust-unit	open	
 tests.test_adapter_process.AdapterCrashTests	broker-core	broker-boundary	open	needs two scripted fake adapters under one broker
@@ -69,7 +69,7 @@ tests.test_benchmark_isolation	benchmarks	stays	open	moved to the boundary with 
 tests.test_benchmark_person	benchmarks	stays	open	moves to the boundary with #621; needs BETAKE_BROKER_BIN against the scripted fake adapter (#612); loses betake.broker, betake.driver, betake.journal
 tests.test_benchmark_report	benchmarks	stays	done	moved to the boundary with #621; the default skill is the checked-in boundary/cli/skill.md
 tests.test_benchmark_runner	benchmarks	stays	open	moved to the boundary with #621; still names the launch variables by the Python broker's constants; needs the environment variables BETAKE_BROKER_BIN reads; loses betake.installation
-tests.test_boundary_expectations	cli	dropped	open	keeps the help cases and skill under boundary/cli/ equal to what the Python registry generates, and a case for every registry command; goes with the Python registry, after which those files are the source
+tests.test_boundary_expectations	cli	dropped	done	kept the help cases and skill under boundary/cli/ equal to what the Python CLI generated; deleted in #717, and those files are now the source
 tests.test_broker_boundary_expectations	broker-core	dropped	open	keeps the launch environment, stub browser, journal queries and browser-free operations under boundary/broker/ in step with the Python broker; goes with the Python broker, after which the cases are the source
 tests.test_broker_journal	journal	broker-boundary	open	
 tests.test_broker_shutdown.BrokerCloseTests	broker-core	broker-boundary	open	
@@ -112,10 +112,10 @@ tests.test_challenges.PuzzleChallengeTests	broker-core	dropped	open	duplicates t
 tests.test_challenges_broker	broker-core	broker-boundary	open	
 tests.test_classifier_rules	broker-core	rust-unit	open	
 tests.test_classifier_vectors	broker-core	dropped	open	records what the Python classifier does in fixtures/classifier and the data files of crates/betake-classifier, which the Rust classifier replays; goes with betake.page_classifier, and the files stay as the record
-tests.test_cli.CliContractTests	cli	cli-boundary	covered	
-tests.test_cli.FormerNameTests	cli	dropped	open	the former name live-web stops working on 2026-11-25, before a Rust CLI ships
-tests.test_cli.ParserContractTests	cli	cli-boundary	covered	
-tests.test_client	cli	dropped	open	the session BETAKE_SESSION names is pinned by the CLI boundary's BETAKE_SESSION case (#608) and by tests.test_sessions
+tests.test_cli.CliContractTests	cli	cli-boundary	done	deleted in #717; the CLI boundary cases pin it on each binary
+tests.test_cli.FormerNameTests	cli	dropped	done	deleted in #717; crates/betake-cli/tests/former_name.rs pins what the former name live-web prints
+tests.test_cli.ParserContractTests	cli	cli-boundary	done	deleted in #717; the CLI boundary cases pin it on each binary
+tests.test_client	cli	dropped	done	deleted in #717; the session BETAKE_SESSION names is pinned by the CLI boundary's BETAKE_SESSION case (#608) and by tests.test_sessions
 tests.test_coordination	broker-core	broker-boundary	open	
 tests.test_core_action_change_vectors	broker-core	dropped	open	records the elements Python reports as appeared or gone after an action, and how it describes a page, in fixtures/core/action-changes.json, which crates/betake-core replays; goes with betake.action_changes, and the file stays as the record
 tests.test_core_browser_vectors	broker-core	dropped	open	records the Python broker's browser lifecycle, call by call, in fixtures/core/browser.json, which crates/betake-core replays; goes with betake.broker, and the file stays as the record
@@ -234,7 +234,7 @@ tests.test_firefox_signals.SignalReadTests	firefox-adapter	rust-unit	open	covere
 tests.test_firefox_state_vectors	firefox-adapter	dropped	open	keeps fixtures/firefox/state current against the Python driver and pins a timing of the Python tap that the Rust tap does not have; goes with the Python driver
 tests.test_firefox_viewer	firefox-adapter	rust-unit	open	covered by fixtures/firefox/page, which crates/betake-firefox/tests/page replays; the refusal wording is in betake-observation and the viewer error class in fixtures/firefox/wire/errors.json
 tests.test_firefox_wire_vectors	firefox-adapter	dropped	open	checks that fixtures/firefox/wire is what Python does and pins the Python behaviour the Rust wire does not copy; goes with betake.firefox_channel, and the files stay as the record
-tests.test_frame_codec_vectors	cli	dropped	open	records what the Python codec does in fixtures/protocol/frame-codec.json, which the Rust frame codec replays; goes with betake.protocol, and the file stays as the record
+tests.test_frame_codec_vectors	cli	dropped	done	recorded what the Python codec does in fixtures/protocol/frame-codec.json, which crates/betake-protocol/tests/python_vectors.rs replays; deleted in #717, and the file stays as the record
 tests.test_get_url_contract	broker-core	broker-boundary	open	
 tests.test_handoff.ClosedWithoutReplyTests	stays-python	dropped	open	pins how the scripted viewer in tests.handoff_viewer_support meets a server that closes unanswered, not a betake behaviour
 tests.test_handoff.HandoffBrokerTests	broker-core	broker-boundary	open	needs the boundary runner to act as the viewer over HTTP and WebSocket
@@ -253,8 +253,8 @@ tests.test_handoff_window.ViewerReportTests	broker-core	rust-unit	open	covered b
 tests.test_handoff_window.WindowFitTests	broker-core	broker-boundary	open	
 tests.test_handoff_window.WindowSizeTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
 tests.test_held_dialogs	firefox-adapter	rust-unit	open	fixtures/firefox/state/dialogs.json, replayed by crates/betake-firefox/tests/state_vectors.rs
-tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	covered	
-tests.test_help_and_generation.RecoveryContractTests	cli	rust-unit	open	
+tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	done	deleted in #717; the CLI boundary cases pin it on each binary
+tests.test_help_and_generation.RecoveryContractTests	cli	rust-unit	done	deleted in #717; the hint CLI cases pin the recovery lines each binary prints
 tests.test_image_commands	broker-core	broker-boundary	open	
 tests.test_image_measure	broker-core	rust-unit	open	covered by crates/betake-image/tests/python_vectors.rs on fixtures/image/match.json and change.json
 tests.test_image_vectors	broker-core	dropped	open	records what the Python image measurement and look modules produce in fixtures/image/, which crates/betake-image replays; goes with betake.image_measure, betake.look_image and betake.look, and the files stay as the record
@@ -429,54 +429,54 @@ tests.test_process_survey_vectors	install-supervision	dropped	open	records what 
 tests.test_profile_guard_vectors	install-supervision	dropped	open	records what betake.profile_lock does in fixtures/profile-guard/authority.json, which crates/betake-profile-guard replays; goes with betake.profile_lock, and the file stays as the record
 tests.test_profile_lock	install-supervision	rust-unit	open	landed as crates/betake-profile-guard: its refusals and takeovers are vectors in fixtures/profile-guard/authority.json, the live and killed holder cases run against Python in both directions, and the two races are Rust tests; the module goes with betake.profile_lock
 tests.test_protected_fs	install-supervision	rust-unit	open	landed as crates/betake-private-fs: its cases are vectors in fixtures/private-fs/checks.json and the creation race is a Rust test; the module goes with betake.protected_fs
-tests.test_protocol_compatibility.CompatibilityTests.test_deferred_v1_operations_are_unsupported	cli	dropped	open	duplicates the operations/deferred-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_compatibility.CompatibilityTests.test_operation_available_at_its_introduced_minor	cli	rust-unit	open	
-tests.test_protocol_compatibility.CompatibilityTests.test_operation_introduced_after_negotiated_minor_is_unsupported	cli	dropped	open	duplicates the operations/newer-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_compatibility.CompatibilityTests.test_operation_table_covers_every_registry_operation_at_minor_zero	cli	rust-unit	open	
-tests.test_protocol_compatibility.CompatibilityTests.test_unknown_operation_is_unsupported	cli	rust-unit	open	
-tests.test_protocol_compatibility.CompatibilityTests.test_unsupported_operation_error_carries_stable_code	cli	rust-unit	open	
-tests.test_protocol_compatibility.CompatibilityTests.test_v1_operation_is_available_at_negotiated_minor_zero	cli	dropped	open	duplicates the operations/shipped-operation-available fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_fixtures	cli	rust-unit	open	
-tests.test_protocol_framing.FrameCodecTests.test_decoder_closes_after_a_violation	cli	rust-unit	open	
-tests.test_protocol_framing.FrameCodecTests.test_encoding_is_compact_utf8_json	cli	rust-unit	open	
-tests.test_protocol_framing.FrameCodecTests.test_rejects_duplicate_keys	cli	dropped	open	duplicates the frames/duplicate-key fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_framing.FrameCodecTests.test_rejects_incomplete_or_misaligned_frame_as_malformed_frame	cli	dropped	open	duplicates the frames/incomplete-prefix, payload-too-short and trailing-bytes fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_framing.FrameCodecTests.test_rejects_invalid_utf8_payload	cli	dropped	open	duplicates the frames/invalid-utf8 fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_framing.FrameCodecTests.test_rejects_malformed_json	cli	dropped	open	duplicates the frames/malformed-json fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_framing.FrameCodecTests.test_rejects_non_finite_number_literals	cli	dropped	open	duplicates the frames/non-finite-number fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_framing.FrameCodecTests.test_rejects_non_object_messages	cli	dropped	open	duplicates the frames/not-an-object fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_framing.FrameCodecTests.test_rejects_numbers_that_overflow_to_infinity	cli	rust-unit	open	
-tests.test_protocol_framing.FrameCodecTests.test_rejects_oversized_frame_declaration_without_reading_body	cli	rust-unit	open	
-tests.test_protocol_framing.FrameCodecTests.test_round_trip_encodes_one_json_object_behind_big_endian_length	cli	rust-unit	open	
-tests.test_protocol_framing.FrameCodecTests.test_streaming_decoder_reassembles_partial_and_multiple_frames	cli	rust-unit	open	
-tests.test_protocol_framing.FrameCodecTests.test_violation_becomes_typed_protocol_error_frame	cli	rust-unit	open	
-tests.test_protocol_handshake.HandshakeResultTests.test_invalid_welcome_is_rejected	cli	rust-unit	open	
-tests.test_protocol_handshake.HandshakeResultTests.test_parses_welcome	cli	dropped	open	duplicates the handshake/welcome fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_handshake.HandshakeResultTests.test_unknown_optional_welcome_fields_are_ignored	cli	dropped	open	duplicates the handshake/welcome-with-unknown-optional-field fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_handshake.HandshakeTests.test_invalid_session_values_fail_with_the_stable_code	cli	rust-unit	open	
-tests.test_protocol_handshake.HandshakeTests.test_optional_client_diagnostics_are_kept	cli	rust-unit	open	
-tests.test_protocol_handshake.HandshakeTests.test_parses_a_named_session	cli	rust-unit	open	
-tests.test_protocol_handshake.HandshakeTests.test_parses_command_and_event_hello	cli	dropped	open	duplicates the handshake/command-hello and events-hello fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_handshake.HandshakeTests.test_structurally_invalid_hello_is_rejected	cli	rust-unit	open	
-tests.test_protocol_handshake.HandshakeTests.test_unknown_optional_hello_fields_are_ignored	cli	rust-unit	open	
-tests.test_protocol_handshake.HandshakeTests.test_wrong_message_type_is_rejected	cli	rust-unit	open	
-tests.test_protocol_negotiation.NegotiationTests.test_empty_minor_intersection_is_incompatible	cli	dropped	open	duplicates the negotiation/rejects-empty-minor-intersection fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_negotiation.NegotiationTests.test_handshake_negotiates_before_any_request	cli	rust-unit	open	
-tests.test_protocol_negotiation.NegotiationTests.test_incompatible_handshake_fails_before_any_request	cli	rust-unit	open	
-tests.test_protocol_negotiation.NegotiationTests.test_incompatible_protocol_error_carries_detail	cli	rust-unit	open	
-tests.test_protocol_negotiation.NegotiationTests.test_major_mismatch_is_incompatible	cli	dropped	open	duplicates the negotiation/rejects-major-mismatch fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_negotiation.NegotiationTests.test_older_client_is_accepted_at_its_own_minor	cli	dropped	open	duplicates the negotiation/accepts-older-client fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_negotiation.NegotiationTests.test_selects_highest_common_minor	cli	dropped	open	duplicates the negotiation/selects-highest-common-minor fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_negotiation.NegotiationTests.test_shipped_broker_range_is_v1	cli	rust-unit	open	
-tests.test_protocol_requests.RequestMessageTests.test_acceptance_and_success_result_keep_the_request_id	cli	dropped	open	duplicates the requests/accepted and succeeded fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_requests.RequestMessageTests.test_debug_trace_ignores_unknown_content_without_reemitting_it	cli	rust-unit	open	
-tests.test_protocol_requests.RequestMessageTests.test_debug_trace_rejects_undeclared_error_codes	cli	rust-unit	open	
-tests.test_protocol_requests.RequestMessageTests.test_failed_result_carries_a_typed_error	cli	dropped	open	duplicates the requests/failed fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_requests.RequestMessageTests.test_request_carries_an_id_semantic_operation_and_typed_arguments	cli	dropped	open	duplicates the requests/request fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
-tests.test_protocol_requests.RequestMessageTests.test_request_carries_debug_as_opt_in_presentation_metadata	cli	rust-unit	open	
-tests.test_protocol_requests.RequestMessageTests.test_request_id_is_bounded_by_utf8_bytes	cli	rust-unit	open	
-tests.test_protocol_requests.RequestMessageTests.test_terminal_result_preserves_a_bounded_typed_debug_trace	cli	rust-unit	open	
-tests.test_protocol_requests.RequestMessageTests.test_terminal_result_preserves_structured_warnings	cli	rust-unit	open	
+tests.test_protocol_compatibility.CompatibilityTests.test_deferred_v1_operations_are_unsupported	cli	dropped	done	duplicated the operations/deferred-operation-unsupported fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_compatibility.CompatibilityTests.test_operation_available_at_its_introduced_minor	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_compatibility.CompatibilityTests.test_operation_introduced_after_negotiated_minor_is_unsupported	cli	dropped	done	duplicated the operations/newer-operation-unsupported fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_compatibility.CompatibilityTests.test_operation_table_covers_every_registry_operation_at_minor_zero	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_compatibility.CompatibilityTests.test_unknown_operation_is_unsupported	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_compatibility.CompatibilityTests.test_unsupported_operation_error_carries_stable_code	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_compatibility.CompatibilityTests.test_v1_operation_is_available_at_negotiated_minor_zero	cli	dropped	done	duplicated the operations/shipped-operation-available fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_fixtures	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_framing.FrameCodecTests.test_decoder_closes_after_a_violation	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_framing.FrameCodecTests.test_encoding_is_compact_utf8_json	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_framing.FrameCodecTests.test_rejects_duplicate_keys	cli	dropped	done	duplicated the frames/duplicate-key fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_framing.FrameCodecTests.test_rejects_incomplete_or_misaligned_frame_as_malformed_frame	cli	dropped	done	duplicated the frames/incomplete-prefix, payload-too-short and trailing-bytes fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_framing.FrameCodecTests.test_rejects_invalid_utf8_payload	cli	dropped	done	duplicated the frames/invalid-utf8 fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_framing.FrameCodecTests.test_rejects_malformed_json	cli	dropped	done	duplicated the frames/malformed-json fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_framing.FrameCodecTests.test_rejects_non_finite_number_literals	cli	dropped	done	duplicated the frames/non-finite-number fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_framing.FrameCodecTests.test_rejects_non_object_messages	cli	dropped	done	duplicated the frames/not-an-object fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_framing.FrameCodecTests.test_rejects_numbers_that_overflow_to_infinity	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_framing.FrameCodecTests.test_rejects_oversized_frame_declaration_without_reading_body	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_framing.FrameCodecTests.test_round_trip_encodes_one_json_object_behind_big_endian_length	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_framing.FrameCodecTests.test_streaming_decoder_reassembles_partial_and_multiple_frames	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_framing.FrameCodecTests.test_violation_becomes_typed_protocol_error_frame	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_handshake.HandshakeResultTests.test_invalid_welcome_is_rejected	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_handshake.HandshakeResultTests.test_parses_welcome	cli	dropped	done	duplicated the handshake/welcome fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_handshake.HandshakeResultTests.test_unknown_optional_welcome_fields_are_ignored	cli	dropped	done	duplicated the handshake/welcome-with-unknown-optional-field fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_handshake.HandshakeTests.test_invalid_session_values_fail_with_the_stable_code	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_handshake.HandshakeTests.test_optional_client_diagnostics_are_kept	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_handshake.HandshakeTests.test_parses_a_named_session	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_handshake.HandshakeTests.test_parses_command_and_event_hello	cli	dropped	done	duplicated the handshake/command-hello and events-hello fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_handshake.HandshakeTests.test_structurally_invalid_hello_is_rejected	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_handshake.HandshakeTests.test_unknown_optional_hello_fields_are_ignored	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_handshake.HandshakeTests.test_wrong_message_type_is_rejected	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_negotiation.NegotiationTests.test_empty_minor_intersection_is_incompatible	cli	dropped	done	duplicated the negotiation/rejects-empty-minor-intersection fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_negotiation.NegotiationTests.test_handshake_negotiates_before_any_request	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_negotiation.NegotiationTests.test_incompatible_handshake_fails_before_any_request	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_negotiation.NegotiationTests.test_incompatible_protocol_error_carries_detail	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_negotiation.NegotiationTests.test_major_mismatch_is_incompatible	cli	dropped	done	duplicated the negotiation/rejects-major-mismatch fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_negotiation.NegotiationTests.test_older_client_is_accepted_at_its_own_minor	cli	dropped	done	duplicated the negotiation/accepts-older-client fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_negotiation.NegotiationTests.test_selects_highest_common_minor	cli	dropped	done	duplicated the negotiation/selects-highest-common-minor fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_negotiation.NegotiationTests.test_shipped_broker_range_is_v1	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_requests.RequestMessageTests.test_acceptance_and_success_result_keep_the_request_id	cli	dropped	done	duplicated the requests/accepted and succeeded fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_requests.RequestMessageTests.test_debug_trace_ignores_unknown_content_without_reemitting_it	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_requests.RequestMessageTests.test_debug_trace_rejects_undeclared_error_codes	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_requests.RequestMessageTests.test_failed_result_carries_a_typed_error	cli	dropped	done	duplicated the requests/failed fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_requests.RequestMessageTests.test_request_carries_an_id_semantic_operation_and_typed_arguments	cli	dropped	done	duplicated the requests/request fixture under fixtures/protocol, which crates/betake-protocol/tests/v1_fixtures.rs replays; deleted in #717
+tests.test_protocol_requests.RequestMessageTests.test_request_carries_debug_as_opt_in_presentation_metadata	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_requests.RequestMessageTests.test_request_id_is_bounded_by_utf8_bytes	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_requests.RequestMessageTests.test_terminal_result_preserves_a_bounded_typed_debug_trace	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
+tests.test_protocol_requests.RequestMessageTests.test_terminal_result_preserves_structured_warnings	cli	rust-unit	done	deleted in #717; crates/betake-protocol tests the messages, framing and negotiation and replays fixtures/protocol
 tests.test_read_refs.MainTextWaitTests	broker-core	broker-boundary	open	
 tests.test_read_refs.ReadRefContractTests	broker-core	broker-boundary	open	
 tests.test_read_refs.RenderedControlMarkTests	broker-core	rust-unit	open	
@@ -484,8 +484,8 @@ tests.test_recent_pages	broker-core	rust-unit	open	covered by fixtures/core/word
 tests.test_records_stay_local.OutboundTrapTests	journal	dropped	open	tests the in-process socket trap, which cannot watch a broker running as its own process
 tests.test_records_stay_local.RecordsStayLocalTests	journal	driven	open	on each binary, start a scratch broker with its own BETAKE_SOCKET_PATH and data directory, run a few commands and betake logs export under a network monitor (nettop on macOS, strace -f -e trace=network on Linux), and compare: no outbound connection or DNS lookup
 tests.test_ref_lifecycle	broker-core	broker-boundary	open	
-tests.test_registry	cli	rust-unit	open	
-tests.test_registry_dump	cli	dropped	open	records what the Python registry declares in fixtures/registry/registry.json and what it refuses in fixtures/registry/checks.json, which the Rust registry replays; goes with betake.registry, and the files stay as the record
+tests.test_registry	cli	rust-unit	done	deleted in #717; crates/betake-registry/tests/python_registry.rs replays fixtures/registry
+tests.test_registry_dump	cli	dropped	done	recorded what the Python registry declares in fixtures/registry/registry.json and what it refuses in fixtures/registry/checks.json, which the Rust registry replays; deleted in #717, and the files stay as the record
 tests.test_rendered_reads	broker-core	broker-boundary	open	
 tests.test_request_lifecycle	broker-core	broker-boundary	open	
 tests.test_response_bodies	firefox-adapter	rust-unit	open	fixtures/firefox/state/responses.json, replayed by crates/betake-firefox/tests/state_vectors.rs
@@ -513,20 +513,20 @@ tests.test_site_lock	stays-python	stays	open	tests the site lock and load file i
 tests.test_site_pacing	broker-core	rust-unit	open	covered: every case is a script in fixtures/core/site-pacing that crates/betake-core replays; goes with betake.site_pacing
 tests.test_site_pacing_broker	broker-core	broker-boundary	open	
 tests.test_site_pacing_vectors	broker-core	dropped	open	records what the Python pacer does in fixtures/core/site-pacing, which the Rust site pacing replays; goes with betake.site_pacing, and the files stay as the record
-tests.test_skill.GeneratedSkillTests.test_actions_go_through_refs_and_points_only_from_a_fresh_look	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_downloads_are_taken_from_reports_not_from_a_folder	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_failure_guidance_keeps_the_whole_output	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_frontmatter_names_the_skill_and_describes_when_to_use_it	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_handoff_guidance_asks_nothing_the_request_decided	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_precision_guidance_names_region_zoom_and_held_drags	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_the_description_says_the_user_can_take_over_a_tab	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_the_guidance_names_only_commands_and_options_the_model_help_has	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_the_module_prints_the_skill	cli	rust-unit	open	crates/betake-cli/tests/boundary_cases.rs runs the betake-skill binary and compares its stdout with boundary/cli/skill.md byte for byte
-tests.test_skill.GeneratedSkillTests.test_the_skill_embeds_the_current_model_help	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_the_skill_never_mentions_workspaces_credentials_or_admin	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_the_skill_says_private_tabs_are_not_anonymous	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_the_skill_stays_small	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_visual_guidance_sends_agents_to_data_only_after_the_image	cli	rust-unit	open	
+tests.test_skill.GeneratedSkillTests.test_actions_go_through_refs_and_points_only_from_a_fresh_look	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_downloads_are_taken_from_reports_not_from_a_folder	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_failure_guidance_keeps_the_whole_output	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_frontmatter_names_the_skill_and_describes_when_to_use_it	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_handoff_guidance_asks_nothing_the_request_decided	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_precision_guidance_names_region_zoom_and_held_drags	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_the_description_says_the_user_can_take_over_a_tab	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_the_guidance_names_only_commands_and_options_the_model_help_has	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_the_module_prints_the_skill	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_the_skill_embeds_the_current_model_help	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_the_skill_never_mentions_workspaces_credentials_or_admin	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_the_skill_says_private_tabs_are_not_anonymous	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_the_skill_stays_small	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
+tests.test_skill.GeneratedSkillTests.test_visual_guidance_sends_agents_to_data_only_after_the_image	cli	rust-unit	done	deleted in #717; crates/betake-cli/tests/boundary_cases.rs compares the rendered skill and the betake-skill output with boundary/cli/skill.md byte for byte
 tests.test_snapshots	broker-core	broker-boundary	open	
 tests.test_tab_restore	broker-core	broker-boundary	open	
 tests.test_tab_state	broker-core	broker-boundary	open	
@@ -544,22 +544,22 @@ tests.test_ublock_policy.FilterListPolicyTests	firefox-adapter	dropped	open	dupl
 tests.test_ublock_policy.FirefoxDriverPolicyTests	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_ublock_policy.ShippedPhishingListTests	firefox-adapter	rust-unit	open	waits for profile preparation
 tests.test_uploads.BrokerUploadTests	broker-core	broker-boundary	open	
-tests.test_uploads.ReadUploadTests.test_a_file_is_sent_by_name_resolved_path_and_content	cli	cli-boundary	covered	
-tests.test_uploads.ReadUploadTests.test_malformed_uploads_are_refused_on_the_wire	cli	cli-boundary	open	the broker applies this check; from the CLI only a name over 255 bytes reaches it, and which names a file system allows differs
-tests.test_uploads.ReadUploadTests.test_only_readable_regular_files_within_the_limit_are_read	cli	cli-boundary	covered	
-tests.test_uploads.ReadUploadTests.test_the_cli_reads_the_file_into_the_request	cli	cli-boundary	covered	
+tests.test_uploads.ReadUploadTests.test_a_file_is_sent_by_name_resolved_path_and_content	cli	cli-boundary	done	deleted in #717; the upload CLI cases pin it on each binary
+tests.test_uploads.ReadUploadTests.test_malformed_uploads_are_refused_on_the_wire	cli	cli-boundary	done	deleted in #717; crates/betake-values/tests/python_vectors.rs replays each of its changes from fixtures/values/uploads.json
+tests.test_uploads.ReadUploadTests.test_only_readable_regular_files_within_the_limit_are_read	cli	cli-boundary	done	deleted in #717; the upload CLI cases pin it on each binary
+tests.test_uploads.ReadUploadTests.test_the_cli_reads_the_file_into_the_request	cli	cli-boundary	done	deleted in #717; the upload CLI cases pin it on each binary
 tests.test_usage_journal	journal	rust-unit	open	
 tests.test_usage_tracker	journal	rust-unit	open	
 tests.test_usage_uniqueness	journal	rust-unit	open	
-tests.test_values_vectors	cli	dropped	open	records what the Python URL, data path and upload checks do in fixtures/values/, which the Rust values crate replays; goes with betake.web_addresses, betake.data_paths and betake.uploads, and the files stay as the record
-tests.test_view_setup.SetupTests.test_setup_refuses_inside_a_harness_session	cli	cli-boundary	covered	
-tests.test_view_setup.SetupTests.test_setup_refuses_without_terminals	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
-tests.test_view_setup.SetupTests.test_setup_without_a_helper_says_how_to_configure_one	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
-tests.test_view_setup.SetupTests.test_tailnet_setup_runs_the_helper_on_the_terminal	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
-tests.test_view_setup.SetupTests.test_the_machine_identity_report_needs_no_terminal	cli	cli-boundary	covered	
+tests.test_values_vectors	cli	dropped	done	recorded what the Python URL, data path and upload checks do in fixtures/values/, which the Rust values crate replays; deleted in #717, and the files stay as the record
+tests.test_view_setup.SetupTests.test_setup_refuses_inside_a_harness_session	cli	cli-boundary	done	deleted in #717; the setup and machine identity CLI cases pin it on each binary
+tests.test_view_setup.SetupTests.test_setup_refuses_without_terminals	cli	driven	done	deleted in #717; the CLI cases setup-not-a-terminal, setup-only-stdin-a-terminal and setup-only-stdout-a-terminal run it on each binary
+tests.test_view_setup.SetupTests.test_setup_without_a_helper_says_how_to_configure_one	cli	driven	done	deleted in #717; the CLI cases setup-without-helper and setup-empty-helper run it on each binary
+tests.test_view_setup.SetupTests.test_tailnet_setup_runs_the_helper_on_the_terminal	cli	driven	done	deleted in #717; the CLI case setup-runs-helper runs a stub helper on the terminal of each binary
+tests.test_view_setup.SetupTests.test_the_machine_identity_report_needs_no_terminal	cli	cli-boundary	done	deleted in #717; the setup and machine identity CLI cases pin it on each binary
 tests.test_wait_and_inspect	broker-core	broker-boundary	open	
 tests.test_web_addresses	broker-core	rust-unit	open	the Python urllib cross-check becomes one against the URL parser the Rust broker uses
-tests.test_web_addresses_broker.CliAddressTests	cli	cli-boundary	covered	
+tests.test_web_addresses_broker.CliAddressTests	cli	cli-boundary	done	deleted in #717; the open, tab new and fetch refusal CLI cases pin it on each binary
 tests.test_web_addresses_broker.FetchAddressTests	broker-core	broker-boundary	open	
 tests.test_web_addresses_broker.MediaAddressTests	broker-core	broker-boundary	open	
 tests.test_web_addresses_broker.OpenAndNewTabAddressTests	broker-core	broker-boundary	open	

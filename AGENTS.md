@@ -72,7 +72,7 @@ Run commands from the repository root, in this order.
 1. Take the task from its open issue, as Issues describes.
 2. Work on a branch or worktree started from the remote main branch.
 3. Keep scratch files under `.work/<task>/` and remove them when the task ends.
-4. Make the change with focused browser-free tests, run by module: `devenv shell -- uv run python -m unittest tests.test_registry`. Run the Rust tests with `devenv shell -- cargo nextest run --locked`. Run other Python project commands with `devenv shell -- uv run <command>`.
+4. Make the change with focused browser-free tests, run by module: `devenv shell -- uv run python -m unittest tests.test_fates`. Run the Rust tests with `devenv shell -- cargo nextest run --locked`. Run other Python project commands with `devenv shell -- uv run <command>`.
 5. Run `devenv shell -- ci/done` until it passes. Each problem it reports names the command to run next. After changing project or Devenv metadata, also run `devenv test`.
 6. Observation, ref, find, bounds, or browser-driver changes also need the live gate, `ci/live`, on each engine they reach. `ci/done` names its command for those changes but cannot run it or tell whether it ran. Keep public-target checks explicit and opt-in.
 7. Open a pull request. It merges once its required `tier1` check passes.

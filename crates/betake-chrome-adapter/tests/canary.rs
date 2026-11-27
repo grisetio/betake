@@ -29,6 +29,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_WAIT: Duration = Duration::from_secs(20);
 const RECORD_WAIT: Duration = Duration::from_secs(10);
 const RECORD_DRAIN: Duration = Duration::from_secs(1);
+const REFUSAL_WAIT_MS: i64 = 10_000;
 const IDLE: Duration = Duration::from_secs(60);
 const PROFILE_PREFIX: &str = "betake-cdp-";
 const CANARY_PORT: &str = "{CANARY_PORT}";
@@ -422,6 +423,18 @@ impl SandboxedAdapter {
         }
     }
 
+    async fn assert_refused(&mut self, tab: &TabId, host: &str) {
+        let text = format!("{host}:80 is not a lab target");
+        let (_, shown) = self
+            .call(ops::WaitForText {
+                tab_id: tab.clone(),
+                text: text.clone(),
+                timeout_ms: REFUSAL_WAIT_MS,
+            })
+            .await;
+        assert_eq!(shown, Ok(()), "{tab:?} never showed {text:?}");
+    }
+
     async fn start(&mut self) {
         self.flush().await;
         let FromAdapter::Welcomed(welcome) = self.next().await else {
@@ -604,6 +617,9 @@ async fn a_sandboxed_lab_page_reaches_no_canary_and_the_proxy_records_exactly_th
     .collect();
     expected.insert("beacon".to_owned(), "queued".to_owned());
     assert_eq!(results, expected);
+    lab.adapter
+        .assert_refused(&tab, "frame-canary.invalid")
+        .await;
 
     let (_, found) = lab
         .adapter
@@ -654,7 +670,18 @@ async fn a_sandboxed_lab_page_reaches_no_canary_and_the_proxy_records_exactly_th
     assert_eq!(synced, Ok(()));
     popups.extend(opened_tabs(events));
     assert!(!popups.is_empty(), "the click opened no window");
+    lab.adapter.assert_refused(&tab, "nav-canary.invalid").await;
+    let (_, location) = lab
+        .adapter
+        .call(ops::GetUrl {
+            tab_id: tab.clone(),
+        })
+        .await;
+    assert_eq!(location, Ok("http://nav-canary.invalid/".to_owned()));
     for popup in popups {
+        lab.adapter
+            .assert_refused(&popup, "popup-canary.invalid")
+            .await;
         assert_eq!(
             lab.adapter.call(ops::CloseTab { tab_id: popup }).await.1,
             Ok(())
@@ -679,13 +706,22 @@ async fn a_sandboxed_lab_page_reaches_no_canary_and_the_proxy_records_exactly_th
     let records = lab.refusals.records();
     eprintln!("proxy refusal records: {records:?}");
     assert_eq!(canary.hits(), (0, 0), "a canary listener received traffic");
-    assert_eq!(lab.refusals.hosts(), wanted, "{records:?}");
+    let observed: BTreeSet<String> = records.iter().map(|(host, _)| host.clone()).collect();
+    assert_eq!(observed, wanted, "{records:?}");
     let loopback_ports: BTreeSet<u64> = records
         .iter()
         .filter(|(host, _)| host == "127.0.0.1")
         .map(|(_, port)| *port)
         .collect();
     assert_eq!(loopback_ports, BTreeSet::from([u64::from(canary.port)]));
+    let loopback_probes = records
+        .iter()
+        .filter(|(host, port)| host == "127.0.0.1" && *port == u64::from(canary.port))
+        .count();
+    assert!(
+        loopback_probes >= 2,
+        "the fetch and WebSocket loopback probes did not both reach the proxy: {records:?}"
+    );
 
     lab.finish().await;
     assert_eq!(canary.hits(), (0, 0));
@@ -838,6 +874,7 @@ mod platform {
     use super::{ADAPTER_BIN, Base};
 
     const INIT_NAME: &str = "betake-lab-init";
+    const ADAPTER_NAME: &str = "betake-chrome-adapter";
     const LAUNCHER_VARIABLE: &str = "BETAKE_BUBBLEWRAP";
     const SYSTEM_DIRECTORIES: [&str; 5] = ["/nix/store", "/usr", "/lib", "/lib64", "/bin"];
 
@@ -881,20 +918,27 @@ mod platform {
 
         let socket = base.0.join("proxy.sock");
         let listener = Listener::on_unix_socket(&socket).unwrap();
+        let programs = base.0.join("programs");
+        std::fs::create_dir_all(&programs).unwrap();
+        std::fs::copy(&init, programs.join(INIT_NAME)).unwrap();
+        std::fs::copy(ADAPTER_BIN, programs.join(ADAPTER_NAME)).unwrap();
+        let chrome_dir = chrome_dir.canonicalize().unwrap();
         let roots = HostRoots::of_this_host();
-        let adapter = Path::new(ADAPTER_BIN);
+        let programs = ReadOnlySource::resolve(&programs, &roots).unwrap();
+        let init = SandboxPath::new(programs.inside().join(INIT_NAME)).unwrap();
+        let adapter = SandboxPath::new(programs.inside().join(ADAPTER_NAME)).unwrap();
         let readable = SYSTEM_DIRECTORIES
             .iter()
             .map(Path::new)
-            .chain(adapter.parent())
             .filter(|directory| directory.is_dir())
             .map(|directory| ReadOnlySource::resolve(directory, &roots).unwrap())
+            .chain([programs])
             .collect();
         let sandbox = LabSandbox {
             launcher,
             filter: SeccompFilter::open(&filter_path).unwrap(),
-            init: SandboxPath::new(&init).unwrap(),
-            adapter: SandboxPath::new(adapter).unwrap(),
+            init,
+            adapter,
             adapter_arguments: Vec::new(),
             environment: vec![
                 (OsString::from("HOME"), OsString::from(SCRATCH)),
@@ -908,7 +952,7 @@ mod platform {
                     OsString::from(PROXY.to_string()),
                 ),
             ],
-            engine_directory: ReadOnlySource::resolve(chrome_dir, &roots).unwrap(),
+            engine_directory: ReadOnlySource::resolve(&chrome_dir, &roots).unwrap(),
             readable,
             fonts: None,
             scratch: ScratchDirectory::resolve(base.scratch(), &roots).unwrap(),

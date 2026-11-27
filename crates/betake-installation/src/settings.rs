@@ -993,7 +993,9 @@ mod tests {
     fn an_isolated_test_root_admits_signed_firefox_and_resolves_its_paths() {
         use std::os::unix::fs::{PermissionsExt, symlink};
 
-        let base = std::env::temp_dir().join(format!("betake-isolated-{}", std::process::id()));
+        let base = std::fs::canonicalize(super::SYSTEM_TEMPORARY_DIR)
+            .expect("system temporary directory")
+            .join(format!("betake-isolated-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("root");
         std::fs::create_dir_all(&root).expect("root");

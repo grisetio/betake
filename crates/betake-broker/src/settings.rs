@@ -543,8 +543,8 @@ mod tests {
      {
         use std::os::unix::fs::PermissionsExt;
 
-        let root =
-            std::env::temp_dir().join(format!("betake-settings-isolated-{}", std::process::id()));
+        let tmp = std::fs::canonicalize("/tmp").expect("system temporary directory");
+        let root = tmp.join(format!("betake-settings-isolated-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("isolated root");
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))
@@ -553,10 +553,10 @@ mod tests {
         let socket = root.join("broker.sock");
         let data = root.join("data");
         let runtime = root.join("runtime");
-        let tmp_str = std::env::temp_dir().to_string_lossy().into_owned();
+        let tmp_str = tmp.to_str().expect("UTF-8");
         let settings = read(
             &[
-                ("TMPDIR", tmp_str.as_str()),
+                ("TMPDIR", tmp_str),
                 ("BETAKE_ISOLATED_TEST_ROOT", root_str),
                 ("BETAKE_BROKER_ENGINE", "firefox-signed"),
                 ("BETAKE_SOCKET_PATH", socket.to_str().expect("UTF-8")),

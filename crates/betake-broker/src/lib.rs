@@ -12,6 +12,7 @@ mod reports;
 mod requests;
 mod settings;
 mod socket;
+pub mod tabs;
 mod tasks;
 mod trace;
 mod turns;

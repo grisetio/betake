@@ -82,7 +82,7 @@ pub trait HandoffDriver {
         &self,
         tab_id: TabId,
         input: ForwardedInput,
-    ) -> BoxFuture<'_, Result<(), EngineError>>;
+    ) -> BoxFuture<'_, Result<bool, EngineError>>;
 
     fn focused_field(&self, tab_id: TabId) -> BoxFuture<'_, Result<FocusedField, EngineError>>;
 
@@ -328,10 +328,10 @@ impl HandoffDriver for EngineHandoffDriver {
         &self,
         tab_id: TabId,
         input: ForwardedInput,
-    ) -> BoxFuture<'_, Result<(), EngineError>> {
+    ) -> BoxFuture<'_, Result<bool, EngineError>> {
         Box::pin(async move {
             let Some(event) = wire_input(input) else {
-                return Ok(());
+                return Ok(false);
             };
             let link = self.engine.alive().ok_or(EngineError::Lost)?;
             link.request(
@@ -341,7 +341,8 @@ impl HandoffDriver for EngineHandoffDriver {
                 },
                 None,
             )?
-            .await
+            .await?;
+            Ok(true)
         })
     }
 
@@ -535,15 +536,23 @@ pub async fn forward_viewer_input(
                 let press_answered = answers_press(&event);
                 let note = event.clone();
                 handoff.forwarding_began(clock.monotonic());
-                let forwarded = driver.forward_input(tab_id, event).await.is_ok();
+                let forwarded = driver.forward_input(tab_id, event).await;
                 handoff.forwarding_ended(clock.monotonic());
-                if forwarded {
-                    pressed.note(&note);
-                } else if is_paste {
-                    report_miss(report.as_ref(), PasteMiss::NotTaken).await;
+                match forwarded {
+                    Ok(true) => {
+                        pressed.note(&note);
+                        unreported = unreported || focus_moved;
+                        unanswered = unanswered || press_answered;
+                    }
+                    Ok(false) => {}
+                    Err(_) => {
+                        if is_paste {
+                            report_miss(report.as_ref(), PasteMiss::NotTaken).await;
+                        }
+                        unreported = unreported || focus_moved;
+                        unanswered = unanswered || press_answered;
+                    }
                 }
-                unreported = unreported || focus_moved;
-                unanswered = unanswered || press_answered;
             }
         }
     }

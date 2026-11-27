@@ -382,7 +382,7 @@ impl HandoffDriver for FakeDriver {
         &self,
         tab_id: TabId,
         input: ForwardedInput,
-    ) -> BoxFuture<'_, Result<(), EngineError>> {
+    ) -> BoxFuture<'_, Result<bool, EngineError>> {
         Box::pin(async move {
             let label = match &input {
                 ForwardedInput::PointerMove { point } => format!("move:{}:{}", point.x, point.y),
@@ -410,7 +410,7 @@ impl HandoffDriver for FakeDriver {
             while self.hold_forwarding.get() {
                 self.forward_gate.notified().await;
             }
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -505,8 +505,17 @@ impl WsClient {
         path: &str,
         origin: Option<&str>,
     ) -> Result<(Self, String), u16> {
-        let mut stream = TcpStream::connect(authority).await.expect("connect");
         let key = STANDARD.encode(b"0123456789abcdef");
+        Self::connect_with_key(authority, path, origin, &key).await
+    }
+
+    async fn connect_with_key(
+        authority: &str,
+        path: &str,
+        origin: Option<&str>,
+        key: &str,
+    ) -> Result<(Self, String), u16> {
+        let mut stream = TcpStream::connect(authority).await.expect("connect");
         let origin_line = origin.map_or_else(
             || format!("Origin: http://{authority}\r\n"),
             |origin| format!("Origin: {origin}\r\n"),
@@ -1151,11 +1160,15 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
         let (authority, path_tail) = parse_authority(&link);
         let ws_path = format!("/{path_tail}ws");
 
-        let (mut viewer_a, accept) =
-            WsClient::connect(authority, &format!("{ws_path}?viewer={VIEWER_A}"), None)
-                .await
-                .expect("ws a");
-        assert!(!accept.is_empty());
+        let (mut viewer_a, accept) = WsClient::connect_with_key(
+            authority,
+            &format!("{ws_path}?viewer={VIEWER_A}"),
+            None,
+            "dGhlIHNhbXBsZSBub25jZQ==",
+        )
+        .await
+        .expect("ws a");
+        assert_eq!("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", accept);
         let hello = viewer_a.recv_json().await;
         assert_eq!("handoff", hello["type"]);
         assert_eq!("example.com", hello["site"]);
@@ -1339,5 +1352,141 @@ fn window_fit_respects_grace_and_restores_on_end() {
             Some(&DriverCall::WindowSize(tab, None)),
             fake.calls.borrow().last()
         );
+    });
+}
+
+#[test]
+fn viewer_replaced_while_opening_frame_stream_receives_replaced_and_4002() {
+    struct BlockingOpenDriver {
+        opened_started: Rc<Notify>,
+        block_first: Cell<bool>,
+    }
+
+    impl HandoffDriver for BlockingOpenDriver {
+        fn open_frame_stream(
+            &self,
+            _tab_id: TabId,
+        ) -> BoxFuture<'_, Result<Box<dyn StreamHandle>, EngineError>> {
+            let block = self.block_first.replace(false);
+            let started = Rc::clone(&self.opened_started);
+            Box::pin(async move {
+                if block {
+                    started.notify_waiters();
+                    std::future::pending::<()>().await;
+                }
+                let (tx, rx) = mpsc::unbounded_channel();
+                let _ = tx.send(StreamItem::Frame(Frame {
+                    width: 320,
+                    height: 200,
+                    jpeg: Bytes::from_static(b"\xff\xd8OK\xff\xd9"),
+                }));
+                Ok(Box::new(FakeStream { rx, on_close: None }) as Box<dyn StreamHandle>)
+            })
+        }
+
+        fn open_encoded_stream(
+            &self,
+            _tab_id: TabId,
+            _codec: EncodedCodec,
+            _stills: bool,
+            _profile: EncodedProfile,
+            _bitrate: Option<i64>,
+        ) -> BoxFuture<'_, Result<Box<dyn StreamHandle>, EngineError>> {
+            Box::pin(async { Err(EngineError::Lost) })
+        }
+
+        fn stream_control(
+            &self,
+            _tab_id: TabId,
+            _bitrate: Option<i64>,
+            _max_fps: Option<i64>,
+            _keyframe: bool,
+        ) -> BoxFuture<'_, Result<(), EngineError>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn forward_input(
+            &self,
+            _tab_id: TabId,
+            _input: ForwardedInput,
+        ) -> BoxFuture<'_, Result<bool, EngineError>> {
+            Box::pin(async { Ok(true) })
+        }
+
+        fn focused_field(
+            &self,
+            _tab_id: TabId,
+        ) -> BoxFuture<'_, Result<FocusedField, EngineError>> {
+            Box::pin(async {
+                Ok(FocusedField {
+                    editable: false,
+                    password: false,
+                    rect: None,
+                    caret: None,
+                    login: LoginRole::None,
+                    paired: false,
+                })
+            })
+        }
+
+        fn traverse_history(
+            &self,
+            _tab_id: TabId,
+            _direction: HistoryDirection,
+        ) -> BoxFuture<'_, Result<(), EngineError>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn window_room(
+            &self,
+            _tab_id: TabId,
+        ) -> BoxFuture<'_, Result<Option<WindowRoom>, EngineError>> {
+            Box::pin(async { Ok(None) })
+        }
+
+        fn size_window(
+            &self,
+            _tab_id: TabId,
+            _size: Option<WindowSize>,
+        ) -> BoxFuture<'_, Result<(), EngineError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    run_local(async {
+        let clock = Clock::system();
+        let opened_started = Rc::new(Notify::new());
+        let driver = Rc::new(BlockingOpenDriver {
+            opened_started: Rc::clone(&opened_started),
+            block_first: Cell::new(true),
+        });
+        let view = LoopbackView::new(driver as Rc<dyn HandoffDriver>, clock.clone());
+        let tab = TabId::parse("tab-1").expect("tab");
+        let handoff = ActiveHandoff::for_test(tab, "example.com", "Sign in", &clock);
+        let link = view
+            .admit(Rc::clone(&handoff))
+            .await
+            .expect("admit")
+            .expect("link");
+        let (authority, path_tail) = parse_authority(&link);
+        let ws_path = format!("/{path_tail}ws");
+
+        let wait_open = opened_started.notified();
+        let (mut viewer_a, _) =
+            WsClient::connect(authority, &format!("{ws_path}?viewer={VIEWER_A}"), None)
+                .await
+                .expect("ws a");
+        let _ = viewer_a.recv_json().await;
+        wait_open.await;
+
+        let (mut viewer_b, _) =
+            WsClient::connect(authority, &format!("{ws_path}?viewer={VIEWER_B}"), None)
+                .await
+                .expect("ws b");
+        assert_eq!("replaced", viewer_a.recv_json().await["type"]);
+        assert_eq!(4002, viewer_a.recv_close_code().await);
+        assert_eq!("handoff", viewer_b.recv_json().await["type"]);
+
+        view.close().await;
     });
 }

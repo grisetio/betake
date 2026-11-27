@@ -7,9 +7,7 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use betake_adapter_protocol::types::Frame;
 use betake_core::Span;
 use betake_core::handoff::message::{ViewerInput, ViewerMessage};
-use betake_core::handoff_machine::{
-    Arrival, Farewell, ViewAccess, ViewEntry, ViewerId, ViewerIdentity,
-};
+use betake_core::handoff_machine::{Arrival, ViewAccess, ViewEntry, ViewerId, ViewerIdentity};
 use betake_protocol::Object;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -57,16 +55,20 @@ struct PathMatch<'a> {
 }
 
 struct ViewerHandle {
-    replaced: Rc<Notify>,
-    abort: Rc<Notify>,
+    replaced: watch::Sender<bool>,
+    abort: watch::Sender<bool>,
     done: Rc<Notify>,
     finished: Rc<Cell<bool>>,
 }
 
-struct LoopbackState {
+struct ListenerHandle {
     port: u16,
-    serving: bool,
-    stop_accept: Option<watch::Sender<bool>>,
+    stop: watch::Sender<bool>,
+    accept: Tasks,
+}
+
+struct LoopbackState {
+    listener: Option<ListenerHandle>,
     handoffs: Vec<Rc<ActiveHandoff>>,
     fits: HashMap<String, Rc<WindowFit>>,
     viewers: HashMap<String, (ViewerId, Rc<ViewerHandle>)>,
@@ -78,8 +80,6 @@ pub struct LoopbackView {
     clock: Clock,
     grace: Span,
     state: Rc<RefCell<LoopbackState>>,
-    accept_tasks: Tasks,
-    connections: Tasks,
 }
 
 impl LoopbackView {
@@ -93,26 +93,28 @@ impl LoopbackView {
             clock,
             grace,
             state: Rc::new(RefCell::new(LoopbackState {
-                port: 0,
-                serving: false,
-                stop_accept: None,
+                listener: None,
                 handoffs: Vec::new(),
                 fits: HashMap::new(),
                 viewers: HashMap::new(),
                 next_viewer: 0,
             })),
-            accept_tasks: Tasks::default(),
-            connections: Tasks::default(),
         }
     }
 
     #[cfg(test)]
     pub fn serving(&self) -> bool {
-        self.state.borrow().serving
+        self.state.borrow().listener.is_some()
     }
 
     fn authority(&self) -> String {
-        format!("{LOOPBACK_HOST}:{}", self.state.borrow().port)
+        let port = self
+            .state
+            .borrow()
+            .listener
+            .as_ref()
+            .map_or(0, |listener| listener.port);
+        format!("{LOOPBACK_HOST}:{port}")
     }
 
     fn link(&self, token: &str) -> String {
@@ -132,7 +134,7 @@ impl HandoffView for LoopbackView {
         handoff: Rc<ActiveHandoff>,
     ) -> BoxFuture<'_, Result<Option<String>, ViewError>> {
         Box::pin(async move {
-            let need_listener = !self.state.borrow().serving;
+            let need_listener = self.state.borrow().listener.is_none();
             if need_listener {
                 let listener = TcpListener::bind((LOOPBACK_HOST, 0))
                     .await
@@ -142,18 +144,13 @@ impl HandoffView for LoopbackView {
                     .map_err(|error| ViewError::Io(error.to_string()))?
                     .port();
                 let (stop_tx, mut stop_rx) = watch::channel(false);
-                {
-                    let mut state = self.state.borrow_mut();
-                    state.port = port;
-                    state.serving = true;
-                    state.stop_accept = Some(stop_tx);
-                }
+                let accept = Tasks::default();
                 let state = Rc::clone(&self.state);
                 let driver = Rc::clone(&self.driver);
                 let clock = self.clock.clone();
                 let connection_tasks = Rc::new(Tasks::default());
                 let accepted_connections = Rc::clone(&connection_tasks);
-                self.accept_tasks.spawn(async move {
+                accept.spawn(async move {
                     loop {
                         let accepted =
                             match first(listener.accept(), stop_rx.wait_for(|stopped| *stopped))
@@ -169,13 +166,23 @@ impl HandoffView for LoopbackView {
                             let clock = clock.clone();
                             let stop_conn = stop_rx.clone();
                             accepted_connections.spawn(async move {
-                                serve_connection(stream, state, driver, clock, stop_conn).await;
+                                serve_connection(stream, port, state, driver, clock, stop_conn)
+                                    .await;
                             });
                         }
                     }
                     drop(listener);
                     connection_tasks.drain().await;
                 });
+                let previous = self.state.borrow_mut().listener.replace(ListenerHandle {
+                    port,
+                    stop: stop_tx,
+                    accept,
+                });
+                if let Some(previous) = previous {
+                    previous.stop.send_replace(true);
+                    previous.accept.drain().await;
+                }
             }
             let token = handoff.token().to_owned();
             let fit = Rc::new(WindowFit::new(
@@ -244,7 +251,7 @@ impl HandoffView for LoopbackView {
                 )
                 .await;
                 if matches!(waited, First::Right(())) {
-                    viewer.abort.notify_waiters();
+                    viewer.abort.send_replace(true);
                     while !viewer.finished.get() {
                         viewer.done.notified().await;
                     }
@@ -254,38 +261,45 @@ impl HandoffView for LoopbackView {
             if let Some(fit) = fit {
                 fit.restore().await;
             }
-            if self.state.borrow().handoffs.is_empty() {
-                self.close().await;
+            let idle_listener = {
+                let mut state = self.state.borrow_mut();
+                if state.handoffs.is_empty() {
+                    state.listener.take()
+                } else {
+                    None
+                }
+            };
+            if let Some(listener) = idle_listener {
+                listener.stop.send_replace(true);
+                listener.accept.drain().await;
             }
         })
     }
 
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            let (handoffs, stop_accept, fits, viewers) = {
+            let (handoffs, listener, fits, viewers) = {
                 let mut state = self.state.borrow_mut();
-                state.serving = false;
                 let handoffs = std::mem::take(&mut state.handoffs);
-                let stop_accept = state.stop_accept.take();
+                let listener = state.listener.take();
                 let fits: Vec<Rc<WindowFit>> = state.fits.drain().map(|(_, fit)| fit).collect();
                 let viewers: Vec<Rc<ViewerHandle>> = state
                     .viewers
                     .values()
                     .map(|(_, handle)| Rc::clone(handle))
                     .collect();
-                (handoffs, stop_accept, fits, viewers)
+                (handoffs, listener, fits, viewers)
             };
             for handoff in handoffs {
                 handoff.finish_closed();
             }
             for viewer in viewers {
-                viewer.abort.notify_waiters();
+                viewer.abort.send_replace(true);
             }
-            if let Some(stop_accept) = stop_accept {
-                stop_accept.send_replace(true);
+            if let Some(listener) = listener {
+                listener.stop.send_replace(true);
+                listener.accept.drain().await;
             }
-            self.accept_tasks.drain().await;
-            self.connections.drain().await;
             for fit in fits {
                 fit.restore().await;
             }
@@ -295,12 +309,13 @@ impl HandoffView for LoopbackView {
 
 async fn serve_connection(
     mut stream: TcpStream,
+    port: u16,
     state: Rc<RefCell<LoopbackState>>,
     driver: Rc<dyn HandoffDriver>,
     clock: Clock,
     mut stop: watch::Receiver<bool>,
 ) {
-    let authority = format!("{LOOPBACK_HOST}:{}", state.borrow().port);
+    let authority = format!("{LOOPBACK_HOST}:{port}");
     let origin = format!("http://{authority}");
     let head = {
         let deadline = clock.monotonic().saturating_add(REQUEST_HEAD_SPAN);
@@ -532,9 +547,11 @@ async fn upgrade_websocket(
         }
         Arrival::Admitted { replaces } => {
             let token = handoff.token().to_owned();
+            let (replaced_tx, _) = watch::channel(false);
+            let (abort_tx, mut abort_rx) = watch::channel(false);
             let handle = Rc::new(ViewerHandle {
-                replaced: Rc::new(Notify::new()),
-                abort: Rc::new(Notify::new()),
+                replaced: replaced_tx,
+                abort: abort_tx,
                 done: Rc::new(Notify::new()),
                 finished: Rc::new(Cell::new(false)),
             });
@@ -576,7 +593,7 @@ async fn upgrade_websocket(
             if replaces.is_some()
                 && let Some((_, earlier_handle)) = earlier
             {
-                earlier_handle.replaced.notify_waiters();
+                earlier_handle.replaced.send_replace(true);
                 let deadline = clock.monotonic().saturating_add(VIEWER_CLOSE_SPAN);
                 let waited = first(
                     async {
@@ -588,7 +605,7 @@ async fn upgrade_websocket(
                 )
                 .await;
                 if matches!(waited, First::Right(())) {
-                    earlier_handle.abort.notify_waiters();
+                    earlier_handle.abort.send_replace(true);
                     while !earlier_handle.finished.get() {
                         earlier_handle.done.notified().await;
                     }
@@ -611,7 +628,10 @@ async fn upgrade_websocket(
                     driver,
                     clock.clone(),
                 ),
-                first(handle.abort.notified(), stop.wait_for(|stopped| *stopped)),
+                first(
+                    abort_rx.wait_for(|aborted| *aborted),
+                    stop.wait_for(|stopped| *stopped),
+                ),
             )
             .await;
             socket.shutdown(&clock).await;
@@ -628,6 +648,7 @@ async fn view_loop(
     driver: Rc<dyn HandoffDriver>,
     clock: Clock,
 ) {
+    let mut replaced_rx = handle.replaced.subscribe();
     let Some(greeting) = handoff.greeting() else {
         return;
     };
@@ -638,8 +659,13 @@ async fn view_loop(
         fit.viewer_present();
     }
 
-    let stream = driver.open_frame_stream(handoff.tab_id()).await;
-    if let Ok(mut frame_stream) = stream {
+    let opened = tokio::select! {
+        biased;
+        () = handoff.wait_ending() => None,
+        _ = replaced_rx.wait_for(|replaced| *replaced) => None,
+        stream = driver.open_frame_stream(handoff.tab_id()) => stream.ok(),
+    };
+    if let Some(mut frame_stream) = opened {
         let latest: Rc<RefCell<Option<Frame>>> = Rc::new(RefCell::new(None));
         let frame_ready = Rc::new(Notify::new());
         let (pending_tx, pending_rx) = mpsc::channel::<Option<ViewerInput>>(PENDING_INPUTS);
@@ -737,12 +763,11 @@ async fn view_loop(
         };
 
         let wait_ending = handoff.wait_ending();
-        let wait_replaced = handle.replaced.notified();
 
         tokio::select! {
             biased;
             () = wait_ending => {}
-            () = wait_replaced => {}
+            _ = replaced_rx.wait_for(|replaced| *replaced) => {}
             () = send_frames => {}
             () = wait_forwarder => {}
             () = read_input => {}
@@ -763,7 +788,6 @@ async fn view_loop(
         let _ = socket.send_text(&message).await;
     }
     socket.close(farewell.close_code()).await;
-    let _ = matches!(farewell, Farewell::Replaced);
 }
 
 struct ViewerSocket {

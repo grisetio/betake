@@ -31,7 +31,7 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::process::{Child, Command};
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use crate::adapter_client::EngineError;
 use crate::clock::Clock;
@@ -501,13 +501,14 @@ struct Viewing {
     transports_tx: RefCell<mpsc::UnboundedSender<Option<ViewTransport>>>,
     encoded: Cell<bool>,
     watched: Cell<bool>,
-    stop: Rc<Notify>,
+    stop: watch::Sender<bool>,
     tasks: RefCell<Tasks>,
 }
 
 impl Viewing {
     fn new(handoff: Rc<ActiveHandoff>, fit: Rc<WindowFit>) -> Self {
         let (transports_tx, _) = mpsc::unbounded_channel();
+        let (stop, _) = watch::channel(false);
         Self {
             handoff,
             fit,
@@ -519,19 +520,17 @@ impl Viewing {
             transports_tx: RefCell::new(transports_tx),
             encoded: Cell::new(false),
             watched: Cell::new(false),
-            stop: Rc::new(Notify::new()),
+            stop,
             tasks: RefCell::new(Tasks::default()),
         }
     }
 
     async fn stop_tasks(&self) {
-        if let Some(sender) = self.opened.borrow_mut().take() {
-            let _ = sender.send(Err("the tailnet helper stopped".to_owned()));
-        }
-        self.stop.notify_waiters();
+        self.opened.borrow_mut().take();
+        self.stop.send_replace(true);
         self.pending_tx.borrow_mut().take();
         let tasks = std::mem::take(&mut *self.tasks.borrow_mut());
-        tasks.drain().await;
+        tasks.abort_and_drain().await;
     }
 }
 
@@ -690,6 +689,7 @@ async fn open_viewing_inner(
     let (pending_tx, pending_rx) = mpsc::channel(PENDING_INPUTS);
     *viewing.pending_tx.borrow_mut() = Some(pending_tx);
     viewing.forwarder_finished.set(false);
+    viewing.stop.send_replace(false);
     let (transports_tx, transports_rx) = mpsc::unbounded_channel();
     *viewing.transports_tx.borrow_mut() = transports_tx;
 
@@ -758,9 +758,10 @@ async fn run_stream(
 ) {
     let tab_id = viewing.handoff.tab_id();
     let token = viewing.handoff.token().to_owned();
+    let mut stop = viewing.stop.subscribe();
     let mut current: Option<ViewTransport> = tokio::select! {
         biased;
-        () = viewing.stop.notified() => return,
+        _ = stop.wait_for(|stopped| *stopped) => return,
         transport = transports.recv() => match transport {
             Some(transport) => transport,
             None => return,
@@ -770,7 +771,7 @@ async fn run_stream(
         let Some(transport) = current else {
             current = tokio::select! {
                 biased;
-                () = viewing.stop.notified() => return,
+                _ = stop.wait_for(|stopped| *stopped) => return,
                 transport = transports.recv() => match transport {
                     Some(transport) => transport,
                     None => return,
@@ -778,19 +779,25 @@ async fn run_stream(
             };
             continue;
         };
-        let opened = match transport {
-            ViewTransport::WebRtc => {
-                driver
-                    .open_encoded_stream(
-                        tab_id,
-                        EncodedCodec::H264,
-                        true,
-                        profile,
-                        Some(caps.initial()),
-                    )
-                    .await
-            }
-            ViewTransport::WebSocket => driver.open_frame_stream(tab_id).await,
+        let opened = tokio::select! {
+            biased;
+            _ = stop.wait_for(|stopped| *stopped) => return,
+            opened = async {
+                match transport {
+                    ViewTransport::WebRtc => {
+                        driver
+                            .open_encoded_stream(
+                                tab_id,
+                                EncodedCodec::H264,
+                                true,
+                                profile,
+                                Some(caps.initial()),
+                            )
+                            .await
+                    }
+                    ViewTransport::WebSocket => driver.open_frame_stream(tab_id).await,
+                }
+            } => opened,
         };
         match opened {
             Ok(mut stream) => {
@@ -798,9 +805,8 @@ async fn run_stream(
                 let next = loop {
                     tokio::select! {
                         biased;
-                        () = viewing.stop.notified() => {
+                        _ = stop.wait_for(|stopped| *stopped) => {
                             viewing.encoded.set(false);
-                            stream.close().await;
                             return;
                         }
                         transport = transports.recv() => {
@@ -815,11 +821,11 @@ async fn run_stream(
                                     send_media_encoded(&state, &token, &message);
                                 }
                                 None => {
+                                    let mut wait_stop = viewing.stop.subscribe();
                                     break tokio::select! {
                                         biased;
-                                        () = viewing.stop.notified() => {
+                                        _ = wait_stop.wait_for(|stopped| *stopped) => {
                                             viewing.encoded.set(false);
-                                            stream.close().await;
                                             return;
                                         }
                                         transport = transports.recv() => transport,
@@ -830,7 +836,11 @@ async fn run_stream(
                     }
                 };
                 viewing.encoded.set(false);
-                stream.close().await;
+                tokio::select! {
+                    biased;
+                    _ = stop.wait_for(|stopped| *stopped) => return,
+                    () = stream.close() => {}
+                }
                 match next {
                     Some(transport) => current = transport,
                     None => return,
@@ -851,7 +861,7 @@ async fn run_stream(
                 }
                 current = tokio::select! {
                     biased;
-                    () = viewing.stop.notified() => return,
+                    _ = stop.wait_for(|stopped| *stopped) => return,
                     transport = transports.recv() => match transport {
                         Some(transport) => transport,
                         None => return,
@@ -861,7 +871,7 @@ async fn run_stream(
             Err(_) => {
                 current = tokio::select! {
                     biased;
-                    () = viewing.stop.notified() => return,
+                    _ = stop.wait_for(|stopped| *stopped) => return,
                     transport = transports.recv() => match transport {
                         Some(transport) => transport,
                         None => return,

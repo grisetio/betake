@@ -432,20 +432,52 @@ impl Engine {
         &self,
         call: C,
     ) -> Result<StreamGuard, EngineError> {
+        struct OpenGuard {
+            link: EngineLink,
+            stream: StreamId,
+            sinks: StreamSinks,
+            armed: bool,
+        }
+        impl Drop for OpenGuard {
+            fn drop(&mut self) {
+                if self.armed {
+                    self.sinks.borrow_mut().remove(&self.stream);
+                    if let Ok(closing) = self.link.request(
+                        ops::StreamClose {
+                            stream: self.stream,
+                        },
+                        None,
+                    ) {
+                        closing.detach();
+                    }
+                }
+            }
+        }
+
         let link = self.alive().ok_or(EngineError::Lost)?;
         let opening = link.request(call, None)?;
         let stream = StreamId::from(opening.id());
         let (sender, receiver) = mpsc::unbounded_channel();
         self.sinks.borrow_mut().insert(stream, sender);
+        let mut guard = OpenGuard {
+            link: link.clone(),
+            stream,
+            sinks: Rc::clone(&self.sinks),
+            armed: true,
+        };
         match opening.await {
-            Ok(()) => Ok(StreamGuard {
-                link,
-                stream,
-                sinks: Rc::clone(&self.sinks),
-                receiver,
-                closed: false,
-            }),
+            Ok(()) => {
+                guard.armed = false;
+                Ok(StreamGuard {
+                    link,
+                    stream,
+                    sinks: Rc::clone(&self.sinks),
+                    receiver,
+                    closed: false,
+                })
+            }
             Err(error) => {
+                guard.armed = false;
                 self.sinks.borrow_mut().remove(&stream);
                 Err(error)
             }

@@ -74,6 +74,17 @@ impl Tasks {
             while running.join_next().await.is_some() {}
         }
     }
+
+    pub async fn abort_and_drain(&self) {
+        loop {
+            let mut running = self.running.take();
+            if running.is_empty() {
+                return;
+            }
+            running.abort_all();
+            while running.join_next().await.is_some() {}
+        }
+    }
 }
 
 #[cfg(test)]

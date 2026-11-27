@@ -1,15 +1,13 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use betake_adapter_protocol::types::MachineReport as WireMachineReport;
 use betake_core::{BrowserGeneration, SessionId};
 use betake_journal::{Context, IdentityField as JournalField, Kind, MachineIdentity as JournalRow};
-use betake_machine::{
-    IdentityField, MachineIdentity, MachineSetup, MachineSetupError, SetupReport,
-};
+use betake_machine::{IdentityField, MachineIdentity, MachineSetup, SetupReport};
 use betake_protocol::Warning;
-use tokio::sync::oneshot;
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 use crate::broker::Broker;
 use crate::failure::RequestFailure;
@@ -21,22 +19,24 @@ pub const MACHINE_IDENTITY_SET_UP: &str = "machine_identity_set_up";
 pub const MACHINE_IDENTITY_CHANGED: &str = "machine_identity_changed";
 
 pub struct MachineManager {
-    setup: Option<Arc<Mutex<MachineSetup>>>,
+    setup: Option<Arc<AsyncMutex<MachineSetup>>>,
+    reports: RefCell<Vec<SetupReport>>,
     notices: RefCell<Vec<Warning>>,
 }
 
 impl MachineManager {
     pub fn new(setup: Option<MachineSetup>) -> Self {
         Self {
-            setup: setup.map(|setup| Arc::new(Mutex::new(setup))),
+            setup: setup.map(|setup| Arc::new(AsyncMutex::new(setup))),
+            reports: RefCell::new(Vec::new()),
             notices: RefCell::new(Vec::new()),
         }
     }
 
     pub fn adopt(&self, wire: &WireMachineReport) {
-        let Some(setup) = &self.setup else {
+        if self.setup.is_none() {
             return;
-        };
+        }
         let Some(identity) = decode_identity(&wire.identity) else {
             return;
         };
@@ -49,19 +49,13 @@ impl MachineManager {
             }
             None => None,
         };
-        if let Ok(mut guard) = setup.lock() {
-            guard.adopt(SetupReport::new(previous, identity, wire.built_in_display));
-        }
+        self.reports
+            .borrow_mut()
+            .push(SetupReport::new(previous, identity, wire.built_in_display));
     }
 
     pub fn take_reports(&self) -> Vec<SetupReport> {
-        let Some(setup) = &self.setup else {
-            return Vec::new();
-        };
-        setup
-            .lock()
-            .map(|mut guard| guard.take_reports())
-            .unwrap_or_default()
+        std::mem::take(&mut *self.reports.borrow_mut())
     }
 
     pub fn record_reports(
@@ -122,26 +116,25 @@ impl MachineManager {
         let Some(setup) = self.setup.as_ref().map(Arc::clone) else {
             return Ok(NO_MEASURED_IDENTITY.to_owned());
         };
+        let mut guard = setup.lock_owned().await;
         let (sender, receiver) = oneshot::channel();
-        std::thread::spawn(move || {
-            let result = match setup.lock() {
-                Ok(mut guard) => {
-                    if stopped {
-                        guard.apply()
-                    } else {
-                        guard.pending()
-                    }
-                }
-                Err(_) => Err(MachineSetupError::Identity(
-                    betake_machine::MachineIdentityError::Unreadable,
-                )),
-            };
-            let _ = sender.send(result);
-        });
-        let report = receiver
-            .await
-            .map_err(|_| RequestFailure::MachineSetup("machine setup did not answer".to_owned()))?
+        std::thread::Builder::new()
+            .name("betake-machine-setup".to_owned())
+            .spawn(move || {
+                let result = if stopped {
+                    guard.apply()
+                } else {
+                    guard.pending()
+                };
+                let reports = guard.take_reports();
+                let _ = sender.send((result, reports));
+            })
             .map_err(|error| RequestFailure::MachineSetup(error.to_string()))?;
+        let (result, reports) = receiver
+            .await
+            .map_err(|_| RequestFailure::MachineSetup("machine setup did not answer".to_owned()))?;
+        self.reports.borrow_mut().extend(reports);
+        let report = result.map_err(|error| RequestFailure::MachineSetup(error.to_string()))?;
         Ok(report.text(stopped))
     }
 }
@@ -315,8 +308,32 @@ mod tests {
         });
     }
 
+    struct FixtureTimeZones {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl FixtureTimeZones {
+        fn install() -> Self {
+            static LOCK: Mutex<()> = Mutex::new(());
+            let lock = LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let zoneinfo =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/machine/zoneinfo");
+            betake_machine::reset_time_zone_path(Some(vec![zoneinfo]));
+            Self { _lock: lock }
+        }
+    }
+
+    impl Drop for FixtureTimeZones {
+        fn drop(&mut self) {
+            betake_machine::reset_time_zone_path(None);
+        }
+    }
+
     #[test]
     fn machine_setup_applies_when_stopped_and_defers_when_running() {
+        let _zones = FixtureTimeZones::install();
         let directory =
             std::env::temp_dir().join(format!("betake-machine-apply-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
@@ -397,6 +414,7 @@ mod tests {
 
     #[test]
     fn machine_setup_reports_incompatible_identity_and_delivers_adopted_notices() {
+        let _zones = FixtureTimeZones::install();
         let directory =
             std::env::temp_dir().join(format!("betake-machine-adopt-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);

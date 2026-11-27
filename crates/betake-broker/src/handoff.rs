@@ -203,7 +203,7 @@ impl ActiveHandoff {
             timeout,
         });
         Rc::new(Self {
-            token: random_token(),
+            token: random_token().expect("handoff token"),
             session: SessionId::DEFAULT,
             tab_id,
             site: site.to_owned(),
@@ -380,10 +380,10 @@ fn warning_from_object(object: Object) -> Option<Warning> {
     })
 }
 
-fn random_token() -> String {
+fn random_token() -> Result<String, getrandom::Error> {
     let mut bytes = [0_u8; TOKEN_BYTES];
-    let _ = getrandom::fill(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
+    getrandom::fill(&mut bytes)?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 pub fn handoff_site(classifier: Option<&PageClassifier>, url: &str) -> String {
@@ -443,13 +443,18 @@ impl Broker {
         operation: Operation,
         requested: Option<&JsonString>,
     ) -> Option<TabId> {
-        match requested {
+        let tab = match requested {
             Some(text) => text.to_utf8().as_deref().and_then(TabId::parse),
             None if operation.command().accepts(CommonOption::Tab) => {
                 self.tabs.borrow().current_tab(session)
             }
             None => None,
-        }
+        }?;
+        self.tabs
+            .borrow()
+            .workspace_tab_ids(session)
+            .contains(&tab)
+            .then_some(tab)
     }
 
     pub fn check_handed_over(
@@ -571,6 +576,7 @@ impl Broker {
         let now_wall = self.clock.wall();
         let ends_at =
             EndsAt::after(now_wall, timeout).ok_or(crate::engine::EngineFailure::Unexpected)?;
+        let token = random_token().map_err(|_| crate::engine::EngineFailure::Unexpected)?;
 
         let custody = self.handoffs.custody_for(session, tab);
         let started = custody.borrow_mut().hand_over(Start {
@@ -595,7 +601,7 @@ impl Broker {
 
         self.record_handoff(HandoffPhase::Started, Some(base), session);
         let active = Rc::new(ActiveHandoff {
-            token: random_token(),
+            token,
             session,
             tab_id: tab,
             site,

@@ -93,6 +93,15 @@ impl Scripted {
             .collect()
     }
 
+    pub fn requests(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.directory.join("asked-1.jsonl"))
+            .expect("record")
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).expect("line")["received"].take())
+            .filter(|message| message["type"] == "request" && message["operation"] != "sync")
+            .collect()
+    }
+
     pub fn cancels(&self) -> usize {
         std::fs::read_to_string(self.directory.join("asked-1.jsonl"))
             .expect("record")

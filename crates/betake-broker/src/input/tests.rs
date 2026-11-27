@@ -20,19 +20,23 @@ const ABLE: [&str; 7] = [
 const WHITE_PNG: &str = "89504e470d0a1a0a0000000d4948445200000010000000100802000000909168360000001449444154789c63f84f226018d530aa61f86a0000afadfd1fbd3c47f10000000049454e44ae426082";
 
 fn script(name: &str, replies: Vec<Value>) -> Scripted {
-    let mut all = vec![
+    let mut all = vec![created("tab-1")];
+    all.extend(replies);
+    script_able(name, &ABLE, all)
+}
+
+fn script_able(name: &str, able: &[&str], mut replies: Vec<Value>) -> Scripted {
+    replies.extend([
         json!({"operation": "start", "result": null}),
-        created("tab-1"),
         json!({"operation": "inertness", "result": {"dialogs": [], "inert_controls": 0}, "repeat": true}),
         json!({"operation": "hold_dialogs", "result": null, "repeat": true}),
         json!({"operation": "release_dialogs", "result": null, "repeat": true}),
         json!({"operation": "settle", "result": null, "repeat": true}),
         json!({"operation": "await_download", "result": {"started": false, "loading": null}, "repeat": true}),
-    ];
-    all.extend(replies);
-    all.push(json!({"operation": "take_downloads", "result": [], "repeat": true}));
-    all.push(json!({"operation": "stop", "result": null}));
-    Scripted::able(name, &ABLE, &Value::Array(all))
+        json!({"operation": "take_downloads", "result": [], "repeat": true}),
+        json!({"operation": "stop", "result": null}),
+    ]);
+    Scripted::able(name, able, &Value::Array(replies))
 }
 
 fn page() -> Value {
@@ -462,4 +466,493 @@ fn a_look_is_stored_and_its_pixels_bound_match_and_measure() {
             failed(&measured)
         );
     });
+}
+
+const SERIAL: [&str; 8] = [
+    "core",
+    "observe",
+    "input",
+    "dialogs",
+    "downloads",
+    "view",
+    "uploads",
+    "serial_input",
+];
+const SQUARE_BEFORE: &str = "89504e470d0a1a0a0000000d4948445200000020000000200802000000fc18eda30000005e49444154789ced93410ac0300804b3d27f8b2f3787422e21d882124c9c9327176615aada22a1d0ed2d5f0080d8009d1acda66843c0f3bdae97bf7f935f1155c0f98ab0ba6b111933335fac88b675e005b96d5a500126a5c8a41499842beae5911237da8e354d0000000049454e44ae426082";
+const SQUARE_AFTER: &str = "89504e470d0a1a0a0000000d4948445200000020000000200802000000fc18eda30000005b49444154789ced93c10a002108057dd27f8b5fee1e16f612641112b6cea95303f30a66469170e8ed944f00205660dda2d9121d10b4d5d15ee67f4ffe445c82fb1361fca255f53b8bc82f13f1e10df6c99f884be051895c2a11793cc1911237816a8fb80000000049454e44ae426082";
+const DAY_US: u64 = 24 * 60 * 60 * 1_000_000;
+
+fn modal_page(tab: &str, escapable: bool) -> Vec<Value> {
+    let cover =
+        json!({"dialogs": [{"inert_controls": 1, "escapable": escapable}], "inert_controls": 1});
+    vec![
+        json!({"operation": "inertness", "arguments": {"tab_id": tab, "dialogs": []}, "result": cover}),
+        json!({"operation": "inertness", "arguments": {"tab_id": tab, "dialogs": ["d1"]}, "result": cover}),
+        json!({"operation": "capture", "arguments": {"tab_id": tab, "target": "d1"}, "repeat": true,
+               "result": {"url": "https://example.com/", "document": {"entries": [
+                   {"kind": "node", "depth": 0, "role": "dialog", "name": "Notice", "states": [],
+                    "target": "d1", "interactive": false}]}}}),
+        json!({"operation": "capture", "arguments": {"tab_id": tab}, "repeat": true,
+               "result": {"url": "https://example.com/", "document": {"entries": [
+                   {"kind": "node", "depth": 0, "role": "button", "name": "Save", "states": [],
+                    "target": "b1", "interactive": true},
+                   {"kind": "node", "depth": 0, "role": "dialog", "name": "Notice", "states": [],
+                    "target": "d1", "interactive": false}]}}}),
+    ]
+}
+
+fn find_text(query: &str) -> Command {
+    Command::PageFind {
+        tab: None,
+        lookup: betake_core::Lookup {
+            kind: betake_observation::LookupKind::Text,
+            query: query.to_owned(),
+            name: None,
+        },
+        extent: betake_observation::FindExtent::Full,
+        with_url: false,
+    }
+}
+
+fn looked(png: &str) -> Value {
+    json!({"operation": "capture_view",
+           "result": {"png": 0, "width": 32, "height": 32, "marks": [null],
+                      "clickables": [], "origin": {"x": 0, "y": 0},
+                      "scroll": {"x": 0, "y": 0}, "media": []},
+           "attachments_hex": [png]})
+}
+
+fn look() -> Command {
+    image(Imaging::Look {
+        reference: None,
+        region: None,
+    })
+}
+
+fn upload_of(content: &str) -> Command {
+    let mut upload = Object::new();
+    upload.insert("name", Wire::String(JsonString::from("notes.txt")));
+    upload.insert("path", Wire::String(JsonString::from("/tmp/notes.txt")));
+    upload.insert("content", Wire::String(JsonString::from(content)));
+    input(Input::Upload {
+        reference: reference("@e1"),
+        file: WireUpload::from_value(&Wire::Object(upload)).expect("upload"),
+    })
+}
+
+fn deadlines(script: &Scripted, operation: &str) -> Vec<Value> {
+    script
+        .requests()
+        .into_iter()
+        .filter(|request| request["operation"] == operation)
+        .map(|request| request["deadline_ms"].clone())
+        .collect()
+}
+
+#[test]
+fn a_wait_for_another_sessions_input_pauses_the_deadline_of_every_call_after_it() {
+    let first = session("first");
+    let second = session("second");
+    let mut replies = vec![created("tab-1"), created("tab-2")];
+    replies.extend(modal_page("tab-2", true));
+    replies.extend([
+        json!({"operation": "capture", "arguments": {"tab_id": "tab-1"}, "repeat": true,
+               "result": {"url": "https://example.com/", "document": {"entries": [
+                   {"kind": "node", "depth": 0, "role": "button", "name": "Save", "states": [],
+                    "target": "b1", "interactive": true}]}}}),
+        json!({"operation": "click", "await_cancel": true}),
+        json!({"operation": "press", "result": null}),
+        json!({"operation": "inertness", "arguments": {"tab_id": "tab-2", "dialogs": ["d1"]},
+               "result": {"dialogs": [null], "inert_controls": 0}}),
+    ]);
+    let script = script_able("serial", &SERIAL, replies);
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, first, "r1", snapshot()).await);
+        succeeded(
+            &*ask(
+                &broker,
+                second,
+                "r2",
+                Command::TabNew {
+                    url: None,
+                    private: false,
+                },
+            )
+            .await,
+        );
+        let clicking = ask_within(&broker, first, "r3", click(Some("@e1")), Some(1_000));
+        let observing = async {
+            settle(&broker).await;
+            ask_within(&broker, second, "r4", snapshot(), Some(5_000)).await
+        };
+        let alongside = async {
+            settle(&broker).await;
+            settle(&broker).await;
+            advance(&broker, 1_000_000).await;
+            settle(&broker).await;
+        };
+        let (clicked, observed, ()) = tokio::join!(clicking, observing, alongside);
+        assert_eq!("wait_timeout", failed(&clicked).0);
+        let result = succeeded(&observed);
+        assert_eq!(
+            "Notice",
+            text(&entries(result, "modal_dismissed")[0], "name")
+        );
+    });
+    let captures = deadlines(&script, "capture");
+    assert_eq!(Some(&json!(5_000)), captures.last(), "{captures:?}");
+}
+
+#[test]
+fn a_find_without_matches_names_the_modal_left_open() {
+    let agent = session("agent");
+    let mut replies = modal_page("tab-1", false);
+    replies.push(json!({"operation": "find", "result": []}));
+    let script = script("find-modal", replies);
+    scenario(&script, |broker| async move {
+        let found = ask(&broker, agent, "r1", find_text("Missing")).await;
+        let (code, detail) = failed(&found);
+        assert_eq!("not_found", code);
+        assert!(detail.starts_with("no matches: dialog"), "{detail}");
+        assert!(detail.contains("Notice"), "{detail}");
+    });
+}
+
+#[test]
+fn a_timeout_names_the_modal_checked_last_when_looking_again_takes_too_long() {
+    let agent = session("agent");
+    let mut replies = modal_page("tab-1", false);
+    replies.insert(
+        1,
+        json!({"operation": "inertness", "arguments": {"tab_id": "tab-1", "dialogs": []},
+               "await_cancel": true}),
+    );
+    replies.push(json!({"operation": "find", "await_cancel": true}));
+    let script = script("find-cached", replies);
+    scenario(&script, |broker| async move {
+        let finding = ask_within(&broker, agent, "r1", find_text("Save"), Some(1_000));
+        let alongside = async {
+            settle(&broker).await;
+            advance(&broker, 1_000_000).await;
+            settle(&broker).await;
+            advance(&broker, 1_500_000).await;
+            settle(&broker).await;
+        };
+        let (found, ()) = tokio::join!(finding, alongside);
+        let (code, detail) = failed(&found);
+        assert_eq!("wait_timeout", code);
+        assert!(detail.contains("; dialog"), "{detail}");
+        assert!(detail.contains("Notice"), "{detail}");
+    });
+}
+
+#[test]
+fn an_upload_that_is_not_base64_is_an_invalid_request_even_when_dialogs_are_noted() {
+    let agent = session("agent");
+    let dialog = json!({"kind": "alert", "message": "Saved", "default_value": ""});
+    let script = script(
+        "bad-upload",
+        vec![
+            page(),
+            json!({"operation": "click", "result": null,
+                   "send": [{"event": "dialog_opened",
+                             "data": {"tab_id": "tab-1", "dialog": dialog, "held": true}}]}),
+            json!({"operation": "answer_dialog", "result": null,
+                   "send": [{"event": "dialog_closed", "data": {"tab_id": "tab-1"}}]}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
+        let plain = ask(&broker, agent, "r2", upload_of("not base64!")).await;
+        assert_eq!(
+            (
+                "invalid_request".to_owned(),
+                "upload content is not base64".to_owned()
+            ),
+            failed(&plain)
+        );
+        succeeded(&*ask(&broker, agent, "r3", click(Some("@e1"))).await);
+        let noted = ask(&broker, agent, "r4", upload_of("not base64!")).await;
+        let (code, detail) = failed(&noted);
+        assert_eq!("invalid_request", code);
+        assert!(
+            detail.starts_with("upload content is not base64; "),
+            "{detail}"
+        );
+        assert!(detail.contains("Saved"), "{detail}");
+    });
+    assert!(asked_arguments(&script, "upload").is_empty());
+}
+
+#[test]
+fn a_stop_cancels_a_late_download_still_being_taken() {
+    let agent = session("agent");
+    let script = script(
+        "late-stop",
+        vec![
+            json!({"operation": "get_url", "result": "https://example.com/",
+                   "send": [{"event": "download_started", "data": {"tab_id": "tab-1"}}]}),
+            json!({"operation": "take_downloads", "arguments": {"timeout_ms": 600_000},
+                   "await_cancel": true}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r1", Command::PageGetUrl { tab: None }).await);
+        settle(&broker).await;
+    });
+    assert_eq!(1, script.cancels());
+}
+
+#[test]
+fn looks_and_downloads_are_removed_a_day_after_they_were_stored() {
+    let agent = session("agent");
+    let script = script(
+        "retention",
+        vec![
+            page(),
+            looked(WHITE_PNG),
+            json!({"operation": "get_url", "result": "https://example.com/",
+                   "send": [{"event": "download_started", "data": {"tab_id": "tab-1"}}]}),
+            json!({"operation": "take_downloads", "arguments": {"timeout_ms": 600_000},
+                   "result": [{"name": "notes.txt", "mime_type": "text/plain",
+                               "content": 0, "failure": null}],
+                   "attachments_hex": ["6869"]}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let image = text(succeeded(&*ask(&broker, agent, "r1", look()).await), "path");
+        let read = ask(&broker, agent, "r2", Command::PageGetUrl { tab: None }).await;
+        let mut late = succeeded(&read).get("late_downloads").cloned();
+        if late.is_none() {
+            let waited = ask(&broker, agent, "r3", Command::PageWaitDownload).await;
+            late = succeeded(&waited).get("late_downloads").cloned();
+        }
+        let Some(Wire::Array(late)) = late else {
+            panic!("no late download: {late:?}");
+        };
+        let Wire::Object(entry) = &late[0] else {
+            panic!("{late:?}");
+        };
+        let download = text(entry, "path");
+        assert!(std::path::Path::new(&image).is_file());
+        assert!(std::path::Path::new(&download).is_file());
+        advance(&broker, DAY_US / 2).await;
+        settle(&broker).await;
+        assert!(std::path::Path::new(&image).is_file());
+        for _ in 0..3 {
+            advance(&broker, DAY_US / 2).await;
+            settle(&broker).await;
+        }
+        assert!(!std::path::Path::new(&image).exists());
+        assert!(!std::path::Path::new(&download).exists());
+    });
+}
+
+#[test]
+fn match_orient_and_measure_read_the_looks_as_python_does() {
+    let agent = session("agent");
+    let script = script(
+        "measure",
+        vec![page(), looked(SQUARE_BEFORE), looked(SQUARE_AFTER)],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r1", look()).await);
+        succeeded(&*ask(&broker, agent, "r2", look()).await);
+        let template = ImageBox {
+            x: 10,
+            y: 8,
+            width: 8,
+            height: 8,
+        };
+        let strict = ask(
+            &broker,
+            agent,
+            "r3",
+            image(Imaging::Match {
+                boxes: vec![template],
+                within: None,
+                loose: false,
+            }),
+        )
+        .await;
+        assert_eq!(
+            json!({"templates": [{"box": [10, 8, 8, 8], "matches": [
+                {"box": [2, 8, 8, 8], "score": 0.47},
+                {"box": [18, 8, 8, 8], "score": 0.46},
+                {"box": [14, 16, 8, 8], "score": 0.44}]}]}),
+            shown(succeeded(&strict))
+        );
+        let loose = ask(
+            &broker,
+            agent,
+            "r4",
+            image(Imaging::Match {
+                boxes: vec![template],
+                within: None,
+                loose: true,
+            }),
+        )
+        .await;
+        assert_eq!(
+            json!({"templates": [{"box": [10, 8, 8, 8], "matches": [
+                {"box": [14, 16, 6, 6], "score": 0.57, "standout": 1.3, "turned": -175, "scale": 0.77},
+                {"box": [2, 9, 7, 7], "score": 0.52, "standout": 1.6, "turned": 90, "scale": 0.92},
+                {"box": [17, 6, 11, 11], "score": 0.52, "standout": 2.3, "turned": -90, "scale": 1.41}]}]}),
+            shown(succeeded(&loose))
+        );
+        let oriented = ask(
+            &broker,
+            agent,
+            "r5",
+            image(Imaging::Orient {
+                area: ImageBox {
+                    x: 4,
+                    y: 4,
+                    width: 20,
+                    height: 20,
+                },
+            }),
+        )
+        .await;
+        assert_eq!(
+            json!({"centre": [10, 11], "radius": 8, "turns": []}),
+            shown(succeeded(&oriented))
+        );
+        let measured = ask(
+            &broker,
+            agent,
+            "r6",
+            image(Imaging::Measure {
+                area: ImageBox {
+                    x: 6,
+                    y: 6,
+                    width: 12,
+                    height: 12,
+                },
+            }),
+        )
+        .await;
+        assert_eq!(
+            json!({"box": [6, 6, 12, 12], "moved": [0.7, 0.1], "move_score": 0.86,
+                   "turned": -90.0, "turn_score": 0.22}),
+            shown(succeeded(&measured))
+        );
+    });
+}
+
+#[test]
+fn a_click_at_a_point_of_the_look_and_a_held_drag_reach_the_page_at_that_point() {
+    let agent = session("agent");
+    let script = script(
+        "pointer",
+        vec![
+            page(),
+            looked(WHITE_PNG),
+            json!({"operation": "click_at", "result": null}),
+            json!({"operation": "geometry", "repeat": true,
+                   "result": {"scroll": {"x": 0, "y": 0}, "viewport": null, "placements": [
+                       {"box": {"x": 0, "y": 0, "width": 10, "height": 10}, "view": {"x": 0, "y": 0},
+                        "scrolled_within": {"x": 0, "y": 0}, "shown": true}]}}),
+            json!({"operation": "capture_pixels", "result": null, "repeat": true}),
+            json!({"operation": "drag_at", "result": null,
+                   "send": [{"event": "pointer_held",
+                             "data": {"tab_id": "tab-1", "point": {"x": 6, "y": 2}}}]}),
+            json!({"operation": "release_drag", "result": null,
+                   "send": [{"event": "pointer_held", "data": {"tab_id": "tab-1", "point": null}}]}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r0", snapshot()).await);
+        succeeded(&*ask(&broker, agent, "r1", look()).await);
+        let clicked = ask(
+            &broker,
+            agent,
+            "r2",
+            input(Input::Click {
+                reference: None,
+                at: Some(betake_core::actions::ImagePoint { x: 3, y: 4 }),
+            }),
+        )
+        .await;
+        succeeded(&clicked);
+        let held = ask(
+            &broker,
+            agent,
+            "r3",
+            input(Input::Drag(Drag {
+                reference: None,
+                to_ref: None,
+                from_point: Some(betake_core::actions::ImagePoint { x: 2, y: 2 }),
+                to_point: Some(betake_core::actions::ImagePoint { x: 6, y: 2 }),
+                by: None,
+                hold: true,
+                release: false,
+                measure: None,
+            })),
+        )
+        .await;
+        succeeded(&held);
+        let refused = ask(&broker, agent, "r4", click(Some("@e1"))).await;
+        assert_eq!(
+            ("invalid_target".to_owned(), super::HELD_BUTTON.to_owned()),
+            failed(&refused)
+        );
+        let released = ask(
+            &broker,
+            agent,
+            "r5",
+            input(Input::Drag(Drag {
+                reference: None,
+                to_ref: None,
+                from_point: None,
+                to_point: None,
+                by: None,
+                hold: false,
+                release: true,
+                measure: None,
+            })),
+        )
+        .await;
+        succeeded(&released);
+    });
+    assert_eq!(
+        vec![
+            json!({"tab_id": "tab-1", "point": {"x": 3.0, "y": 4.0}, "scroll": {"x": 0.0, "y": 0.0},
+                    "watch": {"x": -21.0, "y": -20.0, "width": 48.0, "height": 48.0}})
+        ],
+        asked_arguments(&script, "click_at")
+    );
+    assert_eq!(
+        vec![
+            json!({"tab_id": "tab-1", "start": {"x": 2.0, "y": 2.0}, "end": {"x": 6.0, "y": 2.0},
+                    "scroll": {"x": 0.0, "y": 0.0}, "hold": true})
+        ],
+        asked_arguments(&script, "drag_at")
+    );
+    assert_eq!(
+        vec![json!({"tab_id": "tab-1",
+                    "watch": {"x": 0.0, "y": 0.0, "width": 100_000.0, "height": 100_000.0}})],
+        asked_arguments(&script, "release_drag")
+    );
+}
+
+fn shown(result: &Object) -> Value {
+    plain(&Wire::Object(result.clone()))
+}
+
+fn plain(value: &Wire) -> Value {
+    match value {
+        Wire::Null => Value::Null,
+        Wire::Bool(flag) => Value::Bool(*flag),
+        Wire::Integer(number) => Value::from(number.as_i64().expect("an i64")),
+        Wire::Float(number) => Value::from(number.get()),
+        Wire::String(text) => Value::String(text.to_utf8().expect("utf-8")),
+        Wire::Array(items) => Value::Array(items.iter().map(plain).collect()),
+        Wire::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, item)| (key.to_utf8().expect("utf-8"), plain(item)))
+                .collect(),
+        ),
+    }
 }

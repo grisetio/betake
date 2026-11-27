@@ -30,7 +30,7 @@ export class BetakeViewerChild extends JSWindowActorChild {
       return this.text(data);
     }
     if (name === "view") {
-      return this.view();
+      return this.view(data);
     }
     return null;
   }
@@ -94,7 +94,16 @@ export class BetakeViewerChild extends JSWindowActorChild {
     return { text: parts.join(PAGE_BREAK), whole: whole && read === pages };
   }
 
-  view() {
+  async view({ budgetMs = 0 } = {}) {
+    const until = Date.now() + budgetMs;
+    const document = await this.loaded(budgetMs);
+    if (document) {
+      const viewer = this.application()?.pdfViewer;
+      const ready = viewer?.onePageRendered ?? viewer?.pagesPromise;
+      if (ready) {
+        await within(settled(ready), until - Date.now());
+      }
+    }
     const win = this.contentWindow;
     const container = win.document.getElementById("viewerContainer");
     return {

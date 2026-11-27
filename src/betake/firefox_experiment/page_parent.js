@@ -270,8 +270,13 @@ const betakePageModule = (() => {
         DriverError
       );
     },
-    viewer_view({ tab }) {
-      return askViewer(tabs.get(tab).tab, "view", {});
+    viewer_view({ tab, timeoutMs }) {
+      const { tab: nativeTab } = tabs.get(tab);
+      return deadline(
+        askViewer(nativeTab, "view", { budgetMs: timeoutMs }),
+        timeoutMs,
+        DriverError
+      );
     },
     page_image(params) {
       const { win, tab } = tabs.get(params.tab);

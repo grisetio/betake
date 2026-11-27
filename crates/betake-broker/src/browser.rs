@@ -19,16 +19,28 @@ use crate::engine::{EngineFailure, launch_configuration_row};
 use crate::failure::RequestFailure;
 use crate::race::{First, first};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Request,
+    Maintenance,
+}
+
 pub struct InUse<'broker> {
     broker: &'broker Broker,
     used: Option<BrowserUse>,
+    kind: Use,
 }
 
 impl Drop for InUse<'_> {
     fn drop(&mut self) {
         if let Some(used) = self.used.take() {
             let now = self.broker.clock.monotonic();
-            self.broker.lifecycle.borrow_mut().release(used, now);
+            let mut lifecycle = self.broker.lifecycle.borrow_mut();
+            match self.kind {
+                Use::Request => lifecycle.release(used, now),
+                Use::Maintenance => lifecycle.end_maintenance(used),
+            }
+            drop(lifecycle);
             self.broker.released.notify_waiters();
         }
     }
@@ -133,6 +145,7 @@ impl Broker {
                     let in_use = InUse {
                         broker: self,
                         used: Some(used),
+                        kind: Use::Request,
                     };
                     return link
                         .map(|link| (link, in_use))
@@ -146,6 +159,26 @@ impl Broker {
                 Gate::Refuse(refusal) => return Err(refusal.into()),
             }
         }
+    }
+
+    pub fn maintain(&self) -> Option<(EngineLink, BrowserGeneration, InUse<'_>)> {
+        if *self.closing.borrow() {
+            return None;
+        }
+        let mut lifecycle = self.lifecycle.borrow_mut();
+        let link = lifecycle.engine().cloned()?;
+        let used = lifecycle.maintain()?;
+        let generation = used.generation();
+        drop(lifecycle);
+        Some((
+            link,
+            generation,
+            InUse {
+                broker: self,
+                used: Some(used),
+                kind: Use::Maintenance,
+            },
+        ))
     }
 
     pub async fn apply(&self, effects: Vec<Effect<EngineLink>>, base: Option<&Context>) {

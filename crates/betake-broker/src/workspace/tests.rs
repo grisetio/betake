@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use betake_core::browser::{Browser, IDLE_STOP, Supervise};
 use betake_core::{Command, Deadline, SessionId, SessionValue, SupervisionPolicy};
 use betake_protocol::{
     ClockCommand, ClockStep, JsonString, Object, Outcome, RequestId, Value as Wire,
@@ -456,8 +457,7 @@ fn an_idle_session_loses_its_pages_then_gets_them_back_under_the_same_ids_and_is
             created("tab-2"),
             {"operation": "get_url", "result": "about:blank", "repeat": true},
             {"operation": "check_health", "result": null, "repeat": true},
-            {"operation": "close_tab", "arguments": {"tab_id": "tab-1"}, "result": null},
-            {"operation": "close_tab", "arguments": {"tab_id": "tab-2"}, "result": null},
+            {"operation": "close_tab", "result": null, "repeat": true},
             {"operation": "create_tab", "arguments": {"tab_id": "tab-1"},
              "result": {"tab_id": "tab-1", "url": "about:blank", "title": ""}},
             {"operation": "stop", "result": null},
@@ -515,4 +515,50 @@ fn a_warning_time_is_the_utc_second_python_prints() {
     assert_eq!("2100-01-01T00:00:01Z", at(4_102_444_801_000_000));
     assert_eq!("2024-02-29T23:59:59Z", at(1_709_251_199_999_999));
     assert_eq!("1970-01-01T00:00:00Z", at(0));
+}
+
+#[test]
+fn closing_an_idle_session_pages_holds_off_the_browser_idle_stop() {
+    let agent = session("agent");
+    let script = Scripted::new(
+        "maintained",
+        &json!([
+            {"operation": "start", "result": null},
+            created("tab-1"),
+            {"operation": "get_url", "result": "about:blank"},
+            {"operation": "close_tab", "arguments": {"tab_id": "tab-1"}, "result": null,
+             "await_sync": true},
+            {"operation": "stop", "result": null},
+        ]),
+    );
+    scenario(&script, |broker| async move {
+        let _ = succeeded(&*ask(&broker, agent, "r1", Command::PageGetUrl { tab: None }).await);
+        settle(&broker).await;
+        let idle = broker.clock.monotonic().saturating_add(IDLE_STOP);
+        let watched = async {
+            for _ in 0..1_000 {
+                if broker.lifecycle.borrow().in_use() > 0 {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(1, broker.lifecycle.borrow().in_use());
+            assert!(matches!(
+                broker.lifecycle.borrow_mut().supervise(idle, false),
+                Supervise::Sleep(_)
+            ));
+            settle(&broker).await;
+        };
+        tokio::join!(broker.reclaim(agent), watched);
+        assert_eq!(0, broker.lifecycle.borrow().in_use());
+        assert!(matches!(
+            broker.lifecycle.borrow().browser(),
+            Browser::Running { .. }
+        ));
+    });
+    assert!(
+        script
+            .asked()
+            .contains(&json!(["close_tab", {"tab_id": "tab-1"}]))
+    );
 }

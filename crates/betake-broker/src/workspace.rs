@@ -724,11 +724,14 @@ impl Broker {
     }
 
     pub async fn reclaim(&self, owner: SessionId) {
-        let Some((link, generation)) = self.closable() else {
+        let Some((link, generation, maintained)) = self.maintain() else {
             return;
         };
-        let _turn = self.creating.acquire().await;
-        match self.unload(&link, owner).await {
+        let turn = self.creating.acquire().await;
+        let unloaded = self.unload(&link, owner).await;
+        drop(turn);
+        drop(maintained);
+        match unloaded {
             Ok(reclaimed) if !reclaimed.is_empty() => self.announce_reclaim(owner),
             Ok(_) => {}
             Err(_) => {
@@ -740,11 +743,14 @@ impl Broker {
 
     pub async fn forget_tabs(&self, owner: SessionId, has_loaded: bool) -> bool {
         if has_loaded {
-            let Some((link, generation)) = self.closable() else {
+            let Some((link, generation, maintained)) = self.maintain() else {
                 return false;
             };
-            let _turn = self.creating.acquire().await;
-            if self.unload(&link, owner).await.is_err() {
+            let turn = self.creating.acquire().await;
+            let unloaded = self.unload(&link, owner).await;
+            drop(turn);
+            drop(maintained);
+            if unloaded.is_err() {
                 let effects = self.mark_unhealthy(generation, ErrorCode::BrowserCrashed);
                 self.apply(effects, None).await;
                 return false;
@@ -753,15 +759,6 @@ impl Broker {
         self.tabs.borrow_mut().forget(owner);
         self.modal_checked.borrow_mut().remove(&owner);
         true
-    }
-
-    fn closable(&self) -> Option<(EngineLink, betake_core::BrowserGeneration)> {
-        if *self.closing.borrow() {
-            return None;
-        }
-        let lifecycle = self.lifecycle.borrow();
-        let link = lifecycle.engine().cloned()?;
-        Some((link, lifecycle.generation()))
     }
 
     pub fn workspace_scope(owner: SessionId) -> Option<Scope> {

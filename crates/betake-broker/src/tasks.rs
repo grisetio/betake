@@ -7,10 +7,30 @@ use tokio::task::JoinSet;
 
 thread_local! {
     static POLLS: Cell<u64> = const { Cell::new(0) };
+    static POLLING: Cell<u32> = const { Cell::new(0) };
 }
 
 pub fn polls() -> u64 {
     POLLS.with(Cell::get)
+}
+
+pub fn polling_counted() -> bool {
+    POLLING.with(Cell::get) > 0
+}
+
+struct Polling;
+
+impl Polling {
+    fn enter() -> Self {
+        POLLING.with(|depth| depth.set(depth.get().saturating_add(1)));
+        Self
+    }
+}
+
+impl Drop for Polling {
+    fn drop(&mut self) {
+        POLLING.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
 }
 
 struct Counted<F>(Pin<Box<F>>);
@@ -20,6 +40,7 @@ impl<F: Future> Future for Counted<F> {
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
         POLLS.with(|polls| polls.set(polls.get().wrapping_add(1)));
+        let _polling = Polling::enter();
         self.0.as_mut().poll(context)
     }
 }
@@ -57,7 +78,7 @@ impl Tasks {
 
 #[cfg(test)]
 mod tests {
-    use super::{Tasks, polls};
+    use super::{Tasks, polling_counted, polls};
 
     #[test]
     fn every_poll_of_a_spawned_task_is_counted() {
@@ -73,6 +94,9 @@ mod tests {
             });
             tasks.drain().await;
             assert_eq!(3, polls() - before);
+            assert!(!polling_counted());
+            tasks.spawn(async { assert!(polling_counted()) });
+            tasks.drain().await;
         });
     }
 }

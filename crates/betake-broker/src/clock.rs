@@ -8,7 +8,7 @@ use betake_protocol::{ClockCommand, ClockReading, Integer};
 use tokio::sync::{Notify, Semaphore, oneshot};
 
 use crate::adapter_client::EngineLink;
-use crate::tasks::polls;
+use crate::tasks::{polling_counted, polls};
 
 const MICROS_PER_SECOND: f64 = 1_000_000.0;
 const MILLIS_PER_SECOND: f64 = 1_000.0;
@@ -142,6 +142,17 @@ impl Drop for Busy {
 
 const CALM_PASSES: u32 = 2;
 
+struct Waiting<'clock> {
+    clock: &'clock ControllableClock,
+    key: (u64, u64),
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.clock.waits.borrow_mut().remove(&self.key);
+    }
+}
+
 pub struct ControllableClock {
     monotonic_us: Cell<u64>,
     wall_base_us: Cell<i64>,
@@ -205,10 +216,10 @@ impl ControllableClock {
         let (sender, receiver) = oneshot::channel();
         let order = self.order.get();
         self.order.set(order.wrapping_add(1));
-        self.waits
-            .borrow_mut()
-            .insert((at.as_micros().max(now), order), sender);
+        let key = (at.as_micros().max(now), order);
+        self.waits.borrow_mut().insert(key, sender);
         self.waits_changed.notify_waiters();
+        let _waiting = Waiting { clock: self, key };
         let _ = receiver.await;
     }
 
@@ -244,9 +255,10 @@ impl ControllableClock {
                 calm = 0;
                 continue;
             }
+            let own = u64::from(polling_counted());
             let before = polls();
             tokio::task::yield_now().await;
-            let others = polls().wrapping_sub(before).saturating_sub(1);
+            let others = polls().wrapping_sub(before).saturating_sub(own);
             let quiet = others == 0 && self.busy.get() == 0 && self.unsynced().is_none();
             calm = if quiet { calm + 1 } else { 0 };
         }
@@ -342,8 +354,31 @@ pub fn elapsed_millis(from: Monotonic, to: Monotonic) -> i64 {
 #[cfg(test)]
 mod tests {
     use betake_core::Monotonic;
+    use betake_protocol::{ClockCommand, ClockStep};
 
-    use super::{elapsed_micros, elapsed_millis};
+    use super::{Clock, elapsed_micros, elapsed_millis};
+    use crate::race::{First, first};
+
+    #[test]
+    fn a_wait_given_up_leaves_no_deadline_behind() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let clock = Clock::controllable();
+            let controls = clock.controls().expect("a controllable clock");
+            let later = Monotonic::from_micros(5_000_000);
+            let given_up = first(clock.sleep_until(later), std::future::ready(())).await;
+            assert!(matches!(given_up, First::Right(())));
+            assert!(controls.waits.borrow().is_empty());
+            let reading = controls
+                .answer(ClockCommand::Advance {
+                    us: ClockStep::new(1).expect("a step"),
+                })
+                .await;
+            assert!(reading.waits_us.is_empty());
+        });
+    }
 
     #[test]
     fn spans_are_cut_the_way_python_cuts_a_difference_of_float_seconds() {

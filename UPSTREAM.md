@@ -203,7 +203,7 @@ with its license, source repository, pinned version, and local changes.
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability
-- License: Apache-2.0, copied at `licenses/readability-Apache-2.0.txt` and included in the wheel
+- License: Apache-2.0, copied at `licenses/readability-Apache-2.0.txt` and included in the wheel; `crates/betake-broker/src/web_reader.rs` also embeds `src/betake/readability.js` in the Rust broker binary
 - Pinned version: `@mozilla/readability` 0.6.0, commit `4d5dd0bbe0bfbc44e219dc86865131e79639e30b`
 - Copied unchanged: `Readability.js` as `src/betake/readability.js`, SHA-256
   `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream

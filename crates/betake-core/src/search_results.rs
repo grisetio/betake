@@ -34,7 +34,11 @@ impl SearchResult {
 }
 
 pub fn search_url(engine: &SearchEngine, query: &str) -> String {
-    engine.url_template.replace("{query}", &quote_plus(query))
+    search_url_with(engine.url_template, query)
+}
+
+pub fn search_url_with(url_template: &str, query: &str) -> String {
+    url_template.replace("{query}", &quote_plus(query))
 }
 
 fn on_host(hostname: Option<&str>, host: &str) -> bool {
@@ -80,12 +84,20 @@ fn web_parts(url: &str) -> Option<SplitUrl> {
 }
 
 pub fn decode_result_url(engine: &SearchEngine, href: &str) -> Result<Option<String>, SearchError> {
+    decode_result_url_with(engine.host, engine.wrappers, href)
+}
+
+pub fn decode_result_url_with(
+    host: &str,
+    wrappers: &[RedirectWrapper],
+    href: &str,
+) -> Result<Option<String>, SearchError> {
     let Ok(parts) = urlsplit(href, "") else {
         return Ok(None);
     };
     let mut target = href.to_owned();
-    if on_host(parts.hostname().as_deref(), engine.host)
-        && let Some(wrapper) = engine.wrappers.iter().find(|item| item.path == parts.path)
+    if on_host(parts.hostname().as_deref(), host)
+        && let Some(wrapper) = wrappers.iter().find(|item| item.path == parts.path)
     {
         match decode_wrapped(wrapper, &parts.query)? {
             Some(decoded) => target = decoded,
@@ -95,7 +107,7 @@ pub fn decode_result_url(engine: &SearchEngine, href: &str) -> Result<Option<Str
     let Some(target_parts) = web_parts(&target) else {
         return Ok(None);
     };
-    if on_host(target_parts.hostname().as_deref(), engine.host) {
+    if on_host(target_parts.hostname().as_deref(), host) {
         return Ok(None);
     }
     Ok(Some(target))
@@ -118,6 +130,15 @@ pub fn parse_results(
     raw: &Value,
     limit: i64,
 ) -> Result<Vec<SearchResult>, SearchError> {
+    parse_results_with(engine.host, engine.wrappers, raw, limit)
+}
+
+pub fn parse_results_with(
+    host: &str,
+    wrappers: &[RedirectWrapper],
+    raw: &Value,
+    limit: i64,
+) -> Result<Vec<SearchResult>, SearchError> {
     let Value::Array(items) = raw else {
         return Ok(Vec::new());
     };
@@ -130,7 +151,7 @@ pub fn parse_results(
         let Some(Value::String(href)) = item.get("href") else {
             continue;
         };
-        let Some(url) = decode_result_url(engine, &href.to_string())? else {
+        let Some(url) = decode_result_url_with(host, wrappers, &href.to_string())? else {
             continue;
         };
         if seen.contains(&url) {

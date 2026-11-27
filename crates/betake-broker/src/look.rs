@@ -752,20 +752,22 @@ impl Broker {
         region_of: Option<&LookFrame>,
     ) -> Result<Object, RequestFailure> {
         let now = self.store_wall();
-        let mut store = self.look_store.borrow_mut();
-        let Some(kept) = store.as_mut() else {
+        let mut stores = self.stores.borrow_mut();
+        let Some(kept) = stores.looks.as_mut() else {
             return Err(InputRefusal::ImageStorage.into());
         };
-        let id = match kept.write(&image.png, crate::downloads::random_ids(), (), now) {
+        let id = match kept.write(&image.png, crate::capture::random_ids(), (), now) {
             Ok(id) => id,
             Err(_) => {
-                *store = None;
+                stores.looks = None;
                 return Err(InputRefusal::ImageStorage.into());
             }
         };
+        let path = kept.path_of(&id, &()).display().to_string();
+        drop(stores);
         self.artifacts_stored();
         let mut result = Object::new();
-        result.insert("path", text(kept.path_of(&id, &()).display().to_string()));
+        result.insert("path", text(path));
         result.insert("width", integer(i64::from(image.width)));
         result.insert("height", integer(i64::from(image.height)));
         result.insert("zoom", float(rounded(1.0 / image.page_pixels_per_pixel, 2)));

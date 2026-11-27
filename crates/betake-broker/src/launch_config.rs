@@ -109,7 +109,10 @@ pub fn adapter_config(
         FiniteF64::new(settings.private_idle_stop.get()).map_or(Value::Null, Value::Float),
     );
     config.insert("firefox_app_copy_dir", optional_path(app_copy_dir));
-    config.insert("isolated_test_root", Value::Null);
+    config.insert(
+        "isolated_test_root",
+        optional_path(settings.isolated_test_root.as_deref()),
+    );
     compact(&config)
 }
 

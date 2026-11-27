@@ -688,6 +688,7 @@ impl Broker {
         self.dialog_baselines
             .borrow_mut()
             .forget(|baseline| baseline.1 == key.1);
+        self.web_reader.borrow_mut().forget(key.0);
         let returned = active.custody.borrow_mut().returned();
         if let Some(returned) = returned {
             let context = active.context.borrow().clone();

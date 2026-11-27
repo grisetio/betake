@@ -1,11 +1,12 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use betake_adapter_protocol::ops;
-use betake_artifacts::{ArtifactStore, Downloads, Looks};
+use betake_artifacts::MAX_ARTIFACT_BYTES;
 use betake_classifier::PageClassifier;
 use betake_core::actions::{Imaging, Input};
 use betake_core::browser::{Browser, Lifecycle};
@@ -18,11 +19,15 @@ use betake_core::{
     SessionId, Span, SupervisionPolicy, TabId, TabKind, TabLimit, Wall,
 };
 use betake_journal::{
-    Context, DiagnosticStage, Kind, NonNegative, SanitizedCause, Scope, SiteBreaker, Uuid,
+    CapturePhase, Context, DiagnosticStage, Kind, NonNegative, SanitizedCause, Scope, SiteBreaker,
+    Uuid,
+};
+use betake_observation::{
+    DEFAULT_CONTENT_BYTES, Extent, Mode, Scope as SnapshotScope, SnapshotRequest,
 };
 use betake_protocol::{
-    EncodeError, Message, Object, OperationError, Outcome, RequestId, TerminalResult, Value,
-    Warning, encode_frame,
+    EncodeError, Integer, JsonString, Message, Object, OperationError, Outcome, RequestId,
+    TerminalResult, Value, Warning, encode_frame,
 };
 use betake_registry::{AfterHandoff, Audience, CommandKind, CommonOption, InputLane, Operation};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
@@ -47,6 +52,8 @@ use crate::modals::ModalGuard;
 use crate::modals::Spot;
 use crate::navigation::Pacing;
 use crate::observation::{At, FindAsk, InspectAsk, Pending, SnapshotAsk, Wait};
+use crate::page_data::DataAsk;
+use crate::page_read::ReadAsk;
 use crate::race::{First, first};
 use crate::recorder::Recorder;
 use crate::reports::DetectionRequest;
@@ -57,6 +64,7 @@ use crate::tasks::Tasks;
 use crate::trace::{Noted, Queued, Running, Trace};
 use crate::turns::SessionTurns;
 use crate::usage::{ClientUsage, UsageTracker, late_download_actions, result_flags};
+use crate::web_reader::{FetchAsk, SearchAsk, WebReaderState};
 use crate::workspace::TabLoad;
 use crate::{logs, reports};
 
@@ -97,24 +105,20 @@ impl Admitted {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct ArtifactStores {
-    pub looks: Option<ArtifactStore<Looks>>,
-    pub downloads: Option<ArtifactStore<Downloads>>,
-    pub protected: Vec<PathBuf>,
-}
+pub use crate::capture::ArtifactStores;
 
 pub struct BrowserSetup {
     pub launcher: Option<Launcher>,
     pub stores: ArtifactStores,
     pub security: Security,
-    pub capture_storage: bool,
     pub policy: SupervisionPolicy,
     pub start_browser: bool,
     pub classifier: PageClassifier,
     pub account_sites: Vec<String>,
     pub handoff_view: HandoffViewSetup,
     pub machine_setup: Option<betake_machine::MachineSetup>,
+    pub search_engines: Vec<betake_installation::SearchEnginePlace>,
+    pub harness_control: bool,
 }
 
 pub struct Broker {
@@ -131,7 +135,7 @@ pub struct Broker {
     pub recorder: RefCell<Recorder>,
     usage: RefCell<UsageTracker>,
     pub requests: RefCell<RequestRegistry>,
-    turns: RefCell<SessionTurns>,
+    pub turns: RefCell<SessionTurns>,
     pub pacing: RefCell<Pacing>,
     pub refs: RefCell<HashMap<SessionId, WorkspaceRefs>>,
     known: RefCell<Vec<SessionId>>,
@@ -139,8 +143,10 @@ pub struct Broker {
     pub lifecycle: RefCell<Lifecycle<EngineLink>>,
     pub lifecycle_changes: watch::Sender<u64>,
     pub lifecycle_tasks: Tasks,
+    pub abandoned_temporary_tabs: RefCell<Vec<(TabId, EngineLink)>>,
     pub released: Notify,
     pub tabs: RefCell<Tabs<EngineFailure>>,
+    pub web_reader: RefCell<WebReaderState>,
     pub modal_checked: RefCell<HashMap<SessionId, (TabId, Option<Modal>)>>,
     pub modal_guard: RefCell<ModalGuard>,
     pub acting: RefCell<HashMap<SessionId, Rc<Acting>>>,
@@ -150,8 +156,7 @@ pub struct Broker {
     pub downloads_arrived: Notify,
     pub late_downloads: Tasks,
     pub retention_changed: Notify,
-    pub download_store: RefCell<Option<ArtifactStore<Downloads>>>,
-    pub look_store: RefCell<Option<ArtifactStore<Looks>>>,
+    pub(crate) stores: RefCell<ArtifactStores>,
     pub look_frames: RefCell<LookFrames>,
     pub protected_paths: Vec<PathBuf>,
     pub restart_pending: Cell<bool>,
@@ -164,6 +169,7 @@ pub struct Broker {
     pub handoffs: HandoffManager,
     pub machine: MachineManager,
     start_browser: bool,
+    pub harness_control: bool,
 }
 
 #[derive(Debug)]
@@ -359,11 +365,14 @@ fn has_tab(operation: Operation) -> bool {
     }
 }
 
-fn requested_tab(command: &Command) -> Option<String> {
+fn requested_tab_json(command: &Command) -> Option<&JsonString> {
     match command {
         Command::PageGetUrl { tab }
         | Command::PageGetTitle { tab }
         | Command::PageSnapshot { tab, .. }
+        | Command::PageRead { tab, .. }
+        | Command::PageData { tab, .. }
+        | Command::PageSave { tab, .. }
         | Command::PageOpen { tab, .. }
         | Command::PageReload { tab }
         | Command::PageTraverse { tab, .. }
@@ -376,24 +385,26 @@ fn requested_tab(command: &Command) -> Option<String> {
         | Command::TabTakeBack { tab }
         | Command::PageInput { tab, .. }
         | Command::DialogAnswer { tab, .. }
-        | Command::PageImage { tab, .. } => {
-            tab.as_ref().and_then(betake_protocol::JsonString::to_utf8)
-        }
-        Command::TabSelect { tab } | Command::TabClose { tab } => tab.to_utf8(),
+        | Command::PageImage { tab, .. } => tab.as_ref(),
+        Command::TabSelect { tab } | Command::TabClose { tab } => Some(tab),
         Command::RequestStatus { .. }
         | Command::LogsList(_)
         | Command::LogsExport(_)
         | Command::UsageReport(_)
         | Command::DetectionReport { .. }
         | Command::ViewStatus
+        | Command::ViewSetup
         | Command::CaptureStart { .. }
         | Command::CaptureStop
         | Command::CaptureStatus
+        | Command::CapturePurge
         | Command::SecurityStatus
         | Command::MachineSetup
         | Command::TabList
         | Command::TabNew { .. }
-        | Command::PageWaitDownload => None,
+        | Command::PageWaitDownload
+        | Command::WebSearch { .. }
+        | Command::WebFetch { .. } => None,
     }
 }
 
@@ -420,40 +431,12 @@ fn ref_without_point(command: &Command) -> bool {
     }
 }
 
-fn requested_tab_ref(command: &Command) -> Option<&betake_protocol::JsonString> {
-    match command {
-        Command::PageGetUrl { tab }
-        | Command::PageGetTitle { tab }
-        | Command::PageSnapshot { tab, .. }
-        | Command::PageOpen { tab, .. }
-        | Command::PageReload { tab }
-        | Command::PageTraverse { tab, .. }
-        | Command::PageFind { tab, .. }
-        | Command::PageInspect { tab, .. }
-        | Command::PageWaitUrl { tab, .. }
-        | Command::PageWaitText { tab, .. }
-        | Command::PageWaitRef { tab, .. }
-        | Command::TabHandoff { tab, .. }
-        | Command::TabTakeBack { tab }
-        | Command::PageInput { tab, .. }
-        | Command::DialogAnswer { tab, .. }
-        | Command::PageImage { tab, .. } => tab.as_ref(),
-        Command::TabSelect { tab } | Command::TabClose { tab } => Some(tab),
-        Command::RequestStatus { .. }
-        | Command::LogsList(_)
-        | Command::LogsExport(_)
-        | Command::UsageReport(_)
-        | Command::DetectionReport { .. }
-        | Command::ViewStatus
-        | Command::CaptureStart { .. }
-        | Command::CaptureStop
-        | Command::CaptureStatus
-        | Command::SecurityStatus
-        | Command::MachineSetup
-        | Command::TabList
-        | Command::TabNew { .. }
-        | Command::PageWaitDownload => None,
-    }
+fn requested_tab_ref(command: &Command) -> Option<&JsonString> {
+    requested_tab_json(command)
+}
+
+fn requested_tab(command: &Command) -> Option<String> {
+    requested_tab_json(command).and_then(JsonString::to_utf8)
 }
 
 fn requested_ref(command: &Command) -> Option<String> {
@@ -462,6 +445,14 @@ fn requested_ref(command: &Command) -> Option<String> {
         | Command::PageWaitRef { reference, .. }
         | Command::PageSnapshot {
             scope: Some(reference),
+            ..
+        }
+        | Command::PageRead {
+            scope: Some(reference),
+            ..
+        }
+        | Command::PageSave {
+            reference: Some(reference),
             ..
         } => reference.to_utf8(),
         Command::PageInput { input, .. } => input
@@ -484,14 +475,19 @@ fn requested_ref(command: &Command) -> Option<String> {
         | Command::UsageReport(_)
         | Command::DetectionReport { .. }
         | Command::ViewStatus
+        | Command::ViewSetup
         | Command::CaptureStart { .. }
         | Command::CaptureStatus
         | Command::CaptureStop
+        | Command::CapturePurge
         | Command::SecurityStatus
         | Command::MachineSetup
         | Command::PageGetUrl { .. }
         | Command::PageGetTitle { .. }
         | Command::PageSnapshot { .. }
+        | Command::PageRead { .. }
+        | Command::PageData { .. }
+        | Command::PageSave { .. }
         | Command::PageOpen { .. }
         | Command::PageReload { .. }
         | Command::PageTraverse { .. }
@@ -503,7 +499,9 @@ fn requested_ref(command: &Command) -> Option<String> {
         | Command::TabSelect { .. }
         | Command::TabClose { .. }
         | Command::TabHandoff { .. }
-        | Command::TabTakeBack { .. } => None,
+        | Command::TabTakeBack { .. }
+        | Command::WebSearch { .. }
+        | Command::WebFetch { .. } => None,
     }
 }
 
@@ -561,8 +559,10 @@ impl Broker {
             lifecycle: RefCell::new(Lifecycle::new(setup.policy)),
             lifecycle_changes: watch::Sender::new(0),
             lifecycle_tasks: Tasks::default(),
+            abandoned_temporary_tabs: RefCell::new(Vec::new()),
             released: Notify::new(),
             tabs: RefCell::new(Tabs::new(TabLimit::WORKSPACE)),
+            web_reader: RefCell::new(WebReaderState::new(&setup.search_engines)),
             modal_checked: RefCell::new(HashMap::new()),
             modal_guard: RefCell::new(ModalGuard::default()),
             acting: RefCell::new(HashMap::new()),
@@ -572,20 +572,20 @@ impl Broker {
             downloads_arrived: Notify::new(),
             late_downloads: Tasks::default(),
             retention_changed: Notify::new(),
-            download_store: RefCell::new(setup.stores.downloads),
-            look_store: RefCell::new(setup.stores.looks),
+            protected_paths: setup.stores.protected.clone(),
+            stores: RefCell::new(setup.stores),
             look_frames: RefCell::new(LookFrames::default()),
-            protected_paths: setup.stores.protected,
             restart_pending: Cell::new(false),
             closes_finished: Notify::new(),
             creating: Semaphore::new(1),
             policy: setup.policy,
             warnings: RefCell::new(HashMap::new()),
-            capture: RefCell::new(Capture::new(setup.capture_storage)),
+            capture: RefCell::new(Capture::new()),
             security: RefCell::new(setup.security),
             handoffs: HandoffManager::new(view),
             machine: MachineManager::new(setup.machine_setup),
             start_browser: setup.start_browser,
+            harness_control: setup.harness_control,
             clock,
         }
     }
@@ -704,9 +704,11 @@ impl Broker {
         let broker = Rc::clone(self);
         self.housekeeping
             .spawn(async move { broker.watch_pages().await });
-        let broker = Rc::clone(self);
-        self.housekeeping
-            .spawn(async move { broker.retain_artifacts().await });
+        if self.artifact_stores_open() {
+            let broker = Rc::clone(self);
+            self.housekeeping
+                .spawn(async move { broker.retain_artifacts().await });
+        }
         if self.start_browser {
             let broker = Rc::clone(self);
             self.lifecycle_tasks.spawn(async move {
@@ -715,13 +717,14 @@ impl Broker {
         }
     }
 
-    fn drop_session(&self, session: SessionId) {
+    pub(crate) fn drop_session(&self, session: SessionId) {
         self.warnings.borrow_mut().remove(&session);
         self.usage.borrow_mut().forget(session);
         self.modal_checked.borrow_mut().remove(&session);
         self.dialog_baselines
             .borrow_mut()
             .forget(|key| key.0 == session);
+        self.web_reader.borrow_mut().forget(session);
         self.forget_refs(session);
         self.handoffs.forget_session(session);
         self.look_frames.borrow_mut().forget(|key| key.0 == session);
@@ -736,7 +739,7 @@ impl Broker {
         self.requests.borrow_mut().drop_session(session);
     }
 
-    fn tabs_can_be_closed(&self) -> bool {
+    pub(crate) fn tabs_can_be_closed(&self) -> bool {
         !*self.closing.borrow()
             && matches!(
                 self.lifecycle.borrow().browser(),
@@ -770,7 +773,7 @@ impl Broker {
             let Ok(_turn) = turns.acquire_owned().await else {
                 continue;
             };
-            if self.forget_tabs(session, has_loaded).await {
+            if self.forget_tabs(session, has_loaded).await.is_ok() {
                 self.drop_session(session);
             }
         }
@@ -868,13 +871,14 @@ impl Broker {
         self.housekeeping.drain().await;
         self.late_downloads.abort();
         self.late_downloads.drain().await;
+        self.close_abandoned_temporary_tabs().await;
         self.lifecycle_tasks.drain().await;
         self.handoffs.close().await;
         self.shut_down_browser().await;
         self.lifecycle_tasks.drain().await;
         let stopped = self.capture.borrow_mut().stop();
         if let Some(change) = stopped {
-            self.record_capture(change);
+            self.record_capture(change, None);
         }
         self.recorder.borrow_mut().stop(self.clock.wall());
     }
@@ -959,19 +963,110 @@ impl Broker {
         })
     }
 
-    fn record_capture(&self, change: Change) {
+    fn record_capture(&self, change: Change, artifact_id: Option<Uuid>) {
         let Ok(operation) = betake_journal::Operation::new(change.operation.name()) else {
             return;
         };
-        if let Ok(capture) = betake_journal::Capture::new(change.phase, operation, None) {
+        if let Ok(capture) = betake_journal::Capture::new(change.phase, operation, artifact_id) {
             self.append(self.system_context(None, None), Kind::Capture(capture));
         }
     }
 
-    fn expire_capture(&self) {
+    pub(crate) fn capture_storage_failed(&self) {
+        let failed = self.capture.borrow_mut().storage_failed();
+        if let Some(change) = failed {
+            self.record_capture(change, None);
+        }
+    }
+
+    pub(crate) fn expire_capture(&self) {
         let expired = self.capture.borrow_mut().expire(self.clock.monotonic());
         if let Some(change) = expired {
-            self.record_capture(change);
+            self.record_capture(change, None);
+        }
+        self.expire_artifacts();
+    }
+
+    async fn capture_failure(
+        self: &Rc<Self>,
+        session: SessionId,
+        operation: Operation,
+        command: &Command,
+        mut candidate: Option<Vec<u8>>,
+        deadline: Option<&Deadline>,
+    ) {
+        self.expire_capture();
+        if !self.capture.borrow_mut().take_matching(operation) {
+            return;
+        }
+        if candidate.is_none()
+            && command.uses_browser()
+            && matches!(self.lifecycle.borrow().browser(), Browser::Running { .. })
+        {
+            let fallback = async {
+                let (link, _in_use) = self.use_browser().await.ok()?;
+                let tab = self
+                    .resolve(
+                        session,
+                        requested_tab_json(command),
+                        TabLoad::Restored,
+                        &link,
+                        deadline,
+                    )
+                    .await
+                    .ok()?;
+                if !self.tabs.borrow().is_public(session, tab.id) {
+                    return None;
+                }
+                let at = At {
+                    session,
+                    generation: self.lifecycle.borrow().generation(),
+                    link: &link,
+                    acting: None,
+                };
+                let request = SnapshotRequest {
+                    mode: Mode::All,
+                    scope: SnapshotScope::Page,
+                    extent: Extent::Bounded(
+                        NonZeroUsize::new(DEFAULT_CONTENT_BYTES).unwrap_or(NonZeroUsize::MIN),
+                    ),
+                };
+                let prepared = self
+                    .prepare_snapshot(at, tab.id, None, request)
+                    .await
+                    .ok()?;
+                Some(prepared.view().content.as_bytes().to_vec())
+            };
+            candidate = self.within(deadline, fallback).await.flatten();
+        }
+        let stored = candidate
+            .filter(|bytes| u64::try_from(bytes.len()).is_ok_and(|len| len <= MAX_ARTIFACT_BYTES))
+            .and_then(|bytes| {
+                self.stores
+                    .borrow_mut()
+                    .write_capture(&bytes, self.clock.wall())
+                    .ok()
+            });
+        match stored {
+            Some(artifact_id) => {
+                self.artifacts_stored();
+                self.record_capture(
+                    Change {
+                        operation,
+                        phase: CapturePhase::Completed,
+                    },
+                    Uuid::parse(&artifact_id.to_string()),
+                );
+            }
+            None => {
+                self.record_capture(
+                    Change {
+                        operation,
+                        phase: CapturePhase::Failed,
+                    },
+                    None,
+                );
+            }
         }
         self.expire_artifacts();
     }
@@ -1151,6 +1246,7 @@ impl Broker {
         let windows = acting.windows.take();
         self.close_download_windows(windows);
         let dismissed = acting.dismissed.take();
+        self.close_abandoned_temporary_tabs().await;
         let mut unhealthy = None;
         let outcome = match executed {
             None
@@ -1244,6 +1340,10 @@ impl Broker {
             Err(_) => (Vec::new(), Vec::new()),
         };
         let mut concluded = conclude(request_id, outcome, &warnings)?;
+        let capture_candidate = pending
+            .as_ref()
+            .filter(|_| self.capture.borrow().operation() == Some(operation))
+            .and_then(|prepared| prepared.snapshot_capture_bytes(&self.tabs.borrow()));
         let published = pending
             .filter(|_| concluded.failure.is_none())
             .map(|prepared| self.publish(prepared));
@@ -1255,6 +1355,14 @@ impl Broker {
         }
         if concluded.failure.is_some() {
             self.undeliver_downloads(session, late);
+            self.capture_failure(
+                session,
+                operation,
+                command,
+                capture_candidate,
+                deadline.as_ref(),
+            )
+            .await;
         }
         if concluded.bounded {
             trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
@@ -1354,6 +1462,13 @@ impl Broker {
         deadline: Option<&Deadline>,
         pending: &mut Option<Pending>,
     ) -> Result<Object, RequestFailure> {
+        if operation
+            .command()
+            .session()
+            .is_some_and(|session_cmd| session_cmd.input_lane == InputLane::Required)
+        {
+            self.web_reader.borrow_mut().forget(session);
+        }
         if command.uses_browser() {
             return self
                 .browse(session, operation, command, trace, deadline, pending)
@@ -1412,30 +1527,52 @@ impl Broker {
             Command::TabTakeBack { tab } => {
                 self.take_back(session, tab.as_ref(), &base, deadline).await
             }
+            Command::ViewSetup => Err(RequestFailure::NotImplemented(Operation::ViewSetup)),
             Command::CaptureStart {
                 operation,
                 duration_ms,
                 next_failure,
             } => {
+                let has_storage = self.stores.borrow().has_capture_storage();
                 let changes = self.capture.borrow_mut().start(&Start {
                     operation,
                     duration_ms,
                     next_failure: *next_failure,
                     now: self.clock.monotonic(),
+                    has_storage,
                 })?;
                 for change in changes {
-                    self.record_capture(change);
+                    self.record_capture(change, None);
                 }
                 Ok(result_with("warning", text(CAPTURE_WARNING)))
             }
             Command::CaptureStop => {
                 let stopped = self.capture.borrow_mut().stop();
                 if let Some(change) = stopped {
-                    self.record_capture(change);
+                    self.record_capture(change, None);
                 }
                 Ok(result_with("active", Value::Bool(false)))
             }
+            Command::CapturePurge => {
+                let stopped = self.capture.borrow_mut().stop();
+                if let Some(change) = stopped {
+                    self.record_capture(change, None);
+                }
+                let removed = self.stores.borrow_mut().purge_captures()?;
+                self.record_capture(
+                    Change {
+                        operation: Operation::DiagnosticsCapturePurge,
+                        phase: CapturePhase::Purged,
+                    },
+                    None,
+                );
+                Ok(result_with(
+                    "purged",
+                    Value::Integer(Integer::from(u64::try_from(removed).unwrap_or(u64::MAX))),
+                ))
+            }
             Command::CaptureStatus => {
+                self.expire_capture();
                 let operation = self.capture.borrow().operation();
                 let mut result = Object::new();
                 result.insert("active", Value::Bool(operation.is_some()));
@@ -1456,6 +1593,9 @@ impl Broker {
             | Command::PageGetUrl { .. }
             | Command::PageGetTitle { .. }
             | Command::PageSnapshot { .. }
+            | Command::PageRead { .. }
+            | Command::PageData { .. }
+            | Command::PageSave { .. }
             | Command::PageOpen { .. }
             | Command::PageReload { .. }
             | Command::PageTraverse { .. }
@@ -1468,7 +1608,9 @@ impl Broker {
             | Command::TabNew { .. }
             | Command::TabSelect { .. }
             | Command::TabClose { .. }
-            | Command::TabHandoff { .. } => Err(EngineFailure::Unexpected.into()),
+            | Command::TabHandoff { .. }
+            | Command::WebSearch { .. }
+            | Command::WebFetch { .. } => Err(EngineFailure::Unexpected.into()),
         }
     }
 
@@ -1586,6 +1728,33 @@ impl Broker {
                     full: *full,
                 };
                 self.page_snapshot(at, ask, trace, pending).await
+            }
+            Command::PageRead { tab, scope, full } => {
+                let ask = ReadAsk {
+                    tab: tab.as_ref(),
+                    scope: scope.as_ref(),
+                    full: *full,
+                };
+                self.page_read(at, ask, trace).await
+            }
+            Command::PageData {
+                tab,
+                source,
+                find,
+                path,
+                full,
+            } => {
+                let ask = DataAsk {
+                    tab: tab.as_ref(),
+                    source: source.as_deref(),
+                    find: find.as_deref(),
+                    path: path.as_deref(),
+                    full: *full,
+                };
+                self.page_data(at, ask, trace).await
+            }
+            Command::PageSave { tab, reference } => {
+                self.page_save(at, tab.as_ref(), reference.as_ref()).await
             }
             Command::PageFind {
                 tab,
@@ -1724,6 +1893,34 @@ impl Broker {
             Command::PageImage { tab, imaging } => {
                 self.page_image(session, tab.as_ref(), imaging, &link).await
             }
+            Command::WebSearch {
+                query,
+                limit,
+                private,
+            } => {
+                let ask = SearchAsk {
+                    query,
+                    limit: *limit,
+                    private: *private,
+                };
+                self.web_search(session, ask, &link, deadline, base).await
+            }
+            Command::WebFetch {
+                urls,
+                from_byte,
+                full,
+                find,
+                private,
+            } => {
+                let ask = FetchAsk {
+                    urls: urls.clone(),
+                    from_byte: *from_byte,
+                    full: *full,
+                    find: find.clone(),
+                    private: *private,
+                };
+                self.web_fetch(session, &ask, &link, deadline, base).await
+            }
             Command::PageWaitDownload
             | Command::RequestStatus { .. }
             | Command::LogsList(_)
@@ -1731,9 +1928,11 @@ impl Broker {
             | Command::UsageReport(_)
             | Command::DetectionReport { .. }
             | Command::ViewStatus
+            | Command::ViewSetup
             | Command::CaptureStart { .. }
             | Command::CaptureStop
             | Command::CaptureStatus
+            | Command::CapturePurge
             | Command::SecurityStatus
             | Command::TabTakeBack { .. }
             | Command::MachineSetup => Err(EngineFailure::Unexpected.into()),
@@ -1742,6 +1941,7 @@ impl Broker {
             let partial_view = matches!(
                 command,
                 Command::PageSnapshot { scope: Some(_), .. }
+                    | Command::PageRead { scope: Some(_), .. }
                     | Command::PageImage {
                         imaging: Imaging::Look {
                             reference: Some(_),
@@ -1835,13 +2035,14 @@ pub mod tests {
             launcher: None,
             stores: super::ArtifactStores::default(),
             security: Security::new(directory, None),
-            capture_storage: false,
             policy: SupervisionPolicy::default(),
             start_browser: false,
             classifier: betake_classifier::PageClassifier::load().expect("classifier"),
             account_sites: Vec::new(),
             handoff_view: super::HandoffViewSetup::NotSetUp,
             machine_setup: None,
+            search_engines: Vec::new(),
+            harness_control: false,
         }
     }
 

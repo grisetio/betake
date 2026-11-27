@@ -344,6 +344,96 @@ impl Broker {
         self.create_locked(owner, kind, link, deadline).await
     }
 
+    pub(crate) async fn open_temporary_tab(
+        &self,
+        owner: SessionId,
+        kind: TabKind,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+    ) -> Result<ShownTab, RequestFailure> {
+        let _turn = self.creating.acquire().await;
+        loop {
+            let reservation = self.tabs.borrow_mut().admit_temporary(owner)?;
+            let mut reserved = Reserved {
+                broker: self,
+                reservation: Some(reservation),
+            };
+            let jar = (kind == TabKind::Private).then(|| owner.to_string());
+            let created = call(
+                link,
+                ops::CreateTab {
+                    url: None,
+                    tab_id: None,
+                    jar,
+                },
+                deadline,
+            )
+            .await?;
+            let tab = shown(created)?;
+            let Some(reservation) = reserved.take() else {
+                return Err(TabError::ContextChanged.into());
+            };
+            let assigned = self
+                .tabs
+                .borrow_mut()
+                .assign(reservation, tab.clone(), kind);
+            match assigned {
+                Assignment::Assigned => return Ok(tab),
+                Assignment::ClosedFirst => {}
+                Assignment::Reset { close_page } => {
+                    if close_page {
+                        let _expected = Expected::close(self, tab.id);
+                        let _ = self.close_page(link, tab.id).await;
+                    }
+                    return Err(TabError::ContextChanged.into());
+                }
+            }
+        }
+    }
+
+    pub(crate) async fn close_temporary_tab(&self, tab: TabId, link: &EngineLink) {
+        let should_close = {
+            let mut tabs = self.tabs.borrow_mut();
+            tabs.release_temporary(tab) || tabs.pending_close(tab)
+        };
+        if !should_close {
+            return;
+        }
+        let _expected = Expected::close(self, tab);
+        let _ = self.close_page(link, tab).await;
+        self.tabs.borrow_mut().temporary_closed(tab);
+        self.pacing.borrow_mut().tab_closed(tab);
+    }
+
+    pub(crate) async fn close_abandoned_temporary_tabs(&self) {
+        struct Requeue<'a> {
+            broker: &'a Broker,
+            entry: Option<(TabId, EngineLink)>,
+        }
+        impl Drop for Requeue<'_> {
+            fn drop(&mut self) {
+                if let Some(entry) = self.entry.take() {
+                    self.broker
+                        .abandoned_temporary_tabs
+                        .borrow_mut()
+                        .push(entry);
+                }
+            }
+        }
+        loop {
+            let next = self.abandoned_temporary_tabs.borrow_mut().pop();
+            let Some((tab, link)) = next else {
+                return;
+            };
+            let mut requeue = Requeue {
+                broker: self,
+                entry: Some((tab, link.clone())),
+            };
+            self.close_temporary_tab(tab, &link).await;
+            requeue.entry = None;
+        }
+    }
+
     async fn locate(
         &self,
         owner: SessionId,
@@ -539,6 +629,30 @@ impl Broker {
             }
             if entry.kind == TabKind::Private {
                 shown.insert("private", Value::Bool(true));
+            }
+            if entry.loaded {
+                match call(
+                    link,
+                    ops::ShownFile {
+                        tab_id: engine_tab(tab.id),
+                    },
+                    deadline,
+                )
+                .await
+                {
+                    Ok(Some(file)) => {
+                        if let Ok(listed_file) = betake_core::shown_documents::shown_file_entry(
+                            &crate::convert::shown_file(file),
+                        ) {
+                            shown.insert("file", Value::Object(listed_file.to_object()));
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(EngineFailure::DeadlineExpired) => {
+                        return Err(EngineFailure::DeadlineExpired.into());
+                    }
+                    Err(_) => {}
+                }
             }
             tabs.push(Value::Object(shown));
         }
@@ -820,30 +934,51 @@ impl Broker {
         }
     }
 
-    pub async fn forget_tabs(&self, owner: SessionId, has_loaded: bool) -> bool {
+    pub async fn forget_tabs(
+        &self,
+        owner: SessionId,
+        has_loaded: bool,
+    ) -> Result<(), RequestFailure> {
         if has_loaded {
             let Some((link, generation, maintained)) = self.maintain() else {
-                return false;
+                return Err(betake_core::browser::Refusal::Gate(
+                    betake_core::GateError::NotRunning,
+                )
+                .into());
             };
             let turn = self.creating.acquire().await;
             let unloaded = self.unload(&link, owner).await;
             drop(turn);
             drop(maintained);
-            if unloaded.is_err() {
+            if let Err(error) = unloaded {
                 let effects = self.mark_unhealthy(generation, ErrorCode::BrowserCrashed);
                 self.apply(effects, None).await;
-                return false;
+                return Err(error.into());
             }
         }
         self.tabs.borrow_mut().forget(owner);
         self.modal_checked.borrow_mut().remove(&owner);
-        true
+        Ok(())
     }
 
     pub fn workspace_scope(owner: SessionId) -> Option<Scope> {
         betake_journal::WorkspaceId::new(&owner.to_string())
             .ok()
             .map(Scope::Workspace)
+    }
+
+    pub async fn within<T>(
+        &self,
+        deadline: Option<&Deadline>,
+        work: impl std::future::Future<Output = T>,
+    ) -> Option<T> {
+        match deadline.and_then(Deadline::wake_at) {
+            Some(at) => match first(work, self.clock.sleep_until(at)).await {
+                First::Left(done) => Some(done),
+                First::Right(()) => None,
+            },
+            None => Some(work.await),
+        }
     }
 }
 

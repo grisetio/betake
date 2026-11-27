@@ -109,20 +109,35 @@ enum Prepared {
 pub struct Pending {
     session: SessionId,
     generation: BrowserGeneration,
+    tab: TabId,
     prepared: Prepared,
 }
 
 impl Pending {
-    fn of(at: At<'_>, prepared: Prepared) -> Self {
+    fn of(at: At<'_>, tab: TabId, prepared: Prepared) -> Self {
         Self {
             session: at.session,
             generation: at.generation,
+            tab,
             prepared,
+        }
+    }
+
+    pub fn snapshot_capture_bytes(
+        &self,
+        tabs: &betake_core::tabs::Tabs<EngineFailure>,
+    ) -> Option<Vec<u8>> {
+        if !tabs.is_public(self.session, self.tab) {
+            return None;
+        }
+        match &self.prepared {
+            Prepared::Snapshot(prepared) => Some(prepared.view().content.as_bytes().to_vec()),
+            Prepared::Find(_) => None,
         }
     }
 }
 
-fn observed(error: ObservationError) -> RequestFailure {
+pub(crate) fn observed(error: ObservationError) -> RequestFailure {
     RequestFailure::Observation(ObservationRefusal::from(error))
 }
 
@@ -171,7 +186,7 @@ fn kept(failure: EngineFailure) -> Option<EngineFailure> {
     }
 }
 
-fn integer(value: usize) -> Value {
+pub(crate) fn integer(value: usize) -> Value {
     Value::Integer(Integer::from(u64::try_from(value).unwrap_or(u64::MAX)))
 }
 
@@ -183,7 +198,7 @@ fn engine_lookup(kind: LookupKind) -> EngineLookup {
     }
 }
 
-fn milliseconds(value: u64) -> i64 {
+pub(crate) fn milliseconds(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
@@ -220,7 +235,7 @@ fn no_matches_notice(named: bool, near_names: &[String], modal: Option<&Object>)
     format!("{NO_MATCHES}: {}", notes.join("; "))
 }
 
-fn invocation(operation: Operation, selected: &[ArgumentName]) -> String {
+pub(crate) fn invocation(operation: Operation, selected: &[ArgumentName]) -> String {
     let command = operation.command();
     let mut parts: Vec<&str> = vec!["betake"];
     parts.extend(command.path.iter().copied());
@@ -404,7 +419,7 @@ impl Broker {
         Ok(document.survey(&page, scope))
     }
 
-    async fn prepare_snapshot(
+    pub(crate) async fn prepare_snapshot(
         &self,
         at: At<'_>,
         tab: TabId,
@@ -630,7 +645,7 @@ impl Broker {
             .prepared_modal_notice(spot, &mut prepared, &modals)
             .await?;
         let result = self.snapshot_result(trace, prepared.view(), &selected, &notice);
-        *pending = Some(Pending::of(at, Prepared::Snapshot(prepared)));
+        *pending = Some(Pending::of(at, shown.id, Prepared::Snapshot(prepared)));
         Ok(result)
     }
 
@@ -750,7 +765,7 @@ impl Broker {
         for (key, value) in notice.iter() {
             result.insert(key.clone(), value.clone());
         }
-        *pending = Some(Pending::of(at, Prepared::Find(prepared)));
+        *pending = Some(Pending::of(at, shown.id, Prepared::Find(prepared)));
         Ok(result)
     }
 
@@ -871,7 +886,14 @@ impl Broker {
             (Inspection::Text, ElementInspection::Text(found)) => {
                 let rendered = rendered(found.rendered_text).ok_or(PageError::InvalidInspection)?;
                 let content = normalize_rendered_text(&render_page_text(&rendered, |_, _, _| None));
-                return self.bounded_content(trace, &content, ask.full);
+                return self.bounded_content(
+                    trace,
+                    Operation::PageGetText,
+                    &[],
+                    &content,
+                    Object::new(),
+                    ask.full,
+                );
             }
             (Inspection::Attribute { .. }, ElementInspection::AttributeMissing(_)) => {
                 return Err(RequestFailure::AttributeMissing);
@@ -889,10 +911,13 @@ impl Broker {
         Ok(result)
     }
 
-    fn bounded_content(
+    pub(crate) fn bounded_content(
         &self,
         trace: &mut Trace<Running>,
+        operation: Operation,
+        selected: &[ArgumentName],
         content: &str,
+        extra: Object,
         full: bool,
     ) -> Result<Object, RequestFailure> {
         let bounded = bound_text(
@@ -912,6 +937,9 @@ impl Broker {
         }
         let mut result = Object::new();
         result.insert("content", text(bounded.content));
+        for (key, value) in extra.iter() {
+            result.insert(key.clone(), value.clone());
+        }
         if bounded.truncated() {
             result.insert("truncated", Value::Bool(true));
             result.insert("returned_bytes", integer(bounded.returned_bytes));
@@ -923,7 +951,7 @@ impl Broker {
             );
             result.insert(
                 "recovery",
-                Value::Array(bounded_output_recovery(Operation::PageGetText, &[])),
+                Value::Array(bounded_output_recovery(operation, selected)),
             );
         }
         Ok(result)
@@ -1010,6 +1038,7 @@ impl Broker {
         let Pending {
             session,
             generation,
+            tab: _,
             prepared,
         } = pending;
         if self.lifecycle.borrow().generation() != generation {

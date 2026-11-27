@@ -3,12 +3,14 @@ use std::rc::Rc;
 use std::str::FromStr;
 
 use betake_adapter_protocol::{ops, types};
-use betake_artifacts::{ArtifactId, ArtifactName, ID_ATTEMPTS, StoreError, Wall as StoreWall};
-use betake_core::{SessionId, TabId};
+use betake_artifacts::{ArtifactName, StoreError, Wall as StoreWall};
+use betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS;
+use betake_core::{Deadline, SessionId, TabId};
 use betake_protocol::{Object, Value};
 
 use crate::adapter_client::EngineLink;
 use crate::broker::Broker;
+use crate::capture::{random_ids, store_wall};
 use crate::convert::engine_tab;
 use crate::engine::{EngineFailure, call};
 use crate::json::{integer, text};
@@ -16,7 +18,6 @@ use crate::json::{integer, text};
 pub const LATE_DOWNLOADS_KEY: &str = "late_downloads";
 const LATE_DOWNLOAD_FINISH_MS: i64 = 10 * 60_000;
 const MAX_PENDING_DOWNLOADS_PER_TAB: usize = 8;
-const ID_BYTES: usize = 16;
 
 #[derive(Debug, Default)]
 struct Window {
@@ -124,17 +125,6 @@ impl DownloadClaims {
     }
 }
 
-pub fn random_ids() -> impl Iterator<Item = ArtifactId> {
-    std::iter::repeat_with(|| {
-        let mut bytes = [0; ID_BYTES];
-        getrandom::fill(&mut bytes)
-            .ok()
-            .map(|()| ArtifactId::from_random(bytes))
-    })
-    .take(ID_ATTEMPTS)
-    .flatten()
-}
-
 pub fn late_downloads_value(entries: &[(TabId, Object)]) -> Value {
     Value::Array(
         entries
@@ -144,26 +134,40 @@ pub fn late_downloads_value(entries: &[(TabId, Object)]) -> Value {
     )
 }
 
+#[must_use]
+pub struct CollectingDownloads {
+    broker: Rc<Broker>,
+    tab: TabId,
+}
+
+impl Drop for CollectingDownloads {
+    fn drop(&mut self) {
+        self.broker.close_download_windows(vec![self.tab]);
+    }
+}
+
 impl Broker {
     pub fn store_wall(&self) -> StoreWall {
-        StoreWall::from_micros(self.clock.wall().as_micros())
+        store_wall(self.clock.wall())
     }
 
     pub fn write_artifact(&self, content: &[u8], name: &str) -> Result<String, StoreError> {
         let now = self.store_wall();
-        let mut store = self.download_store.borrow_mut();
-        let Some(kept) = store.as_mut() else {
+        let mut stores = self.stores.borrow_mut();
+        let Some(kept) = stores.downloads.as_mut() else {
             return Err(StoreError::UnsafeDirectory);
         };
         let name = ArtifactName::from_str(name).map_err(|_| StoreError::UnsafeArtifact)?;
         match kept.write(content, random_ids(), name.clone(), now) {
             Ok(id) => {
+                let path = kept.path_of(&id, &name).display().to_string();
+                drop(stores);
                 self.artifacts_stored();
-                Ok(kept.path_of(&id, &name).display().to_string())
+                Ok(path)
             }
             Err(StoreError::TooLarge) => Err(StoreError::TooLarge),
             Err(failure) => {
-                *store = None;
+                stores.downloads = None;
                 Err(failure)
             }
         }
@@ -171,7 +175,7 @@ impl Broker {
 
     pub fn store_download(&self, download: types::DownloadedFile) -> Object {
         let mut entry = Object::new();
-        if download.failure.is_none() && self.download_store.borrow().is_some() {
+        if download.failure.is_none() && self.stores.borrow().downloads.is_some() {
             let size = download.content.len();
             if let Ok(path) = self.write_artifact(&download.content, &download.name) {
                 entry.insert("path", text(path));
@@ -279,6 +283,37 @@ impl Broker {
             }
         }
         self.spawn_late_downloads();
+    }
+
+    pub fn collect_tab_downloads(self: &Rc<Self>, tab: TabId) -> CollectingDownloads {
+        self.absorb_downloads();
+        self.claims.borrow_mut().enter(tab);
+        CollectingDownloads {
+            broker: Rc::clone(self),
+            tab,
+        }
+    }
+
+    pub async fn take_tab_downloads(
+        &self,
+        tab: TabId,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+    ) -> Result<Vec<types::DownloadedFile>, EngineFailure> {
+        self.absorb_downloads();
+        self.claims.borrow_mut().claim(tab);
+        let remaining = deadline.map_or(UNBOUND_ENGINE_TIMEOUT_MS, |deadline| {
+            deadline.remaining_ms(self.clock.monotonic())
+        });
+        call(
+            link,
+            ops::TakeDownloads {
+                tab_id: engine_tab(tab),
+                timeout_ms: i64::try_from(remaining / 2).unwrap_or(i64::MAX),
+            },
+            deadline,
+        )
+        .await
     }
 
     pub async fn take_downloads(

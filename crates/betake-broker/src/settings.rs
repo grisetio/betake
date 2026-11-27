@@ -61,6 +61,8 @@ pub struct Settings {
     pub tailnet: Option<TailnetSettings>,
     pub serve_view_on_loopback: bool,
     pub identity: IdentitySource,
+    pub search_engines: Vec<SearchEnginePlace>,
+    pub isolated_test_root: Option<PathBuf>,
 }
 
 fn default_adapter() -> OsString {
@@ -181,10 +183,13 @@ impl Settings {
                     version: release.version,
                     line: broker.release_line.as_str(),
                 }),
+                Engine::FirefoxSigned => None,
             },
             tailnet: broker.tailnet,
             serve_view_on_loopback: broker.serve_view_on_loopback,
             identity: broker.identity,
+            search_engines: broker.search_engines,
+            isolated_test_root: broker.isolated_test_root,
         })
     }
 }
@@ -531,5 +536,48 @@ mod tests {
         .collect();
         assert!(positions.iter().all(Option::is_some), "{identity}");
         assert!(positions.is_sorted(), "{identity}");
+    }
+
+    #[test]
+    fn an_isolated_test_root_flows_into_launch_config_and_leaves_signed_firefox_without_security_build()
+     {
+        use std::os::unix::fs::PermissionsExt;
+
+        let raw_root = std::path::PathBuf::from("/tmp")
+            .join(format!("betake-settings-isolated-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raw_root);
+        std::fs::create_dir_all(&raw_root).expect("isolated root");
+        std::fs::set_permissions(&raw_root, std::fs::Permissions::from_mode(0o700))
+            .expect("private root");
+        let root = std::fs::canonicalize(&raw_root).expect("canonical root");
+        let tmp = root.parent().expect("parent");
+        let root_str = root.to_str().expect("UTF-8");
+        let socket = root.join("broker.sock");
+        let data = root.join("data");
+        let runtime = root.join("runtime");
+        let tmp_str = tmp.to_str().expect("UTF-8");
+        let settings = read(
+            &[
+                ("TMPDIR", tmp_str),
+                ("BETAKE_ISOLATED_TEST_ROOT", root_str),
+                ("BETAKE_BROKER_ENGINE", "firefox-signed"),
+                ("BETAKE_SOCKET_PATH", socket.to_str().expect("UTF-8")),
+                ("BETAKE_DATA_DIR", data.to_str().expect("UTF-8")),
+                ("BETAKE_RUNTIME_DIR", runtime.to_str().expect("UTF-8")),
+                ("BETAKE_ADAPTER_COMMAND", "[\"fake-adapter\"]"),
+            ],
+            &[],
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let settings = settings.expect("settings");
+        assert_eq!(Some(root.clone()), settings.isolated_test_root);
+        assert_eq!(None, settings.running);
+        let config = settings.launcher.config.expect("launch config");
+        let written: serde_json::Value = serde_json::from_slice(&config.contents).expect("JSON");
+        assert_eq!("firefox-signed", written["engine"]);
+        assert_eq!(
+            serde_json::json!(root.to_string_lossy()),
+            written["isolated_test_root"]
+        );
     }
 }

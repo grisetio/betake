@@ -9,10 +9,10 @@ use betake_core::{
 };
 use betake_journal::SkillHash;
 use betake_protocol::{
-    Accepted, Admission, ClockCommand, ErrorReply, Failure, FrameDecoder, Hello, Message, Minor,
-    NonEmptyText, Object, Outcome, ProtocolRange, ProtocolVersion, Refusal, Request, RequestError,
-    SessionError, TerminalResult, Welcome, admit, encode_frame, ensure_operation_available,
-    negotiate,
+    Accepted, Admission, ClockCommand, ErrorReply, Failure, FrameDecoder, HarnessOperation, Hello,
+    Message, Minor, NonEmptyText, Object, Outcome, ProtocolRange, ProtocolVersion, Refusal,
+    Request, RequestError, SessionError, TerminalResult, Welcome, admit_with, encode_frame,
+    ensure_operation_available, negotiate,
 };
 use betake_registry::{ArgumentName, CommonOption};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -20,7 +20,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 
 use crate::broker::{Admitted, Broker, Submitted};
-use crate::failure::wire_code;
+use crate::failure::{RequestFailure, wire_code};
 use crate::race::{First, first};
 use crate::usage::ClientUsage;
 
@@ -30,6 +30,7 @@ enum Stop {
     PeerGone,
     Refused(Box<Refusal>),
     Failed(AdmissionError),
+    Protocol(RequestFailure),
 }
 
 impl<Error: Into<Refusal>> From<Error> for Stop {
@@ -143,10 +144,17 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
         return Err(Refusal::PeerNotAccepted.into());
     }
     let hello = Hello::parse(&peer.receive().await?)?;
-    let admission = admit(hello.role, broker.clock.controls().is_some())?;
+    let admission = admit_with(
+        hello.role,
+        broker.clock.controls().is_some(),
+        broker.harness_control,
+    )?;
     let session = session_of(&hello)?;
     if let Admission::Clock = admission {
         return serve_clock(broker, peer, &hello, session).await;
+    }
+    if let Admission::Harness = admission {
+        return serve_harness(broker, peer, &hello, session).await;
     }
     broker.enter(session);
     let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
@@ -239,11 +247,33 @@ async fn serve_clock<Stream: AsyncRead + AsyncWrite + Unpin>(
     peer.send(&terminal).await
 }
 
+async fn serve_harness<Stream: AsyncRead + AsyncWrite + Unpin>(
+    broker: &Rc<Broker>,
+    peer: &mut Peer<Stream>,
+    hello: &Hello,
+    session: SessionId,
+) -> Result<(), Stop> {
+    let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
+    peer.send(&welcome(broker, version, session)?).await?;
+    let request = Request::parse(&peer.receive().await?)?;
+    let operation = HarnessOperation::parse(&request)?;
+    let result = broker
+        .run_harness(operation, session)
+        .await
+        .map_err(Stop::Protocol)?;
+    let terminal = TerminalResult::new(request.request_id, Outcome::Succeeded(result));
+    peer.send(&terminal).await
+}
+
 fn failure_reply(failure: &AdmissionError) -> Option<ErrorReply> {
     Some(ErrorReply::new(&Failure {
         code: wire_code(failure.code()),
         detail: NonEmptyText::new(failure.to_string())?,
     }))
+}
+
+fn protocol_reply(failure: &RequestFailure) -> Option<ErrorReply> {
+    Some(ErrorReply::new(&failure.to_wire()?))
 }
 
 pub async fn serve(broker: Rc<Broker>, stream: UnixStream) {
@@ -268,6 +298,7 @@ async fn answer<Stream: AsyncRead + AsyncWrite + Unpin>(
         Ok(()) | Err(Stop::PeerGone) => None,
         Err(Stop::Refused(refusal)) => Some(refusal.to_reply()),
         Err(Stop::Failed(failure)) => failure_reply(&failure),
+        Err(Stop::Protocol(failure)) => protocol_reply(&failure),
     };
     if let Some(reply) = reply {
         let _ = peer.send(&reply).await;

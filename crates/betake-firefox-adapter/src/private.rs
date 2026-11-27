@@ -1745,9 +1745,20 @@ impl Adapter {
         self.retire_private_locked(caller).await;
     }
 
+    pub(crate) fn hold_private_active(self: &Rc<Self>) -> PrivateOpeningGuard {
+        self.private_state.borrow_mut().opening += 1;
+        PrivateOpeningGuard::new(Rc::clone(self))
+    }
+
     async fn retire_private_for(self: &Rc<Self>, caller: PrivateCaller, expected_generation: u64) {
         let _guard = self.private_lock.lock().await;
         if self.private.borrow().generation() != expected_generation {
+            return;
+        }
+        if !self.private_running()
+            && !self.private.borrow().has_stale_state()
+            && !self.tabs.borrow().has_private_tabs()
+        {
             return;
         }
         self.retire_private_locked(caller).await;

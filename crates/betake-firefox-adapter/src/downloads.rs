@@ -199,6 +199,7 @@ pub async fn take_downloads(
         }
         (BrowserKind::Private, private_taken)
     };
+    let _private_active = (browser == BrowserKind::Private).then(|| adapter.hold_private_active());
     let waited = adapter
         .bounded(&request, async {
             within(

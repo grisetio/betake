@@ -67,6 +67,15 @@ pub struct InputTurn<'gate> {
     _held: MutexGuard<'gate, ()>,
 }
 
+#[cfg(test)]
+impl InputGate {
+    pub(crate) async fn lock(&self) -> InputTurn<'_> {
+        InputTurn {
+            _held: self.0.lock().await,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Known {
     pointers: BTreeMap<TabId, Point>,

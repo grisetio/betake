@@ -3403,3 +3403,118 @@ async fn downloads_on_private_tab_use_private_scratch_and_channel_even_after_tab
         })
         .await;
 }
+
+#[tokio::test]
+async fn a_private_close_tab_cancelled_while_letting_go_keeps_the_tab_open() {
+    LocalSet::new()
+        .run_until(async {
+            let rig = RouterRig::new(DEFAULT_PRIVATE_IDLE_STOP, SupervisionPolicy::default()).await;
+            let input_handler: CustomPeerReply = Rc::new(|method, params, id| match method {
+                "input_run" | "input_release" => {
+                    Some(json!({"type": "response", "id": id, "result": {}}))
+                }
+                "input_read" if params.get("name").and_then(Value::as_str) == Some("viewport") => {
+                    Some(viewport_reply(id))
+                }
+                _ => None,
+            });
+            rig.private.peer_state.borrow_mut().custom_reply = Some(input_handler);
+
+            let private_tab = create_tab(
+                Rc::clone(&rig.adapter),
+                rig.req(),
+                ops::CreateTab {
+                    url: None,
+                    tab_id: None,
+                    jar: Some("held-cancel".into()),
+                },
+            )
+            .await
+            .unwrap();
+
+            drag_at(
+                Rc::clone(&rig.adapter),
+                rig.req(),
+                ops::DragAt {
+                    tab_id: private_tab.tab_id.clone(),
+                    start: protocol_point(20.0, 20.0),
+                    end: protocol_point(60.0, 60.0),
+                    scroll: protocol_point(0.0, 0.0),
+                    hold: true,
+                },
+            )
+            .await
+            .unwrap();
+
+            let gate_hold = rig.adapter.input_gate.lock().await;
+            let cancel_req = rig.req();
+            let cancel_trigger = Rc::clone(&cancel_req);
+            let adapter_for_close = Rc::clone(&rig.adapter);
+            let tab_for_close = private_tab.tab_id.clone();
+            let closing = tokio::task::spawn_local(async move {
+                close_tab(
+                    adapter_for_close,
+                    cancel_req,
+                    ops::CloseTab {
+                        tab_id: tab_for_close,
+                    },
+                )
+                .await
+            });
+
+            yield_many().await;
+            cancel_trigger.cancel.raise();
+            let outcome = closing.await.unwrap();
+            assert_eq!(outcome, Err(Failure::Cancelled));
+            drop(gate_hold);
+
+            assert!(rig.private.calls_to("close_tab").is_empty());
+            assert!(
+                rig.adapter
+                    .tabs
+                    .borrow()
+                    .binding(&private_tab.tab_id)
+                    .is_ok()
+            );
+            assert!(
+                rig.adapter
+                    .private_jars
+                    .borrow()
+                    .has_tab(&private_tab.tab_id)
+            );
+
+            let _ = rig.finish().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_probe_after_retirement_does_not_double_count_private_failures() {
+    LocalSet::new()
+        .run_until(async {
+            let rig = RouterRig::new(DEFAULT_PRIVATE_IDLE_STOP, SupervisionPolicy::default()).await;
+            let _ = create_tab(
+                Rc::clone(&rig.adapter),
+                rig.req(),
+                ops::CreateTab {
+                    url: None,
+                    tab_id: None,
+                    jar: Some("probe-once".into()),
+                },
+            )
+            .await
+            .unwrap();
+            let generation = rig.adapter.private.borrow().generation();
+
+            rig.adapter.retire_private(PrivateCaller::Watchdog).await;
+            assert_eq!(rig.adapter.private_state.borrow().failures, 1);
+
+            rig.adapter
+                .retire_private_for(PrivateCaller::Probe, generation)
+                .await;
+            assert_eq!(rig.adapter.private_state.borrow().failures, 1);
+
+            let _ = rig.finish().await;
+        })
+        .await;
+}

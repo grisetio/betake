@@ -505,10 +505,15 @@ impl Drop for PrivateCloseGuard {
 }
 
 async fn close(adapter: &Rc<Adapter>, request: &Rc<Request>, tab_id: &TabId) -> Closed {
+    let TabBinding { browser, .. } = adapter.tabs.borrow().binding(tab_id)?;
+    adapter
+        .run_for_browser(browser, async {
+            let input = Input::open(adapter, request, tab_id)?;
+            input.let_go().await
+        })
+        .await?;
     let TabBinding { browser, handle } = adapter.tabs.borrow().binding(tab_id)?;
     let run = async {
-        let input = Input::open(adapter, request, tab_id)?;
-        input.let_go().await?;
         loop {
             let TabBinding { browser, handle } = adapter.tabs.borrow().binding(tab_id)?;
             let (joined, mut closed) = closing(adapter, request, browser, tab_id, &handle)?;

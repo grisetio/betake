@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 betake-pipe = { path = "../betake-pipe" }
+betake-sandbox = { path = "../betake-sandbox" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

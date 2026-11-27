@@ -102,7 +102,13 @@ impl LoopbackProxy {
     }
 }
 
-const REVIEWED_SERVICES: [&str; 0] = [];
+const REVIEWED_SERVICES: [&str; 2] = [
+    "com.apple.coreservices.launchservicesd",
+    "com.apple.windowserver.active",
+];
+
+const REVIEWED_MACH_PREFIXES: [&str; 1] =
+    ["com.google.chrome.for.testing.MachPortRendezvousServer."];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServiceRefused {
@@ -125,9 +131,37 @@ impl MachService {
             })
     }
 
+    pub fn chrome() -> Vec<Self> {
+        REVIEWED_SERVICES.into_iter().map(Self).collect()
+    }
+
     #[cfg(test)]
     pub(super) fn unreviewed(name: &'static str) -> Self {
         Self(name)
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MachPrefix(&'static str);
+
+impl MachPrefix {
+    pub fn reviewed(name: &str) -> Result<Self, ServiceRefused> {
+        REVIEWED_MACH_PREFIXES
+            .iter()
+            .copied()
+            .find(|reviewed| *reviewed == name)
+            .map(Self)
+            .ok_or_else(|| ServiceRefused::NotReviewed {
+                name: name.to_owned(),
+            })
+    }
+
+    pub fn chrome() -> Vec<Self> {
+        REVIEWED_MACH_PREFIXES.into_iter().map(Self).collect()
     }
 
     pub fn as_str(&self) -> &str {
@@ -143,8 +177,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        LoopbackProxy, MachService, PathRefused, ProxyRefused, REVIEWED_SERVICES, SandboxPath,
-        ServiceRefused,
+        LoopbackProxy, MachPrefix, MachService, PathRefused, ProxyRefused, REVIEWED_MACH_PREFIXES,
+        REVIEWED_SERVICES, SandboxPath, ServiceRefused,
     };
 
     #[test]
@@ -256,27 +290,54 @@ mod tests {
         );
     }
 
-    const SERVICES_THAT_CARRY_TRAFFIC: [&str; 10] = [
+    const SERVICES_THAT_CARRY_TRAFFIC: [&str; 11] = [
         "com.apple.dnssd.",
         "com.apple.mDNSResponder",
         "com.apple.nsurlsessiond",
         "com.apple.networkd",
+        "com.apple.SystemConfiguration.",
         "com.apple.trustd",
         "com.apple.ocspd",
-        "com.apple.coreservices.launchservicesd",
         "com.apple.lsd.",
         "com.apple.coreservices.appleevents",
         "com.apple.pasteboard.",
+        "com.apple.tccd.",
     ];
 
     #[test]
-    fn no_service_is_reviewed_until_one_is_needed() {
-        assert!(REVIEWED_SERVICES.is_empty());
+    fn chrome_services_and_rendezvous_prefix_are_reviewed() {
+        assert_eq!(
+            MachService::chrome()
+                .iter()
+                .map(MachService::as_str)
+                .collect::<Vec<_>>(),
+            vec![
+                "com.apple.coreservices.launchservicesd",
+                "com.apple.windowserver.active",
+            ]
+        );
+        for service in MachService::chrome() {
+            assert_eq!(MachService::reviewed(service.as_str()), Ok(service));
+        }
+        assert_eq!(
+            MachPrefix::chrome()
+                .iter()
+                .map(MachPrefix::as_str)
+                .collect::<Vec<_>>(),
+            vec!["com.google.chrome.for.testing.MachPortRendezvousServer."]
+        );
+        for prefix in MachPrefix::chrome() {
+            assert_eq!(MachPrefix::reviewed(prefix.as_str()), Ok(prefix));
+        }
     }
 
     #[test]
     fn a_reviewed_service_is_quotable_and_carries_no_traffic() {
-        for name in REVIEWED_SERVICES {
+        for name in REVIEWED_SERVICES
+            .iter()
+            .copied()
+            .chain(REVIEWED_MACH_PREFIXES.iter().copied())
+        {
             assert!(
                 !name.is_empty()
                     && name.chars().all(|character| {
@@ -291,23 +352,40 @@ mod tests {
                 "{name}"
             );
         }
+        for prefix in REVIEWED_MACH_PREFIXES {
+            assert!(prefix.ends_with('.'), "{prefix}");
+        }
     }
 
     #[test]
     fn a_service_off_the_reviewed_list_is_refused() {
         for name in [
             "com.apple.fonts",
-            "com.apple.windowserver.active",
             "com.example.relay",
             "com.apple.dnssd.service",
             "com.apple.mDNSResponder",
             "com.apple.networkd_privileged",
+            "com.apple.SystemConfiguration.configd",
             "com.apple.lsd.openurl",
+            "com.apple.tccd.system",
             "",
             "com.apple.fonts\") (allow network*",
         ] {
             assert_eq!(
                 MachService::reviewed(name),
+                Err(ServiceRefused::NotReviewed {
+                    name: name.to_owned()
+                })
+            );
+        }
+        for name in [
+            "com.apple.",
+            "com.google.chrome.for.testing.",
+            "com.google.chrome.for.testing.MachPortRendezvousServer",
+            "",
+        ] {
+            assert_eq!(
+                MachPrefix::reviewed(name),
                 Err(ServiceRefused::NotReviewed {
                     name: name.to_owned()
                 })

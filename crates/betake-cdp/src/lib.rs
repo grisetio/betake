@@ -14,5 +14,5 @@ pub use error::{Disconnect, Error, ExecutableProblem, Malformed};
 pub use event::{Event, Unrecognized};
 pub use process::{
     DIRECTORY_VARIABLE, EXECUTABLE_IN_DIRECTORY, Executable, LAB_PROXY_VARIABLE, LAUNCH_FLAGS,
-    LabProxy, launch_flags,
+    LabProxy,
 };

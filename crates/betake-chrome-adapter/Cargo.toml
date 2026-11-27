@@ -20,5 +20,11 @@ tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "sy
 [dev-dependencies]
 tokio = { workspace = true, features = ["net", "process", "test-util"] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+betake-image = { path = "../betake-image" }
+betake-lab-proxy = { path = "../betake-lab-proxy" }
+betake-lab-targets = { path = "../betake-lab-targets" }
+betake-sandbox = { path = "../betake-sandbox" }
+
 [lints]
 workspace = true

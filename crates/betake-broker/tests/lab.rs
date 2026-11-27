@@ -26,6 +26,7 @@ const NOT_A_TARGET: &str = "http://example.com/";
 const SLOW: &str = "/slow";
 const STOPPED: &str = "not_found: the lab engine has stopped, which closed its tabs; \
                        run betake lab open URL for a new lab tab\n";
+#[cfg(not(target_os = "macos"))]
 const LIVE_VARIABLE: &str = "BETAKE_LAB_LIVE";
 const QUIET_US: u64 = 15 * 60 * 1_000_000;
 #[cfg(target_os = "linux")]
@@ -766,6 +767,12 @@ fn an_adapter_that_dies_mid_command_stops_the_lab_and_leaves_the_signed_in_brows
 
 #[test]
 fn a_live_chrome_lab_tab_loads_loopback_names_chrome_and_lists_a_blocked_embed() {
+    #[cfg(target_os = "macos")]
+    let Some(chrome) = std::env::var_os("BETAKE_CHROME_FOR_TESTING_DIR") else {
+        eprintln!("skipped: set BETAKE_CHROME_FOR_TESTING_DIR to run");
+        return;
+    };
+    #[cfg(not(target_os = "macos"))]
     let (Some("1"), Some(chrome)) = (
         std::env::var(LIVE_VARIABLE).ok().as_deref(),
         std::env::var_os("BETAKE_CHROME_FOR_TESTING_DIR"),

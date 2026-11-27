@@ -1,8 +1,10 @@
 use std::ffi::OsString;
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 
 pub(crate) use betake_pipe::{Launched, Owner};
+use betake_sandbox::chrome::{EngineSandbox, HostPlatform, launch_flags as sandbox_chrome_flags};
+use betake_sandbox::macos::LoopbackProxy;
 
 use crate::error::Error;
 
@@ -32,6 +34,7 @@ pub const LAUNCH_FLAGS: &[&str] = &[
     "--disable-default-apps",
     "--disable-popup-blocking",
     "--disable-breakpad",
+    #[cfg(target_os = "macos")]
     "--disable-crashpad-for-testing",
     "--no-service-autorun",
     "--use-mock-keychain",
@@ -43,20 +46,12 @@ pub const LAUNCH_FLAGS: &[&str] = &[
     "--disable-features=MediaRouter,DialMediaRouteProvider",
 ];
 
-const NO_PROXY: &str = "--proxy-server=127.0.0.1:0";
-
-const THROUGH_THE_LAB_PROXY: &[&str] = &[
-    "--proxy-bypass-list=<-loopback>",
-    #[cfg(target_os = "macos")]
-    "--no-sandbox",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LabProxy(SocketAddrV4);
+pub struct LabProxy(LoopbackProxy);
 
 impl LabProxy {
     pub fn at(address: SocketAddrV4) -> Option<Self> {
-        (*address.ip() == Ipv4Addr::LOCALHOST && address.port() != 0).then_some(Self(address))
+        LoopbackProxy::at(address).ok().map(Self)
     }
 
     pub fn from_environment() -> Result<Option<Self>, Error> {
@@ -74,22 +69,8 @@ impl LabProxy {
     }
 
     pub fn address(self) -> SocketAddrV4 {
-        self.0
+        self.0.address()
     }
-}
-
-pub fn launch_flags(proxy: Option<LabProxy>) -> Vec<String> {
-    let mut flags: Vec<String> = LAUNCH_FLAGS
-        .iter()
-        .map(|flag| match (*flag, proxy) {
-            (NO_PROXY, Some(proxy)) => format!("--proxy-server=http://{}", proxy.address()),
-            (flag, _) => flag.to_owned(),
-        })
-        .collect();
-    if proxy.is_some() {
-        flags.extend(THROUGH_THE_LAB_PROXY.iter().map(|flag| (*flag).to_owned()));
-    }
-    flags
 }
 
 const PROFILE_PREFIX: &str = "betake-cdp-";
@@ -114,16 +95,30 @@ impl Executable {
     }
 }
 
+fn arguments(proxy: Option<LabProxy>, profile: &Path) -> Vec<OsString> {
+    if let Some(proxy) = proxy {
+        let engine_sandbox = if cfg!(target_os = "macos") {
+            EngineSandbox::Disabled
+        } else {
+            EngineSandbox::Enabled
+        };
+        return sandbox_chrome_flags(proxy.0, profile, HostPlatform::current(), engine_sandbox);
+    }
+    let mut flags: Vec<OsString> = LAUNCH_FLAGS.iter().map(OsString::from).collect();
+    let mut user_data_dir = OsString::from("--user-data-dir=");
+    user_data_dir.push(profile);
+    flags.push(user_data_dir);
+    flags
+}
+
 pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
-    let flags = launch_flags(LabProxy::from_environment()?);
+    let proxy = LabProxy::from_environment()?;
     betake_pipe::launch(
         &executable.0,
         "betake-cdp",
         PROFILE_PREFIX,
         |profile, command| {
-            let mut user_data_dir = OsString::from("--user-data-dir=");
-            user_data_dir.push(profile);
-            command.args(flags).arg(user_data_dir);
+            command.args(arguments(proxy, profile));
             if let Some(parent) = profile.parent() {
                 command.env("MAC_CHROMIUM_TMPDIR", parent);
             }
@@ -135,30 +130,39 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
     use std::net::{Ipv4Addr, SocketAddrV4};
+    use std::path::Path;
 
-    use super::{LAUNCH_FLAGS, LabProxy, launch_flags};
+    use super::{LAUNCH_FLAGS, LabProxy, arguments};
 
     #[test]
-    fn without_a_lab_proxy_the_flags_are_the_launch_flags() {
-        assert_eq!(LAUNCH_FLAGS, launch_flags(None));
+    fn without_a_lab_proxy_the_arguments_are_the_launch_flags_and_user_data_dir() {
+        let mut expected: Vec<OsString> = LAUNCH_FLAGS.iter().map(OsString::from).collect();
+        expected.push(OsString::from("--user-data-dir=/tmp/profile"));
+        assert_eq!(expected, arguments(None, Path::new("/tmp/profile")));
     }
 
     #[test]
-    fn a_lab_proxy_carries_loopback_too() {
+    fn a_lab_proxy_uses_the_quiet_sandbox_chrome_flags() {
         let proxy = LabProxy::at(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3128));
-        let flags = launch_flags(proxy);
-        assert!(flags.contains(&"--proxy-server=http://127.0.0.1:3128".to_owned()));
-        assert!(!flags.contains(&"--proxy-server=127.0.0.1:0".to_owned()));
-        assert!(flags.contains(&"--proxy-bypass-list=<-loopback>".to_owned()));
+        let flags = arguments(proxy, Path::new("/tmp/lab-profile"));
+        assert!(flags.contains(&OsString::from("--proxy-server=http://127.0.0.1:3128")));
+        assert!(!flags.contains(&OsString::from("--proxy-server=127.0.0.1:0")));
+        assert!(flags.contains(&OsString::from("--proxy-bypass-list=<-loopback>")));
+        assert!(flags.contains(&OsString::from(
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
+        )));
         assert_eq!(
             cfg!(target_os = "macos"),
-            flags.contains(&"--no-sandbox".to_owned())
+            flags.contains(&OsString::from("--no-sandbox"))
         );
         assert_eq!(
-            LAUNCH_FLAGS.len() + if cfg!(target_os = "macos") { 2 } else { 1 },
-            flags.len()
+            cfg!(target_os = "macos"),
+            flags.contains(&OsString::from("--disable-crashpad-for-testing"))
         );
+        assert!(flags.contains(&OsString::from("--user-data-dir=/tmp/lab-profile")));
+        assert_eq!(flags.last(), Some(&OsString::from("about:blank")));
     }
 
     #[test]
@@ -188,14 +192,16 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn macos_launch_flags_include_disable_frame_rate_limit() {
+    fn macos_launch_flags_include_macos_only_flags() {
         assert!(LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
+        assert!(LAUNCH_FLAGS.contains(&"--disable-crashpad-for-testing"));
     }
 
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn non_macos_launch_flags_omit_disable_frame_rate_limit() {
+    fn non_macos_launch_flags_omit_macos_only_flags() {
         assert!(!LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
+        assert!(!LAUNCH_FLAGS.contains(&"--disable-crashpad-for-testing"));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+pub mod chrome;
 mod command;
 #[cfg(target_os = "linux")]
 pub mod linux;

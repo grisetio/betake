@@ -1314,6 +1314,23 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
         viewer_a
             .send_text(r#"{"type":"history","direction":"back"}"#)
             .await;
+        viewer_a.send_masked(true, 0, 9, b"sync").await;
+        loop {
+            let (sync_op, sync_body) = viewer_a.recv_frame().await.expect("sync pong");
+            if sync_op == 10 && sync_body.as_slice() == b"sync" {
+                break;
+            }
+        }
+        for _ in 0..64 {
+            if fake
+                .calls
+                .borrow()
+                .contains(&DriverCall::History(tab, HistoryDirection::Back))
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
 
         let (mut viewer_b, _) =
             WsClient::connect(authority, &format!("{ws_path}?viewer={VIEWER_B}"), None)

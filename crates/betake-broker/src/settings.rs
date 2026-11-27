@@ -10,7 +10,7 @@ use betake_firefox::app_files::find_app;
 use betake_firefox::launch::{Platform, Release, read_release};
 use betake_firefox::python_json::{Json, loads};
 use betake_installation::{
-    AdapterCommand as CommandSource, DataDir, Environment, SearchEnginePlace,
+    AdapterCommand as CommandSource, DataDir, Engine, Environment, SearchEnginePlace,
     Settings as Installation, SettingsError as InstallationError, Sources, Variable,
 };
 use betake_machine::{MachineIdentity, load_machine_identity};
@@ -164,10 +164,12 @@ impl Settings {
                 command: AdapterCommand::new(program, adapter_arguments),
                 config,
             },
-            running: release.map(|release| RunningBuild {
-                version: release.version,
-                line: broker.release_line.as_str(),
-            }),
+            running: match broker.engine {
+                Engine::FirefoxPatched => release.map(|release| RunningBuild {
+                    version: release.version,
+                    line: broker.release_line.as_str(),
+                }),
+            },
         })
     }
 }

@@ -1,4 +1,5 @@
 use betake_core::browser::Refusal;
+use betake_core::handoff_machine::{CommandRefusal, StartRefusal, TakeBackRefusal};
 use betake_core::python_text::Repr;
 use betake_core::refs::{ObservationRefusal, RefRefusal};
 use betake_core::{
@@ -50,6 +51,16 @@ pub enum RequestFailure {
     NoMatches(String),
     #[error("{}", EXECUTION_TIMEOUT)]
     Deadline,
+    #[error(transparent)]
+    HandoffStart(#[from] StartRefusal),
+    #[error(transparent)]
+    HandoffCommand(#[from] CommandRefusal),
+    #[error(transparent)]
+    HandoffTakeBack(#[from] TakeBackRefusal),
+    #[error("{0}")]
+    MachineSetup(String),
+    #[error("{0}")]
+    ViewRefused(String),
     #[error("{0}")]
     TimedOut(&'static str),
 }
@@ -58,7 +69,7 @@ impl RequestFailure {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Admission(error) => error.code(),
-            Self::UnknownOperation(_) | Self::UnknownLogOperation(_) => {
+            Self::UnknownOperation(_) | Self::UnknownLogOperation(_) | Self::ViewRefused(_) => {
                 ErrorCode::UnsupportedOperation
             }
             Self::NotBuilt(error) => error.code(),
@@ -74,6 +85,10 @@ impl RequestFailure {
             Self::Observation(refusal) => refusal.code(),
             Self::InspectionFailed => ErrorCode::BrowserCrashed,
             Self::AttributeMissing | Self::NoMatches(_) => ErrorCode::NotFound,
+            Self::HandoffStart(refusal) => refusal.code(),
+            Self::HandoffCommand(refusal) => refusal.code(),
+            Self::HandoffTakeBack(refusal) => refusal.code(),
+            Self::MachineSetup(_) => ErrorCode::IdentityIncompatible,
             Self::Deadline | Self::TimedOut(_) => ErrorCode::WaitTimeout,
         }
     }
@@ -98,6 +113,11 @@ impl RequestFailure {
             | Self::AttributeMissing
             | Self::NoMatches(_)
             | Self::Deadline
+            | Self::HandoffStart(_)
+            | Self::HandoffCommand(_)
+            | Self::HandoffTakeBack(_)
+            | Self::MachineSetup(_)
+            | Self::ViewRefused(_)
             | Self::TimedOut(_) => EngineFailure::Failed {
                 code: self.code(),
                 detail: self.to_string(),

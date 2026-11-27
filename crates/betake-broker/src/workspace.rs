@@ -540,6 +540,7 @@ impl Broker {
     }
 
     fn record_closed(&self, base: Option<&Context>, closed: &TabClosed<EngineFailure>) {
+        self.handoffs.end_matching(|_, tab| tab == closed.tab);
         let Some(owner) = closed.owner else {
             return;
         };
@@ -752,6 +753,9 @@ impl Broker {
                         if let Some(tab) = TabId::parse(tab.as_str()) {
                             self.tabs.borrow_mut().navigated(tab, &url);
                         }
+                    }
+                    PageEvent::MachineReport(report) => {
+                        self.machine.adopt(&report);
                     }
                 }
             }

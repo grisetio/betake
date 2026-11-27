@@ -27,8 +27,12 @@ use crate::capture::{CAPTURE_WARNING, Capture, Change, Start};
 use crate::clock::Clock;
 use crate::engine::{Engine, EngineFailure, Launcher, call};
 use crate::failure::{EXECUTION_TIMEOUT, RequestFailure};
+use crate::handoff::driver::EngineHandoffDriver;
+use crate::handoff::loopback::LoopbackView;
+use crate::handoff::{HandoffManager, HandoffView};
 use crate::identity::random_uuid;
 use crate::json::text;
+use crate::machine_setup::MachineManager;
 use crate::navigation::Pacing;
 use crate::observation::{At, FindAsk, InspectAsk, Pending, SnapshotAsk, Wait};
 use crate::race::{First, first};
@@ -36,6 +40,7 @@ use crate::recorder::Recorder;
 use crate::reports::DetectionRequest;
 use crate::requests::{Progress, Recorded, RequestRegistry, SESSION_FORGET, SESSION_TABS_RECLAIM};
 use crate::security::{Security, Token};
+use crate::tailnet_view::{BitrateCaps, HelperSpawner, TailnetNotSetUp, TailnetView};
 use crate::tasks::Tasks;
 use crate::trace::{Noted, Queued, Running, Trace};
 use crate::turns::SessionTurns;
@@ -47,9 +52,16 @@ pub const MAX_CONNECTIONS: usize = 64;
 pub const MAX_REQUESTS_IN_FLIGHT: usize = 256;
 const MODAL_EXPLANATION: Span = Span::from_millis(1_500);
 
-const NODE_NOT_SET_UP: &str = "the live view opens only on betake's tailnet node, which is not \
-    set up; the person must run betake setup once at a terminal to put the live view on their \
-    tailnet";
+pub enum HandoffViewSetup {
+    NotSetUp,
+    Loopback,
+    Tailnet {
+        spawner: HelperSpawner,
+        caps: BitrateCaps,
+    },
+    #[cfg(test)]
+    Custom(Rc<dyn HandoffView>),
+}
 
 #[derive(Debug)]
 pub enum Admitted {
@@ -81,6 +93,8 @@ pub struct BrowserSetup {
     pub start_browser: bool,
     pub classifier: PageClassifier,
     pub account_sites: Vec<String>,
+    pub handoff_view: HandoffViewSetup,
+    pub machine_setup: Option<betake_machine::MachineSetup>,
 }
 
 pub struct Broker {
@@ -101,7 +115,7 @@ pub struct Broker {
     pub pacing: RefCell<Pacing>,
     pub refs: RefCell<HashMap<SessionId, WorkspaceRefs>>,
     known: RefCell<Vec<SessionId>>,
-    pub engine: Engine,
+    pub engine: Rc<Engine>,
     pub lifecycle: RefCell<Lifecycle<EngineLink>>,
     pub lifecycle_changes: watch::Sender<u64>,
     pub lifecycle_tasks: Tasks,
@@ -115,6 +129,8 @@ pub struct Broker {
     pub warnings: RefCell<HashMap<SessionId, Vec<Warning>>>,
     capture: RefCell<Capture>,
     security: RefCell<Security>,
+    pub handoffs: HandoffManager,
+    pub machine: MachineManager,
     start_browser: bool,
 }
 
@@ -309,7 +325,9 @@ fn requested_tab(command: &Command) -> Option<String> {
         | Command::PageInspect { tab, .. }
         | Command::PageWaitUrl { tab, .. }
         | Command::PageWaitText { tab, .. }
-        | Command::PageWaitRef { tab, .. } => {
+        | Command::PageWaitRef { tab, .. }
+        | Command::TabHandoff { tab, .. }
+        | Command::TabTakeBack { tab } => {
             tab.as_ref().and_then(betake_protocol::JsonString::to_utf8)
         }
         Command::TabSelect { tab } | Command::TabClose { tab } => tab.to_utf8(),
@@ -323,6 +341,39 @@ fn requested_tab(command: &Command) -> Option<String> {
         | Command::CaptureStop
         | Command::CaptureStatus
         | Command::SecurityStatus
+        | Command::MachineSetup
+        | Command::TabList
+        | Command::TabNew { .. } => None,
+    }
+}
+
+fn requested_tab_ref(command: &Command) -> Option<&betake_protocol::JsonString> {
+    match command {
+        Command::PageGetUrl { tab }
+        | Command::PageGetTitle { tab }
+        | Command::PageSnapshot { tab, .. }
+        | Command::PageOpen { tab, .. }
+        | Command::PageReload { tab }
+        | Command::PageTraverse { tab, .. }
+        | Command::PageFind { tab, .. }
+        | Command::PageInspect { tab, .. }
+        | Command::PageWaitUrl { tab, .. }
+        | Command::PageWaitText { tab, .. }
+        | Command::PageWaitRef { tab, .. }
+        | Command::TabHandoff { tab, .. }
+        | Command::TabTakeBack { tab } => tab.as_ref(),
+        Command::TabSelect { tab } | Command::TabClose { tab } => Some(tab),
+        Command::RequestStatus { .. }
+        | Command::LogsList(_)
+        | Command::LogsExport(_)
+        | Command::UsageReport(_)
+        | Command::DetectionReport { .. }
+        | Command::ViewStatus
+        | Command::CaptureStart { .. }
+        | Command::CaptureStop
+        | Command::CaptureStatus
+        | Command::SecurityStatus
+        | Command::MachineSetup
         | Command::TabList
         | Command::TabNew { .. } => None,
     }
@@ -346,6 +397,7 @@ fn requested_ref(command: &Command) -> Option<String> {
         | Command::CaptureStatus
         | Command::CaptureStop
         | Command::SecurityStatus
+        | Command::MachineSetup
         | Command::PageGetUrl { .. }
         | Command::PageGetTitle { .. }
         | Command::PageSnapshot { .. }
@@ -358,7 +410,9 @@ fn requested_ref(command: &Command) -> Option<String> {
         | Command::TabList
         | Command::TabNew { .. }
         | Command::TabSelect { .. }
-        | Command::TabClose { .. } => None,
+        | Command::TabClose { .. }
+        | Command::TabHandoff { .. }
+        | Command::TabTakeBack { .. } => None,
     }
 }
 
@@ -375,7 +429,22 @@ impl Broker {
         breakers: Vec<SiteBreaker>,
         setup: BrowserSetup,
     ) -> Self {
-        let engine = Engine::new(setup.launcher, clock.clone());
+        let engine = Rc::new(Engine::new(setup.launcher, clock.clone()));
+        let view: Rc<dyn HandoffView> = match setup.handoff_view {
+            HandoffViewSetup::NotSetUp => Rc::new(TailnetNotSetUp),
+            HandoffViewSetup::Loopback => Rc::new(LoopbackView::new(
+                Rc::new(EngineHandoffDriver::new(Rc::clone(&engine))),
+                clock.clone(),
+            )),
+            HandoffViewSetup::Tailnet { spawner, caps } => Rc::new(TailnetView::new(
+                Rc::new(EngineHandoffDriver::new(Rc::clone(&engine))),
+                spawner,
+                caps,
+                clock.clone(),
+            )),
+            #[cfg(test)]
+            HandoffViewSetup::Custom(view) => view,
+        };
         Self {
             instance: recorder.instance(),
             effective_uid: rustix::process::geteuid().as_raw(),
@@ -411,6 +480,8 @@ impl Broker {
             warnings: RefCell::new(HashMap::new()),
             capture: RefCell::new(Capture::new(setup.capture_storage)),
             security: RefCell::new(setup.security),
+            handoffs: HandoffManager::new(view),
+            machine: MachineManager::new(setup.machine_setup),
             start_browser: setup.start_browser,
             clock,
         }
@@ -520,6 +591,7 @@ impl Broker {
     }
 
     pub fn start_housekeeping(self: &Rc<Self>) {
+        self.handoffs.start();
         let broker = Rc::clone(self);
         self.housekeeping
             .spawn(async move { broker.reap_sessions().await });
@@ -542,7 +614,8 @@ impl Broker {
         self.usage.borrow_mut().forget(session);
         self.modal_checked.borrow_mut().remove(&session);
         self.forget_refs(session);
-        if self.requests.borrow().is_busy(session) {
+        self.handoffs.forget_session(session);
+        if self.requests.borrow().is_busy(session) || self.handoffs.with_person_in(session) {
             return;
         }
         self.security.borrow_mut().forget(session);
@@ -562,7 +635,8 @@ impl Broker {
     async fn reap_idle_sessions(&self) -> Option<betake_core::Monotonic> {
         let now = self.clock.monotonic();
         let loaded = self.tabs.borrow().loaded_workspaces();
-        let mut reaping = self.requests.borrow().reap(now, &loaded);
+        let held = self.handoffs.active_sessions();
+        let mut reaping = self.requests.borrow().reap(now, &loaded, &held);
         let known = self.known.borrow().clone();
         let order = |session: &SessionId| known.iter().position(|known| known == session);
         reaping.forget.sort_by_key(|(session, _)| order(session));
@@ -571,10 +645,12 @@ impl Broker {
             if has_loaded && !self.tabs_can_be_closed() {
                 continue;
             }
-            if !self
-                .requests
-                .borrow()
-                .is_idle_for(session, SESSION_FORGET, self.clock.monotonic())
+            if self.handoffs.with_person_in(session)
+                || !self.requests.borrow().is_idle_for(
+                    session,
+                    SESSION_FORGET,
+                    self.clock.monotonic(),
+                )
             {
                 continue;
             }
@@ -588,6 +664,7 @@ impl Broker {
         }
         for session in reaping.reclaim {
             if !self.tabs_can_be_closed()
+                || self.handoffs.with_person_in(session)
                 || !self.requests.borrow().is_idle_for(
                     session,
                     SESSION_TABS_RECLAIM,
@@ -672,10 +749,13 @@ impl Broker {
 
     pub async fn stop(&self) {
         self.closing.send_replace(true);
+        self.handoffs.end_matching(|_, _| true);
+        self.handoffs.settle().await;
         self.connections.drain().await;
         self.requests_running.drain().await;
         self.housekeeping.drain().await;
         self.lifecycle_tasks.drain().await;
+        self.handoffs.close().await;
         self.shut_down_browser().await;
         self.lifecycle_tasks.drain().await;
         let stopped = self.capture.borrow_mut().stop();
@@ -807,10 +887,14 @@ impl Broker {
     }
 
     fn drain_warnings(&self, session: SessionId) -> Vec<Warning> {
-        self.warnings
+        let mut fallback = self.handoffs.queue_fallback_warnings(session);
+        let mut warnings = self
+            .warnings
             .borrow_mut()
             .remove(&session)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        warnings.append(&mut fallback);
+        warnings
     }
 
     fn requeue_warnings(&self, session: SessionId, mut warnings: Vec<Warning>) {
@@ -921,6 +1005,7 @@ impl Broker {
                 deadline.as_ref(),
                 self.execute(
                     session,
+                    operation,
                     command,
                     &mut trace,
                     deadline.as_ref(),
@@ -1073,6 +1158,7 @@ impl Broker {
     async fn execute(
         self: &Rc<Self>,
         session: SessionId,
+        operation: Operation,
         command: &Command,
         trace: &mut Trace<Running>,
         deadline: Option<&Deadline>,
@@ -1080,10 +1166,11 @@ impl Broker {
     ) -> Result<Object, RequestFailure> {
         if command.uses_browser() {
             return self
-                .browse(session, command, trace, deadline, pending)
+                .browse(session, operation, command, trace, deadline, pending)
                 .await;
         }
         let now: Wall = self.clock.wall();
+        let base = trace.context().clone();
         match command {
             Command::RequestStatus { request_id } => {
                 let status = RequestId::new(request_id)
@@ -1119,18 +1206,21 @@ impl Broker {
                 },
                 now,
             ),
-            Command::ViewStatus => {
-                let mut result = Object::new();
-                result.insert("mode", text("tailnet"));
-                result.insert("node", text("not_set_up"));
-                result.insert("unavailable", text(NODE_NOT_SET_UP));
-                result.insert(
-                    "report",
-                    text(format!(
-                        "mode: tailnet\nnode: not_set_up\nunavailable: {NODE_NOT_SET_UP}"
-                    )),
+            Command::ViewStatus => Ok(self.handoffs.view_status()),
+            Command::MachineSetup => {
+                let stopped = matches!(
+                    self.lifecycle.borrow().browser(),
+                    betake_core::browser::Browser::Stopped { .. }
                 );
-                Ok(result)
+                let report = self.machine.report(stopped).await?;
+                if stopped {
+                    let generation = self.lifecycle.borrow().generation();
+                    self.machine.record_reports(self, None, generation, false);
+                }
+                Ok(result_with("report", text(report)))
+            }
+            Command::TabTakeBack { tab } => {
+                self.take_back(session, tab.as_ref(), &base, deadline).await
             }
             Command::CaptureStart {
                 operation,
@@ -1180,13 +1270,15 @@ impl Broker {
             | Command::TabList
             | Command::TabNew { .. }
             | Command::TabSelect { .. }
-            | Command::TabClose { .. } => Err(EngineFailure::Unexpected.into()),
+            | Command::TabClose { .. }
+            | Command::TabHandoff { .. } => Err(EngineFailure::Unexpected.into()),
         }
     }
 
     async fn browse(
         self: &Rc<Self>,
         session: SessionId,
+        operation: Operation,
         command: &Command,
         trace: &mut Trace<Running>,
         deadline: Option<&Deadline>,
@@ -1194,6 +1286,13 @@ impl Broker {
     ) -> Result<Object, RequestFailure> {
         let (link, _in_use) = self.use_browser().await?;
         trace.admit_browser();
+        self.machine.deliver_notices(session, &self.warnings);
+        let requested = requested_tab_ref(command);
+        let target_tab = self.handoff_target_tab(session, operation, requested);
+        self.check_handed_over(session, operation, requested)?;
+        if let Some(tab) = target_tab {
+            self.check_after_handoff(session, tab, operation, false)?;
+        }
         let base = &trace.context().clone();
         let at = At {
             session,
@@ -1202,7 +1301,7 @@ impl Broker {
             deadline,
         };
         let engine_tab = |tab: TabId| betake_adapter_protocol::TabId::new(tab.to_string());
-        match command {
+        let result = match command {
             Command::PageGetUrl { tab } => {
                 let tab = self
                     .resolve(session, tab.as_ref(), TabLoad::Restored, &link, deadline)
@@ -1363,6 +1462,34 @@ impl Broker {
                     .await?;
                 self.close_tab(session, tab.id, &link, Some(base)).await
             }
+            Command::TabHandoff {
+                tab,
+                reason,
+                timeout_ms,
+            } => {
+                let tab = self
+                    .resolve(session, tab.as_ref(), TabLoad::Restored, &link, deadline)
+                    .await?;
+                let reason = reason
+                    .to_utf8()
+                    .unwrap_or_else(|| String::from_utf16_lossy(reason.units()));
+                let timeout_ms = timeout_ms
+                    .as_i64()
+                    .and_then(|value| u64::try_from(value).ok())
+                    .unwrap_or(3_600_000);
+                self.hand_off(
+                    session,
+                    tab.id,
+                    crate::handoff::HandoffRequest {
+                        reason: &reason,
+                        timeout_ms,
+                    },
+                    &link,
+                    base,
+                    deadline,
+                )
+                .await
+            }
             Command::RequestStatus { .. }
             | Command::LogsList(_)
             | Command::LogsExport(_)
@@ -1372,8 +1499,14 @@ impl Broker {
             | Command::CaptureStart { .. }
             | Command::CaptureStop
             | Command::CaptureStatus
-            | Command::SecurityStatus => Err(EngineFailure::Unexpected.into()),
+            | Command::SecurityStatus
+            | Command::TabTakeBack { .. }
+            | Command::MachineSetup => Err(EngineFailure::Unexpected.into()),
+        }?;
+        if let Some(tab) = target_tab {
+            self.note_page_seen(session, tab, operation);
         }
+        Ok(result)
     }
 }
 
@@ -1457,6 +1590,8 @@ pub mod tests {
             start_browser: false,
             classifier: betake_classifier::PageClassifier::load().expect("classifier"),
             account_sites: Vec::new(),
+            handoff_view: super::HandoffViewSetup::NotSetUp,
+            machine_setup: None,
         }
     }
 

@@ -19,6 +19,8 @@ struct Queue {
     items: VecDeque<Item>,
     queued: BTreeMap<StreamId, usize>,
     closed: bool,
+    #[cfg(test)]
+    busy: bool,
 }
 
 impl Queue {
@@ -36,6 +38,8 @@ impl Queue {
 struct Shared {
     queue: Mutex<Queue>,
     ready: Condvar,
+    #[cfg(test)]
+    idle: Condvar,
     stream_lane: usize,
     drained: Notify,
     broken: Notify,
@@ -53,7 +57,16 @@ impl Shared {
                 if let Some(stream) = item.stream {
                     queue.forget(stream);
                 }
+                #[cfg(test)]
+                {
+                    queue.busy = true;
+                }
                 return Some(item.encoded);
+            }
+            #[cfg(test)]
+            {
+                queue.busy = false;
+                self.idle.notify_all();
             }
             if queue.closed {
                 return None;
@@ -90,6 +103,8 @@ impl Outbox {
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue::default()),
             ready: Condvar::new(),
+            #[cfg(test)]
+            idle: Condvar::new(),
             stream_lane,
             drained: Notify::new(),
             broken: Notify::new(),
@@ -108,6 +123,11 @@ impl Outbox {
                         queue.closed = true;
                         queue.items.clear();
                         queue.queued.clear();
+                        #[cfg(test)]
+                        {
+                            queue.busy = false;
+                            writer.idle.notify_all();
+                        }
                         drop(queue);
                         writer.broken.notify_one();
                         break;
@@ -172,6 +192,8 @@ impl Outbox {
     pub fn close(&self) {
         self.shared.queue().closed = true;
         self.shared.ready.notify_one();
+        #[cfg(test)]
+        self.shared.idle.notify_all();
     }
 
     pub async fn broken(&self) {
@@ -180,6 +202,18 @@ impl Outbox {
 
     pub async fn drained(&self) {
         self.shared.drained.notified().await;
+    }
+
+    #[cfg(test)]
+    pub fn wait_idle(&self) {
+        let mut queue = self.shared.queue();
+        while !queue.closed && (queue.busy || !queue.items.is_empty()) {
+            queue = self
+                .shared
+                .idle
+                .wait(queue)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 }
 

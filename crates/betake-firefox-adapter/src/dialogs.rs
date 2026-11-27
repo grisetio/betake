@@ -10,6 +10,7 @@ use betake_firefox::wire::ids::{DialogHandle, DownloadHandle};
 
 use crate::adapter::Adapter;
 use crate::failure::Failure;
+use crate::private::BrowserKind;
 use crate::request::Request;
 use crate::tabs::from_state_event;
 
@@ -51,11 +52,28 @@ pub fn hold_dialogs(
     id: RequestId,
 ) -> Result<(), Failure> {
     if let Some(hold) = state_hold(id.get()) {
-        adapter
-            .bookkeeping
-            .borrow_mut()
-            .dialogs
-            .begin_hold(hold, state_tab_id(&call.tab_id));
+        let tab = state_tab_id(&call.tab_id);
+        match adapter.tabs.borrow().binding(&call.tab_id) {
+            Ok(binding) => {
+                adapter
+                    .bookkeeping_for(binding.browser)
+                    .borrow_mut()
+                    .dialogs
+                    .begin_hold(hold, tab);
+            }
+            Err(_) => {
+                adapter
+                    .bookkeeping
+                    .borrow_mut()
+                    .dialogs
+                    .begin_hold(hold, tab.clone());
+                adapter
+                    .private_bookkeeping
+                    .borrow_mut()
+                    .dialogs
+                    .begin_hold(hold, tab);
+            }
+        }
     }
     Ok(())
 }
@@ -67,6 +85,11 @@ pub fn release_dialogs(
 ) -> Result<(), Failure> {
     if let Some(hold) = state_hold(call.hold.0) {
         adapter.bookkeeping.borrow_mut().dialogs.end_hold(hold);
+        adapter
+            .private_bookkeeping
+            .borrow_mut()
+            .dialogs
+            .end_hold(hold);
     }
     Ok(())
 }
@@ -76,30 +99,35 @@ pub async fn answer_dialog(
     request: Rc<Request>,
     call: ops::AnswerDialog,
 ) -> Result<(), Failure> {
-    adapter.tabs.borrow().handle(&call.tab_id)?;
+    let browser = adapter.tabs.borrow().binding(&call.tab_id)?.browser;
     let answer = adapter
-        .bookkeeping
+        .bookkeeping_for(browser)
         .borrow_mut()
         .dialogs
         .answer(&state_tab_id(&call.tab_id), call.accept, call.text)
         .map_err(refusal)?;
     adapter.emit(from_state_event(answer.event));
+    let command = wire_command(answer.command);
     adapter
-        .call_command(&request, &wire_command(answer.command))
+        .run_for_browser(browser, async {
+            adapter
+                .call_command_on(browser, &request, &command)
+                .await
+                .map(drop)
+        })
         .await
-        .map(drop)
 }
 
 impl Adapter {
-    pub(crate) fn dialog_watch(&self, tab_id: &TabId) -> DialogWatch {
-        self.bookkeeping
+    pub(crate) fn dialog_watch(&self, browser: BrowserKind, tab_id: &TabId) -> DialogWatch {
+        self.bookkeeping_for(browser)
             .borrow()
             .dialogs
             .watch(&state_tab_id(tab_id))
     }
 
-    pub(crate) async fn dialog_held(&self, tab_id: &TabId) {
-        self.changed_until(|adapter| adapter.dialog_watch(tab_id) == DialogWatch::Open)
+    pub(crate) async fn dialog_held(&self, browser: BrowserKind, tab_id: &TabId) {
+        self.changed_until(|adapter| adapter.dialog_watch(browser, tab_id) == DialogWatch::Open)
             .await;
     }
 }

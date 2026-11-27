@@ -26,7 +26,7 @@ const WAITING: &str = "waiting";
 impl Input {
     fn arm_chooser(&self) {
         self.adapter
-            .bookkeeping
+            .bookkeeping_for(self.browser)
             .borrow_mut()
             .choosers
             .arm(&state_tab_id(&self.tab_id));
@@ -35,7 +35,7 @@ impl Input {
     fn disarm_chooser(&self, upload: Chooser) {
         let withheld = self
             .adapter
-            .bookkeeping
+            .bookkeeping_for(self.browser)
             .borrow_mut()
             .choosers
             .disarm(&state_tab_id(&self.tab_id), upload);

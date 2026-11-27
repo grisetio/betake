@@ -14,6 +14,7 @@ mod lifecycle;
 mod machine;
 pub mod outbox;
 mod plan;
+mod private;
 mod private_files;
 mod pumps;
 mod reading;

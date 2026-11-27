@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use betake_adapter_protocol::Operation;
 use betake_adapter_protocol::types::{
     AdapterError, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed, LaunchFailureCause,
@@ -26,6 +28,14 @@ pub enum Failure {
     DeadlineExpired,
     #[error("the browser is not running")]
     NotRunning,
+    #[error("the private browser is not running")]
+    PrivateNotRunning,
+    #[error("the private browser failed to start; retry in about {0} seconds")]
+    PrivateUnavailable(NonZeroU64),
+    #[error("the private browser could not open a jar")]
+    JarNotOpened,
+    #[error("the private profile lies inside the persistent one")]
+    PrivateProfileInsidePersistent,
     #[error("the browser channel closed")]
     ChannelLost,
     #[error(transparent)]
@@ -141,6 +151,59 @@ impl Failure {
         Self::Launch {
             cause,
             detail: detail.into(),
+        }
+    }
+
+    pub fn is_browser_crashed(&self) -> bool {
+        match self {
+            Self::NotRunning
+            | Self::PrivateNotRunning
+            | Self::JarNotOpened
+            | Self::PrivateProfileInsidePersistent
+            | Self::ChannelLost
+            | Self::ProbeFailed
+            | Self::TabNotCreated
+            | Self::TabNotDescribed
+            | Self::BrowserCrashed(_)
+            | Self::ExitedWhileStarting
+            | Self::StartLeftAProcess
+            | Self::DidNotExit => true,
+            Self::Extension(error) => matches!(
+                error.outcome(),
+                Outcome::Failed {
+                    code: engine::ErrorCode::BrowserCrashed,
+                    ..
+                } | Outcome::DriverFailure {
+                    code: engine::ErrorCode::BrowserCrashed,
+                    ..
+                }
+            ),
+            Self::Page(error) => matches!(
+                error,
+                AdapterError::Failed(PlainFailure {
+                    code: ErrorCode::BrowserCrashed,
+                    ..
+                }) | AdapterError::DriverFailure(DriverFailure {
+                    code: ErrorCode::BrowserCrashed,
+                    ..
+                })
+            ),
+            Self::Cancelled
+            | Self::DeadlineExpired
+            | Self::PrivateUnavailable(_)
+            | Self::TabNotFound
+            | Self::NoDialog
+            | Self::TabIdInUse
+            | Self::Launch { .. }
+            | Self::ProfileInUse(_)
+            | Self::IdentityIncompatible(_)
+            | Self::MachineSetup(_)
+            | Self::AlreadyStarted
+            | Self::Unsupported(_)
+            | Self::InvalidTarget(_)
+            | Self::Detached
+            | Self::Unexpected(_)
+            | Self::Wire(_) => false,
         }
     }
 }
@@ -296,6 +359,11 @@ impl From<Failure> for AdapterError {
             Failure::MachineSetup(_) => {
                 return Self::MachineSetupFailed(MachineSetupFailed { detail });
             }
+            Failure::PrivateUnavailable(_) => {
+                return Self::Unexpected(Unexpected {
+                    detail: "browser_unavailable".to_owned(),
+                });
+            }
             Failure::AlreadyStarted | Failure::Wire(_) => {
                 return Self::Unexpected(Unexpected { detail });
             }
@@ -313,6 +381,9 @@ impl From<Failure> for AdapterError {
             Failure::ProfileInUse(_) => ErrorCode::ProfileInUse,
             Failure::IdentityIncompatible(_) => ErrorCode::IdentityIncompatible,
             Failure::NotRunning
+            | Failure::PrivateNotRunning
+            | Failure::JarNotOpened
+            | Failure::PrivateProfileInsidePersistent
             | Failure::ProbeFailed
             | Failure::TabNotCreated
             | Failure::TabNotDescribed

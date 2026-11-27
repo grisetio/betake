@@ -19,11 +19,14 @@ use crate::adapter::Adapter;
 use crate::channel::ExtensionChannel;
 use crate::failure::Failure;
 use crate::input::Input;
+use crate::private::BrowserKind;
 use crate::request::Request;
+use crate::tabs::TabBinding;
 
 pub(crate) struct AdapterPageHost {
     adapter: Rc<Adapter>,
     request: Rc<Request>,
+    browser: BrowserKind,
     channel: Rc<ExtensionChannel>,
     tab_id: TabId,
     handle: String,
@@ -34,6 +37,7 @@ impl AdapterPageHost {
     pub(crate) fn new(
         adapter: Rc<Adapter>,
         request: Rc<Request>,
+        browser: BrowserKind,
         channel: Rc<ExtensionChannel>,
         tab_id: TabId,
         handle: String,
@@ -41,6 +45,7 @@ impl AdapterPageHost {
         Self {
             adapter,
             request,
+            browser,
             channel,
             tab_id,
             handle,
@@ -53,15 +58,18 @@ impl AdapterPageHost {
     }
 
     fn ensure_bound(&self) -> Result<(), Failure> {
-        if !self.adapter.is_active_channel(&self.channel)
+        if !self
+            .adapter
+            .is_active_channel_for(self.browser, &self.channel)
             || self
                 .adapter
                 .tabs
                 .borrow()
-                .handle(&self.tab_id)
+                .binding(&self.tab_id)
                 .ok()
-                .as_deref()
-                != Some(self.handle.as_str())
+                .is_none_or(|binding| {
+                    binding.browser != self.browser || binding.handle != self.handle
+                })
         {
             return Err(Failure::TabNotFound);
         }
@@ -70,25 +78,36 @@ impl AdapterPageHost {
 
     async fn call_bound(&self, command: &FirefoxCommand) -> Result<WireJson, Failure> {
         self.ensure_bound()?;
-        self.adapter
-            .call_command_on(&self.channel, &self.request, command)
-            .await
+        let outcome = self
+            .adapter
+            .call_command_on_channel(&self.channel, &self.request, command)
+            .await;
+        if self.browser == BrowserKind::Private
+            && let Err(ref failure) = outcome
+            && failure.is_browser_crashed()
+        {
+            self.adapter.probe_private_soon();
+        }
+        outcome
     }
 }
 
 impl Drop for AdapterPageHost {
     fn drop(&mut self) {
         if let Some((tab, url)) = self.armed_media.take()
-            && self.adapter.is_active_channel(&self.channel)
+            && self
+                .adapter
+                .is_active_channel_for(self.browser, &self.channel)
             && self.channel.is_open()
             && self
                 .adapter
                 .tabs
                 .borrow()
-                .handle(&self.tab_id)
+                .binding(&self.tab_id)
                 .ok()
-                .as_deref()
-                == Some(self.handle.as_str())
+                .is_some_and(|binding| {
+                    binding.browser == self.browser && binding.handle == self.handle
+                })
             && let Ok(pending) = self
                 .channel
                 .request_command(&FirefoxCommand::MediaUnexpect { tab, url })
@@ -125,6 +144,7 @@ impl PageHost for AdapterPageHost {
         Input::bound(
             Rc::clone(&self.adapter),
             Rc::clone(&self.request),
+            self.browser,
             Rc::clone(&self.channel),
             self.tab_id.clone(),
             self.tab_handle(),
@@ -148,7 +168,7 @@ impl PageHost for AdapterPageHost {
 
     fn requests_holding(&self) -> usize {
         self.adapter
-            .bookkeeping
+            .bookkeeping_for(self.browser)
             .borrow()
             .responses
             .holding(&StateTabId::new(self.tab_id.as_str()), self.adapter.now())
@@ -157,19 +177,25 @@ impl PageHost for AdapterPageHost {
 
 macro_rules! page_operation {
     ($adapter:expr, $request:expr, $tab_id:expr, |$page:ident| $body:expr) => {{
-        let handle = $adapter.tabs.borrow().handle(&$tab_id)?;
-        let channel = $adapter.channel()?;
-        let mut host = AdapterPageHost::new(
-            Rc::clone(&$adapter),
-            Rc::clone(&$request),
-            channel,
-            $tab_id.clone(),
-            handle.clone(),
-        );
+        let TabBinding { browser, handle } = $adapter.tabs.borrow().binding(&$tab_id)?;
+        let adapter = Rc::clone(&$adapter);
         $adapter
-            .bounded(&$request, async move {
-                let mut $page = Page::new(&mut host, TabHandle::new(handle));
-                $body.await.map_err(Failure::Page)
+            .run_for_browser(browser, async move {
+                let channel = adapter.channel_for(browser)?;
+                let mut host = AdapterPageHost::new(
+                    Rc::clone(&adapter),
+                    Rc::clone(&$request),
+                    browser,
+                    channel,
+                    $tab_id.clone(),
+                    handle.clone(),
+                );
+                adapter
+                    .bounded(&$request, async move {
+                        let mut $page = Page::new(&mut host, TabHandle::new(handle));
+                        $body.await.map_err(Failure::Page)
+                    })
+                    .await
             })
             .await
     }};
@@ -180,36 +206,40 @@ pub async fn settle(
     request: Rc<Request>,
     call: ops::Settle,
 ) -> Result<(), Failure> {
-    let watch = adapter.dialog_watch(&call.tab_id);
+    let TabBinding { browser, handle } = adapter.tabs.borrow().binding(&call.tab_id)?;
+    let watch = adapter.dialog_watch(browser, &call.tab_id);
     if watch == DialogWatch::Open {
         return Ok(());
     }
-    let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
-    let channel = adapter.channel()?;
     let tab_id = call.tab_id.clone();
-    let mut host = AdapterPageHost::new(
-        Rc::clone(&adapter),
-        Rc::clone(&request),
-        channel,
-        call.tab_id,
-        handle.clone(),
-    );
-    let settling = adapter.bounded(&request, async move {
-        let mut page = Page::new(&mut host, TabHandle::new(handle));
-        page.settle(call.quiet_ms, call.timeout_ms)
-            .await
-            .map_err(Failure::Page)
-    });
-    match watch {
-        DialogWatch::Unwatched | DialogWatch::Open => settling.await,
-        DialogWatch::Waiting => {
-            tokio::select! {
-                biased;
-                settled = settling => settled,
-                () = adapter.dialog_held(&tab_id) => Ok(()),
+    let run = async {
+        let channel = adapter.channel_for(browser)?;
+        let mut host = AdapterPageHost::new(
+            Rc::clone(&adapter),
+            Rc::clone(&request),
+            browser,
+            channel,
+            call.tab_id,
+            handle.clone(),
+        );
+        let settling = adapter.bounded(&request, async move {
+            let mut page = Page::new(&mut host, TabHandle::new(handle));
+            page.settle(call.quiet_ms, call.timeout_ms)
+                .await
+                .map_err(Failure::Page)
+        });
+        match watch {
+            DialogWatch::Unwatched | DialogWatch::Open => settling.await,
+            DialogWatch::Waiting => {
+                tokio::select! {
+                    biased;
+                    settled = settling => settled,
+                    () = adapter.dialog_held(browser, &tab_id) => Ok(()),
+                }
             }
         }
-    }
+    };
+    adapter.run_for_browser(browser, run).await
 }
 
 pub async fn capture(
@@ -420,72 +450,75 @@ pub async fn page_data(
     request: Rc<Request>,
     call: ops::PageData,
 ) -> Result<ProtocolPageData, Failure> {
-    let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
-    let channel = adapter.channel()?;
+    let TabBinding { browser, handle } = adapter.tabs.borrow().binding(&call.tab_id)?;
     let state_id = StateTabId::new(call.tab_id.as_str());
     let wait_budget = Duration::from_millis(PAGE_DATA_WAIT_MS);
-    let mut host = AdapterPageHost::new(
-        Rc::clone(&adapter),
-        Rc::clone(&request),
-        channel,
-        call.tab_id.clone(),
-        handle.clone(),
-    );
-    let reader = Rc::clone(&adapter);
-    adapter
-        .bounded(&request, async move {
-            let capture =
-                reader
-                    .bookkeeping
-                    .borrow()
-                    .responses
-                    .capture(&state_id, reader.now(), wait_budget);
-            loop {
-                let notified = reader.responses_changed.notified();
-                let wait = reader
-                    .bookkeeping
-                    .borrow()
-                    .responses
-                    .capture_wait(&capture, reader.now());
-                match wait {
-                    CaptureWait::Ready => break,
-                    CaptureWait::Pause(pause) => {
-                        tokio::select! {
-                            () = notified => {}
-                            () = tokio::time::sleep(pause) => {}
+    let run = async {
+        let channel = adapter.channel_for(browser)?;
+        let mut host = AdapterPageHost::new(
+            Rc::clone(&adapter),
+            Rc::clone(&request),
+            browser,
+            channel,
+            call.tab_id.clone(),
+            handle.clone(),
+        );
+        let reader = Rc::clone(&adapter);
+        adapter
+            .bounded(&request, async move {
+                let capture = reader.bookkeeping_for(browser).borrow().responses.capture(
+                    &state_id,
+                    reader.now(),
+                    wait_budget,
+                );
+                loop {
+                    let notified = reader.responses_changed.notified();
+                    let wait = reader
+                        .bookkeeping_for(browser)
+                        .borrow()
+                        .responses
+                        .capture_wait(&capture, reader.now());
+                    match wait {
+                        CaptureWait::Ready => break,
+                        CaptureWait::Pause(pause) => {
+                            tokio::select! {
+                                () = notified => {}
+                                () = tokio::time::sleep(pause) => {}
+                            }
                         }
                     }
                 }
-            }
-            host.ensure_bound()?;
-            let (responses, loading) = {
-                let bookkeeping = reader.bookkeeping.borrow();
-                let responses = bookkeeping
-                    .responses
-                    .kept(&state_id)
-                    .map(|entry| ProtocolJsonResponse {
-                        sequence: i64::try_from(entry.sequence).unwrap_or(i64::MAX),
-                        url: entry.url.clone(),
-                        size: i64::try_from(entry.size).unwrap_or(i64::MAX),
-                        content: Bytes::from(entry.content.clone()),
-                    })
-                    .collect();
-                let loading =
-                    i64::try_from(bookkeeping.responses.loading(&state_id)).unwrap_or(i64::MAX);
-                (responses, loading)
-            };
-            let (embedded, meta) = Page::new(&mut host, TabHandle::new(handle))
-                .embedded_data()
-                .await
-                .map_err(Failure::Page)?;
-            Ok(ProtocolPageData {
-                responses,
-                embedded,
-                loading,
-                meta,
+                host.ensure_bound()?;
+                let (responses, loading) = {
+                    let bookkeeping = reader.bookkeeping_for(browser).borrow();
+                    let responses = bookkeeping
+                        .responses
+                        .kept(&state_id)
+                        .map(|entry| ProtocolJsonResponse {
+                            sequence: i64::try_from(entry.sequence).unwrap_or(i64::MAX),
+                            url: entry.url.clone(),
+                            size: i64::try_from(entry.size).unwrap_or(i64::MAX),
+                            content: Bytes::from(entry.content.clone()),
+                        })
+                        .collect();
+                    let loading =
+                        i64::try_from(bookkeeping.responses.loading(&state_id)).unwrap_or(i64::MAX);
+                    (responses, loading)
+                };
+                let (embedded, meta) = Page::new(&mut host, TabHandle::new(handle))
+                    .embedded_data()
+                    .await
+                    .map_err(Failure::Page)?;
+                Ok(ProtocolPageData {
+                    responses,
+                    embedded,
+                    loading,
+                    meta,
+                })
             })
-        })
-        .await
+            .await
+    };
+    adapter.run_for_browser(browser, run).await
 }
 
 pub async fn find_media(

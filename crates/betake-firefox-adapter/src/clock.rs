@@ -26,6 +26,10 @@ impl Stopwatch {
     pub fn elapsed(self) -> Duration {
         Instant::now().saturating_duration_since(self.0)
     }
+
+    pub async fn sleep_until(self, elapsed: Duration) {
+        tokio::time::sleep_until(self.0 + elapsed).await;
+    }
 }
 
 impl PlanClock for Stopwatch {

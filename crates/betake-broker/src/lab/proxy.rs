@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,7 @@ const MARK_HOST: &str = "betake-lab-mark.invalid";
 const ANNOUNCE_WAIT: Duration = Duration::from_secs(10);
 const MARK_WAIT: Duration = Duration::from_secs(2);
 const EXIT_WAIT: Duration = Duration::from_secs(5);
+const MOST_REFUSED: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Endpoint {
@@ -40,7 +42,8 @@ impl Endpoint {
 #[derive(Debug, Default)]
 struct Records {
     refused: RefCell<Vec<String>>,
-    marked: Cell<u16>,
+    marked: RefCell<HashSet<u16>>,
+    ended: Cell<bool>,
     arrived: Notify,
 }
 
@@ -67,11 +70,24 @@ impl Records {
             return;
         };
         if host == MARK_HOST {
-            self.marked.set(port);
+            self.marked.borrow_mut().insert(port);
         } else {
-            self.refused.borrow_mut().push(format!("{host}:{port}"));
+            let refused = format!("{host}:{port}");
+            let mut kept = self.refused.borrow_mut();
+            if kept.len() < MOST_REFUSED && !kept.contains(&refused) {
+                kept.push(refused);
+            }
         }
         self.arrived.notify_waiters();
+    }
+
+    fn end(&self) {
+        self.ended.set(true);
+        self.arrived.notify_waiters();
+    }
+
+    fn reached(&self, mark: u16) -> bool {
+        self.ended.get() || self.marked.borrow_mut().remove(&mark)
     }
 }
 
@@ -97,6 +113,7 @@ async fn read_records(stdout: BufReader<ChildStdout>, records: Rc<Records>) {
     while let Ok(Some(line)) = lines.next_line().await {
         records.take_line(&line);
     }
+    records.end();
 }
 
 async fn mark_on<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, number: u16) {
@@ -166,23 +183,30 @@ impl LabProxy {
         &self.endpoint
     }
 
-    pub fn seen(&self) -> usize {
-        self.records.refused.borrow().len()
+    pub async fn flush(&self) {
+        self.settle().await;
+        self.records.refused.borrow_mut().clear();
+    }
+
+    pub async fn refused(&self) -> Vec<String> {
+        self.settle().await;
+        std::mem::take(&mut *self.records.refused.borrow_mut())
     }
 
     #[expect(
         clippy::disallowed_methods,
         reason = "the proxy writes its records on real time, so waiting for one is bounded on real time"
     )]
-    pub async fn refused_since(&self, seen: usize) -> Vec<String> {
+    async fn settle(&self) {
         let number = self.next_mark.get().checked_add(1).unwrap_or(1);
         self.next_mark.set(number);
+        self.records.marked.borrow_mut().remove(&number);
         let marked = async {
             loop {
                 let arrived = self.records.arrived.notified();
                 tokio::pin!(arrived);
                 arrived.as_mut().enable();
-                if self.records.marked.get() == number {
+                if self.records.reached(number) {
                     return;
                 }
                 arrived.await;
@@ -203,13 +227,6 @@ impl LabProxy {
             }
         };
         drop(tokio::time::timeout(MARK_WAIT, async { tokio::join!(marked, mark) }).await);
-        let mut hosts: Vec<String> = Vec::new();
-        for host in self.records.refused.borrow().iter().skip(seen) {
-            if !hosts.contains(host) {
-                hosts.push(host.clone());
-            }
-        }
-        hosts
     }
 
     #[expect(
@@ -232,9 +249,63 @@ impl LabProxy {
 #[cfg(test)]
 mod tests {
     use std::net::{Ipv4Addr, SocketAddrV4};
-    use std::path::PathBuf;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
-    use super::{Endpoint, MARK_HOST, Records};
+    use betake_lab_targets::TargetSet;
+
+    use super::{Endpoint, LabProxy, MARK_HOST, MOST_REFUSED, Records};
+
+    static SCRIPTS: AtomicUsize = AtomicUsize::new(0);
+
+    struct Script(PathBuf);
+
+    impl Script {
+        fn new(body: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "betake-lab-proxy-script-{}-{}",
+                std::process::id(),
+                SCRIPTS.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Script {
+        fn drop(&mut self) {
+            drop(std::fs::remove_file(&self.0));
+        }
+    }
+
+    fn refusal(host: &str, port: u16) -> String {
+        format!(r#"echo '{{"host":"{host}","port":{port},"time_ms":1}}'"#)
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test measures how long a real process takes to answer"
+    )]
+    fn timed<T>(work: impl Future<Output = T>) -> (T, Duration) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        tokio::task::LocalSet::new().block_on(&runtime, async {
+            let started = std::time::Instant::now();
+            let done = work.await;
+            (done, started.elapsed())
+        })
+    }
+
+    async fn started(script: &Path) -> LabProxy {
+        LabProxy::start(script, &TargetSet::from_configuration(None).unwrap(), None)
+            .await
+            .unwrap()
+    }
 
     #[test]
     fn the_proxy_names_a_loopback_port_or_a_unix_socket() {
@@ -253,16 +324,75 @@ mod tests {
     }
 
     #[test]
-    fn a_record_is_a_refused_host_and_a_mark_is_not() {
+    fn a_record_is_a_refused_host_once_and_a_mark_is_not() {
         let records = Records::default();
         records.take_line(r#"{"host":"blocked.example","port":80,"time_ms":1}"#);
         records.take_line(&format!(r#"{{"host":"{MARK_HOST}","port":7,"time_ms":2}}"#));
         records.take_line("not json");
         records.take_line(r#"{"host":"invalid","port":443,"time_ms":3}"#);
+        records.take_line(r#"{"host":"blocked.example","port":80,"time_ms":4}"#);
         assert_eq!(
             vec!["blocked.example:80".to_owned(), "invalid:443".to_owned()],
             *records.refused.borrow()
         );
-        assert_eq!(7, records.marked.get());
+        assert!(!records.reached(6));
+        assert!(records.reached(7));
+        assert!(!records.reached(7));
+    }
+
+    #[test]
+    fn a_mark_that_arrives_before_its_waiter_is_still_reached() {
+        let records = Records::default();
+        records.take_line(&format!(r#"{{"host":"{MARK_HOST}","port":2,"time_ms":1}}"#));
+        records.take_line(&format!(r#"{{"host":"{MARK_HOST}","port":1,"time_ms":2}}"#));
+        assert!(records.reached(1));
+        assert!(records.reached(2));
+    }
+
+    #[test]
+    fn the_refused_hosts_kept_are_bounded() {
+        let records = Records::default();
+        for port in 1..=200_u16 {
+            records.take_line(&format!(
+                r#"{{"host":"h.example","port":{port},"time_ms":1}}"#
+            ));
+        }
+        assert_eq!(MOST_REFUSED, records.refused.borrow().len());
+    }
+
+    #[test]
+    fn a_proxy_whose_output_ends_wakes_its_waiter_at_once() {
+        let script = Script::new(&format!(
+            "echo 127.0.0.1:1\n{}\n",
+            refusal("late.example", 443)
+        ));
+        let (refused, took) = timed(async {
+            let proxy = started(&script.0).await;
+            let refused = proxy.refused().await;
+            proxy.stop().await;
+            refused
+        });
+        assert_eq!(vec!["late.example:443".to_owned()], refused);
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+
+    #[test]
+    fn refusals_from_before_a_command_stay_out_of_its_blocked_list() {
+        let script = Script::new(&format!(
+            "echo 127.0.0.1:1\n{}\nsleep 0.2\n{}\nsleep 0.2\n{}\n{}\nread _\n",
+            refusal("startup.example", 443),
+            refusal(MARK_HOST, 1),
+            refusal("page.example", 80),
+            refusal(MARK_HOST, 2),
+        ));
+        let (refused, took) = timed(async {
+            let proxy = started(&script.0).await;
+            proxy.flush().await;
+            let refused = proxy.refused().await;
+            proxy.stop().await;
+            refused
+        });
+        assert_eq!(vec!["page.example:80".to_owned()], refused);
+        assert!(took < Duration::from_secs(2), "{took:?}");
     }
 }

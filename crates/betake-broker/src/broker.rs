@@ -740,6 +740,7 @@ impl Broker {
         self.look_frames.borrow_mut().forget(|key| key.0 == session);
         self.modal_guard.borrow_mut().forget_session(session);
         self.claims.borrow_mut().forget_session(session);
+        self.lab.forget_session(session);
         if self.requests.borrow().is_busy(session) || self.handoffs.with_person_in(session) {
             return;
         }
@@ -879,7 +880,7 @@ impl Broker {
         self.connections.drain().await;
         self.requests_running.drain().await;
         self.housekeeping.drain().await;
-        self.lab.stop().await;
+        self.lab.shutdown().await;
         self.late_downloads.abort();
         self.late_downloads.drain().await;
         self.close_abandoned_temporary_tabs().await;

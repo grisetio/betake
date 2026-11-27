@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::EngineInfo;
@@ -17,13 +18,13 @@ use betake_core::{Deadline, ErrorCode, Monotonic, SessionId, Span, TabLimit, Tab
 use betake_lab_targets::{MalformedEntry, TargetSet};
 use betake_registry::{Component, Engine, Installed, Operation, TabKind};
 use thiserror::Error;
-use tokio::sync::{Notify, Semaphore, watch};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use crate::adapter_client::{EngineEvents, EngineLink, Waits, connect_process};
 use crate::clock::Clock;
 use crate::engine::EngineFailure;
 use crate::race::{First, first};
-use crate::tabs::{Adapter, Lab as LabKind, TabTable};
+use crate::tabs::{Adapter, Lab as LabKind, OnEngine, TabTable};
 use crate::tasks::Tasks;
 
 use self::place::Place;
@@ -63,7 +64,7 @@ impl LabSettings {
             .filter(|engine| engine.kind() == TabKind::Lab)
             .filter_map(|engine| {
                 let directory = filled(Component::Engine(engine).variable()?)?;
-                Some((engine, PathBuf::from(directory)))
+                Some((engine, Path::new(&directory).components().collect()))
             })
             .collect();
         let targets = filled(TARGETS_VARIABLE);
@@ -215,113 +216,29 @@ impl Running {
     pub const fn adapter(&self) -> &Rc<Adapter<LabKind>> {
         &self.adapter
     }
-}
 
-struct InUse<'lab>(&'lab Lab);
-
-impl Drop for InUse<'_> {
-    fn drop(&mut self) {
-        let lab = self.0;
-        lab.in_use.set(lab.in_use.get().saturating_sub(1));
-        lab.last_used.set(lab.clock.monotonic());
-        lab.used.notify_one();
+    fn ended(&self) -> bool {
+        self.processes.link.ended().is_some()
     }
 }
 
-pub struct Lab {
-    settings: LabSettings,
+struct Starting {
+    settings: Rc<LabSettings>,
     clock: Clock,
-    running: RefCell<Option<Rc<Running>>>,
-    starting: Semaphore,
-    tabs: RefCell<TabTable>,
-    current: RefCell<HashSet<SessionId>>,
-    last_used: Cell<Monotonic>,
-    in_use: Cell<usize>,
-    used: Notify,
+    engine: Engine,
+    directory: PathBuf,
+    deadline: Deadline,
 }
 
-impl Lab {
-    pub fn new(settings: LabSettings, clock: Clock) -> Self {
-        let tabs = TabTable::issuing(settings.installed, TabSpace::Lab, TabLimit::WORKSPACE);
-        Self {
-            last_used: Cell::new(clock.monotonic()),
-            settings,
-            clock,
-            running: RefCell::new(None),
-            starting: Semaphore::new(1),
-            tabs: RefCell::new(tabs),
-            current: RefCell::new(HashSet::new()),
-            in_use: Cell::new(0),
-            used: Notify::new(),
-        }
-    }
-
-    pub const fn installed(&self) -> Installed {
-        self.settings.installed
-    }
-
-    fn begin(&self) -> InUse<'_> {
-        self.in_use.set(self.in_use.get().saturating_add(1));
-        InUse(self)
-    }
-
-    fn targets(&self) -> Result<&TargetSet, LabFailure> {
-        self.settings
+impl Starting {
+    async fn start(self) -> Result<Running, LabFailure> {
+        let targets = self
+            .settings
             .targets
             .as_ref()
-            .map_err(|malformed| LabFailure::Targets(malformed.to_string()))
-    }
-
-    fn engine_directory(&self, wanted: Option<Engine>) -> Result<(Engine, &Path), LabFailure> {
-        let mut built = self
-            .settings
-            .engines
-            .iter()
-            .filter(|(engine, _)| adapter_program(*engine).is_some());
-        let found = match wanted {
-            Some(wanted) => built.find(|(engine, _)| *engine == wanted),
-            None => built.next(),
-        };
-        found
-            .map(|(engine, directory)| (*engine, directory.as_path()))
-            .ok_or_else(|| LabFailure::NotInstalled(wanted.map_or("installed", Engine::name)))
-    }
-
-    fn alive(&self, engine: Engine) -> Option<Rc<Running>> {
-        self.running
-            .borrow()
-            .as_ref()
-            .filter(|running| running.engine == engine && running.processes.link.ended().is_none())
-            .cloned()
-    }
-
-    async fn engine(
-        &self,
-        wanted: Option<Engine>,
-        deadline: &Deadline,
-    ) -> Result<Rc<Running>, LabFailure> {
-        let (engine, directory) = self.engine_directory(wanted)?;
-        if let Some(running) = self.alive(engine) {
-            return Ok(running);
-        }
-        let _turn = self.starting.acquire().await;
-        if let Some(running) = self.alive(engine) {
-            return Ok(running);
-        }
-        self.stop().await;
-        let running = Rc::new(self.start(engine, directory, deadline).await?);
-        *self.running.borrow_mut() = Some(Rc::clone(&running));
-        self.used.notify_one();
-        Ok(running)
-    }
-
-    async fn start(
-        &self,
-        engine: Engine,
-        directory: &Path,
-        deadline: &Deadline,
-    ) -> Result<Running, LabFailure> {
-        let targets = self.targets()?.clone();
+            .map_err(|malformed| LabFailure::Targets(malformed.to_string()))?
+            .clone();
+        let ready = sandbox::ready(self.settings.bubblewrap.as_deref()).await?;
         let place = Place::create(&std::env::temp_dir())
             .map_err(|error| LabFailure::Start(format!("its scratch directory: {error}")))?;
         let socket = cfg!(target_os = "linux").then(|| place.proxy_socket());
@@ -334,18 +251,18 @@ impl Lab {
         let adapter = self
             .settings
             .programs
-            .join(adapter_program(engine).unwrap_or_default());
+            .join(adapter_program(self.engine).unwrap_or_default());
+        #[cfg(target_os = "linux")]
+        let init = self.settings.programs.join(INIT_PROGRAM);
         let plan = Plan {
             adapter: &adapter,
-            engine: directory,
+            engine: &self.directory,
             place: &place,
             endpoint: proxy.endpoint(),
             #[cfg(target_os = "linux")]
-            bubblewrap: self.settings.bubblewrap.as_deref(),
-            #[cfg(target_os = "linux")]
-            init: &self.settings.programs.join(INIT_PROGRAM),
+            init: &init,
         };
-        let command = match adapter_command(&plan).await {
+        let command = match adapter_command(ready, &plan).await {
             Ok(command) => command,
             Err(failure) => {
                 proxy.stop().await;
@@ -375,19 +292,19 @@ impl Lab {
             drivers,
             place: RefCell::new(Some(place)),
         };
-        let started = match link.send(ops::Start {}, deadline) {
+        let started = match link.send(ops::Start {}, &self.deadline) {
             Ok(starting) => starting.await.map_err(EngineFailure::from),
             Err(error) => Err(EngineFailure::from(error)),
         };
         let attached = started
             .map_err(|failure| LabFailure::Start(failure.to_string()))
             .and_then(|()| {
-                Adapter::<LabKind>::attach(engine, link.clone())
+                Adapter::<LabKind>::attach(self.engine, link.clone())
                     .map_err(|refused| LabFailure::Start(refused.to_string()))
             });
         match attached {
             Ok(adapter) => Ok(Running {
-                engine,
+                engine: self.engine,
                 info: link.engine().clone(),
                 adapter,
                 processes,
@@ -398,13 +315,190 @@ impl Lab {
             }
         }
     }
+}
+
+struct InUse<'lab>(&'lab Lab);
+
+impl Drop for InUse<'_> {
+    fn drop(&mut self) {
+        let lab = self.0;
+        lab.in_use.set(lab.in_use.get().saturating_sub(1));
+        lab.last_used.set(lab.clock.monotonic());
+        lab.used.notify_one();
+    }
+}
+
+type Started = (Result<Running, LabFailure>, OwnedSemaphorePermit);
+
+pub struct Lab {
+    settings: Rc<LabSettings>,
+    clock: Clock,
+    running: RefCell<Option<Rc<Running>>>,
+    lifecycle: Arc<Semaphore>,
+    commands: Semaphore,
+    tasks: Tasks,
+    tabs: RefCell<TabTable>,
+    current: RefCell<HashSet<SessionId>>,
+    last_used: Cell<Monotonic>,
+    in_use: Cell<usize>,
+    used: Notify,
+}
+
+impl Lab {
+    pub fn new(settings: LabSettings, clock: Clock) -> Self {
+        let tabs = TabTable::issuing(settings.installed, TabSpace::Lab, TabLimit::WORKSPACE);
+        Self {
+            last_used: Cell::new(clock.monotonic()),
+            settings: Rc::new(settings),
+            clock,
+            running: RefCell::new(None),
+            lifecycle: Arc::new(Semaphore::new(1)),
+            commands: Semaphore::new(1),
+            tasks: Tasks::default(),
+            tabs: RefCell::new(tabs),
+            current: RefCell::new(HashSet::new()),
+            in_use: Cell::new(0),
+            used: Notify::new(),
+        }
+    }
+
+    pub fn installed(&self) -> Installed {
+        self.settings.installed
+    }
+
+    fn begin(&self) -> InUse<'_> {
+        self.in_use.set(self.in_use.get().saturating_add(1));
+        InUse(self)
+    }
+
+    fn targets(&self) -> Result<&TargetSet, LabFailure> {
+        self.settings
+            .targets
+            .as_ref()
+            .map_err(|malformed| LabFailure::Targets(malformed.to_string()))
+    }
+
+    fn engine_directory(&self, wanted: Option<Engine>) -> Result<(Engine, PathBuf), LabFailure> {
+        let mut built = self
+            .settings
+            .engines
+            .iter()
+            .filter(|(engine, _)| adapter_program(*engine).is_some());
+        let found = match wanted {
+            Some(wanted) => built.find(|(engine, _)| *engine == wanted),
+            None => built.next(),
+        };
+        found
+            .map(|(engine, directory)| (*engine, directory.clone()))
+            .ok_or_else(|| LabFailure::NotInstalled(wanted.map_or("installed", Engine::name)))
+    }
+
+    fn alive(&self, engine: Engine) -> Option<Rc<Running>> {
+        self.running
+            .borrow()
+            .as_ref()
+            .filter(|running| running.engine == engine && !running.ended())
+            .cloned()
+    }
+
+    fn take_running(&self) -> Option<Rc<Running>> {
+        let running = self.running.borrow_mut().take()?;
+        self.tabs.borrow_mut().drop_adapter(&running.adapter);
+        Some(running)
+    }
+
+    async fn engine(
+        &self,
+        wanted: Option<Engine>,
+        deadline: &Deadline,
+    ) -> Result<Rc<Running>, LabFailure> {
+        let (engine, directory) = self.engine_directory(wanted)?;
+        if let Some(running) = self.alive(engine) {
+            return Ok(running);
+        }
+        let turn = Arc::clone(&self.lifecycle)
+            .acquire_owned()
+            .await
+            .map_err(|_| LabFailure::Stopped)?;
+        if let Some(running) = self.alive(engine) {
+            return Ok(running);
+        }
+        let retired = self.take_running();
+        let starting = Starting {
+            settings: Rc::clone(&self.settings),
+            clock: self.clock.clone(),
+            engine,
+            directory,
+            deadline: *deadline,
+        };
+        let (sender, receiver) = oneshot::channel::<Started>();
+        self.tasks.spawn(async move {
+            if let Some(retired) = retired {
+                retired.processes.stop().await;
+            }
+            let started = starting.start().await;
+            if let Err((Ok(abandoned), _turn)) = sender.send((started, turn)) {
+                abandoned.processes.stop().await;
+            }
+        });
+        let (started, _turn) = receiver
+            .await
+            .map_err(|_| LabFailure::Start("the broker is stopping".to_owned()))?;
+        let running = Rc::new(started?);
+        *self.running.borrow_mut() = Some(Rc::clone(&running));
+        self.used.notify_one();
+        Ok(running)
+    }
+
+    fn running_tab_engine(&self) -> Result<Rc<Running>, LabFailure> {
+        let running = self.running.borrow().clone().ok_or(LabFailure::Stopped)?;
+        if !running.ended() {
+            return Ok(running);
+        }
+        if let Some(crashed) = self.take_running() {
+            let lifecycle = Arc::clone(&self.lifecycle);
+            self.tasks.spawn(async move {
+                let _turn = lifecycle.acquire_owned().await;
+                crashed.processes.stop().await;
+            });
+        }
+        Err(LabFailure::Stopped)
+    }
+
+    pub fn forget_session(&self, session: SessionId) {
+        self.current.borrow_mut().remove(&session);
+        let forgotten = self.tabs.borrow_mut().forget(session);
+        let running = self.running.borrow().clone();
+        let Some(running) = running.filter(|running| !running.ended()) else {
+            return;
+        };
+        if forgotten.is_empty() {
+            return;
+        }
+        self.tasks.spawn(async move {
+            for tab in forgotten {
+                let call = ops::CloseTab {
+                    tab_id: tab.in_adapter().clone(),
+                };
+                if let Ok(closing) = running.processes.link.request(call, None) {
+                    drop(closing.await);
+                }
+            }
+        });
+    }
 
     pub async fn stop(&self) {
-        let running = self.running.borrow_mut().take();
-        if let Some(running) = running {
-            self.tabs.borrow_mut().drop_adapter(&running.adapter);
+        let Ok(_turn) = self.lifecycle.acquire().await else {
+            return;
+        };
+        if let Some(running) = self.take_running() {
             running.processes.stop().await;
         }
+    }
+
+    pub async fn shutdown(&self) {
+        self.stop().await;
+        self.tasks.drain().await;
     }
 
     pub async fn watch_quiet(&self, mut closing: watch::Receiver<bool>) {
@@ -447,7 +541,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use betake_core::{ErrorCode, SessionId, SessionValue};
+    use betake_core::{Command, ErrorCode, SessionId, SessionValue};
     use betake_registry::{Engine, Installed, Operation};
     use betake_values::CanonicalUrl;
 
@@ -577,13 +671,38 @@ mod tests {
         assert_eq!(listed.clone(), lab.listed(session("agent"), listed));
     }
 
-    fn opened(lab: &Lab, url: &str) -> Result<betake_protocol::Object, RequestFailure> {
-        let url = CanonicalUrl::parse(url).unwrap();
-        tokio::runtime::Builder::new_current_thread()
+    fn served<T>(work: impl Future<Output = T>) -> T {
+        let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .unwrap()
-            .block_on(lab.open(session("agent"), &url, None, None))
+            .unwrap();
+        tokio::task::LocalSet::new().block_on(&runtime, work)
+    }
+
+    fn opened(lab: &Lab, url: &str) -> Result<betake_protocol::Object, RequestFailure> {
+        let url = CanonicalUrl::parse(url).unwrap();
+        served(lab.open(session("agent"), &url, None, None))
+    }
+
+    #[test]
+    fn open_on_a_lab_tab_refuses_a_non_target_before_it_asks_for_the_engine() {
+        let lab = Lab::new(
+            settings(&[("BETAKE_CHROME_FOR_TESTING_DIR", "/nonexistent/chrome")]),
+            Clock::controllable(),
+        );
+        let agent = session("agent");
+        lab.current.borrow_mut().insert(agent);
+        let open = |url: &str| {
+            let command = Command::PageOpen {
+                tab: None,
+                url: CanonicalUrl::parse(url).unwrap(),
+            };
+            served(lab.on_tab(agent, Operation::PageOpen, &command, None, None))
+                .unwrap_err()
+                .code()
+        };
+        assert_eq!(ErrorCode::SiteBlocked, open("http://example.com/"));
+        assert_eq!(ErrorCode::NotFound, open("http://127.0.0.1/"));
     }
 
     #[test]

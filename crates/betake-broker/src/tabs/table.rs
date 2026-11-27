@@ -236,6 +236,19 @@ impl TabTable {
         Ok(entry.tab)
     }
 
+    pub fn forget(&mut self, owner: SessionId) -> Vec<AnyTab> {
+        let (forgotten, kept): (Vec<Entry>, Vec<Entry>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| entry.owner == owner);
+        self.entries = kept;
+        self.current.remove(&owner);
+        forgotten
+            .into_iter()
+            .filter(Entry::live)
+            .map(|entry| entry.tab)
+            .collect()
+    }
+
     pub fn drop_adapter<K: Kind>(&mut self, adapter: &Rc<Adapter<K>>) -> Vec<TabId> {
         self.remove_where(|entry| entry.tab.belongs_to(adapter))
     }

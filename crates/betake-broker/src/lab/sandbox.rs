@@ -26,9 +26,26 @@ pub struct Plan<'a> {
     pub place: &'a Place,
     pub endpoint: &'a Endpoint,
     #[cfg(target_os = "linux")]
-    pub bubblewrap: Option<&'a Path>,
-    #[cfg(target_os = "linux")]
     pub init: &'a Path,
+}
+
+#[cfg(target_os = "macos")]
+pub struct Ready;
+
+#[cfg(target_os = "linux")]
+pub struct Ready {
+    launcher: betake_sandbox::linux::SandboxPath,
+    architecture: betake_sandbox::linux::Architecture,
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub struct Ready;
+
+async fn checked(check: Command) -> std::io::Result<std::process::Output> {
+    tokio::process::Command::from(check)
+        .kill_on_drop(true)
+        .output()
+        .await
 }
 
 fn refused(error: impl std::fmt::Display) -> SandboxFailure {
@@ -54,15 +71,19 @@ fn variables(home: OsString, engine: OsString, proxy: String) -> Vec<(OsString, 
 }
 
 #[cfg(target_os = "macos")]
-pub async fn adapter_command(plan: &Plan<'_>) -> Result<Command, SandboxFailure> {
-    use betake_sandbox::macos::{
-        LabSandbox, LoopbackProxy, SandboxPath, read_start_check, start_check,
-    };
+pub async fn ready(_: Option<&Path>) -> Result<Ready, SandboxFailure> {
+    use betake_sandbox::macos::{read_start_check, start_check};
 
     let check = start_check().process().map_err(refused)?;
-    let outcome = tokio::process::Command::from(check).output().await;
-    read_start_check(outcome)
+    read_start_check(checked(check).await)
         .map_err(|unavailable| SandboxFailure::Unavailable(unavailable.to_string()))?;
+    Ok(Ready)
+}
+
+#[cfg(target_os = "macos")]
+pub async fn adapter_command(_: Ready, plan: &Plan<'_>) -> Result<Command, SandboxFailure> {
+    use betake_sandbox::macos::{LabSandbox, LoopbackProxy, SandboxPath};
+
     let Endpoint::Loopback(address) = plan.endpoint else {
         return Err(refused(
             "the lab proxy listens on a Unix socket, which the macOS sandbox cannot name",
@@ -93,28 +114,39 @@ pub async fn adapter_command(plan: &Plan<'_>) -> Result<Command, SandboxFailure>
 }
 
 #[cfg(target_os = "linux")]
-pub async fn adapter_command(plan: &Plan<'_>) -> Result<Command, SandboxFailure> {
-    use betake_sandbox::linux::{
-        Architecture, HostRoots, LabSandbox, PROXY, ProxySocket, ReadOnlySource, SCRATCH,
-        SandboxPath, ScratchDirectory, SeccompFilter, filter, read_start_check, start_check,
-    };
+pub async fn ready(bubblewrap: Option<&Path>) -> Result<Ready, SandboxFailure> {
+    use betake_sandbox::linux::{Architecture, SandboxPath};
 
-    let Some(bubblewrap) = plan.bubblewrap else {
+    let Some(bubblewrap) = bubblewrap else {
         return Err(SandboxFailure::Unavailable(format!(
             "the lab sandbox cannot start: bubblewrap is missing: {} is not set",
             super::BUBBLEWRAP_VARIABLE
         )));
     };
-    let launcher = SandboxPath::new(bubblewrap).map_err(refused)?;
-    let architecture = Architecture::of_this_build()
-        .ok_or_else(|| refused("no seccomp filter is built for this architecture"))?;
+    Ok(Ready {
+        launcher: SandboxPath::new(bubblewrap).map_err(refused)?,
+        architecture: Architecture::of_this_build()
+            .ok_or_else(|| refused("no seccomp filter is built for this architecture"))?,
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub async fn adapter_command(ready: Ready, plan: &Plan<'_>) -> Result<Command, SandboxFailure> {
+    use betake_sandbox::linux::{
+        HostRoots, LabSandbox, PROXY, ProxySocket, ReadOnlySource, SCRATCH, SandboxPath,
+        ScratchDirectory, SeccompFilter, filter, read_start_check, start_check,
+    };
+
+    let Ready {
+        launcher,
+        architecture,
+    } = ready;
     std::fs::write(plan.place.filter(), filter(architecture)).map_err(refused)?;
     let seccomp = SeccompFilter::open(plan.place.filter()).map_err(refused)?;
     let check = start_check(&launcher, &seccomp)
         .process()
         .map_err(refused)?;
-    let outcome = tokio::process::Command::from(check).output().await;
-    read_start_check(&launcher, outcome)
+    read_start_check(&launcher, checked(check).await)
         .map_err(|unavailable| SandboxFailure::Unavailable(unavailable.to_string()))?;
     let Endpoint::Unix(socket) = plan.endpoint else {
         return Err(refused(
@@ -147,7 +179,14 @@ pub async fn adapter_command(plan: &Plan<'_>) -> Result<Command, SandboxFailure>
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub async fn adapter_command(_: &Plan<'_>) -> Result<Command, SandboxFailure> {
+pub async fn ready(_: Option<&Path>) -> Result<Ready, SandboxFailure> {
+    Err(SandboxFailure::Unavailable(
+        "the lab sandbox cannot start: this system has no lab sandbox".to_owned(),
+    ))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub async fn adapter_command(_: Ready, _: &Plan<'_>) -> Result<Command, SandboxFailure> {
     Err(SandboxFailure::Unavailable(
         "the lab sandbox cannot start: this system has no lab sandbox".to_owned(),
     ))

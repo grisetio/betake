@@ -130,10 +130,9 @@ impl Lab {
     async fn concluded(
         &self,
         running: &Running,
-        seen: usize,
         outcome: Result<Object, RequestFailure>,
     ) -> Result<Object, RequestFailure> {
-        let blocked = running.proxy().refused_since(seen).await;
+        let blocked = running.proxy().refused().await;
         match outcome {
             Ok(mut result) => {
                 result.insert("engine", engine_value(running));
@@ -160,7 +159,8 @@ impl Lab {
         self.gate(url)?;
         let deadline = self.deadline(deadline);
         let running = self.engine(engine, &deadline).await?;
-        let seen = running.proxy().seen();
+        let _turn = self.commands.acquire().await;
+        running.proxy().flush().await;
         let outcome = async {
             let reservation = self.tabs.borrow_mut().reserve(session)?;
             let opened = running
@@ -174,7 +174,7 @@ impl Lab {
             Ok(shown(tab, &url, &title))
         }
         .await;
-        self.concluded(&running, seen, outcome).await
+        self.concluded(&running, outcome).await
     }
 
     async fn navigated(
@@ -204,14 +204,18 @@ impl Lab {
         deadline: Option<&Deadline>,
     ) -> Result<Object, RequestFailure> {
         let _in_use = self.begin();
+        if let Command::PageOpen { url, .. } = command {
+            self.gate(url)?;
+        }
         let requested = requested.and_then(TabId::parse);
-        let running = self.running.borrow().clone().ok_or(LabFailure::Stopped)?;
+        let running = self.running_tab_engine()?;
         let aimed = self.tabs.borrow().gate(session, operation, requested)?;
         let Some(aimed) = aimed else {
             return Err(LabFailure::NotBuilt(operation).into());
         };
         let deadline = self.deadline(deadline);
-        let seen = running.proxy().seen();
+        let _turn = self.commands.acquire().await;
+        running.proxy().flush().await;
         let wait_until = LoadState::Domcontentloaded;
         let outcome = match aimed {
             Aimed::PageGetUrl(admitted) => {
@@ -370,7 +374,7 @@ impl Lab {
             | Aimed::TabHandoff(_)
             | Aimed::TabTakeBack(_)) => Err(LabFailure::NotBuilt(unbuilt.operation()).into()),
         };
-        self.concluded(&running, seen, outcome).await
+        self.concluded(&running, outcome).await
     }
 }
 

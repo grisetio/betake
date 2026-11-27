@@ -18,13 +18,13 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
+betake-lab-proxy = { path = "../betake-lab-proxy" }
+betake-lab-targets = { path = "../betake-lab-targets" }
+betake-sandbox = { path = "../betake-sandbox" }
 tokio = { workspace = true, features = ["net", "process", "test-util"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 betake-image = { path = "../betake-image" }
-betake-lab-proxy = { path = "../betake-lab-proxy" }
-betake-lab-targets = { path = "../betake-lab-targets" }
-betake-sandbox = { path = "../betake-sandbox" }
 
 [lints]
 workspace = true

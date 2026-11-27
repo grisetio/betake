@@ -1,4 +1,5 @@
 mod action;
+mod lab;
 mod pages;
 mod reports;
 mod visual;
@@ -92,6 +93,8 @@ pub enum Invalid {
     CaptureStatus,
     #[error("broker returned an invalid {} result", .0.to_uppercase())]
     Field(&'static str),
+    #[error("broker returned an invalid lab engine or blocked list")]
+    Lab,
 }
 
 type Rendered = Result<(), Invalid>;
@@ -583,6 +586,7 @@ fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams)
         PlainResult::Navigation => {
             render_fields(result, &NAVIGATION_FIELDS, Invalid::Navigation, streams)?;
             render_shown_file(result, streams)?;
+            lab::render(result, streams)?;
             render_downloads(result, streams)
         }
         PlainResult::LateDownloads => Ok(()),
@@ -611,10 +615,12 @@ fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams)
             let value = string(get(result, field)).ok_or(Invalid::Field(field))?;
             streams.out(&text!(value, "\n"));
             render_shown_file(result, streams)?;
+            lab::render(result, streams)?;
             render_downloads(result, streams)
         }
         PlainResult::Nothing => {
             render_shown_file(result, streams)?;
+            lab::render(result, streams)?;
             render_downloads(result, streams)
         }
     }

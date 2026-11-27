@@ -10,7 +10,9 @@ impl Broker {
         }
         self.modal_checked
             .borrow_mut()
-            .retain(|_, checked| *checked != tab);
+            .retain(|_, (checked, _)| *checked != tab);
+        self.look_frames.borrow_mut().forget(|key| key.1 == tab);
+        self.modal_guard.borrow_mut().forget_tab(tab);
     }
 
     pub fn invalidate_all_refs(&self) {
@@ -18,6 +20,8 @@ impl Broker {
             refs.invalidate_all();
         }
         self.modal_checked.borrow_mut().clear();
+        self.dialog_baselines.borrow_mut().forget(|_| true);
+        self.claims.borrow_mut().forget_actions();
     }
 
     pub fn absorb_document_changes(&self) {

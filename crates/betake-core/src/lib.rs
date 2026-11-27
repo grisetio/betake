@@ -2,6 +2,7 @@ mod date_step;
 mod hex;
 
 pub mod action_changes;
+pub mod actions;
 pub mod admission;
 pub mod browser;
 pub mod browser_gate;
@@ -20,6 +21,7 @@ pub mod handoff_refusal;
 pub mod ids;
 pub mod inputs;
 pub mod launch_failure;
+pub mod modal;
 pub mod modal_notices;
 pub mod navigation;
 pub mod outcome;

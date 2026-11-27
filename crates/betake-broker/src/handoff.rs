@@ -495,6 +495,14 @@ impl Broker {
         Ok(())
     }
 
+    pub fn handed_back(&self, session: SessionId, tab: TabId) -> bool {
+        self.handoffs
+            .custodies
+            .borrow()
+            .get(&(session, tab))
+            .is_some_and(|custody| custody.borrow().refuse_blind_action().is_err())
+    }
+
     pub fn check_after_handoff(
         &self,
         session: SessionId,
@@ -677,6 +685,9 @@ impl Broker {
             .note_activity(self.clock.monotonic());
         self.browser_changed();
         self.invalidate_refs(key.1);
+        self.dialog_baselines
+            .borrow_mut()
+            .forget(|baseline| baseline.1 == key.1);
         let returned = active.custody.borrow_mut().returned();
         if let Some(returned) = returned {
             let context = active.context.borrow().clone();

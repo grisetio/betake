@@ -6,10 +6,11 @@ use betake_adapter_protocol::types::{
     ElementInspection, ElementInspectionKind, ElementWaitState, LookupKind as EngineLookup,
 };
 use betake_core::browser::Refusal;
-use betake_core::inputs::Point;
+use betake_core::modal::describe_modal;
+use betake_core::modal_notices::modal_notice;
 use betake_core::refs::{
-    Document, ElementSearch, HeldAnswer, ObservationRefusal, RefRefusal, TabHeldRefs, Unpublished,
-    Unresolved, WorkspaceRefs,
+    Document, ElementSearch, HeldAnswer, ObservationRefusal, RefRefusal, TabHeldRefs, TabSurvey,
+    Unpublished, Unresolved, WorkspaceRefs,
 };
 use betake_core::told_apart::{boxes, repeated, targets, told_rows, unplaced, within};
 use betake_core::{
@@ -32,14 +33,14 @@ use crate::convert::{
 };
 use crate::engine::{EngineFailure, call};
 use crate::failure::RequestFailure;
+use crate::input::Acting;
 use crate::json::text;
-use crate::modals::{Dismissal, ModalCheck};
+use crate::modals::{Dismissal, Spot};
 use crate::trace::{Running, Trace};
 use crate::workspace::TabLoad;
 
 const NO_MATCHES: &str = "no matches";
 const EXACT_NAME: &str = "must match the whole name, ignoring case";
-const PAGE_ORIGIN: Point = Point { x: 0.0, y: 0.0 };
 const HIDDEN_INPUT: &str = "hidden";
 const PASSWORD_INPUT: &str = "password";
 
@@ -48,7 +49,13 @@ pub struct At<'a> {
     pub session: SessionId,
     pub generation: BrowserGeneration,
     pub link: &'a EngineLink,
-    pub deadline: Option<&'a Deadline>,
+    pub acting: Option<&'a Acting>,
+}
+
+impl At<'_> {
+    pub fn deadline(&self) -> Option<Deadline> {
+        self.acting.and_then(Acting::deadline)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -190,20 +197,27 @@ fn name_flag() -> &'static str {
         .unwrap_or("--name")
 }
 
-fn no_matches_notice(named: bool, near_names: &[String]) -> String {
-    if !named {
+fn no_matches_notice(named: bool, near_names: &[String], modal: Option<&Object>) -> String {
+    let mut notes = Vec::new();
+    if named {
+        let mut exact = format!("{} {EXACT_NAME}", name_flag());
+        if !near_names.is_empty() {
+            let closest: Vec<String> = near_names
+                .iter()
+                .map(|name| json_quoted(name, Escape::Controls))
+                .collect();
+            exact.push_str("; closest names: ");
+            exact.push_str(&closest.join(", "));
+        }
+        notes.push(exact);
+    }
+    if let Some(modal) = modal {
+        notes.push(modal_notice(modal).to_string_lossy());
+    }
+    if notes.is_empty() {
         return NO_MATCHES.to_owned();
     }
-    let mut exact = format!("{} {EXACT_NAME}", name_flag());
-    if !near_names.is_empty() {
-        let closest: Vec<String> = near_names
-            .iter()
-            .map(|name| json_quoted(name, Escape::Controls))
-            .collect();
-        exact.push_str("; closest names: ");
-        exact.push_str(&closest.join(", "));
-    }
-    format!("{NO_MATCHES}: {exact}")
+    format!("{NO_MATCHES}: {}", notes.join("; "))
 }
 
 fn invocation(operation: Operation, selected: &[ArgumentName]) -> String {
@@ -301,7 +315,7 @@ fn input_type(inspection: &ElementInspection) -> Option<&str> {
 }
 
 impl Broker {
-    async fn capture(
+    pub(crate) async fn capture(
         &self,
         at: At<'_>,
         tab: TabId,
@@ -321,7 +335,7 @@ impl Broker {
                 tab_id: engine_tab(tab),
                 target,
             },
-            at.deadline,
+            at.deadline().as_ref(),
         )
         .await
         .map_err(adapter_observation)?;
@@ -329,7 +343,7 @@ impl Broker {
         Ok((document, page))
     }
 
-    async fn same(
+    pub(crate) async fn same(
         &self,
         at: At<'_>,
         tab: TabId,
@@ -346,7 +360,7 @@ impl Broker {
                 known,
                 found,
             },
-            at.deadline,
+            at.deadline().as_ref(),
         )
         .await
         {
@@ -358,7 +372,7 @@ impl Broker {
         }
     }
 
-    async fn held(
+    pub(crate) async fn held(
         &self,
         at: At<'_>,
         document: Document,
@@ -373,6 +387,21 @@ impl Broker {
             Some(same) => query.answer(&same),
             None => TabHeldRefs::none(document),
         })
+    }
+
+    pub(crate) async fn survey(
+        &self,
+        at: At<'_>,
+        tab: TabId,
+        target: Option<&ElementTarget>,
+    ) -> Result<TabSurvey, RequestFailure> {
+        let (document, page) = self.capture(at, tab, target).await?;
+        let scope = if target.is_some() {
+            Scope::Element
+        } else {
+            Scope::Page
+        };
+        Ok(document.survey(&page, scope))
     }
 
     async fn prepare_snapshot(
@@ -391,7 +420,7 @@ impl Broker {
         .map_err(observed)
     }
 
-    async fn current_ref_of(
+    pub(crate) async fn current_ref_of(
         &self,
         at: At<'_>,
         search: &ElementSearch,
@@ -426,7 +455,7 @@ impl Broker {
         Ok(self.with_refs(at.session, |refs| refs.adopt(search, &survey, &same)))
     }
 
-    async fn run_scoped_ref<T, Drive, Driven>(
+    pub(crate) async fn run_scoped_ref<T, Drive, Driven>(
         &self,
         at: At<'_>,
         tab: TabId,
@@ -480,7 +509,7 @@ impl Broker {
                         kind,
                         attribute_name,
                     },
-                    at.deadline,
+                    at.deadline().as_ref(),
                 )
                 .await
                 .map_err(inspection_failure)
@@ -497,7 +526,7 @@ impl Broker {
         trace: &mut Trace<Running>,
         snapshot: &Snapshot,
         selected: &[ArgumentName],
-        modals: &ModalCheck,
+        notice: &Object,
     ) -> Object {
         let mut result = Object::new();
         result.insert("content", text(snapshot.content.as_str()));
@@ -506,7 +535,7 @@ impl Broker {
             result.insert("returned_bytes", integer(snapshot.returned_bytes));
             result.insert("total_bytes", integer(snapshot.total_bytes));
         }
-        for (key, value) in modals.notice().iter() {
+        for (key, value) in notice.iter() {
             result.insert(key.clone(), value.clone());
         }
         if snapshot.truncated() {
@@ -547,17 +576,20 @@ impl Broker {
         pending: &mut Option<Pending>,
     ) -> Result<Object, RequestFailure> {
         let shown = self
-            .resolve(at.session, ask.tab, TabLoad::Restored, at.link, at.deadline)
-            .await?;
-        let modals = self
-            .check_modals(
+            .resolve(
                 at.session,
-                shown.id,
-                Dismissal::Dismiss,
+                ask.tab,
+                TabLoad::Restored,
                 at.link,
-                at.deadline,
+                at.deadline().as_ref(),
             )
             .await?;
+        let spot = Spot {
+            session: at.session,
+            tab: shown.id,
+            link: at.link,
+        };
+        let modals = self.check_modals(spot, Dismissal::Dismiss, None).await?;
         let request = |scope| SnapshotRequest {
             mode: if ask.interactive {
                 Mode::Interactive
@@ -573,7 +605,7 @@ impl Broker {
                 )
             },
         };
-        let prepared = match ask.scope {
+        let mut prepared = match ask.scope {
             None => {
                 self.prepare_snapshot(at, shown.id, None, request(Scope::Page))
                     .await
@@ -594,7 +626,10 @@ impl Broker {
         if ask.scope.is_some() {
             selected.push(ArgumentName::Ref);
         }
-        let result = self.snapshot_result(trace, prepared.view(), &selected, &modals);
+        let notice = self
+            .prepared_modal_notice(spot, &mut prepared, &modals)
+            .await?;
+        let result = self.snapshot_result(trace, prepared.view(), &selected, &notice);
         *pending = Some(Pending::of(at, Prepared::Snapshot(prepared)));
         Ok(result)
     }
@@ -615,7 +650,7 @@ impl Broker {
                     tab_id: engine_tab(tab),
                     target,
                 },
-                at.deadline,
+                at.deadline().as_ref(),
             )
             .await
             .map_err(adapter_observation)?;
@@ -632,17 +667,20 @@ impl Broker {
         pending: &mut Option<Pending>,
     ) -> Result<Object, RequestFailure> {
         let shown = self
-            .resolve(at.session, ask.tab, TabLoad::Restored, at.link, at.deadline)
-            .await?;
-        let modals = self
-            .check_modals(
+            .resolve(
                 at.session,
-                shown.id,
-                Dismissal::Dismiss,
+                ask.tab,
+                TabLoad::Restored,
                 at.link,
-                at.deadline,
+                at.deadline().as_ref(),
             )
             .await?;
+        let spot = Spot {
+            session: at.session,
+            tab: shown.id,
+            link: at.link,
+        };
+        let modals = self.check_modals(spot, Dismissal::Dismiss, None).await?;
         let lookup = ask.lookup;
         let request = FindRequest {
             kind: lookup.kind,
@@ -663,7 +701,7 @@ impl Broker {
                     .adapter_limit()
                     .map(|limit| i64::try_from(limit).unwrap_or(i64::MAX)),
             },
-            at.deadline,
+            at.deadline().as_ref(),
         )
         .await
         .map_err(adapter_observation)?;
@@ -679,15 +717,23 @@ impl Broker {
         let urls = self
             .resolve_urls(at, shown.id, unfinished.url_targets())
             .await?;
-        let prepared = unfinished
+        let mut prepared = unfinished
             .finish(urls)
             .map_err(observed)
             .map_err(|failure| self.output_bounded(trace, failure))?;
         let rows = self.tell_apart(at, shown.id, &prepared).await?;
         if rows.is_empty() {
+            let modal = match &modals.open {
+                Some(open) => Some(describe_modal(
+                    open,
+                    self.modal_close_ref(spot, open).await?,
+                )),
+                None => None,
+            };
             return Err(RequestFailure::NoMatches(no_matches_notice(
                 lookup.name.is_some(),
                 &prepared.view().near_names,
+                modal.as_ref(),
             )));
         }
         let mut result = Object::new();
@@ -698,7 +744,10 @@ impl Broker {
         if prepared.view().has_more {
             result.insert("has_more", Value::Bool(true));
         }
-        for (key, value) in modals.notice().iter() {
+        let notice = self
+            .prepared_modal_notice(spot, &mut prepared, &modals)
+            .await?;
+        for (key, value) in notice.iter() {
             result.insert(key.clone(), value.clone());
         }
         *pending = Some(Pending::of(at, Prepared::Find(prepared)));
@@ -720,7 +769,7 @@ impl Broker {
                 tab_id: engine_tab(tab),
                 targets: chosen,
             },
-            at.deadline,
+            at.deadline().as_ref(),
         )
         .await
         {
@@ -745,7 +794,7 @@ impl Broker {
                 targets: chosen,
                 shown: false,
             },
-            at.deadline,
+            at.deadline().as_ref(),
         )
         .await
         {
@@ -787,8 +836,8 @@ impl Broker {
         } else {
             self.placements(at, tab, &chosen(&left)?).await?
         };
-        let placed_boxes =
-            boxes(&left, shown.as_ref(), None, PAGE_ORIGIN).map_err(|_| malformed())?;
+        let (scale, origin) = self.page_look_place((at.session, tab));
+        let placed_boxes = boxes(&left, shown.as_ref(), scale, origin).map_err(|_| malformed())?;
         Ok(told_rows(&rows, &placed, &placed_boxes))
     }
 
@@ -799,7 +848,13 @@ impl Broker {
         trace: &mut Trace<Running>,
     ) -> Result<Object, RequestFailure> {
         let shown = self
-            .resolve(at.session, ask.tab, TabLoad::Restored, at.link, at.deadline)
+            .resolve(
+                at.session,
+                ask.tab,
+                TabLoad::Restored,
+                at.link,
+                at.deadline().as_ref(),
+            )
             .await?;
         let (kind, attribute_name) = match ask.inspection {
             Inspection::Text => (ElementInspectionKind::Text, None),
@@ -881,10 +936,20 @@ impl Broker {
         wait: Wait<'_>,
     ) -> Result<Object, RequestFailure> {
         let shown = self
-            .resolve(at.session, tab, TabLoad::Restored, at.link, at.deadline)
+            .resolve(
+                at.session,
+                tab,
+                TabLoad::Restored,
+                at.link,
+                at.deadline().as_ref(),
+            )
             .await?;
-        self.check_modals(at.session, shown.id, Dismissal::Keep, at.link, at.deadline)
-            .await?;
+        let spot = Spot {
+            session: at.session,
+            tab: shown.id,
+            link: at.link,
+        };
+        self.check_modals(spot, Dismissal::Keep, None).await?;
         let tab_id = engine_tab(shown.id);
         match wait {
             Wait::Url { glob, timeout_ms } => {
@@ -895,7 +960,7 @@ impl Broker {
                         url_glob: glob.to_owned(),
                         timeout_ms: milliseconds(timeout_ms),
                     },
-                    at.deadline,
+                    at.deadline().as_ref(),
                 )
                 .await?;
             }
@@ -907,7 +972,7 @@ impl Broker {
                         text: text.to_owned(),
                         timeout_ms: milliseconds(timeout_ms),
                     },
-                    at.deadline,
+                    at.deadline().as_ref(),
                 )
                 .await?;
             }
@@ -930,7 +995,7 @@ impl Broker {
                             state,
                             timeout_ms: milliseconds(timeout_ms),
                         },
-                        at.deadline,
+                        at.deadline().as_ref(),
                     )
                     .await
                     .map_err(RequestFailure::from)

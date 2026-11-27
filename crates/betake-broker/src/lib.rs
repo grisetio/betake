@@ -1,3 +1,4 @@
+mod action_changes;
 pub mod adapter_client;
 mod broker;
 mod browser;
@@ -5,13 +6,17 @@ mod capture;
 mod clock;
 mod connection;
 mod convert;
+mod dialogs;
+mod downloads;
 mod engine;
 mod failure;
 mod handoff;
 mod identity;
+mod input;
 mod json;
 mod launch_config;
 mod logs;
+mod look;
 mod machine_setup;
 mod modals;
 mod navigation;
@@ -21,6 +26,7 @@ mod recorder;
 mod refs;
 mod reports;
 mod requests;
+mod retention;
 mod security;
 mod settings;
 mod socket;
@@ -37,7 +43,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use betake_artifacts::{ArtifactStore, Captures, Downloads, Looks, Wall as StoreWall};
-use betake_installation::{DataDir, IdentitySource, LeftoverError, remove_leftover_credentials};
+use betake_installation::{IdentitySource, LeftoverError, remove_leftover_credentials};
 use betake_journal::JournalError;
 use betake_machine::{MachineSetup, Platform, SystemHost, measure_machine};
 use betake_private_fs::{PrivateDir, PrivateFsError};
@@ -48,7 +54,7 @@ use tokio::task::LocalSet;
 
 use betake_core::SupervisionPolicy;
 
-use crate::broker::{Broker, BrowserSetup, HandoffViewSetup};
+use crate::broker::{ArtifactStores, Broker, BrowserSetup, HandoffViewSetup};
 use crate::clock::Clock;
 use crate::race::first;
 use crate::recorder::Recorder;
@@ -79,12 +85,22 @@ pub enum ServeError {
     Classifier(#[from] betake_classifier::LoadError),
 }
 
-fn open_artifact_stores(data_dir: &DataDir, clock: &Clock) -> bool {
+fn open_artifact_stores(settings: &Settings, clock: &Clock) -> (bool, ArtifactStores) {
+    let data_dir = &settings.data_dir;
     let now = StoreWall::from_micros(clock.wall().as_micros());
     let captures = ArtifactStore::<Captures>::open(data_dir.capture_dir(), now).is_ok();
-    let _ = ArtifactStore::<Looks>::open(data_dir.look_dir(), now);
-    let _ = ArtifactStore::<Downloads>::open(data_dir.download_dir(), now);
-    captures
+    let stores = ArtifactStores {
+        looks: ArtifactStore::<Looks>::open(data_dir.look_dir(), now).ok(),
+        downloads: ArtifactStore::<Downloads>::open(data_dir.download_dir(), now).ok(),
+        protected: vec![
+            data_dir.capture_dir(),
+            data_dir.look_dir(),
+            data_dir.download_dir(),
+            data_dir.path().to_owned(),
+            settings.runtime_dir.clone(),
+        ],
+    };
+    (captures, stores)
 }
 
 async fn serve(settings: &Settings) -> Result<(), ServeError> {
@@ -119,7 +135,7 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
             return Err(error.into());
         }
     };
-    let capture_storage = open_artifact_stores(&settings.data_dir, &clock);
+    let (capture_storage, stores) = open_artifact_stores(settings, &clock);
     let mut interrupted = signal(SignalKind::interrupt())?;
     let mut terminated = signal(SignalKind::terminate())?;
     let (listener, socket_file) = match Listening::bind(&settings.socket_path) {
@@ -145,6 +161,7 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
     };
     let setup = BrowserSetup {
         launcher: Some(settings.launcher.clone()),
+        stores,
         security: Security::new(
             data_dir,
             settings

@@ -29,6 +29,8 @@ pub struct Noted {
     pub reference: Option<String>,
     pub minted: std::ops::Range<u64>,
     pub warning_codes: Vec<String>,
+    pub flags: Vec<betake_journal::ResultFlag>,
+    pub late_after: Vec<Option<betake_registry::Operation>>,
 }
 
 #[derive(Debug)]
@@ -92,6 +94,9 @@ impl<Stage> Trace<Stage> {
         started_at: Option<Monotonic>,
     ) -> Option<DebugTrace> {
         let code_name = code.map(|code| code.to_string());
+        let journaled_name = code_name
+            .clone()
+            .filter(|name| JournalCode::new(name).is_ok());
         let stable = code_name
             .as_deref()
             .and_then(|name| StableErrorCode::from_json(&JsonString::from(name)));
@@ -112,18 +117,20 @@ impl<Stage> Trace<Stage> {
                         session: self.session,
                         operation,
                         outcome,
-                        error_code: code_name.as_deref(),
+                        error_code: journaled_name.as_deref(),
                         client: &self.client,
                         tab: self.noted.tab.as_deref(),
                         site: self.noted.site.as_deref(),
                         reference: self.noted.reference.as_deref(),
                         minted: self.noted.minted.clone(),
                         warning_codes: &self.noted.warning_codes,
+                        flags: &self.noted.flags,
+                        late_after: &self.noted.late_after,
                     };
                     usage.finish(step, now.monotonic).ok()
                 })
                 .map_or((None, Vec::new()), |(usage, counts)| (Some(usage), counts));
-            let error_code = code_name
+            let error_code = journaled_name
                 .as_deref()
                 .and_then(|name| JournalCode::new(name).ok());
             let terminal = Conclusion::new(outcome, error_code)

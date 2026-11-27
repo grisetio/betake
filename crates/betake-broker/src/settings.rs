@@ -52,6 +52,7 @@ pub struct RunningBuild {
 pub struct Settings {
     pub socket_path: PathBuf,
     pub data_dir: DataDir,
+    pub runtime_dir: PathBuf,
     pub controllable_clock: bool,
     pub start_browser: bool,
     pub launcher: Launcher,
@@ -156,7 +157,7 @@ impl Settings {
         adapter_arguments.push(config_path.into_os_string());
         let config = adapter_config(&installation, release.as_ref(), app_copy_dir.as_deref()).map(
             |contents| LaunchConfig {
-                directory: runtime_dir,
+                directory: runtime_dir.clone(),
                 contents,
             },
         );
@@ -167,6 +168,7 @@ impl Settings {
                 .map(|site| site.as_str().to_owned())
                 .collect(),
             socket_path: broker.socket_path,
+            runtime_dir,
             data_dir: broker.data_dir,
             controllable_clock: !arguments.is_empty(),
             start_browser: broker.start_browser,

@@ -11,6 +11,7 @@ betake-artifacts = { path = "../betake-artifacts" }
 betake-classifier = { path = "../betake-classifier" }
 betake-core = { path = "../betake-core" }
 betake-firefox = { path = "../betake-firefox" }
+betake-image = { path = "../betake-image" }
 betake-installation = { path = "../betake-installation" }
 betake-journal = { path = "../betake-journal" }
 betake-machine = { path = "../betake-machine" }

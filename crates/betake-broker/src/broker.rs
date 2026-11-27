@@ -46,6 +46,7 @@ use crate::handoff::{HandoffManager, HandoffView};
 use crate::identity::random_uuid;
 use crate::input::{Acting, InputLocks, Registered};
 use crate::json::text;
+use crate::lab::{Lab, LabSettings};
 use crate::look::LookFrames;
 use crate::machine_setup::MachineManager;
 use crate::modals::ModalGuard;
@@ -119,6 +120,7 @@ pub struct BrowserSetup {
     pub machine_setup: Option<betake_machine::MachineSetup>,
     pub search_engines: Vec<betake_installation::SearchEnginePlace>,
     pub harness_control: bool,
+    pub lab: LabSettings,
 }
 
 pub struct Broker {
@@ -170,6 +172,7 @@ pub struct Broker {
     pub machine: MachineManager,
     start_browser: bool,
     pub harness_control: bool,
+    pub lab: Lab,
 }
 
 #[derive(Debug)]
@@ -399,6 +402,7 @@ fn requested_tab_json(command: &Command) -> Option<&JsonString> {
         | Command::CaptureStatus
         | Command::CapturePurge
         | Command::SecurityStatus
+        | Command::LabOpen { .. }
         | Command::MachineSetup
         | Command::TabList
         | Command::TabNew { .. }
@@ -481,6 +485,7 @@ fn requested_ref(command: &Command) -> Option<String> {
         | Command::CaptureStop
         | Command::CapturePurge
         | Command::SecurityStatus
+        | Command::LabOpen { .. }
         | Command::MachineSetup
         | Command::PageGetUrl { .. }
         | Command::PageGetTitle { .. }
@@ -586,6 +591,7 @@ impl Broker {
             machine: MachineManager::new(setup.machine_setup),
             start_browser: setup.start_browser,
             harness_control: setup.harness_control,
+            lab: Lab::new(setup.lab, clock.clone()),
             clock,
         }
     }
@@ -704,6 +710,10 @@ impl Broker {
         let broker = Rc::clone(self);
         self.housekeeping
             .spawn(async move { broker.watch_pages().await });
+        let broker = Rc::clone(self);
+        self.housekeeping.spawn(async move {
+            broker.lab.watch_quiet(broker.closing.subscribe()).await;
+        });
         if self.artifact_stores_open() {
             let broker = Rc::clone(self);
             self.housekeeping
@@ -869,6 +879,7 @@ impl Broker {
         self.connections.drain().await;
         self.requests_running.drain().await;
         self.housekeeping.drain().await;
+        self.lab.stop().await;
         self.late_downloads.abort();
         self.late_downloads.drain().await;
         self.close_abandoned_temporary_tabs().await;
@@ -1469,10 +1480,64 @@ impl Broker {
         {
             self.web_reader.borrow_mut().forget(session);
         }
-        if command.uses_browser() {
+        if let Command::LabOpen { url, engine } = command {
+            return self.lab_open(session, url, *engine, deadline).await;
+        }
+        let requested = requested_tab(command);
+        if self.lab.aims_at(session, operation, requested.as_deref()) {
             return self
-                .browse(session, operation, command, trace, deadline, pending)
+                .lab
+                .on_tab(session, operation, command, requested.as_deref(), deadline)
                 .await;
+        }
+        if command.uses_browser() {
+            let browsed = self
+                .browse(session, operation, command, trace, deadline, pending)
+                .await?;
+            return Ok(match command {
+                Command::TabList => self.lab.listed(session, browsed),
+                Command::TabNew { .. } | Command::TabSelect { .. } => {
+                    self.lab.left_for_a_signed_in_tab(session);
+                    browsed
+                }
+                Command::PageGetUrl { .. }
+                | Command::PageGetTitle { .. }
+                | Command::PageSnapshot { .. }
+                | Command::PageRead { .. }
+                | Command::PageData { .. }
+                | Command::PageSave { .. }
+                | Command::PageOpen { .. }
+                | Command::PageReload { .. }
+                | Command::PageTraverse { .. }
+                | Command::PageFind { .. }
+                | Command::PageInspect { .. }
+                | Command::PageWaitUrl { .. }
+                | Command::PageWaitText { .. }
+                | Command::PageWaitRef { .. }
+                | Command::PageWaitDownload
+                | Command::TabClose { .. }
+                | Command::TabHandoff { .. }
+                | Command::TabTakeBack { .. }
+                | Command::LabOpen { .. }
+                | Command::PageInput { .. }
+                | Command::DialogAnswer { .. }
+                | Command::PageImage { .. }
+                | Command::WebSearch { .. }
+                | Command::WebFetch { .. }
+                | Command::RequestStatus { .. }
+                | Command::LogsList(_)
+                | Command::LogsExport(_)
+                | Command::UsageReport(_)
+                | Command::DetectionReport { .. }
+                | Command::ViewStatus
+                | Command::ViewSetup
+                | Command::CaptureStart { .. }
+                | Command::CaptureStatus
+                | Command::CaptureStop
+                | Command::CapturePurge
+                | Command::SecurityStatus
+                | Command::MachineSetup => browsed,
+            });
         }
         let now: Wall = self.clock.wall();
         let base = trace.context().clone();
@@ -1487,12 +1552,20 @@ impl Broker {
                 result.insert("status", Value::from(status));
                 Ok(result)
             }
-            Command::LogsList(selection) => {
-                logs::list(&mut self.recorder.borrow_mut(), session, selection, now)
-            }
-            Command::LogsExport(selection) => {
-                logs::export(&mut self.recorder.borrow_mut(), session, selection, now)
-            }
+            Command::LogsList(selection) => logs::list(
+                &mut self.recorder.borrow_mut(),
+                session,
+                selection,
+                now,
+                self.lab.installed(),
+            ),
+            Command::LogsExport(selection) => logs::export(
+                &mut self.recorder.borrow_mut(),
+                session,
+                selection,
+                now,
+                self.lab.installed(),
+            ),
             Command::UsageReport(window) => {
                 reports::usage(&mut self.recorder.borrow_mut(), *window, now)
             }
@@ -1609,6 +1682,7 @@ impl Broker {
             | Command::TabSelect { .. }
             | Command::TabClose { .. }
             | Command::TabHandoff { .. }
+            | Command::LabOpen { .. }
             | Command::WebSearch { .. }
             | Command::WebFetch { .. } => Err(EngineFailure::Unexpected.into()),
         }
@@ -1935,6 +2009,7 @@ impl Broker {
             | Command::CapturePurge
             | Command::SecurityStatus
             | Command::TabTakeBack { .. }
+            | Command::LabOpen { .. }
             | Command::MachineSetup => Err(EngineFailure::Unexpected.into()),
         }?;
         if let Some(tab) = target_tab {
@@ -2043,6 +2118,7 @@ pub mod tests {
             machine_setup: None,
             search_engines: Vec::new(),
             harness_control: false,
+            lab: crate::lab::LabSettings::signed_in_only(),
         }
     }
 

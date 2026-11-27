@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 
 use betake_observation::{FindExtent, LookupKind};
 use betake_protocol::{Integer, JsonString};
-use betake_registry::{ArgumentName, Installed, Operation};
+use betake_registry::{ArgumentName, Engine, Installed, Operation};
 use betake_values::CanonicalUrl;
 use thiserror::Error;
 
@@ -172,6 +172,10 @@ pub enum Command {
         private: bool,
         url: Option<CanonicalUrl>,
     },
+    LabOpen {
+        url: CanonicalUrl,
+        engine: Option<Engine>,
+    },
     TabSelect {
         tab: JsonString,
     },
@@ -255,13 +259,14 @@ impl Command {
             | Self::CapturePurge
             | Self::SecurityStatus
             | Self::TabTakeBack { .. }
+            | Self::LabOpen { .. }
             | Self::MachineSetup => false,
         }
     }
 }
 
-pub fn served_operation(name: &str) -> Option<Operation> {
-    Operation::named(name).filter(|operation| operation.runs_on().available(Installed::SIGNED_IN))
+pub fn served_operation(name: &str, installed: Installed) -> Option<Operation> {
+    Operation::named(name).filter(|operation| operation.runs_on().available(installed))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -546,7 +551,14 @@ impl Command {
                     imaging,
                 })
                 .ok_or(NotBuilt(operation)),
-            Operation::LabOpen => Err(NotBuilt(operation)),
+            Operation::LabOpen => match address(arguments) {
+                Some(url) => Ok(Self::LabOpen {
+                    url,
+                    engine: utf8(arguments, ArgumentName::Engine)
+                        .and_then(|name| Engine::named(&name)),
+                }),
+                None => Err(NotBuilt(operation)),
+            },
         }
     }
 }
@@ -555,7 +567,7 @@ impl Command {
 mod tests {
     use betake_observation::{FindExtent, LookupKind};
     use betake_protocol::{Integer, JsonString, Object, Value};
-    use betake_registry::Operation;
+    use betake_registry::{Component, Engine, Installed, Operation};
     use betake_values::CanonicalUrl;
 
     use super::{Command, Inspection, Lookup, NotBuilt, WaitState, served_operation};
@@ -592,23 +604,42 @@ mod tests {
     }
 
     #[test]
-    fn the_broker_serves_only_the_operations_of_the_signed_in_installation() {
-        assert_eq!(Some(Operation::TabNew), served_operation("tab.new"));
-        assert_eq!(None, served_operation("lab.open"));
-        assert_eq!(None, served_operation("page.teleport"));
+    fn the_broker_serves_the_operations_of_its_installation() {
+        let signed_in = Installed::SIGNED_IN;
+        let chrome = signed_in.with(Component::Engine(Engine::ChromeForTesting));
+        assert_eq!(
+            Some(Operation::TabNew),
+            served_operation("tab.new", signed_in)
+        );
+        assert_eq!(None, served_operation("lab.open", signed_in));
+        assert_eq!(
+            Some(Operation::LabOpen),
+            served_operation("lab.open", chrome)
+        );
+        assert_eq!(None, served_operation("page.teleport", chrome));
     }
 
     #[test]
-    fn lab_open_is_refused_by_name() {
-        let refusal = parsed(
-            Operation::LabOpen,
-            &[
-                ("url", Value::String(JsonString::from("http://localhost/"))),
-                ("engine", Value::String(JsonString::from("chrome"))),
-            ],
-        )
-        .expect_err("lab.open has no handler");
-        assert_eq!("operation 'lab.open' is unavailable", refusal.to_string());
+    fn lab_open_names_its_address_and_the_engine_asked_for() {
+        let url = (
+            "url",
+            Value::String(JsonString::from("http://localhost:8000")),
+        );
+        let engine = ("engine", Value::String(JsonString::from("chrome")));
+        assert_eq!(
+            Ok(Command::LabOpen {
+                url: CanonicalUrl::parse("http://localhost:8000/").unwrap(),
+                engine: Some(Engine::ChromeForTesting),
+            }),
+            parsed(Operation::LabOpen, &[url.clone(), engine])
+        );
+        assert_eq!(
+            Ok(Command::LabOpen {
+                url: CanonicalUrl::parse("http://localhost:8000/").unwrap(),
+                engine: None,
+            }),
+            parsed(Operation::LabOpen, &[url])
+        );
     }
 
     #[test]

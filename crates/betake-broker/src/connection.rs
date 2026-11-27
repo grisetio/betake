@@ -96,7 +96,7 @@ fn admitted(broker: &Broker, request: &Request, minor: &Minor) -> Result<Admitte
         .operation
         .text()
         .to_utf8()
-        .and_then(|name| served_operation(&name));
+        .and_then(|name| served_operation(&name, broker.lab.installed()));
     let Some(operation) = operation else {
         if request.debug {
             return Err(RequestError::DebugUnavailable.into());

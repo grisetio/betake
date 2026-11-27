@@ -20,6 +20,7 @@ use thiserror::Error;
 
 use crate::adapter_client::AdapterCommand;
 use crate::engine::{CONFIG_NAME, LaunchConfig, Launcher};
+use crate::lab::LabSettings;
 use crate::launch_config::adapter_config;
 
 const CONTROLLABLE_CLOCK_FLAG: &str = "--controllable-clock";
@@ -63,17 +64,18 @@ pub struct Settings {
     pub identity: IdentitySource,
     pub search_engines: Vec<SearchEnginePlace>,
     pub isolated_test_root: Option<PathBuf>,
+    pub lab: LabSettings,
+}
+
+fn programs() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|broker| broker.parent().map(Path::to_owned))
+        .unwrap_or_default()
 }
 
 fn default_adapter() -> OsString {
-    std::env::current_exe()
-        .ok()
-        .and_then(|broker| {
-            broker
-                .parent()
-                .map(|directory| directory.join(DEFAULT_ADAPTER))
-        })
-        .map_or_else(|| OsString::from(DEFAULT_ADAPTER), PathBuf::into_os_string)
+    programs().join(DEFAULT_ADAPTER).into_os_string()
 }
 
 impl Settings {
@@ -106,6 +108,10 @@ impl Settings {
             None => CommandSource::Default,
         };
         let app_copy_dir = filled(APP_COPY_DIR).map(PathBuf::from);
+        let lab = LabSettings::read(
+            |name| variables.get(&OsString::from(name)).cloned(),
+            programs(),
+        );
         let environment: Environment = variables.into_iter().collect();
         let classifier = OnceCell::new();
         let registrable_site = |url: &str| {
@@ -190,6 +196,7 @@ impl Settings {
             identity: broker.identity,
             search_engines: broker.search_engines,
             isolated_test_root: broker.isolated_test_root,
+            lab,
         })
     }
 }

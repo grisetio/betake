@@ -4,7 +4,7 @@ use betake_journal::{
     RetainedRange, Sequence, Timestamp, WorkspaceId,
 };
 use betake_protocol::{Integer, Object, Value};
-use betake_registry::Operation;
+use betake_registry::{Installed, Operation};
 
 use crate::failure::RequestFailure;
 use crate::json::{compact, integer, optional_integer, stored, text};
@@ -45,13 +45,14 @@ impl<'a> Reader<'a> {
         session: SessionId,
         selection: &'a LogSelection,
         now: Wall,
+        installed: Installed,
     ) -> Result<Self, RequestFailure> {
         let operation = selection
             .operation
             .as_ref()
             .map(|operation| {
                 let name = operation.to_string();
-                served_operation(&name)
+                served_operation(&name, installed)
                     .and_then(|operation| JournalOperation::new(operation.name()).ok())
                     .ok_or(RequestFailure::UnknownLogOperation(name))
             })
@@ -201,8 +202,9 @@ pub fn list(
     session: SessionId,
     selection: &LogSelection,
     now: Wall,
+    installed: Installed,
 ) -> Result<Object, RequestFailure> {
-    let mut reader = Reader::new(recorder, session, selection, now)?;
+    let mut reader = Reader::new(recorder, session, selection, now, installed)?;
     let limit = if selection.full {
         MAX_QUERY_RECORDS
     } else {
@@ -252,8 +254,9 @@ pub fn export(
     session: SessionId,
     selection: &LogSelection,
     now: Wall,
+    installed: Installed,
 ) -> Result<Object, RequestFailure> {
-    let mut reader = Reader::new(recorder, session, selection, now)?;
+    let mut reader = Reader::new(recorder, session, selection, now, installed)?;
     let (page, cursor_expired) = reader.window(MAX_QUERY_RECORDS)?;
     let byte_limit = if selection.full {
         HARD_OUTPUT_BYTES

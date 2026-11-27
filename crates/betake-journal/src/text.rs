@@ -2,8 +2,8 @@ use std::fmt;
 
 use crate::error::Invalid;
 use crate::lists::{
-    DECIMAL_DIGITS, ERROR_CODES, FLAG_NAMES, OPERATIONS, PYTHON_WHITESPACE, RECOVERY_TAGS,
-    RULE_NAMES,
+    DECIMAL_DIGITS, ERROR_CODES, FLAG_NAMES, LAB_OPERATIONS, OPERATIONS, PYTHON_WHITESPACE,
+    RECOVERY_TAGS, RULE_NAMES,
 };
 use crate::vocabulary::listed;
 
@@ -38,13 +38,15 @@ pub(crate) fn is_short_digest(text: &str) -> bool {
 }
 
 macro_rules! listed_text {
-    ($name:ident, $list:expr, $invalid:expr) => {
+    ($name:ident, [$($list:expr),+], $invalid:expr) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub struct $name(&'static str);
 
         impl $name {
             pub fn new(text: &str) -> Result<$name, Invalid> {
-                listed($list, text).map($name).ok_or($invalid)
+                None$(.or_else(|| listed($list, text)))+
+                    .map($name)
+                    .ok_or($invalid)
             }
 
             #[must_use]
@@ -55,11 +57,11 @@ macro_rules! listed_text {
     };
 }
 
-listed_text!(Operation, OPERATIONS, Invalid::Operation);
-listed_text!(ErrorCode, ERROR_CODES, Invalid::ErrorCode);
-listed_text!(RecoveryTag, RECOVERY_TAGS, Invalid::Hint);
-listed_text!(RuleName, RULE_NAMES, Invalid::Match);
-listed_text!(FlagName, FLAG_NAMES, Invalid::PageFlags);
+listed_text!(Operation, [OPERATIONS, LAB_OPERATIONS], Invalid::Operation);
+listed_text!(ErrorCode, [ERROR_CODES], Invalid::ErrorCode);
+listed_text!(RecoveryTag, [RECOVERY_TAGS], Invalid::Hint);
+listed_text!(RuleName, [RULE_NAMES], Invalid::Match);
+listed_text!(FlagName, [FLAG_NAMES], Invalid::PageFlags);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RequestOperation(&'static str);
@@ -67,6 +69,7 @@ pub struct RequestOperation(&'static str);
 impl RequestOperation {
     pub fn new(text: &str) -> Result<RequestOperation, Invalid> {
         listed(OPERATIONS, text)
+            .or_else(|| listed(LAB_OPERATIONS, text))
             .or_else(|| listed(RETIRED_OPERATIONS, text))
             .or_else(|| (text == UNRECOGNIZED_OPERATION).then_some(UNRECOGNIZED_OPERATION))
             .map(RequestOperation)
@@ -219,6 +222,17 @@ fn python_hex(text: &str) -> Option<u128> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lab_operation_is_journaled_beside_the_python_registrys() {
+        assert_eq!("lab.open", Operation::new("lab.open").unwrap().as_str());
+        assert_eq!(
+            "lab.open",
+            RequestOperation::new("lab.open").unwrap().as_str()
+        );
+        assert!(!OPERATIONS.contains(&"lab.open"));
+        assert_eq!(Err(Invalid::Operation), Operation::new("lab.close"));
+    }
 
     #[test]
     fn uuids_parse_as_python_reads_them() {

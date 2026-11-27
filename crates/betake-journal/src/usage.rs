@@ -1,6 +1,6 @@
 use crate::cell::{Cell, Value};
 use crate::error::Invalid;
-use crate::lists::{ERROR_CODES, OPERATIONS};
+use crate::lists::ERROR_CODES;
 use crate::text::{
     NonNegative, Operation, RecoveryTag, SkillHash, TabPseudonym, is_short_digest, python_digit,
 };
@@ -430,9 +430,7 @@ pub(crate) fn holds(kind: ValueKind, cell: &Cell) -> bool {
         ValueKind::Day => parsed(|text| Day::parse(text).is_ok()),
         ValueKind::Version => parsed(|text| text == UNKNOWN_VALUE || is_version(text)),
         ValueKind::Skill => parsed(|text| text == UNKNOWN_VALUE || is_short_digest(text)),
-        ValueKind::Operation => {
-            parsed(|text| text.is_empty() || listed(OPERATIONS, text).is_some())
-        }
+        ValueKind::Operation => parsed(|text| text.is_empty() || Operation::new(text).is_ok()),
         ValueKind::ErrorCode => {
             parsed(|text| text.is_empty() || listed(ERROR_CODES, text).is_some())
         }

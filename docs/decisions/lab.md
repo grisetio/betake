@@ -91,17 +91,21 @@ Rejected: refusing to start the macOS sandbox until the user accepts, because th
 
 Not tried: a proxy on a Unix socket, which Seatbelt can name by path. It changes what #659 hands the engine, and whether Chrome on the Mac can use such a proxy is unverified.
 
-## macOS: Chrome does not start in the lab until the reviewed service list exists (2026-11-27, orchestrator under #552)
+## macOS: Chrome's reviewed Seatbelt service list and accepted risks (2026-11-27, user)
 
-Evidence from macOS 26.5 on Apple silicon, with the pinned Chrome for Testing, through lab open. Under the profile with no system services, Chrome aborts with SIGABRT before its first page. With every Mach lookup and Mach registration allowed, it starts, but it exits with status 21, because it cannot create its single-instance socket in its profile directory. It needs Unix sockets to bind, connect and accept inside the scratch directory as well. With these three rules added, a loopback page loads through the proxy, and an embed from a non-target is listed as blocked. #661 owns the reviewed list. Until it lands, lab open fails closed on the Mac with one line, and the live test in `crates/betake-broker/tests/lab.rs` runs only when the user opts in.
+Evidence from macOS 26.5 on Apple silicon with the pinned Chrome for Testing 158.0.8127.88 ([chrome-lab-sandbox-2026-11.md](../research/chrome-lab-sandbox-2026-11.md)). To start and render pages inside Seatbelt without its own inner sandbox, Chrome requires three Mach openings beyond the empty-service profile, plus Unix-domain socket bind, connect and accept restricted to the lab scratch directory:
 
-Delete this entry once #661 ships the list and the live test passes by default.
+- "com.apple.coreservices.launchservicesd": Chrome aborts at startup without it. This reverses the earlier blanket rule that Launch Services is never added. Probing "/usr/bin/open" against an outside loopback canary inside Seatbelt failed with kLSExecutableIncorrectFormat and zero canary hits, because Seatbelt denies launching external applications and reaching outside ports, though metadata and URL-binding queries still reach the daemon.
+- "com.apple.windowserver.active": Chrome requires it even in new headless mode, earlier than [design sessions](direction.md#design-sessions-2026-11-15-user). Because macOS attributes TCC grants to the responsible parent application, a compromised lab engine could inherit Screen Recording or Accessibility access if the responsible app holds those grants.
+- "com.google.chrome.for.testing.MachPortRendezvousServer." lookup and registration prefix: Chrome uses it to pass Mojo endpoints between its browser and helper processes. The prefix lets a sandboxed lab Chrome look up or pre-claim the rendezvous name of another Chrome for Testing instance running under the same user, which is a same-user denial-of-service risk rather than a sandbox escape.
 
-## Accepted risks of the macOS sandbox (2026-11-20, orchestrator under #552)
+The user accepted these three widenings and their residual risks on 2026-11-27. Other system services that reach the network or start external programs (such as DNS, Trustd, CFNetwork and NetworkExtension daemons) stay denied.
+
+## Accepted risks of the macOS sandbox (2026-11-20, 2026-11-27, user)
 
 - Chrome runs with its own sandbox off, because a process under a restrictive Seatbelt profile cannot apply a second one (probed on 2026-11-20). Every Chrome process then shares our profile. It is tighter on files and network than Chrome's own, but it no longer separates the renderer from the browser process. A compromised renderer gains what the profile allows: the engine's files, the scratch directory and the targets. "Stock" in [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) holds for the binary, not for its process isolation on the Mac.
-- The sandbox is as tight as a reviewed list of system services. Sockets are closed by rule. Work that services outside the process tree do for the engine is limited to that list, which is reviewed and tested, not proven, and a system update can change what a service does. A service that reaches the network or another program for its caller is never added.
-- Real windows for [design sessions](direction.md#design-sessions-2026-11-15-user) will need window-server services in the profile. That widens the reviewed list, and the work that adds them records the widening here.
+- The sandbox is as tight as a reviewed list of system services. Sockets are closed by rule. Work that services outside the process tree do for the engine is limited to that list, which is reviewed and tested, not proven, and a system update can change what a service does. Services that reach the network or launch another program are never added, with the user-accepted Chrome exceptions recorded in [macOS: Chrome's reviewed Seatbelt service list and accepted risks](#macos-chromes-reviewed-seatbelt-service-list-and-accepted-risks-2026-11-27-user).
+- Real windows for [design sessions](direction.md#design-sessions-2026-11-15-user) may need additional window-server or display services beyond "com.apple.windowserver.active"; any further widening must be recorded here.
 
 ## The sandbox reads the Nix store and the adapter's directory (2026-11-27, orchestrator under #552)
 

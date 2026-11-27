@@ -61,7 +61,12 @@ from tests.live_engines import (
     serial_live,
     skip_reason,
 )
-from tests.live_firefox_adapter import firefox_config_from, live_adapter_config
+from tests.live_firefox_adapter import (
+    LIVE_ADAPTER_MODULE,
+    firefox_config_from,
+    live_adapter_command,
+    live_adapter_config,
+)
 from tests.live_gate import (
     EngineResult,
     GateOutcome,
@@ -254,7 +259,18 @@ class LiveAdapterConfigTests(unittest.TestCase):
             fields = json.loads(json.dumps(live_adapter_config(config, 7.5)))
 
             self.assertEqual(firefox_config_from(fields), config)
-            self.assertEqual(fields["idle_stop_seconds"], 7.5)
+            self.assertEqual(fields["private_idle_stop_seconds"], 7.5)
+            self.assertEqual(fields["engine"], "firefox-patched")
+            self.assertEqual(
+                live_adapter_command({}),
+                (sys.executable, "-m", LIVE_ADAPTER_MODULE),
+            )
+            self.assertEqual(
+                live_adapter_command(
+                    {"BETAKE_ADAPTER_COMMAND": '["/bin/betake-firefox-adapter"]'}
+                ),
+                ("/bin/betake-firefox-adapter",),
+            )
 
 
 class BrowserOutputTests(unittest.TestCase):

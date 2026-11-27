@@ -1,31 +1,51 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use betake_core::{AdmissionError, Command, Deadline, NotBuilt, OutcomeError, SessionId, Wall};
-use betake_journal::{SiteBreaker, Uuid};
-use betake_protocol::{
-    EncodeError, Object, OperationError, Outcome, RequestId, TerminalResult, Value, encode_frame,
+use betake_adapter_protocol::ops;
+use betake_classifier::PageClassifier;
+use betake_core::browser::{Browser, Lifecycle};
+use betake_core::refs::{ObservationRefusal, WorkspaceRefs};
+use betake_core::tabs::Tabs;
+use betake_core::{
+    AdmissionError, BrowserGeneration, Command, Deadline, ErrorCode, NotBuilt, OutcomeError,
+    SessionId, Span, SupervisionPolicy, TabId, TabKind, TabLimit, Wall,
 };
-use betake_registry::Operation;
+use betake_journal::{
+    Context, DiagnosticStage, Kind, NonNegative, SanitizedCause, Scope, SiteBreaker, Uuid,
+};
+use betake_protocol::{
+    EncodeError, Message, Object, OperationError, Outcome, RequestId, TerminalResult, Value,
+    Warning, encode_frame,
+};
+use betake_registry::{AfterHandoff, Audience, CommandKind, InputLane, Operation};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
+use crate::adapter_client::EngineLink;
+use crate::capture::{CAPTURE_WARNING, Capture, Change, Start};
 use crate::clock::Clock;
-use crate::failure::RequestFailure;
+use crate::engine::{Engine, EngineFailure, Launcher, call};
+use crate::failure::{EXECUTION_TIMEOUT, RequestFailure};
 use crate::identity::random_uuid;
 use crate::json::text;
+use crate::navigation::Pacing;
+use crate::observation::{At, FindAsk, InspectAsk, Pending, SnapshotAsk, Wait};
 use crate::race::{First, first};
 use crate::recorder::Recorder;
 use crate::reports::DetectionRequest;
-use crate::requests::{Progress, Recorded, RequestRegistry};
+use crate::requests::{Progress, Recorded, RequestRegistry, SESSION_FORGET, SESSION_TABS_RECLAIM};
+use crate::security::{Security, Token};
 use crate::tasks::Tasks;
-use crate::trace::{Queued, Running, Trace};
+use crate::trace::{Noted, Queued, Running, Trace};
 use crate::turns::SessionTurns;
 use crate::usage::{ClientUsage, UsageTracker};
+use crate::workspace::TabLoad;
 use crate::{logs, reports};
 
 pub const MAX_CONNECTIONS: usize = 64;
 pub const MAX_REQUESTS_IN_FLIGHT: usize = 256;
+const MODAL_EXPLANATION: Span = Span::from_millis(1_500);
 
 const NODE_NOT_SET_UP: &str = "the live view opens only on betake's tailnet node, which is not \
     set up; the person must run betake setup once at a terminal to put the live view on their \
@@ -39,6 +59,7 @@ pub enum Admitted {
         operation: Operation,
         command: Command,
         queue_deadline: Deadline,
+        execution_timeout_ms: Option<u64>,
     },
 }
 
@@ -52,6 +73,16 @@ impl Admitted {
     }
 }
 
+pub struct BrowserSetup {
+    pub launcher: Option<Launcher>,
+    pub security: Security,
+    pub capture_storage: bool,
+    pub policy: SupervisionPolicy,
+    pub start_browser: bool,
+    pub classifier: PageClassifier,
+    pub account_sites: Vec<String>,
+}
+
 pub struct Broker {
     pub clock: Clock,
     pub instance: Uuid,
@@ -62,12 +93,29 @@ pub struct Broker {
     housekeeping: Tasks,
     connection_slots: Arc<Semaphore>,
     request_slots: Arc<Semaphore>,
-    session_wake: Notify,
-    recorder: RefCell<Recorder>,
+    pub session_wake: Notify,
+    pub recorder: RefCell<Recorder>,
     usage: RefCell<UsageTracker>,
     pub requests: RefCell<RequestRegistry>,
     turns: RefCell<SessionTurns>,
-    breakers: Vec<SiteBreaker>,
+    pub pacing: RefCell<Pacing>,
+    pub refs: RefCell<HashMap<SessionId, WorkspaceRefs>>,
+    known: RefCell<Vec<SessionId>>,
+    pub engine: Engine,
+    pub lifecycle: RefCell<Lifecycle<EngineLink>>,
+    pub lifecycle_changes: watch::Sender<u64>,
+    pub lifecycle_tasks: Tasks,
+    pub released: Notify,
+    pub tabs: RefCell<Tabs<EngineFailure>>,
+    pub modal_checked: RefCell<HashMap<SessionId, TabId>>,
+    pub restart_pending: Cell<bool>,
+    pub closes_finished: Notify,
+    pub creating: Semaphore,
+    pub policy: SupervisionPolicy,
+    pub warnings: RefCell<HashMap<SessionId, Vec<Warning>>>,
+    capture: RefCell<Capture>,
+    security: RefCell<Security>,
+    start_browser: bool,
 }
 
 #[derive(Debug)]
@@ -85,6 +133,40 @@ pub struct Submitted {
     pub written: Option<AcceptedWritten>,
 }
 
+pub struct Delivery<'broker> {
+    pub frame: Vec<u8>,
+    pub claim: Option<SecurityClaim<'broker>>,
+}
+
+pub struct SecurityClaim<'broker> {
+    broker: &'broker Broker,
+    session: SessionId,
+    token: Option<Token>,
+}
+
+impl SecurityClaim<'_> {
+    pub fn delivered(mut self) {
+        if let Some(token) = self.token.take() {
+            let now = self.broker.clock.wall();
+            self.broker
+                .security
+                .borrow_mut()
+                .delivered(self.session, token, now);
+        }
+    }
+}
+
+impl Drop for SecurityClaim<'_> {
+    fn drop(&mut self) {
+        if let Some(token) = self.token.take() {
+            self.broker
+                .security
+                .borrow_mut()
+                .release(self.session, &token);
+        }
+    }
+}
+
 pub struct Presence<'broker> {
     broker: &'broker Broker,
     session: SessionId,
@@ -99,14 +181,27 @@ impl Drop for Presence<'_> {
     }
 }
 
+struct Job<'a> {
+    session: SessionId,
+    request_id: &'a RequestId,
+    operation: Operation,
+    command: &'a Command,
+    queue_deadline: &'a Deadline,
+    execution_timeout_ms: Option<u64>,
+}
+
 struct Sealed {
     terminal: TerminalResult,
     frame: Vec<u8>,
 }
 
-fn seal(request_id: &RequestId, outcome: Outcome) -> Result<Sealed, EncodeError> {
-    use betake_protocol::Message;
-    let terminal = TerminalResult::new(request_id.clone(), outcome);
+fn seal(
+    request_id: &RequestId,
+    outcome: Outcome,
+    warnings: &[Warning],
+) -> Result<Sealed, EncodeError> {
+    let mut terminal = TerminalResult::new(request_id.clone(), outcome);
+    terminal.warnings = warnings.to_vec();
     let frame = encode_frame(&terminal.to_object())?;
     Ok(Sealed { terminal, frame })
 }
@@ -117,12 +212,16 @@ struct Concluded {
     bounded: bool,
 }
 
-fn conclude(request_id: &RequestId, outcome: Result<Object, RequestFailure>) -> Option<Concluded> {
+fn conclude(
+    request_id: &RequestId,
+    outcome: Result<Object, RequestFailure>,
+    warnings: &[Warning],
+) -> Option<Concluded> {
     let (wire, failure) = match outcome {
         Ok(result) => (Outcome::Succeeded(result), None),
         Err(failure) => (Outcome::Failed(failure.to_wire()?), Some(failure)),
     };
-    match seal(request_id, wire) {
+    match seal(request_id, wire, warnings) {
         Ok(sealed) => Some(Concluded {
             sealed,
             failure,
@@ -130,7 +229,7 @@ fn conclude(request_id: &RequestId, outcome: Result<Object, RequestFailure>) -> 
         }),
         Err(EncodeError::FrameTooLarge { .. } | EncodeError::NestingTooDeep { .. }) => {
             let failure = RequestFailure::from(OutcomeError::FrameTooLarge);
-            let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?)).ok()?;
+            let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?), &[]).ok()?;
             Some(Concluded {
                 sealed,
                 failure: Some(failure),
@@ -144,10 +243,140 @@ fn journal_failure_allowed(operation: Operation) -> bool {
     [Operation::LogsList, Operation::LogsExport].contains(&operation)
 }
 
+fn generation_value(generation: BrowserGeneration) -> Option<NonNegative> {
+    i64::try_from(generation.get())
+        .ok()
+        .and_then(|generation| NonNegative::new(generation, "browser generation").ok())
+}
+
+fn suspected_crash(failure: &RequestFailure) -> bool {
+    matches!(
+        failure,
+        RequestFailure::Engine(_)
+            | RequestFailure::Observation(_)
+            | RequestFailure::InspectionFailed
+    ) && failure.code() == ErrorCode::BrowserCrashed
+}
+
+fn action_may_have_started(operation: Operation) -> bool {
+    let command = operation.command();
+    command.kind == CommandKind::Action
+        && command
+            .session()
+            .is_none_or(|session| session.input_lane != InputLane::Required)
+}
+
+fn deadline_failure(operation: Operation) -> RequestFailure {
+    if action_may_have_started(operation) {
+        return OutcomeError::TimedOutAfterInput.into();
+    }
+    RequestFailure::TimedOut(
+        operation
+            .command()
+            .timeout
+            .and_then(|timeout| timeout.expiry_detail)
+            .unwrap_or(EXECUTION_TIMEOUT),
+    )
+}
+
+fn unexpected_failure(operation: Operation, failure: RequestFailure) -> RequestFailure {
+    let unexpected = matches!(
+        failure,
+        RequestFailure::Engine(EngineFailure::Unexpected | EngineFailure::Observation(_))
+    );
+    if unexpected && action_may_have_started(operation) {
+        return OutcomeError::FailedAfterInput.into();
+    }
+    failure
+}
+
+fn has_tab(operation: Operation) -> bool {
+    match operation.command().audience {
+        Audience::Model(session) => session.after_handoff != AfterHandoff::NoTab,
+        Audience::Maintenance => false,
+    }
+}
+
+fn requested_tab(command: &Command) -> Option<String> {
+    match command {
+        Command::PageGetUrl { tab }
+        | Command::PageGetTitle { tab }
+        | Command::PageSnapshot { tab, .. }
+        | Command::PageOpen { tab, .. }
+        | Command::PageReload { tab }
+        | Command::PageTraverse { tab, .. }
+        | Command::PageFind { tab, .. }
+        | Command::PageInspect { tab, .. }
+        | Command::PageWaitUrl { tab, .. }
+        | Command::PageWaitText { tab, .. }
+        | Command::PageWaitRef { tab, .. } => {
+            tab.as_ref().and_then(betake_protocol::JsonString::to_utf8)
+        }
+        Command::TabSelect { tab } | Command::TabClose { tab } => tab.to_utf8(),
+        Command::RequestStatus { .. }
+        | Command::LogsList(_)
+        | Command::LogsExport(_)
+        | Command::UsageReport(_)
+        | Command::DetectionReport { .. }
+        | Command::ViewStatus
+        | Command::CaptureStart { .. }
+        | Command::CaptureStop
+        | Command::CaptureStatus
+        | Command::SecurityStatus
+        | Command::TabList
+        | Command::TabNew { .. } => None,
+    }
+}
+
+fn requested_ref(command: &Command) -> Option<String> {
+    match command {
+        Command::PageInspect { reference, .. }
+        | Command::PageWaitRef { reference, .. }
+        | Command::PageSnapshot {
+            scope: Some(reference),
+            ..
+        } => reference.to_utf8(),
+        Command::RequestStatus { .. }
+        | Command::LogsList(_)
+        | Command::LogsExport(_)
+        | Command::UsageReport(_)
+        | Command::DetectionReport { .. }
+        | Command::ViewStatus
+        | Command::CaptureStart { .. }
+        | Command::CaptureStatus
+        | Command::CaptureStop
+        | Command::SecurityStatus
+        | Command::PageGetUrl { .. }
+        | Command::PageGetTitle { .. }
+        | Command::PageSnapshot { .. }
+        | Command::PageOpen { .. }
+        | Command::PageReload { .. }
+        | Command::PageTraverse { .. }
+        | Command::PageFind { .. }
+        | Command::PageWaitUrl { .. }
+        | Command::PageWaitText { .. }
+        | Command::TabList
+        | Command::TabNew { .. }
+        | Command::TabSelect { .. }
+        | Command::TabClose { .. } => None,
+    }
+}
+
+fn result_with(name: &str, value: Value) -> Object {
+    let mut result = Object::new();
+    result.insert(name, value);
+    result
+}
+
 impl Broker {
-    pub fn new(clock: Clock, recorder: Recorder, breakers: Vec<SiteBreaker>) -> Self {
+    pub fn new(
+        clock: Clock,
+        recorder: Recorder,
+        breakers: Vec<SiteBreaker>,
+        setup: BrowserSetup,
+    ) -> Self {
+        let engine = Engine::new(setup.launcher, clock.clone());
         Self {
-            clock,
             instance: recorder.instance(),
             effective_uid: rustix::process::geteuid().as_raw(),
             closing: watch::Sender::new(false),
@@ -161,7 +390,90 @@ impl Broker {
             usage: RefCell::new(UsageTracker::new(env!("CARGO_PKG_VERSION"))),
             requests: RefCell::new(RequestRegistry::default()),
             turns: RefCell::new(SessionTurns::default()),
-            breakers,
+            pacing: RefCell::new(Pacing::new(
+                setup.classifier,
+                setup.account_sites,
+                &breakers,
+            )),
+            refs: RefCell::new(HashMap::new()),
+            known: RefCell::new(Vec::new()),
+            engine,
+            lifecycle: RefCell::new(Lifecycle::new(setup.policy)),
+            lifecycle_changes: watch::Sender::new(0),
+            lifecycle_tasks: Tasks::default(),
+            released: Notify::new(),
+            tabs: RefCell::new(Tabs::new(TabLimit::WORKSPACE)),
+            modal_checked: RefCell::new(HashMap::new()),
+            restart_pending: Cell::new(false),
+            closes_finished: Notify::new(),
+            creating: Semaphore::new(1),
+            policy: setup.policy,
+            warnings: RefCell::new(HashMap::new()),
+            capture: RefCell::new(Capture::new(setup.capture_storage)),
+            security: RefCell::new(setup.security),
+            start_browser: setup.start_browser,
+            clock,
+        }
+    }
+
+    pub fn context(
+        &self,
+        scope: Scope,
+        base: Option<&Context>,
+        generation: Option<BrowserGeneration>,
+    ) -> Context {
+        let trace = base
+            .filter(|base| base.scope == scope)
+            .and_then(|base| base.trace);
+        let generation = match (generation, base) {
+            (Some(generation), _) => generation_value(generation),
+            (None, Some(base)) => base.generation,
+            (None, None) => generation_value(self.lifecycle.borrow().generation()),
+        };
+        Context {
+            broker: self.instance,
+            scope,
+            trace,
+            generation,
+        }
+    }
+
+    pub fn system_context(
+        &self,
+        base: Option<&Context>,
+        generation: Option<BrowserGeneration>,
+    ) -> Context {
+        self.context(Scope::System, base, generation)
+    }
+
+    pub fn workspace_context(
+        &self,
+        owner: SessionId,
+        base: Option<&Context>,
+        generation: Option<BrowserGeneration>,
+    ) -> Option<Context> {
+        Some(self.context(Self::workspace_scope(owner)?, base, generation))
+    }
+
+    pub fn append(&self, context: Context, kind: Kind) {
+        let _ = self
+            .recorder
+            .borrow_mut()
+            .append(context, kind, &[], self.clock.wall());
+    }
+
+    pub fn record_shared(
+        &self,
+        base: Option<&Context>,
+        generation: BrowserGeneration,
+        kind: &Kind,
+    ) {
+        self.append(self.system_context(base, Some(generation)), kind.clone());
+        let known = self.known.borrow().clone();
+        for session in known {
+            if let Some(context) = self.workspace_context(session, base, Some(generation)) {
+                self.append(context, kind.clone());
+            }
         }
     }
 
@@ -176,14 +488,23 @@ impl Broker {
         Arc::clone(&self.request_slots).acquire_owned().await.ok()
     }
 
+    fn note_session(&self, session: SessionId, new: bool) {
+        if new {
+            let mut known = self.known.borrow_mut();
+            if !known.contains(&session) {
+                known.push(session);
+            }
+            drop(known);
+            self.session_wake.notify_one();
+        }
+    }
+
     pub fn enter(&self, session: SessionId) {
         let new = self
             .requests
             .borrow_mut()
             .enter(session, self.clock.monotonic());
-        if new {
-            self.session_wake.notify_one();
-        }
+        self.note_session(session, new);
     }
 
     pub fn begin(&self, session: SessionId) -> Presence<'_> {
@@ -191,9 +512,7 @@ impl Broker {
             .requests
             .borrow_mut()
             .begin(session, self.clock.monotonic());
-        if new {
-            self.session_wake.notify_one();
-        }
+        self.note_session(session, new);
         Presence {
             broker: self,
             session,
@@ -203,19 +522,95 @@ impl Broker {
     pub fn start_housekeeping(self: &Rc<Self>) {
         let broker = Rc::clone(self);
         self.housekeeping
-            .spawn(async move { broker.forget_idle_sessions().await });
+            .spawn(async move { broker.reap_sessions().await });
+        let broker = Rc::clone(self);
+        self.housekeeping
+            .spawn(async move { broker.supervise().await });
+        let broker = Rc::clone(self);
+        self.housekeeping
+            .spawn(async move { broker.watch_pages().await });
+        if self.start_browser {
+            let broker = Rc::clone(self);
+            self.lifecycle_tasks.spawn(async move {
+                let _ = broker.use_browser().await;
+            });
+        }
     }
 
-    async fn forget_idle_sessions(&self) {
+    fn drop_session(&self, session: SessionId) {
+        self.warnings.borrow_mut().remove(&session);
+        self.usage.borrow_mut().forget(session);
+        self.modal_checked.borrow_mut().remove(&session);
+        self.forget_refs(session);
+        if self.requests.borrow().is_busy(session) {
+            return;
+        }
+        self.security.borrow_mut().forget(session);
+        self.turns.borrow_mut().forget(session);
+        self.known.borrow_mut().retain(|known| *known != session);
+        self.requests.borrow_mut().drop_session(session);
+    }
+
+    fn tabs_can_be_closed(&self) -> bool {
+        !*self.closing.borrow()
+            && matches!(
+                self.lifecycle.borrow().browser(),
+                betake_core::browser::Browser::Running { .. }
+            )
+    }
+
+    async fn reap_idle_sessions(&self) -> Option<betake_core::Monotonic> {
+        let now = self.clock.monotonic();
+        let loaded = self.tabs.borrow().loaded_workspaces();
+        let mut reaping = self.requests.borrow().reap(now, &loaded);
+        let known = self.known.borrow().clone();
+        let order = |session: &SessionId| known.iter().position(|known| known == session);
+        reaping.forget.sort_by_key(|(session, _)| order(session));
+        reaping.reclaim.sort_by_key(order);
+        for (session, has_loaded) in reaping.forget {
+            if has_loaded && !self.tabs_can_be_closed() {
+                continue;
+            }
+            if !self
+                .requests
+                .borrow()
+                .is_idle_for(session, SESSION_FORGET, self.clock.monotonic())
+            {
+                continue;
+            }
+            let turns = self.turns.borrow_mut().of(session);
+            let Ok(_turn) = turns.acquire_owned().await else {
+                continue;
+            };
+            if self.forget_tabs(session, has_loaded).await {
+                self.drop_session(session);
+            }
+        }
+        for session in reaping.reclaim {
+            if !self.tabs_can_be_closed()
+                || !self.requests.borrow().is_idle_for(
+                    session,
+                    SESSION_TABS_RECLAIM,
+                    self.clock.monotonic(),
+                )
+            {
+                continue;
+            }
+            let turns = self.turns.borrow_mut().of(session);
+            let Ok(_turn) = turns.acquire_owned().await else {
+                continue;
+            };
+            self.reclaim(session).await;
+        }
+        reaping.next
+    }
+
+    async fn reap_sessions(&self) {
         let mut closing = self.closing.subscribe();
         loop {
-            let (forgotten, next) = self
-                .requests
-                .borrow_mut()
-                .forget_idle(self.clock.monotonic());
-            for session in forgotten {
-                self.turns.borrow_mut().forget(session);
-                self.usage.borrow_mut().forget(session);
+            let next = self.reap_idle_sessions().await;
+            if *closing.borrow_and_update() {
+                return;
             }
             let woken = async {
                 match next {
@@ -253,6 +648,7 @@ impl Broker {
             client,
             random_uuid().map_err(|_| AdmissionError::JournalFailed)?,
             self.clock.read(),
+            self.lifecycle.borrow().generation(),
         )?;
         let (sender, receiver) = self.requests.borrow_mut().open(key, self.clock.monotonic());
         let (written, accepted) = oneshot::channel();
@@ -279,11 +675,18 @@ impl Broker {
         self.connections.drain().await;
         self.requests_running.drain().await;
         self.housekeeping.drain().await;
+        self.lifecycle_tasks.drain().await;
+        self.shut_down_browser().await;
+        self.lifecycle_tasks.drain().await;
+        let stopped = self.capture.borrow_mut().stop();
+        if let Some(change) = stopped {
+            self.record_capture(change);
+        }
         self.recorder.borrow_mut().stop(self.clock.wall());
     }
 
     async fn complete(
-        &self,
+        self: &Rc<Self>,
         session: SessionId,
         request_id: &RequestId,
         admitted: Admitted,
@@ -299,6 +702,7 @@ impl Broker {
                 operation,
                 command,
                 queue_deadline,
+                execution_timeout_ms,
             } => {
                 let turns = self.turns.borrow_mut().of(session);
                 let granted = match queue_deadline.wake_at() {
@@ -315,14 +719,15 @@ impl Broker {
                 match (granted, written) {
                     (First::Left(Ok(permit)), First::Left(_)) => {
                         turn = Some(permit);
-                        self.run(
+                        let job = Job {
                             session,
                             request_id,
                             operation,
-                            &command,
-                            &queue_deadline,
-                            trace,
-                        )
+                            command: &command,
+                            queue_deadline: &queue_deadline,
+                            execution_timeout_ms,
+                        };
+                        self.run(&job, trace).await
                     }
                     (First::Left(Err(_)) | First::Right(()), _) | (_, First::Right(())) => {
                         self.reject(request_id, trace, AdmissionError::QueueTimeout.into())
@@ -342,7 +747,7 @@ impl Broker {
         mut trace: Trace<Queued>,
         failure: RequestFailure,
     ) -> Option<Recorded> {
-        let concluded = conclude(request_id, Err(failure))?;
+        let concluded = conclude(request_id, Err(failure), &[])?;
         if concluded.bounded {
             trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
         }
@@ -356,18 +761,143 @@ impl Broker {
             terminal: concluded.sealed.terminal,
             frame: concluded.sealed.frame,
             debug,
+            eligible_for_security_warning: false,
         })
     }
 
-    fn run(
+    fn record_capture(&self, change: Change) {
+        let Ok(operation) = betake_journal::Operation::new(change.operation.name()) else {
+            return;
+        };
+        if let Ok(capture) = betake_journal::Capture::new(change.phase, operation, None) {
+            self.append(self.system_context(None, None), Kind::Capture(capture));
+        }
+    }
+
+    fn expire_capture(&self) {
+        let expired = self.capture.borrow_mut().expire(self.clock.monotonic());
+        if let Some(change) = expired {
+            self.record_capture(change);
+        }
+    }
+
+    fn usage_tab(
         &self,
         session: SessionId,
-        request_id: &RequestId,
         operation: Operation,
         command: &Command,
-        queue_deadline: &Deadline,
-        trace: Trace<Queued>,
-    ) -> Option<Recorded> {
+    ) -> Option<String> {
+        if !matches!(operation.command().audience, Audience::Model(_)) {
+            return None;
+        }
+        requested_tab(command).or_else(|| {
+            self.tabs
+                .borrow()
+                .current_tab(session)
+                .map(|tab| tab.to_string())
+        })
+    }
+
+    fn usage_site(&self, session: SessionId, tab: Option<&str>) -> Option<String> {
+        let tab = TabId::parse(tab?)?;
+        if !self.tabs.borrow().is_public(session, tab) {
+            return None;
+        }
+        self.pacing.borrow().recorded_site(tab).map(str::to_owned)
+    }
+
+    fn drain_warnings(&self, session: SessionId) -> Vec<Warning> {
+        self.warnings
+            .borrow_mut()
+            .remove(&session)
+            .unwrap_or_default()
+    }
+
+    fn requeue_warnings(&self, session: SessionId, mut warnings: Vec<Warning>) {
+        if warnings.is_empty() {
+            return;
+        }
+        let mut queued = self.warnings.borrow_mut();
+        let queue = queued.entry(session).or_default();
+        warnings.append(queue);
+        *queue = warnings;
+    }
+
+    async fn confirm_suspect(
+        &self,
+        base: &Context,
+        operation: Operation,
+        failure: &RequestFailure,
+    ) -> Option<BrowserGeneration> {
+        let (stage, cause) =
+            if let RequestFailure::Engine(EngineFailure::Driver { stage, cause, .. }) = failure {
+                (*stage, *cause)
+            } else {
+                (
+                    DiagnosticStage::Transport,
+                    SanitizedCause::EngineTransportFailure,
+                )
+            };
+        let (unhealthy, generation) = self.failure_confirmed().await;
+        if unhealthy {
+            self.record_driver_failure(base, operation, stage, cause);
+            Some(generation)
+        } else {
+            self.record_driver_failure(
+                base,
+                operation,
+                DiagnosticStage::Transport,
+                SanitizedCause::EnginePageFailure,
+            );
+            None
+        }
+    }
+
+    async fn name_blocking_modal(&self, session: SessionId) {
+        let checked = self.modal_checked.borrow().get(&session).copied();
+        let Some(tab) = checked else {
+            return;
+        };
+        let running = if let Browser::Running { engine, .. } = self.lifecycle.borrow().browser() {
+            Some(engine.clone())
+        } else {
+            None
+        };
+        let Some(link) = running else {
+            return;
+        };
+        let engine_tab = betake_adapter_protocol::TabId::new(tab.to_string());
+        if link.with_mirrors(|mirrors| mirrors.open_dialog(&engine_tab).is_some()) {
+            return;
+        }
+        let deadline = Deadline::new(
+            self.clock.monotonic(),
+            MODAL_EXPLANATION.as_micros() / 1_000,
+        );
+        let inspected = call(
+            &link,
+            ops::Inertness {
+                tab_id: engine_tab,
+                dialogs: Vec::new(),
+            },
+            Some(&deadline),
+        );
+        let _ = self.within(Some(&deadline), inspected).await;
+    }
+
+    async fn run(self: &Rc<Self>, job: &Job<'_>, trace: Trace<Queued>) -> Option<Recorded> {
+        let Job {
+            session,
+            request_id,
+            operation,
+            command,
+            queue_deadline,
+            execution_timeout_ms,
+        } = *job;
+        self.lifecycle
+            .borrow_mut()
+            .note_activity(self.clock.monotonic());
+        self.expire_capture();
         if self.recorder.borrow().is_latched() && !journal_failure_allowed(operation) {
             return self.reject(request_id, trace, AdmissionError::JournalFailed.into());
         }
@@ -381,32 +911,179 @@ impl Broker {
                 return self.reject(request_id, *trace, AdmissionError::JournalFailed.into());
             }
         };
-        let executed = self.execute(session, command, &mut trace);
-        let concluded = conclude(request_id, executed)?;
+        let base = trace.context().clone();
+        let next_ref = matches!(operation.command().audience, Audience::Model(_))
+            .then(|| self.with_refs(session, |refs| refs.next_number().get()));
+        let deadline = execution_timeout_ms.map(|ms| Deadline::new(self.clock.monotonic(), ms));
+        let mut pending = None;
+        let executed = self
+            .within(
+                deadline.as_ref(),
+                self.execute(
+                    session,
+                    command,
+                    &mut trace,
+                    deadline.as_ref(),
+                    &mut pending,
+                ),
+            )
+            .await;
+        let mut unhealthy = None;
+        let outcome = match executed {
+            None
+            | Some(Err(
+                RequestFailure::Deadline | RequestFailure::Engine(EngineFailure::DeadlineExpired),
+            )) => {
+                self.record_driver_failure(
+                    &base,
+                    operation,
+                    DiagnosticStage::Deadline,
+                    SanitizedCause::DeadlineExpired,
+                );
+                Err(deadline_failure(operation))
+            }
+            Some(Ok(result)) => Ok(result),
+            Some(Err(failure)) => {
+                if suspected_crash(&failure) {
+                    unhealthy = self.confirm_suspect(&base, operation, &failure).await;
+                } else if let RequestFailure::Engine(EngineFailure::Driver {
+                    stage, cause, ..
+                }) = &failure
+                {
+                    self.record_driver_failure(&base, operation, *stage, *cause);
+                } else if failure == RequestFailure::Observation(ObservationRefusal::NotObservable)
+                {
+                    self.record_driver_failure(
+                        &base,
+                        operation,
+                        DiagnosticStage::SnapshotCapture,
+                        SanitizedCause::EnginePageFailure,
+                    );
+                }
+                Err(unexpected_failure(operation, failure))
+            }
+        };
+        if matches!(&outcome, Err(failure) if failure.code() == ErrorCode::WaitTimeout)
+            && unhealthy.is_none()
+            && has_tab(operation)
+        {
+            self.name_blocking_modal(session).await;
+        }
+        if command.uses_browser() && unhealthy.is_none() && !self.recorder.borrow().is_latched() {
+            let running = if let Browser::Running { engine, .. } = self.lifecycle.borrow().browser()
+            {
+                Some(engine.clone())
+            } else {
+                None
+            };
+            if let Some(link) = running {
+                self.record_page_loads(session, &base, &link).await;
+            }
+        }
+        let warnings = self.drain_warnings(session);
+        let mut concluded = conclude(request_id, outcome, &warnings)?;
+        let published = pending
+            .filter(|_| concluded.failure.is_none())
+            .map(|prepared| self.publish(prepared));
+        if let Some(Err(failure)) = published {
+            if suspected_crash(&failure) && unhealthy.is_none() {
+                unhealthy = self.confirm_suspect(&base, operation, &failure).await;
+            }
+            concluded = conclude(request_id, Err(failure), &warnings)?;
+        }
         if concluded.bounded {
             trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
+            self.requeue_warnings(session, warnings);
         }
+        let warning_codes = concluded
+            .sealed
+            .terminal
+            .warnings
+            .iter()
+            .filter_map(|warning| warning.code.text().to_utf8())
+            .collect();
+        let tab = self.usage_tab(session, operation, command);
+        let minted = next_ref.map_or(0..0, |first| {
+            first..self.with_refs(session, |refs| refs.next_number().get())
+        });
+        trace.note_usage(Noted {
+            site: self.usage_site(session, tab.as_deref()),
+            tab,
+            reference: requested_ref(command),
+            minted,
+            warning_codes,
+        });
+        let eligible_for_security_warning =
+            command.uses_browser() && trace.browser_admitted() && !concluded.bounded;
+        let failed_code = concluded.failure.as_ref().map(RequestFailure::code);
         let debug = trace.finish(
             &mut self.recorder.borrow_mut(),
             &mut self.usage.borrow_mut(),
             self.clock.read(),
-            concluded.failure.as_ref().map(RequestFailure::code),
+            failed_code,
         );
+        if let Some(generation) = unhealthy {
+            let effects =
+                self.mark_unhealthy(generation, failed_code.unwrap_or(ErrorCode::BrowserCrashed));
+            self.apply(effects, Some(&base)).await;
+            self.restart_now(&base, operation).await;
+        }
         Some(Recorded {
             terminal: concluded.sealed.terminal,
             frame: concluded.sealed.frame,
             debug,
+            eligible_for_security_warning,
         })
     }
 
-    fn execute(
-        &self,
+    pub fn deliver(&self, session: SessionId, recorded: &Recorded, debug: bool) -> Delivery<'_> {
+        let mut terminal = recorded.terminal.clone();
+        let mut frame = recorded.frame.clone();
+        if let Some(trace) = recorded.debug.as_ref().filter(|_| debug) {
+            let mut traced = terminal.clone();
+            traced.debug = Some(trace.clone());
+            if let Ok(encoded) = encode_frame(&traced.to_object()) {
+                terminal = traced;
+                frame = encoded;
+            }
+        }
+        let unclaimed = |frame| Delivery { frame, claim: None };
+        if !recorded.eligible_for_security_warning {
+            return unclaimed(frame);
+        }
+        let claimed = self.security.borrow_mut().claim(session, self.clock.wall());
+        let Some((token, warning)) = claimed else {
+            return unclaimed(frame);
+        };
+        let claim = SecurityClaim {
+            broker: self,
+            session,
+            token: Some(token),
+        };
+        terminal.warnings.push(warning);
+        match encode_frame(&terminal.to_object()) {
+            Ok(frame) => Delivery {
+                frame,
+                claim: Some(claim),
+            },
+            Err(_) => unclaimed(frame),
+        }
+    }
+
+    async fn execute(
+        self: &Rc<Self>,
         session: SessionId,
         command: &Command,
         trace: &mut Trace<Running>,
+        deadline: Option<&Deadline>,
+        pending: &mut Option<Pending>,
     ) -> Result<Object, RequestFailure> {
+        if command.uses_browser() {
+            return self
+                .browse(session, command, trace, deadline, pending)
+                .await;
+        }
         let now: Wall = self.clock.wall();
-        let recorder = &mut self.recorder.borrow_mut();
         match command {
             Command::RequestStatus { request_id } => {
                 let status = RequestId::new(request_id)
@@ -418,21 +1095,27 @@ impl Broker {
                 result.insert("status", Value::from(status));
                 Ok(result)
             }
-            Command::LogsList(selection) => logs::list(recorder, session, selection, now),
-            Command::LogsExport(selection) => logs::export(recorder, session, selection, now),
-            Command::UsageReport(window) => reports::usage(recorder, *window, now),
+            Command::LogsList(selection) => {
+                logs::list(&mut self.recorder.borrow_mut(), session, selection, now)
+            }
+            Command::LogsExport(selection) => {
+                logs::export(&mut self.recorder.borrow_mut(), session, selection, now)
+            }
+            Command::UsageReport(window) => {
+                reports::usage(&mut self.recorder.borrow_mut(), *window, now)
+            }
             Command::DetectionReport {
                 window,
                 by_launch,
                 full,
             } => reports::detection(
-                recorder,
+                &mut self.recorder.borrow_mut(),
                 trace,
                 &DetectionRequest {
                     window: *window,
                     by_launch: *by_launch,
                     full: *full,
-                    breakers: &self.breakers,
+                    breakers: &self.pacing.borrow().cooldowns(now),
                 },
                 now,
             ),
@@ -449,12 +1132,247 @@ impl Broker {
                 );
                 Ok(result)
             }
+            Command::CaptureStart {
+                operation,
+                duration_ms,
+                next_failure,
+            } => {
+                let changes = self.capture.borrow_mut().start(&Start {
+                    operation,
+                    duration_ms,
+                    next_failure: *next_failure,
+                    now: self.clock.monotonic(),
+                })?;
+                for change in changes {
+                    self.record_capture(change);
+                }
+                Ok(result_with("warning", text(CAPTURE_WARNING)))
+            }
+            Command::CaptureStop => {
+                let stopped = self.capture.borrow_mut().stop();
+                if let Some(change) = stopped {
+                    self.record_capture(change);
+                }
+                Ok(result_with("active", Value::Bool(false)))
+            }
             Command::CaptureStatus => {
+                let operation = self.capture.borrow().operation();
                 let mut result = Object::new();
-                result.insert("active", Value::Bool(false));
-                result.insert("operation", Value::Null);
+                result.insert("active", Value::Bool(operation.is_some()));
+                result.insert(
+                    "operation",
+                    operation.map_or(Value::Null, |operation| text(operation.name())),
+                );
                 Ok(result)
             }
+            Command::SecurityStatus => Ok(self.security.borrow_mut().status(now)),
+            Command::PageGetUrl { .. }
+            | Command::PageGetTitle { .. }
+            | Command::PageSnapshot { .. }
+            | Command::PageOpen { .. }
+            | Command::PageReload { .. }
+            | Command::PageTraverse { .. }
+            | Command::PageFind { .. }
+            | Command::PageInspect { .. }
+            | Command::PageWaitUrl { .. }
+            | Command::PageWaitText { .. }
+            | Command::PageWaitRef { .. }
+            | Command::TabList
+            | Command::TabNew { .. }
+            | Command::TabSelect { .. }
+            | Command::TabClose { .. } => Err(EngineFailure::Unexpected.into()),
+        }
+    }
+
+    async fn browse(
+        self: &Rc<Self>,
+        session: SessionId,
+        command: &Command,
+        trace: &mut Trace<Running>,
+        deadline: Option<&Deadline>,
+        pending: &mut Option<Pending>,
+    ) -> Result<Object, RequestFailure> {
+        let (link, _in_use) = self.use_browser().await?;
+        trace.admit_browser();
+        let base = &trace.context().clone();
+        let at = At {
+            session,
+            generation: self.lifecycle.borrow().generation(),
+            link: &link,
+            deadline,
+        };
+        let engine_tab = |tab: TabId| betake_adapter_protocol::TabId::new(tab.to_string());
+        match command {
+            Command::PageGetUrl { tab } => {
+                let tab = self
+                    .resolve(session, tab.as_ref(), TabLoad::Restored, &link, deadline)
+                    .await?;
+                let url = call(
+                    &link,
+                    ops::GetUrl {
+                        tab_id: engine_tab(tab.id),
+                    },
+                    deadline,
+                )
+                .await?;
+                Ok(result_with("url", text(url)))
+            }
+            Command::PageGetTitle { tab } => {
+                let tab = self
+                    .resolve(session, tab.as_ref(), TabLoad::Restored, &link, deadline)
+                    .await?;
+                let title = call(
+                    &link,
+                    ops::GetTitle {
+                        tab_id: engine_tab(tab.id),
+                    },
+                    deadline,
+                )
+                .await?;
+                Ok(result_with("title", text(title)))
+            }
+            Command::PageOpen { tab, url } => {
+                self.open_page(session, tab.as_ref(), url, &link, deadline, Some(base))
+                    .await
+            }
+            Command::PageReload { tab } => {
+                self.revisit_page(session, tab.as_ref(), None, &link, deadline, Some(base))
+                    .await
+            }
+            Command::PageTraverse { tab, direction } => {
+                self.revisit_page(
+                    session,
+                    tab.as_ref(),
+                    Some(*direction),
+                    &link,
+                    deadline,
+                    Some(base),
+                )
+                .await
+            }
+            Command::PageSnapshot {
+                tab,
+                scope,
+                interactive,
+                full,
+            } => {
+                let ask = SnapshotAsk {
+                    tab: tab.as_ref(),
+                    scope: scope.as_ref(),
+                    interactive: *interactive,
+                    full: *full,
+                };
+                self.page_snapshot(at, ask, trace, pending).await
+            }
+            Command::PageFind {
+                tab,
+                lookup,
+                extent,
+                with_url,
+            } => {
+                let ask = FindAsk {
+                    tab: tab.as_ref(),
+                    lookup,
+                    extent: *extent,
+                    with_url: *with_url,
+                };
+                self.page_find(at, ask, trace, pending).await
+            }
+            Command::PageInspect {
+                tab,
+                reference,
+                inspection,
+                full,
+            } => {
+                let ask = InspectAsk {
+                    tab: tab.as_ref(),
+                    reference,
+                    inspection,
+                    full: *full,
+                };
+                self.page_inspect(at, ask, trace).await
+            }
+            Command::PageWaitUrl {
+                tab,
+                url_glob,
+                timeout_ms,
+            } => {
+                let wait = Wait::Url {
+                    glob: url_glob,
+                    timeout_ms: *timeout_ms,
+                };
+                self.page_wait(at, tab.as_ref(), wait).await
+            }
+            Command::PageWaitText {
+                tab,
+                text,
+                timeout_ms,
+            } => {
+                let wait = Wait::Text {
+                    text,
+                    timeout_ms: *timeout_ms,
+                };
+                self.page_wait(at, tab.as_ref(), wait).await
+            }
+            Command::PageWaitRef {
+                tab,
+                reference,
+                state,
+                timeout_ms,
+            } => {
+                let wait = Wait::Ref {
+                    reference,
+                    state: *state,
+                    timeout_ms: *timeout_ms,
+                };
+                self.page_wait(at, tab.as_ref(), wait).await
+            }
+            Command::TabList => self.list_tabs(session, &link, deadline).await,
+            Command::TabNew { private, url } => {
+                let kind = if *private {
+                    TabKind::Private
+                } else {
+                    TabKind::SignedIn
+                };
+                if let Some(url) = url {
+                    return self
+                        .open_tab_at(session, kind, url, &link, deadline, Some(base))
+                        .await;
+                }
+                let tab = self.create_tab(session, kind, &link, deadline).await?;
+                self.record_ownership(
+                    betake_journal::OwnershipKind::TabOpened,
+                    session,
+                    Some(base),
+                );
+                let mut result = Object::new();
+                result.insert("tab_id", text(tab.id.to_string()));
+                result.insert("url", text(tab.page.url));
+                result.insert("title", text(tab.page.title));
+                Ok(result)
+            }
+            Command::TabSelect { tab } => {
+                let tab = self
+                    .resolve(session, Some(tab), TabLoad::Deferred, &link, deadline)
+                    .await?;
+                Ok(self.select_tab(session, tab.id, Some(base)))
+            }
+            Command::TabClose { tab } => {
+                let tab = self
+                    .resolve(session, Some(tab), TabLoad::Deferred, &link, deadline)
+                    .await?;
+                self.close_tab(session, tab.id, &link, Some(base)).await
+            }
+            Command::RequestStatus { .. }
+            | Command::LogsList(_)
+            | Command::LogsExport(_)
+            | Command::UsageReport(_)
+            | Command::DetectionReport { .. }
+            | Command::ViewStatus
+            | Command::CaptureStart { .. }
+            | Command::CaptureStop
+            | Command::CaptureStatus
+            | Command::SecurityStatus => Err(EngineFailure::Unexpected.into()),
         }
     }
 }
@@ -467,7 +1385,8 @@ pub mod tests {
 
     use betake_core::{Command, Deadline, ErrorCode, SessionId};
     use betake_protocol::{
-        JsonString, MAX_FRAME_BYTES, Minor, Outcome, RequestId, Status, ensure_operation_available,
+        ClockCommand, JsonString, MAX_FRAME_BYTES, Message, Microseconds, Minor, Object, Outcome,
+        RequestId, Status, TerminalResult, Value, encode_frame, ensure_operation_available,
     };
     use betake_registry::Operation;
     use tokio::runtime::Builder;
@@ -475,31 +1394,47 @@ pub mod tests {
 
     use betake_core::Span;
 
-    use super::{Admitted, Broker, MAX_REQUESTS_IN_FLIGHT, Submitted};
+    use betake_core::SupervisionPolicy;
+
+    use super::{Admitted, Broker, BrowserSetup, MAX_REQUESTS_IN_FLIGHT, Submitted};
     use crate::clock::Clock;
     use crate::failure::wire_code;
     use crate::identity::random_uuid;
     use crate::race::{First, first};
     use crate::recorder::Recorder;
     use crate::requests::Recorded;
+    use crate::security::{self, Security};
     use crate::usage::ClientUsage;
+    use crate::workspace;
 
     pub fn on_broker<Done: Future<Output = ()>>(
         name: &str,
+        test: impl FnOnce(Rc<Broker>, PathBuf) -> Done,
+    ) {
+        on_broker_with(name, Clock::system(), test);
+    }
+
+    fn on_broker_with<Done: Future<Output = ()>>(
+        name: &str,
+        clock: Clock,
         test: impl FnOnce(Rc<Broker>, PathBuf) -> Done,
     ) {
         let directory =
             std::env::temp_dir().join(format!("betake-broker-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).expect("scratch directory");
-        let clock = Clock::system();
         let recorder = Recorder::open(
             &directory.join("journal"),
             random_uuid().expect("uuid"),
             clock.wall(),
         )
         .expect("journal");
-        let broker = Rc::new(Broker::new(clock, recorder, Vec::new()));
+        let broker = Rc::new(Broker::new(
+            clock,
+            recorder,
+            Vec::new(),
+            without_browser(&directory),
+        ));
         let runtime = Builder::new_current_thread()
             .enable_io()
             .enable_time()
@@ -511,6 +1446,18 @@ pub mod tests {
         });
         drop(broker);
         std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    pub fn without_browser(directory: &std::path::Path) -> BrowserSetup {
+        BrowserSetup {
+            launcher: None,
+            security: Security::new(directory, None),
+            capture_storage: false,
+            policy: SupervisionPolicy::default(),
+            start_browser: false,
+            classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+            account_sites: Vec::new(),
+        }
     }
 
     pub fn request_id(text: &str) -> RequestId {
@@ -540,6 +1487,7 @@ pub mod tests {
             operation: Operation::ViewStatus,
             command: Command::ViewStatus,
             queue_deadline: Deadline::new(broker.clock.monotonic(), 60_000),
+            execution_timeout_ms: None,
         }
     }
 
@@ -647,5 +1595,117 @@ pub mod tests {
                 broker.requests.borrow().status(&(SessionId::DEFAULT, id))
             );
         });
+    }
+
+    fn browser_result(id: &str, result: Object, eligible: bool) -> Recorded {
+        let terminal = TerminalResult::new(request_id(id), Outcome::Succeeded(result));
+        Recorded {
+            frame: encode_frame(&terminal.to_object()).expect("a frame"),
+            terminal,
+            debug: None,
+            eligible_for_security_warning: eligible,
+        }
+    }
+
+    fn carries_warning(frame: &[u8]) -> bool {
+        String::from_utf8_lossy(frame).contains("security_update_pending")
+    }
+
+    #[test]
+    fn a_security_warning_rides_on_a_written_browser_result_that_has_room_for_it() {
+        on_broker_with(
+            "security-delivery",
+            Clock::controllable(),
+            |broker, directory| async move {
+                *broker.security.borrow_mut() = security::tests::behind(&directory);
+                let wall_us =
+                    Microseconds::new(security::tests::WARNS_AT.as_micros().unsigned_abs())
+                        .expect("a wall time");
+                broker
+                    .clock
+                    .controls()
+                    .expect("a controllable clock")
+                    .answer(ClockCommand::SetWall { wall_us })
+                    .await;
+                let session = SessionId::DEFAULT;
+                let small = browser_result("small", Object::new(), true);
+                let maintenance = browser_result("maintenance", Object::new(), false);
+                assert!(!carries_warning(
+                    &broker.deliver(session, &maintenance, false).frame
+                ));
+                let mut full = Object::new();
+                full.insert(
+                    "text",
+                    Value::String(JsonString::from("x".repeat(MAX_FRAME_BYTES - 200))),
+                );
+                let full = browser_result("full", full, true);
+                let crowded = broker.deliver(session, &full, false);
+                assert!(crowded.claim.is_none());
+                assert!(!carries_warning(&crowded.frame));
+                let unwritten = broker.deliver(session, &small, false);
+                assert!(carries_warning(&unwritten.frame));
+                drop(unwritten);
+                let written = broker.deliver(session, &small, false);
+                assert!(carries_warning(&written.frame));
+                written.claim.expect("a claim").delivered();
+                assert!(!carries_warning(
+                    &broker.deliver(session, &small, false).frame
+                ));
+            },
+        );
+    }
+
+    #[test]
+    fn warnings_on_a_result_too_large_for_a_frame_wait_for_the_next_one_in_order() {
+        on_broker("requeued", |broker, _| async move {
+            let warning = |code: &str| {
+                workspace::warning(code, format!("{code} happened"), Vec::new()).expect("warning")
+            };
+            let mut huge = Object::new();
+            huge.insert(
+                "text",
+                Value::String(JsonString::from("x".repeat(MAX_FRAME_BYTES))),
+            );
+            let warnings = vec![warning("browser_restarted"), warning("tabs_reclaimed")];
+            let concluded =
+                super::conclude(&request_id("huge"), Ok(huge), &warnings).expect("concluded");
+            assert!(concluded.bounded);
+            assert!(concluded.sealed.terminal.warnings.is_empty());
+            broker.queue_warning(SessionId::DEFAULT, warning("popup_closed_tab_limit"));
+            broker.requeue_warnings(SessionId::DEFAULT, warnings);
+            let codes: Vec<String> = broker
+                .drain_warnings(SessionId::DEFAULT)
+                .iter()
+                .filter_map(|warning| warning.code.text().to_utf8())
+                .collect();
+            assert_eq!(
+                vec![
+                    "browser_restarted",
+                    "tabs_reclaimed",
+                    "popup_closed_tab_limit"
+                ],
+                codes
+            );
+        });
+    }
+
+    #[test]
+    fn a_scoped_snapshot_names_the_ref_it_was_given_for_usage() {
+        let scoped = Command::PageSnapshot {
+            tab: None,
+            scope: Some(JsonString::from("@e1")),
+            interactive: false,
+            full: false,
+        };
+        let whole = Command::PageSnapshot {
+            tab: None,
+            scope: None,
+            interactive: false,
+            full: false,
+        };
+        assert_eq!(
+            (Some("@e1".to_owned()), None),
+            (super::requested_ref(&scoped), super::requested_ref(&whole))
+        );
     }
 }

@@ -27,7 +27,7 @@ const DIALOGS_FAILURE: &str = "the page's dialogs could not be read";
 const INVALID_DIALOGS: &str = "the browser returned invalid dialogs";
 const INVALID_INSPECTION: &str = "the browser returned an invalid element inspection";
 
-fn scoped(token: &ElementTarget) -> Result<Target, Refusal> {
+pub(crate) fn scoped(token: &ElementTarget) -> Result<Target, Refusal> {
     Target::parse(token).ok_or(Refusal::Detached)
 }
 

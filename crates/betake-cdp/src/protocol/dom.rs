@@ -1,6 +1,9 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 use crate::command::{PageScope, command};
+use crate::protocol::Empty;
 use crate::protocol::input::Point;
 use crate::protocol::page::FrameId;
 use crate::protocol::runtime::{ExecutionContextId, ObjectGroup, RemoteObject, RemoteObjectId};
@@ -101,6 +104,15 @@ pub struct DescribeNodeResult {
 }
 
 command!(DescribeNode => "DOM.describeNode", PageScope, DescribeNodeResult);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetFileInputFiles {
+    pub files: Vec<PathBuf>,
+    pub backend_node_id: BackendNodeId,
+}
+
+command!(SetFileInputFiles => "DOM.setFileInputFiles", PageScope, Empty);
 
 #[cfg(test)]
 mod tests {

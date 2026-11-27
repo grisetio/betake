@@ -431,6 +431,27 @@ impl<L> Lifecycle<L> {
         self.note_activity(now);
     }
 
+    pub fn maintain(&mut self) -> Option<BrowserUse> {
+        match &self.browser {
+            Browser::Running { .. } => {
+                self.in_use = self.in_use.saturating_add(1);
+                Some(BrowserUse {
+                    generation: self.generation,
+                })
+            }
+            Browser::Stopped { .. }
+            | Browser::Starting { .. }
+            | Browser::Recovering { .. }
+            | Browser::Stopping { .. }
+            | Browser::Failed { .. } => None,
+        }
+    }
+
+    pub fn end_maintenance(&mut self, used: BrowserUse) {
+        let BrowserUse { generation: _ } = used;
+        self.in_use = self.in_use.saturating_sub(1);
+    }
+
     pub fn note_activity(&mut self, now: Monotonic) {
         if let Browser::Running { last_activity, .. } = &mut self.browser {
             *last_activity = now;

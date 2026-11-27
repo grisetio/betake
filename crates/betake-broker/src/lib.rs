@@ -1,15 +1,25 @@
 pub mod adapter_client;
 mod broker;
+mod browser;
+mod capture;
 mod clock;
 mod connection;
+mod convert;
+mod engine;
 mod failure;
 mod identity;
 mod json;
+mod launch_config;
 mod logs;
+mod modals;
+mod navigation;
+mod observation;
 mod race;
 mod recorder;
+mod refs;
 mod reports;
 mod requests;
+mod security;
 mod settings;
 mod socket;
 pub mod tabs;
@@ -17,6 +27,7 @@ mod tasks;
 mod trace;
 mod turns;
 mod usage;
+mod workspace;
 
 use std::io;
 use std::path::PathBuf;
@@ -31,10 +42,13 @@ use tokio::runtime::Builder;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::LocalSet;
 
-use crate::broker::Broker;
+use betake_core::SupervisionPolicy;
+
+use crate::broker::{Broker, BrowserSetup};
 use crate::clock::Clock;
 use crate::race::first;
 use crate::recorder::Recorder;
+use crate::security::Security;
 pub use crate::settings::{Settings, SettingsError};
 use crate::socket::{Listening, SocketError};
 
@@ -56,17 +70,24 @@ pub enum ServeError {
     Runtime(#[from] io::Error),
     #[error("the broker could not draw its instance id: {0}")]
     Random(getrandom::Error),
+    #[error("the broker could not load its page classifier: {0}")]
+    Classifier(#[from] betake_classifier::LoadError),
 }
 
-fn open_artifact_stores(data_dir: &DataDir, clock: &Clock) {
+fn open_artifact_stores(data_dir: &DataDir, clock: &Clock) -> bool {
     let now = StoreWall::from_micros(clock.wall().as_micros());
-    let _ = ArtifactStore::<Captures>::open(data_dir.capture_dir(), now);
+    let captures = ArtifactStore::<Captures>::open(data_dir.capture_dir(), now).is_ok();
     let _ = ArtifactStore::<Looks>::open(data_dir.look_dir(), now);
     let _ = ArtifactStore::<Downloads>::open(data_dir.download_dir(), now);
+    captures
 }
 
 async fn serve(settings: &Settings) -> Result<(), ServeError> {
-    let clock = Clock::system();
+    let clock = if settings.controllable_clock {
+        Clock::controllable()
+    } else {
+        Clock::system()
+    };
     let data_dir = settings.data_dir.path();
     remove_leftover_credentials(&settings.data_dir)?;
     socket::claim(&settings.socket_path)?;
@@ -86,7 +107,14 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
             return Err(error.into());
         }
     };
-    open_artifact_stores(&settings.data_dir, &clock);
+    let classifier = match betake_classifier::PageClassifier::load() {
+        Ok(classifier) => classifier,
+        Err(error) => {
+            recorder.close();
+            return Err(error.into());
+        }
+    };
+    let capture_storage = open_artifact_stores(&settings.data_dir, &clock);
     let mut interrupted = signal(SignalKind::interrupt())?;
     let mut terminated = signal(SignalKind::terminate())?;
     let (listener, socket_file) = match Listening::bind(&settings.socket_path) {
@@ -96,7 +124,22 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
             return Err(error.into());
         }
     };
-    let broker = Rc::new(Broker::new(clock, recorder, breakers));
+    let setup = BrowserSetup {
+        launcher: Some(settings.launcher.clone()),
+        security: Security::new(
+            data_dir,
+            settings
+                .running
+                .as_ref()
+                .map(|running| (running.version.as_str(), running.line)),
+        ),
+        capture_storage,
+        policy: SupervisionPolicy::default(),
+        start_browser: settings.start_browser,
+        classifier,
+        account_sites: settings.account_sites.clone(),
+    };
+    let broker = Rc::new(Broker::new(clock, recorder, breakers, setup));
     broker.start_housekeeping();
     connection::accept(
         &broker,

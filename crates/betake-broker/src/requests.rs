@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use betake_core::{Monotonic, SessionId, Span};
@@ -6,12 +6,21 @@ use betake_protocol::{DebugTrace, RequestId, Status, TerminalResult};
 use tokio::sync::watch;
 
 pub const SESSION_FORGET: Span = Span::from_secs(24 * 60 * 60);
+pub const SESSION_TABS_RECLAIM: Span = Span::from_secs(30 * 60);
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Reaping {
+    pub forget: Vec<(SessionId, bool)>,
+    pub reclaim: Vec<SessionId>,
+    pub next: Option<Monotonic>,
+}
 
 #[derive(Debug)]
 pub struct Recorded {
     pub terminal: TerminalResult,
     pub frame: Vec<u8>,
     pub debug: Option<DebugTrace>,
+    pub eligible_for_security_warning: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -128,24 +137,66 @@ impl RequestRegistry {
             .map(|recorded| recorded.terminal.outcome.status())
     }
 
-    pub fn forget_idle(&mut self, now: Monotonic) -> (Vec<SessionId>, Option<Monotonic>) {
-        let mut forgotten = Vec::new();
+    pub fn reap(&self, now: Monotonic, loaded: &BTreeSet<SessionId>) -> Reaping {
+        let mut reaping = Reaping::default();
         let mut next: Option<Monotonic> = None;
         let mut due = |at: Monotonic| next = Some(next.map_or(at, |next| next.min(at)));
-        self.sessions.retain(|session, requests| {
+        for (session, requests) in &self.sessions {
             let forget_at = requests.last.saturating_add(SESSION_FORGET);
-            if now < forget_at {
-                due(forget_at);
-                true
-            } else if requests.busy() {
-                due(now.saturating_add(SESSION_FORGET));
-                true
-            } else {
-                forgotten.push(*session);
-                false
+            let reclaim_at = requests.last.saturating_add(SESSION_TABS_RECLAIM);
+            let has_loaded = loaded.contains(session);
+            if now >= forget_at {
+                if requests.busy() {
+                    due(now.saturating_add(SESSION_FORGET));
+                } else {
+                    reaping.forget.push((*session, has_loaded));
+                }
+                continue;
             }
-        });
-        (forgotten, next)
+            due(forget_at);
+            if !has_loaded {
+                continue;
+            }
+            if now < reclaim_at {
+                due(reclaim_at);
+            } else if requests.busy() {
+                due(now.saturating_add(SESSION_TABS_RECLAIM));
+            } else {
+                reaping.reclaim.push(*session);
+            }
+        }
+        reaping.next = next;
+        reaping
+    }
+
+    pub fn is_idle_for(&self, session: SessionId, span: Span, now: Monotonic) -> bool {
+        self.sessions
+            .get(&session)
+            .is_some_and(|requests| now >= requests.last.saturating_add(span) && !requests.busy())
+    }
+
+    pub fn is_busy(&self, session: SessionId) -> bool {
+        self.sessions
+            .get(&session)
+            .is_some_and(SessionRequests::busy)
+    }
+
+    pub fn drop_session(&mut self, session: SessionId) {
+        self.sessions.remove(&session);
+    }
+
+    #[cfg(test)]
+    pub fn forget_idle(&mut self, now: Monotonic) -> (Vec<SessionId>, Option<Monotonic>) {
+        let reaping = self.reap(now, &BTreeSet::new());
+        let forgotten: Vec<SessionId> = reaping
+            .forget
+            .into_iter()
+            .map(|(session, _)| session)
+            .collect();
+        for session in &forgotten {
+            self.sessions.remove(session);
+        }
+        (forgotten, reaping.next)
     }
 }
 
@@ -171,6 +222,7 @@ mod tests {
             terminal: TerminalResult::new(id.clone(), Outcome::Succeeded(Object::new())),
             frame: Vec::new(),
             debug: None,
+            eligible_for_security_warning: false,
         }))
     }
 

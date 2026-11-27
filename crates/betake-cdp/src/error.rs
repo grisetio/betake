@@ -13,6 +13,8 @@ pub enum Error {
     },
     #[error("the browser could not start: {0}")]
     Launch(io::ErrorKind),
+    #[error("BETAKE_LAB_PROXY must be 127.0.0.1:PORT, not {value:?}")]
+    LabProxy { value: String },
     #[error("the browser refused {method} with {code}: {message}")]
     Refused {
         method: &'static str,

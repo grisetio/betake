@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 
 pub(crate) use betake_pipe::{Launched, Owner};
@@ -6,6 +7,8 @@ pub(crate) use betake_pipe::{Launched, Owner};
 use crate::error::Error;
 
 pub const DIRECTORY_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
+
+pub const LAB_PROXY_VARIABLE: &str = "BETAKE_LAB_PROXY";
 
 #[cfg(target_os = "macos")]
 pub const EXECUTABLE_IN_DIRECTORY: &str =
@@ -40,6 +43,55 @@ pub const LAUNCH_FLAGS: &[&str] = &[
     "--disable-features=MediaRouter,DialMediaRouteProvider",
 ];
 
+const NO_PROXY: &str = "--proxy-server=127.0.0.1:0";
+
+const THROUGH_THE_LAB_PROXY: &[&str] = &[
+    "--proxy-bypass-list=<-loopback>",
+    #[cfg(target_os = "macos")]
+    "--no-sandbox",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LabProxy(SocketAddrV4);
+
+impl LabProxy {
+    pub fn at(address: SocketAddrV4) -> Option<Self> {
+        (*address.ip() == Ipv4Addr::LOCALHOST && address.port() != 0).then_some(Self(address))
+    }
+
+    pub fn from_environment() -> Result<Option<Self>, Error> {
+        let Some(value) = std::env::var_os(LAB_PROXY_VARIABLE) else {
+            return Ok(None);
+        };
+        value
+            .to_str()
+            .and_then(|text| text.parse().ok())
+            .and_then(Self::at)
+            .map(Some)
+            .ok_or_else(|| Error::LabProxy {
+                value: value.to_string_lossy().into_owned(),
+            })
+    }
+
+    pub fn address(self) -> SocketAddrV4 {
+        self.0
+    }
+}
+
+pub fn launch_flags(proxy: Option<LabProxy>) -> Vec<String> {
+    let mut flags: Vec<String> = LAUNCH_FLAGS
+        .iter()
+        .map(|flag| match (*flag, proxy) {
+            (NO_PROXY, Some(proxy)) => format!("--proxy-server=http://{}", proxy.address()),
+            (flag, _) => flag.to_owned(),
+        })
+        .collect();
+    if proxy.is_some() {
+        flags.extend(THROUGH_THE_LAB_PROXY.iter().map(|flag| (*flag).to_owned()));
+    }
+    flags
+}
+
 const PROFILE_PREFIX: &str = "betake-cdp-";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +115,7 @@ impl Executable {
 }
 
 pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
+    let flags = launch_flags(LabProxy::from_environment()?);
     betake_pipe::launch(
         &executable.0,
         "betake-cdp",
@@ -70,7 +123,10 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
         |profile, command| {
             let mut user_data_dir = OsString::from("--user-data-dir=");
             user_data_dir.push(profile);
-            command.args(LAUNCH_FLAGS).arg(user_data_dir);
+            command.args(flags).arg(user_data_dir);
+            if let Some(parent) = profile.parent() {
+                command.env("MAC_CHROMIUM_TMPDIR", parent);
+            }
             Ok(())
         },
     )
@@ -79,7 +135,43 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::LAUNCH_FLAGS;
+    use std::net::{Ipv4Addr, SocketAddrV4};
+
+    use super::{LAUNCH_FLAGS, LabProxy, launch_flags};
+
+    #[test]
+    fn without_a_lab_proxy_the_flags_are_the_launch_flags() {
+        assert_eq!(LAUNCH_FLAGS, launch_flags(None));
+    }
+
+    #[test]
+    fn a_lab_proxy_carries_loopback_too() {
+        let proxy = LabProxy::at(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3128));
+        let flags = launch_flags(proxy);
+        assert!(flags.contains(&"--proxy-server=http://127.0.0.1:3128".to_owned()));
+        assert!(!flags.contains(&"--proxy-server=127.0.0.1:0".to_owned()));
+        assert!(flags.contains(&"--proxy-bypass-list=<-loopback>".to_owned()));
+        assert_eq!(
+            cfg!(target_os = "macos"),
+            flags.contains(&"--no-sandbox".to_owned())
+        );
+        assert_eq!(
+            LAUNCH_FLAGS.len() + if cfg!(target_os = "macos") { 2 } else { 1 },
+            flags.len()
+        );
+    }
+
+    #[test]
+    fn a_lab_proxy_is_a_port_on_127_0_0_1() {
+        assert_eq!(
+            None,
+            LabProxy::at(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))
+        );
+        assert_eq!(
+            None,
+            LabProxy::at(SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 2), 3128))
+        );
+    }
 
     #[test]
     fn loopback_hosts_are_excluded_from_the_resolver_block_without_brackets() {

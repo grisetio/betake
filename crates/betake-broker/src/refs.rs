@@ -17,6 +17,7 @@ impl Broker {
         for refs in self.refs.borrow_mut().values_mut() {
             refs.invalidate_all();
         }
+        self.modal_checked.borrow_mut().clear();
     }
 
     pub fn absorb_document_changes(&self) {
@@ -38,5 +39,6 @@ impl Broker {
 
     pub fn forget_refs(&self, session: SessionId) {
         self.refs.borrow_mut().remove(&session);
+        self.modal_checked.borrow_mut().remove(&session);
     }
 }

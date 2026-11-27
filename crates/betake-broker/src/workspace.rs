@@ -604,6 +604,7 @@ impl Broker {
         drop(expected);
         drop(turn);
         let closed = closed?;
+        self.invalidate_refs(tab);
         self.record_closed(base, &closed);
         if let Some(error) = closed.replacement_error {
             return Err(error.into());
@@ -777,16 +778,9 @@ impl Broker {
             drop(expected);
             closed?;
             self.tabs.borrow_mut().unloaded(*tab);
-            self.forget_modal(owner, *tab);
+            self.invalidate_refs(*tab);
         }
         Ok(loaded)
-    }
-
-    fn forget_modal(&self, owner: SessionId, tab: TabId) {
-        let mut checked = self.modal_checked.borrow_mut();
-        if checked.get(&owner) == Some(&tab) {
-            checked.remove(&owner);
-        }
     }
 
     pub async fn reclaim(&self, owner: SessionId) {

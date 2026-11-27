@@ -5,6 +5,7 @@ use betake_adapter_protocol::ops;
 use betake_adapter_protocol::types::{
     ElementInspection, ElementInspectionKind, ElementWaitState, LookupKind as EngineLookup,
 };
+use betake_core::browser::Refusal;
 use betake_core::inputs::Point;
 use betake_core::refs::{
     Document, ElementSearch, HeldAnswer, ObservationRefusal, RefRefusal, TabHeldRefs, Unpublished,
@@ -12,7 +13,8 @@ use betake_core::refs::{
 };
 use betake_core::told_apart::{boxes, repeated, targets, told_rows, unplaced, within};
 use betake_core::{
-    Deadline, ErrorCode, Inspection, Lookup, PageError, SessionId, TabId, WaitState,
+    BrowserGeneration, Deadline, ErrorCode, GateError, Inspection, Lookup, PageError, SessionId,
+    TabId, WaitState,
 };
 use betake_journal::WarningKind;
 use betake_observation::{
@@ -44,6 +46,7 @@ const PASSWORD_INPUT: &str = "password";
 #[derive(Clone, Copy)]
 pub struct At<'a> {
     pub session: SessionId,
+    pub generation: BrowserGeneration,
     pub link: &'a EngineLink,
     pub deadline: Option<&'a Deadline>,
 }
@@ -90,9 +93,26 @@ pub struct InspectAsk<'a> {
 }
 
 #[derive(Debug)]
-pub enum Pending {
-    Snapshot(SessionId, Unpublished<Snapshot>),
-    Find(SessionId, Unpublished<Found>),
+enum Prepared {
+    Snapshot(Unpublished<Snapshot>),
+    Find(Unpublished<Found>),
+}
+
+#[derive(Debug)]
+pub struct Pending {
+    session: SessionId,
+    generation: BrowserGeneration,
+    prepared: Prepared,
+}
+
+impl Pending {
+    fn of(at: At<'_>, prepared: Prepared) -> Self {
+        Self {
+            session: at.session,
+            generation: at.generation,
+            prepared,
+        }
+    }
 }
 
 fn observed(error: ObservationError) -> RequestFailure {
@@ -575,7 +595,7 @@ impl Broker {
             selected.push(ArgumentName::Ref);
         }
         let result = self.snapshot_result(trace, prepared.view(), &selected, &modals);
-        *pending = Some(Pending::Snapshot(at.session, prepared));
+        *pending = Some(Pending::of(at, Prepared::Snapshot(prepared)));
         Ok(result)
     }
 
@@ -681,7 +701,7 @@ impl Broker {
         for (key, value) in modals.notice().iter() {
             result.insert(key.clone(), value.clone());
         }
-        *pending = Some(Pending::Find(at.session, prepared));
+        *pending = Some(Pending::of(at, Prepared::Find(prepared)));
         Ok(result)
     }
 
@@ -922,11 +942,19 @@ impl Broker {
     }
 
     pub fn publish(&self, pending: Pending) -> Result<(), RequestFailure> {
-        match pending {
-            Pending::Snapshot(session, prepared) => self
+        let Pending {
+            session,
+            generation,
+            prepared,
+        } = pending;
+        if self.lifecycle.borrow().generation() != generation {
+            return Err(Refusal::Gate(GateError::ChangedDuringRequest).into());
+        }
+        match prepared {
+            Prepared::Snapshot(prepared) => self
                 .with_refs(session, |refs| refs.publish(prepared).map(drop))
                 .map_err(observed),
-            Pending::Find(session, prepared) => self
+            Prepared::Find(prepared) => self
                 .with_refs(session, |refs| refs.publish(prepared).map(drop))
                 .map_err(observed),
         }

@@ -1187,6 +1187,7 @@ impl Broker {
         let base = &trace.context().clone();
         let at = At {
             session,
+            generation: self.lifecycle.borrow().generation(),
             link: &link,
             deadline,
         };

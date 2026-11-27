@@ -23,6 +23,9 @@ const ATTEMPTS: u32 = 1200;
 const TITLE: &str = "Lab fixture";
 const BLOCKED: &str = "blocked.example:80";
 const NOT_A_TARGET: &str = "http://example.com/";
+const SLOW: &str = "/slow";
+const STOPPED: &str = "not_found: the lab engine has stopped, which closed its tabs; \
+                       run betake lab open URL for a new lab tab\n";
 const LIVE_VARIABLE: &str = "BETAKE_LAB_LIVE";
 const QUIET_US: u64 = 15 * 60 * 1_000_000;
 #[cfg(target_os = "linux")]
@@ -60,6 +63,14 @@ fn pause() {
     std::thread::sleep(POLL);
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the fixture site answers late on real time, so a navigation is in flight when the test acts"
+)]
+fn linger() {
+    std::thread::sleep(Duration::from_secs(5));
+}
+
 fn page() -> String {
     format!(
         "<!doctype html><html><head><title>{TITLE}</title></head>\
@@ -76,7 +87,10 @@ fn serve(mut stream: TcpStream) {
         header.clear();
     }
     let path = request.split_whitespace().nth(1).unwrap_or("");
-    let (status, body) = if path.ends_with('/') {
+    if path.ends_with(SLOW) {
+        linger();
+    }
+    let (status, body) = if path.ends_with('/') || path.ends_with(SLOW) {
         ("200 OK", page())
     } else {
         ("404 Not Found", String::new())
@@ -94,7 +108,7 @@ fn fixture_site() -> u16 {
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            serve(stream);
+            std::thread::spawn(move || serve(stream));
         }
     });
     port
@@ -250,6 +264,19 @@ impl Root {
             String::from_utf8(stdout).unwrap(),
             String::from_utf8(stderr).unwrap(),
         )
+    }
+
+    fn betake_in_background(&self, arguments: &[&str]) -> Child {
+        Command::new(self.path("bin/betake"))
+            .args(arguments)
+            .env_clear()
+            .envs(self.variables())
+            .current_dir(&self.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
     }
 
     fn scratch(&self) -> Vec<String> {
@@ -653,11 +680,7 @@ fn a_lab_engine_whose_adapter_dies_is_stopped_and_its_tab_says_so() {
     let (code, out, err) = root.betake(&["lab", "open", &site], &[]);
     assert_eq!(0, code, "{out}{err}");
     let started = descendants(broker.pid());
-    let adapter = started
-        .iter()
-        .copied()
-        .find(|pid| name_of(*pid).contains("betake-chrome-a"))
-        .unwrap_or_else(|| panic!("no adapter among {started:?}"));
+    let adapter = adapter_of(&started);
     kill_process(Pid::from_raw(adapter).unwrap(), Signal::KILL).unwrap();
     assert_eq!(Vec::<i32>::new(), wait_until_gone(&[adapter]));
 
@@ -685,6 +708,60 @@ fn a_lab_engine_whose_adapter_dies_is_stopped_and_its_tab_says_so() {
     assert!(broker.stop().success());
     assert_eq!(Vec::<i32>::new(), wait_until_gone(&restarted));
     assert_eq!(Vec::<String>::new(), root.scratch());
+}
+
+fn adapter_of(started: &[i32]) -> i32 {
+    started
+        .iter()
+        .copied()
+        .find(|pid| name_of(*pid).contains("betake-chrome-a"))
+        .unwrap_or_else(|| panic!("no adapter among {started:?}"))
+}
+
+#[test]
+fn an_adapter_that_dies_mid_command_stops_the_lab_and_leaves_the_signed_in_browser_alone() {
+    if !sandbox_available() {
+        return;
+    }
+    let (root, site) = site_root();
+    let mut broker = root.broker(&[]);
+    let (code, out, err) = root.betake(&["lab", "open", &site], &[]);
+    assert_eq!(0, code, "{out}{err}");
+    let started = descendants(broker.pid());
+    let slow = format!("{site}{}", SLOW.trim_start_matches('/'));
+    let navigating = root.betake_in_background(&["open", &slow]);
+    for _ in 0..20 {
+        pause();
+    }
+    kill_process(Pid::from_raw(adapter_of(&started)).unwrap(), Signal::KILL).unwrap();
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = navigating.wait_with_output().unwrap();
+    assert_eq!(
+        (Some(1), String::new(), STOPPED.to_owned()),
+        (
+            status.code(),
+            String::from_utf8(stdout).unwrap(),
+            String::from_utf8(stderr).unwrap()
+        )
+    );
+    assert_eq!(
+        Vec::<i32>::new(),
+        wait_until_gone(&started),
+        "the proxy or the engine outlived the adapter"
+    );
+    assert_eq!(Vec::<String>::new(), root.cleared());
+    let (code, out, err) = root.betake(&["logs", "--json"], &[]);
+    assert_eq!(0, code, "{err}");
+    for signed_in in [
+        "\"event_type\":\"browser.",
+        "\"event_type\":\"driver.failure\"",
+    ] {
+        assert!(!out.contains(signed_in), "{signed_in} in {out}");
+    }
+    assert!(broker.stop().success());
 }
 
 #[test]

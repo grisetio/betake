@@ -307,4 +307,62 @@ done
         tokio::time::timeout(PROMPT, browser.close()).await.unwrap();
         wait_until_gone(group, &profile, &[]).await.unwrap();
     }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn taken_event_streams_and_shared_shutdown_work_across_handles() {
+        let fake = Fake::new(
+            "streams",
+            &format!(
+                r#"{HANDSHAKE}printf '%s\000' '{{"method":"Playwright.pageProxyCreated","params":{{"browserContextId":"ctx-1","pageProxyId":"proxy-1"}}}}' >&4
+printf '%s\000' '{{"method":"Target.targetCreated","pageProxyId":"proxy-1","params":{{"targetInfo":{{"targetId":"t-1","type":"page","isProvisional":false,"isPaused":false}}}}}}' >&4
+exec sleep 1000
+"#
+            ),
+        );
+        let mut browser = tokio::time::timeout(WAIT, Browser::launch(&fake.executable))
+            .await
+            .unwrap()
+            .unwrap();
+        let group = browser.process_group();
+        let profile = browser.profile().to_owned();
+        let mut browser_events = browser.take_events().unwrap();
+        assert!(browser.take_events().is_none());
+
+        let created = tokio::time::timeout(PROMPT, browser_events.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let Event::Playwright(betake_webkit::protocol::playwright::Event::PageProxyCreated(info)) =
+            created
+        else {
+            panic!("expected PageProxyCreated, got {created:?}");
+        };
+        let mut page = browser.claim_page(&info.page_proxy_id).unwrap();
+        let mut page_events = page.take_events().unwrap();
+        assert!(page.take_events().is_none());
+        let (target_id, paused) = tokio::time::timeout(PROMPT, page.wait_for_target())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(target_id, TargetId::new("t-1"));
+        assert!(!paused);
+        let first_page_event = tokio::time::timeout(PROMPT, page_events.next())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            first_page_event,
+            PageEvent::Proxy(Event::Target(target::Event::TargetCreated(_)))
+        ));
+
+        let shared = std::sync::Arc::new(browser);
+        tokio::time::timeout(PROMPT, shared.shutdown())
+            .await
+            .unwrap();
+        assert!(browser_events.next().await.is_err());
+        assert!(page_events.next().await.is_err());
+        drop(page);
+        drop(shared);
+        wait_until_gone(group, &profile, &[]).await.unwrap();
+    }
 }

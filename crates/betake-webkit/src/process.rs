@@ -9,7 +9,7 @@ use crate::error::Error;
 
 pub const DIRECTORY_VARIABLE: &str = "BETAKE_WEBKIT_DIR";
 
-const EXECUTABLE_IN_DIRECTORY: &str = "minibrowser-wpe/bin/MiniBrowser";
+pub const EXECUTABLE_IN_DIRECTORY: &str = "minibrowser-wpe/bin/MiniBrowser";
 
 pub const LAUNCH_FLAGS: &[&str] = &["--inspector-pipe", "--headless", "--no-startup-window"];
 

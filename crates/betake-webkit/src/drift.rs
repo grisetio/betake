@@ -8,6 +8,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::process::DIRECTORY_VARIABLE;
 
+pub const PIN_JSON: &str = include_str!("../data/pin.json");
 pub const PINNED_PROTOCOL_JSON: &str = include_str!("../data/protocol.json");
 pub const PROTOCOL_FILE_IN_DIRECTORY: &str = "protocol.json";
 

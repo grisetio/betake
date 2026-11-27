@@ -1,0 +1,27 @@
+[package]
+name = "betake-webkit-adapter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+betake-adapter-protocol = { path = "../betake-adapter-protocol" }
+betake-core = { path = "../betake-core" }
+betake-lab-adapter = { path = "../betake-lab-adapter" }
+betake-webkit = { path = "../betake-webkit" }
+rustix = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+betake-registry = { path = "../betake-registry" }
+tokio = { workspace = true, features = ["net", "process", "test-util"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+betake-sandbox = { path = "../betake-sandbox" }
+
+[lints]
+workspace = true

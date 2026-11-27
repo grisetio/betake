@@ -2,7 +2,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use betake_core::browser::{Browser, IDLE_STOP, Supervise};
-use betake_core::{Command, Deadline, SessionId, SessionValue, SupervisionPolicy};
+use betake_core::navigation::Direction;
+use betake_core::{Command, Deadline, Inspection, SessionId, SessionValue, SupervisionPolicy};
+use betake_journal::SiteBreaker;
+use betake_observation::LookupKind;
 use betake_protocol::{
     ClockCommand, ClockStep, JsonString, Object, Outcome, RequestId, Value as Wire,
 };
@@ -23,21 +26,34 @@ use crate::security::Security;
 use crate::usage::ClientUsage;
 use crate::workspace::utc_second;
 
-const MINUTE_US: u64 = 60 * 1_000_000;
+pub const MINUTE_US: u64 = 60 * 1_000_000;
 
-struct Scripted {
+pub struct Scripted {
     directory: PathBuf,
+    breakers: Vec<SiteBreaker>,
 }
 
 impl Scripted {
-    fn new(name: &str, replies: &Value) -> Self {
+    pub fn new(name: &str, replies: &Value) -> Self {
+        Self::able(name, &["core"], replies)
+    }
+
+    pub fn able(name: &str, capabilities: &[&str], replies: &Value) -> Self {
         let directory =
             std::env::temp_dir().join(format!("betake-workspace-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).expect("scratch directory");
-        let script = json!({"replies": replies});
+        let script = json!({"replies": replies, "welcome": {"capabilities": capabilities}});
         std::fs::write(directory.join("script-1.json"), script.to_string()).expect("script");
-        Self { directory }
+        Self {
+            directory,
+            breakers: Vec::new(),
+        }
+    }
+
+    pub fn breaking(mut self, breakers: Vec<SiteBreaker>) -> Self {
+        self.breakers = breakers;
+        self
     }
 
     fn launcher(&self) -> Launcher {
@@ -53,7 +69,7 @@ impl Scripted {
         }
     }
 
-    fn asked(&self) -> Vec<Value> {
+    pub fn asked(&self) -> Vec<Value> {
         std::fs::read_to_string(self.directory.join("asked-1.jsonl"))
             .expect("record")
             .lines()
@@ -70,22 +86,22 @@ impl Drop for Scripted {
     }
 }
 
-fn session(name: &str) -> SessionId {
+pub fn session(name: &str) -> SessionId {
     SessionId::for_session(Some(&SessionValue::new(name).expect("session")))
 }
 
-fn created(tab: &str) -> Value {
+pub fn created(tab: &str) -> Value {
     json!({"operation": "create_tab", "result": {"tab_id": tab, "url": "about:blank", "title": ""}})
 }
 
-fn scenario<Done: std::future::Future<Output = ()>>(
+pub fn scenario<Done: std::future::Future<Output = ()>>(
     script: &Scripted,
     test: impl FnOnce(Rc<Broker>) -> Done,
 ) {
     scenario_starting(script, false, test);
 }
 
-fn scenario_starting<Done: std::future::Future<Output = ()>>(
+pub fn scenario_starting<Done: std::future::Future<Output = ()>>(
     script: &Scripted,
     start_browser: bool,
     test: impl FnOnce(Rc<Broker>) -> Done,
@@ -100,8 +116,10 @@ fn scenario_starting<Done: std::future::Future<Output = ()>>(
         capture_storage: false,
         policy: SupervisionPolicy::default(),
         start_browser,
+        classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+        account_sites: Vec::new(),
     };
-    let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
+    let broker = Rc::new(Broker::new(clock, recorder, script.breakers.clone(), setup));
     let runtime = Builder::new_current_thread()
         .enable_io()
         .enable_time()
@@ -114,7 +132,7 @@ fn scenario_starting<Done: std::future::Future<Output = ()>>(
     });
 }
 
-async fn settle(broker: &Broker) {
+pub async fn settle(broker: &Broker) {
     let clock = broker.clock.controls().expect("a controllable clock");
     clock
         .answer(ClockCommand::Read {
@@ -123,7 +141,7 @@ async fn settle(broker: &Broker) {
         .await;
 }
 
-async fn advance(broker: &Broker, us: u64) {
+pub async fn advance(broker: &Broker, us: u64) {
     let clock = broker.clock.controls().expect("a controllable clock");
     clock
         .answer(ClockCommand::Advance {
@@ -132,7 +150,7 @@ async fn advance(broker: &Broker, us: u64) {
         .await;
 }
 
-async fn ask(
+pub async fn ask(
     broker: &Rc<Broker>,
     session: SessionId,
     name: &str,
@@ -141,7 +159,7 @@ async fn ask(
     ask_within(broker, session, name, command, None).await
 }
 
-async fn ask_within(
+pub async fn ask_within(
     broker: &Rc<Broker>,
     session: SessionId,
     name: &str,
@@ -150,6 +168,31 @@ async fn ask_within(
 ) -> Rc<Recorded> {
     let operation = match &command {
         Command::PageGetUrl { .. } => Operation::PageGetUrl,
+        Command::PageGetTitle { .. } => Operation::PageGetTitle,
+        Command::PageSnapshot { .. } => Operation::PageSnapshot,
+        Command::PageOpen { .. } => Operation::PageOpen,
+        Command::PageReload { .. } => Operation::PageReload,
+        Command::PageTraverse {
+            direction: Direction::Back,
+            ..
+        } => Operation::PageBack,
+        Command::PageTraverse {
+            direction: Direction::Forward,
+            ..
+        } => Operation::PageForward,
+        Command::PageFind { lookup, .. } => match lookup.kind {
+            LookupKind::Role => Operation::PageFindRole,
+            LookupKind::Label => Operation::PageFindLabel,
+            LookupKind::Text => Operation::PageFindText,
+        },
+        Command::PageInspect { inspection, .. } => match inspection {
+            Inspection::Text => Operation::PageGetText,
+            Inspection::Value => Operation::PageGetValue,
+            Inspection::Attribute { .. } => Operation::PageGetAttribute,
+        },
+        Command::PageWaitUrl { .. } => Operation::PageWaitUrl,
+        Command::PageWaitText { .. } => Operation::PageWaitText,
+        Command::PageWaitRef { .. } => Operation::PageWaitRef,
         Command::TabList => Operation::TabList,
         Command::TabNew { .. } => Operation::TabNew,
         Command::TabSelect { .. } => Operation::TabSelect,
@@ -163,9 +206,7 @@ async fn ask_within(
         | Command::CaptureStart { .. }
         | Command::CaptureStop
         | Command::CaptureStatus
-        | Command::SecurityStatus
-        | Command::PageGetTitle { .. }
-        | Command::PageSnapshot { .. } => panic!("not a scripted command"),
+        | Command::SecurityStatus => panic!("not a scripted command"),
     };
     broker.enter(session);
     let slot = broker.request_slot().await.expect("slot");
@@ -186,14 +227,14 @@ async fn ask_within(
     progress.terminal().cloned().expect("terminal")
 }
 
-fn succeeded(recorded: &Recorded) -> &Object {
+pub fn succeeded(recorded: &Recorded) -> &Object {
     match &recorded.terminal.outcome {
         Outcome::Succeeded(result) => result,
         Outcome::Failed(failure) => panic!("failed: {failure:?}"),
     }
 }
 
-fn failed(recorded: &Recorded) -> (String, String) {
+pub fn failed(recorded: &Recorded) -> (String, String) {
     match &recorded.terminal.outcome {
         Outcome::Succeeded(result) => panic!("succeeded: {result:?}"),
         Outcome::Failed(failure) => (
@@ -203,14 +244,14 @@ fn failed(recorded: &Recorded) -> (String, String) {
     }
 }
 
-fn text(result: &Object, name: &str) -> String {
+pub fn text(result: &Object, name: &str) -> String {
     match result.get(name) {
         Some(Wire::String(text)) => text.to_utf8().expect("utf-8"),
         other => panic!("{name} is {other:?}"),
     }
 }
 
-fn warning_codes(recorded: &Recorded) -> Vec<String> {
+pub fn warning_codes(recorded: &Recorded) -> Vec<String> {
     recorded
         .terminal
         .warnings
@@ -257,7 +298,16 @@ fn the_first_command_opens_a_tab_lazily_and_a_private_tab_opens_in_its_own_jar()
     scenario(&script, |broker| async move {
         let url = ask(&broker, agent, "r1", Command::PageGetUrl { tab: None }).await;
         assert_eq!("about:blank", text(succeeded(&url), "url"));
-        let opened = ask(&broker, agent, "r2", Command::TabNew { private: true }).await;
+        let opened = ask(
+            &broker,
+            agent,
+            "r2",
+            Command::TabNew {
+                private: true,
+                url: None,
+            },
+        )
+        .await;
         assert_eq!("tab-2", text(succeeded(&opened), "tab_id"));
         let tabs = ask(&broker, agent, "r3", Command::TabList).await;
         assert_eq!(
@@ -308,7 +358,10 @@ fn a_popup_past_the_limit_is_closed_with_a_warning_and_a_ninth_tab_is_refused() 
                 &broker,
                 agent,
                 &format!("new-{number}"),
-                Command::TabNew { private: false },
+                Command::TabNew {
+                    private: false,
+                    url: None,
+                },
             )
             .await;
             assert_eq!(format!("tab-{number}"), text(succeeded(&opened), "tab_id"));
@@ -316,7 +369,16 @@ fn a_popup_past_the_limit_is_closed_with_a_warning_and_a_ninth_tab_is_refused() 
         let url = ask(&broker, agent, "popup", Command::PageGetUrl { tab: None }).await;
         succeeded(&url);
         settle(&broker).await;
-        let refused = ask(&broker, agent, "ninth", Command::TabNew { private: false }).await;
+        let refused = ask(
+            &broker,
+            agent,
+            "ninth",
+            Command::TabNew {
+                private: false,
+                url: None,
+            },
+        )
+        .await;
         assert_eq!(
             (
                 "tab_limit_reached".to_owned(),
@@ -357,8 +419,26 @@ fn closing_the_current_tab_selects_the_last_and_closing_the_last_opens_a_replace
         ]),
     );
     scenario(&script, |broker| async move {
-        ask(&broker, agent, "r1", Command::TabNew { private: false }).await;
-        ask(&broker, agent, "r2", Command::TabNew { private: false }).await;
+        ask(
+            &broker,
+            agent,
+            "r1",
+            Command::TabNew {
+                private: false,
+                url: None,
+            },
+        )
+        .await;
+        ask(
+            &broker,
+            agent,
+            "r2",
+            Command::TabNew {
+                private: false,
+                url: None,
+            },
+        )
+        .await;
         let selected = ask(
             &broker,
             agent,
@@ -596,8 +676,26 @@ fn a_close_that_meets_an_outside_close_of_its_tab_waits_without_holding_tab_crea
         ]),
     );
     scenario(&script, |broker| async move {
-        ask(&broker, agent, "r1", Command::TabNew { private: false }).await;
-        ask(&broker, agent, "r2", Command::TabNew { private: false }).await;
+        ask(
+            &broker,
+            agent,
+            "r1",
+            Command::TabNew {
+                private: false,
+                url: None,
+            },
+        )
+        .await;
+        ask(
+            &broker,
+            agent,
+            "r2",
+            Command::TabNew {
+                private: false,
+                url: None,
+            },
+        )
+        .await;
         let held = broker.creating.acquire().await.expect("the creation turn");
         let closing = ask(
             &broker,
@@ -712,7 +810,15 @@ fn a_restore_goes_to_the_canonical_address_without_blocking_new_tabs_and_closes_
                 settle(&broker).await;
             };
             let First::Left(opened) = first(
-                ask(&broker, other, "o2", Command::TabNew { private: false }),
+                ask(
+                    &broker,
+                    other,
+                    "o2",
+                    Command::TabNew {
+                        private: false,
+                        url: None,
+                    },
+                ),
                 calm,
             )
             .await

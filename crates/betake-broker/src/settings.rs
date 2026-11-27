@@ -55,6 +55,7 @@ pub struct Settings {
     pub start_browser: bool,
     pub launcher: Launcher,
     pub running: Option<RunningBuild>,
+    pub account_sites: Vec<String>,
 }
 
 fn default_adapter() -> OsString {
@@ -156,6 +157,11 @@ impl Settings {
             },
         );
         Ok(Self {
+            account_sites: broker
+                .account_sites
+                .iter()
+                .map(|site| site.as_str().to_owned())
+                .collect(),
             socket_path: broker.socket_path,
             data_dir: broker.data_dir,
             controllable_clock: !arguments.is_empty(),

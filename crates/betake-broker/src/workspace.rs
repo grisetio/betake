@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
-use betake_adapter_protocol::types::{LoadState, PageOpened, Tab};
+use betake_adapter_protocol::types::{PageOpened, Tab};
 use betake_adapter_protocol::{TabId as EngineTabId, ops};
 use betake_core::browser::Browser;
+use betake_core::navigation::Route;
 use betake_core::tab_slot::Page;
 use betake_core::tabs::{
     Assignment, Load, LocateError, Located, Opened, Reconciled, Reservation, ShownTab, TabClosed,
@@ -26,6 +27,7 @@ pub const POPUP_CLOSED_TAB_LIMIT: &str = "popup_closed_tab_limit";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabLoad {
     Deferred,
+    Blank,
     Restored,
 }
 
@@ -385,6 +387,7 @@ impl Broker {
         self: &Rc<Self>,
         owner: SessionId,
         tab: TabId,
+        restore: bool,
         link: &EngineLink,
         deadline: Option<&Deadline>,
     ) -> Result<ShownTab, RequestFailure> {
@@ -410,7 +413,8 @@ impl Broker {
         let opened = shown(opened)?;
         self.tabs.borrow_mut().reopened(tab, opened.page.clone());
         drop(turn);
-        let Ok(target) = CanonicalUrl::parse(&url) else {
+        let target = CanonicalUrl::parse(&url).ok().filter(|_| restore);
+        let Some(target) = target else {
             self.tabs.borrow_mut().settle(tab);
             self.note_reopened(owner, tab);
             return Ok(opened);
@@ -421,25 +425,25 @@ impl Broker {
             link: link.clone(),
             armed: true,
         };
-        let navigated = call(
-            link,
-            ops::Navigate {
-                tab_id: engine_tab(tab),
-                url: target.into_string(),
-                wait_until: LoadState::Domcontentloaded,
-            },
-            deadline,
-        )
-        .await;
+        let navigated = self
+            .navigate(
+                owner,
+                Route::Restore { tab, url: target },
+                kind,
+                link,
+                deadline,
+                None,
+            )
+            .await;
         restoring.armed = false;
-        let restored = match navigated.map_err(RequestFailure::from).and_then(|tab| {
-            let tab = shown(tab)?;
-            self.tabs
-                .borrow_mut()
-                .record_navigation(owner, tab.clone())?;
-            Ok(tab)
-        }) {
-            Ok(tab) => Ok(tab),
+        let restored = match navigated {
+            Ok(reached) => Ok(ShownTab {
+                id: reached.tab,
+                page: Page {
+                    url: reached.page.url,
+                    title: reached.page.title,
+                },
+            }),
             Err(failure) => {
                 if self.tabs.borrow_mut().abandon(tab) {
                     let _expected = Expected::close(self, tab);
@@ -472,7 +476,8 @@ impl Broker {
         let tab = self.locate(owner, requested, link, deadline).await?;
         match load {
             TabLoad::Deferred => Ok(tab),
-            TabLoad::Restored => self.load(owner, tab.id, link, deadline).await,
+            TabLoad::Blank => self.load(owner, tab.id, false, link, deadline).await,
+            TabLoad::Restored => self.load(owner, tab.id, true, link, deadline).await,
         }
     }
 
@@ -718,6 +723,7 @@ impl Broker {
         let Some(tab) = TabId::parse(tab.as_str()) else {
             return;
         };
+        self.pacing.borrow_mut().tab_closed(tab);
         let live = matches!(
             self.lifecycle.borrow().browser(),
             Browser::Starting { .. } | Browser::Running { .. } | Browser::Recovering { .. }
@@ -728,6 +734,7 @@ impl Broker {
         if !self.tabs.borrow_mut().begin_external_close(tab) {
             return;
         }
+        self.invalidate_refs(tab);
         let broker = Rc::clone(self);
         self.lifecycle_tasks
             .spawn(async move { broker.external_close(tab).await });
@@ -842,4 +849,4 @@ impl Broker {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

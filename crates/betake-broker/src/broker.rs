@@ -4,7 +4,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use betake_adapter_protocol::ops;
-use betake_core::browser::Lifecycle;
+use betake_classifier::PageClassifier;
+use betake_core::browser::{Browser, Lifecycle};
+use betake_core::refs::WorkspaceRefs;
 use betake_core::tabs::Tabs;
 use betake_core::{
     AdmissionError, BrowserGeneration, Command, Deadline, ErrorCode, NotBuilt, OutcomeError,
@@ -17,7 +19,7 @@ use betake_protocol::{
     EncodeError, Message, Object, OperationError, Outcome, RequestId, TerminalResult, Value,
     Warning, encode_frame,
 };
-use betake_registry::{AfterHandoff, Audience, Operation};
+use betake_registry::{AfterHandoff, Audience, CommandKind, InputLane, Operation};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use crate::adapter_client::EngineLink;
@@ -27,13 +29,14 @@ use crate::engine::{Engine, EngineFailure, Launcher, call};
 use crate::failure::{EXECUTION_TIMEOUT, RequestFailure};
 use crate::identity::random_uuid;
 use crate::json::text;
+use crate::navigation::Pacing;
 use crate::race::{First, first};
 use crate::recorder::Recorder;
 use crate::reports::DetectionRequest;
 use crate::requests::{Progress, Recorded, RequestRegistry, SESSION_FORGET, SESSION_TABS_RECLAIM};
 use crate::security::{Security, Token};
 use crate::tasks::Tasks;
-use crate::trace::{Queued, Running, Trace};
+use crate::trace::{Noted, Queued, Running, Trace};
 use crate::turns::SessionTurns;
 use crate::usage::{ClientUsage, UsageTracker};
 use crate::workspace::TabLoad;
@@ -76,6 +79,8 @@ pub struct BrowserSetup {
     pub capture_storage: bool,
     pub policy: SupervisionPolicy,
     pub start_browser: bool,
+    pub classifier: PageClassifier,
+    pub account_sites: Vec<String>,
 }
 
 pub struct Broker {
@@ -93,7 +98,8 @@ pub struct Broker {
     usage: RefCell<UsageTracker>,
     pub requests: RefCell<RequestRegistry>,
     turns: RefCell<SessionTurns>,
-    breakers: Vec<SiteBreaker>,
+    pub pacing: RefCell<Pacing>,
+    pub refs: RefCell<HashMap<SessionId, WorkspaceRefs>>,
     known: RefCell<Vec<SessionId>>,
     pub engine: Engine,
     pub lifecycle: RefCell<Lifecycle<EngineLink>>,
@@ -247,6 +253,40 @@ fn suspected_crash(failure: &RequestFailure) -> bool {
     matches!(failure, RequestFailure::Engine(_)) && failure.code() == ErrorCode::BrowserCrashed
 }
 
+fn action_may_have_started(operation: Operation) -> bool {
+    let command = operation.command();
+    command.kind == CommandKind::Action
+        && command
+            .session()
+            .is_none_or(|session| session.input_lane != InputLane::Required)
+}
+
+fn deadline_failure(operation: Operation) -> RequestFailure {
+    if action_may_have_started(operation) {
+        return OutcomeError::TimedOutAfterInput.into();
+    }
+    RequestFailure::TimedOut(
+        operation
+            .command()
+            .timeout
+            .and_then(|timeout| timeout.expiry_detail)
+            .unwrap_or(EXECUTION_TIMEOUT),
+    )
+}
+
+fn unexpected_failure(operation: Operation, failure: RequestFailure) -> RequestFailure {
+    let unexpected = matches!(
+        failure,
+        RequestFailure::Engine(
+            EngineFailure::Unexpected | EngineFailure::Observation(_) | EngineFailure::ViewerShown
+        )
+    );
+    if unexpected && action_may_have_started(operation) {
+        return OutcomeError::FailedAfterInput.into();
+    }
+    failure
+}
+
 fn has_tab(operation: Operation) -> bool {
     match operation.command().audience {
         Audience::Model(session) => session.after_handoff != AfterHandoff::NoTab,
@@ -258,7 +298,15 @@ fn requested_tab(command: &Command) -> Option<String> {
     match command {
         Command::PageGetUrl { tab }
         | Command::PageGetTitle { tab }
-        | Command::PageSnapshot { tab } => {
+        | Command::PageSnapshot { tab, .. }
+        | Command::PageOpen { tab, .. }
+        | Command::PageReload { tab }
+        | Command::PageTraverse { tab, .. }
+        | Command::PageFind { tab, .. }
+        | Command::PageInspect { tab, .. }
+        | Command::PageWaitUrl { tab, .. }
+        | Command::PageWaitText { tab, .. }
+        | Command::PageWaitRef { tab, .. } => {
             tab.as_ref().and_then(betake_protocol::JsonString::to_utf8)
         }
         Command::TabSelect { tab } | Command::TabClose { tab } => tab.to_utf8(),
@@ -274,6 +322,37 @@ fn requested_tab(command: &Command) -> Option<String> {
         | Command::SecurityStatus
         | Command::TabList
         | Command::TabNew { .. } => None,
+    }
+}
+
+fn requested_ref(command: &Command) -> Option<String> {
+    match command {
+        Command::PageInspect { reference, .. } | Command::PageWaitRef { reference, .. } => {
+            reference.to_utf8()
+        }
+        Command::RequestStatus { .. }
+        | Command::LogsList(_)
+        | Command::LogsExport(_)
+        | Command::UsageReport(_)
+        | Command::DetectionReport { .. }
+        | Command::ViewStatus
+        | Command::CaptureStart { .. }
+        | Command::CaptureStatus
+        | Command::CaptureStop
+        | Command::SecurityStatus
+        | Command::PageGetUrl { .. }
+        | Command::PageGetTitle { .. }
+        | Command::PageSnapshot { .. }
+        | Command::PageOpen { .. }
+        | Command::PageReload { .. }
+        | Command::PageTraverse { .. }
+        | Command::PageFind { .. }
+        | Command::PageWaitUrl { .. }
+        | Command::PageWaitText { .. }
+        | Command::TabList
+        | Command::TabNew { .. }
+        | Command::TabSelect { .. }
+        | Command::TabClose { .. } => None,
     }
 }
 
@@ -305,7 +384,12 @@ impl Broker {
             usage: RefCell::new(UsageTracker::new(env!("CARGO_PKG_VERSION"))),
             requests: RefCell::new(RequestRegistry::default()),
             turns: RefCell::new(SessionTurns::default()),
-            breakers,
+            pacing: RefCell::new(Pacing::new(
+                setup.classifier,
+                setup.account_sites,
+                &breakers,
+            )),
+            refs: RefCell::new(HashMap::new()),
             known: RefCell::new(Vec::new()),
             engine,
             lifecycle: RefCell::new(Lifecycle::new(setup.policy)),
@@ -451,6 +535,7 @@ impl Broker {
         self.warnings.borrow_mut().remove(&session);
         self.usage.borrow_mut().forget(session);
         self.modal_checked.borrow_mut().remove(&session);
+        self.forget_refs(session);
         if self.requests.borrow().is_busy(session) {
             return;
         }
@@ -707,6 +792,14 @@ impl Broker {
         })
     }
 
+    fn usage_site(&self, session: SessionId, tab: Option<&str>) -> Option<String> {
+        let tab = TabId::parse(tab?)?;
+        if !self.tabs.borrow().is_public(session, tab) {
+            return None;
+        }
+        self.pacing.borrow().recorded_site(tab).map(str::to_owned)
+    }
+
     fn drain_warnings(&self, session: SessionId) -> Vec<Warning> {
         self.warnings
             .borrow_mut()
@@ -805,6 +898,8 @@ impl Broker {
             }
         };
         let base = trace.context().clone();
+        let next_ref = matches!(operation.command().audience, Audience::Model(_))
+            .then(|| self.with_refs(session, |refs| refs.next_number().get()));
         let deadline = execution_timeout_ms.map(|ms| Deadline::new(self.clock.monotonic(), ms));
         let executed = self
             .within(
@@ -814,20 +909,17 @@ impl Broker {
             .await;
         let mut unhealthy = None;
         let outcome = match executed {
-            None => {
+            None
+            | Some(Err(
+                RequestFailure::Deadline | RequestFailure::Engine(EngineFailure::DeadlineExpired),
+            )) => {
                 self.record_driver_failure(
                     &base,
                     operation,
                     DiagnosticStage::Deadline,
                     SanitizedCause::DeadlineExpired,
                 );
-                Err(RequestFailure::TimedOut(
-                    operation
-                        .command()
-                        .timeout
-                        .and_then(|timeout| timeout.expiry_detail)
-                        .unwrap_or(EXECUTION_TIMEOUT),
-                ))
+                Err(deadline_failure(operation))
             }
             Some(Ok(result)) => Ok(result),
             Some(Err(failure)) => {
@@ -839,7 +931,7 @@ impl Broker {
                 {
                     self.record_driver_failure(&base, operation, *stage, *cause);
                 }
-                Err(failure)
+                Err(unexpected_failure(operation, failure))
             }
         };
         if matches!(&outcome, Err(failure) if failure.code() == ErrorCode::WaitTimeout)
@@ -847,6 +939,17 @@ impl Broker {
             && has_tab(operation)
         {
             self.name_blocking_modal(session).await;
+        }
+        if command.uses_browser() && unhealthy.is_none() && !self.recorder.borrow().is_latched() {
+            let running = if let Browser::Running { engine, .. } = self.lifecycle.borrow().browser()
+            {
+                Some(engine.clone())
+            } else {
+                None
+            };
+            if let Some(link) = running {
+                self.record_page_loads(session, &base, &link).await;
+            }
         }
         let warnings = self.drain_warnings(session);
         let concluded = conclude(request_id, outcome, &warnings)?;
@@ -861,7 +964,17 @@ impl Broker {
             .iter()
             .filter_map(|warning| warning.code.text().to_utf8())
             .collect();
-        trace.note_usage(self.usage_tab(session, operation, command), warning_codes);
+        let tab = self.usage_tab(session, operation, command);
+        let minted = next_ref.map_or(0..0, |first| {
+            first..self.with_refs(session, |refs| refs.next_number().get())
+        });
+        trace.note_usage(Noted {
+            site: self.usage_site(session, tab.as_deref()),
+            tab,
+            reference: requested_ref(command),
+            minted,
+            warning_codes,
+        });
         let eligible_for_security_warning =
             command.uses_browser() && trace.browser_admitted() && !concluded.bounded;
         let failed_code = concluded.failure.as_ref().map(RequestFailure::code);
@@ -961,7 +1074,7 @@ impl Broker {
                     window: *window,
                     by_launch: *by_launch,
                     full: *full,
-                    breakers: &self.breakers,
+                    breakers: &self.pacing.borrow().cooldowns(now),
                 },
                 now,
             ),
@@ -1015,6 +1128,14 @@ impl Broker {
             Command::PageGetUrl { .. }
             | Command::PageGetTitle { .. }
             | Command::PageSnapshot { .. }
+            | Command::PageOpen { .. }
+            | Command::PageReload { .. }
+            | Command::PageTraverse { .. }
+            | Command::PageFind { .. }
+            | Command::PageInspect { .. }
+            | Command::PageWaitUrl { .. }
+            | Command::PageWaitText { .. }
+            | Command::PageWaitRef { .. }
             | Command::TabList
             | Command::TabNew { .. }
             | Command::TabSelect { .. }
@@ -1062,7 +1183,31 @@ impl Broker {
                 .await?;
                 Ok(result_with("title", text(title)))
             }
-            Command::PageSnapshot { tab } => {
+            Command::PageOpen { tab, url } => {
+                self.open_page(session, tab.as_ref(), url, &link, deadline, Some(base))
+                    .await
+            }
+            Command::PageReload { tab } => {
+                self.revisit_page(session, tab.as_ref(), None, &link, deadline, Some(base))
+                    .await
+            }
+            Command::PageTraverse { tab, direction } => {
+                self.revisit_page(
+                    session,
+                    tab.as_ref(),
+                    Some(*direction),
+                    &link,
+                    deadline,
+                    Some(base),
+                )
+                .await
+            }
+            Command::PageFind { .. }
+            | Command::PageInspect { .. }
+            | Command::PageWaitUrl { .. }
+            | Command::PageWaitText { .. }
+            | Command::PageWaitRef { .. } => Err(EngineFailure::Unexpected.into()),
+            Command::PageSnapshot { tab, .. } => {
                 let tab = self
                     .resolve(session, tab.as_ref(), TabLoad::Restored, &link, deadline)
                     .await?;
@@ -1092,12 +1237,17 @@ impl Broker {
                 .into())
             }
             Command::TabList => self.list_tabs(session, &link, deadline).await,
-            Command::TabNew { private } => {
+            Command::TabNew { private, url } => {
                 let kind = if *private {
                     TabKind::Private
                 } else {
                     TabKind::SignedIn
                 };
+                if let Some(url) = url {
+                    return self
+                        .open_tab_at(session, kind, url, &link, deadline, Some(base))
+                        .await;
+                }
                 let tab = self.create_tab(session, kind, &link, deadline).await?;
                 self.record_ownership(
                     betake_journal::OwnershipKind::TabOpened,
@@ -1214,6 +1364,8 @@ pub mod tests {
             capture_storage: false,
             policy: SupervisionPolicy::default(),
             start_browser: false,
+            classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+            account_sites: Vec::new(),
         }
     }
 

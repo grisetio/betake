@@ -100,6 +100,7 @@ impl Broker {
             .as_ref()
             .and_then(launch_configuration_row)
         {
+            self.pacing.borrow_mut().launched(row.config_id());
             let context = self.system_context(base, Some(record.generation));
             self.append(context, Kind::Launch(row));
         }
@@ -264,6 +265,8 @@ impl Broker {
     fn suspend_tabs(&self) {
         self.tabs.borrow_mut().suspend();
         self.modal_checked.borrow_mut().clear();
+        self.invalidate_all_refs();
+        self.pacing.borrow_mut().browser_restarted();
         self.restart_pending.set(true);
         self.closes_finished.notify_waiters();
     }

@@ -242,12 +242,17 @@ pub enum PageEvent {
 #[derive(Debug, Default)]
 pub struct Inbox {
     events: RefCell<VecDeque<PageEvent>>,
+    changed: RefCell<Vec<betake_adapter_protocol::TabId>>,
     arrived: Notify,
 }
 
 impl Inbox {
     pub fn take(&self) -> Option<PageEvent> {
         self.events.borrow_mut().pop_front()
+    }
+
+    pub fn take_changed(&self) -> Vec<betake_adapter_protocol::TabId> {
+        std::mem::take(&mut *self.changed.borrow_mut())
     }
 
     pub async fn arrived(&self) {
@@ -259,6 +264,10 @@ struct Forward(Rc<Inbox>);
 
 impl EngineEvents for Forward {
     fn event(&mut self, event: Event) {
+        if let Event::DocumentChanged { tab_id } = event {
+            self.0.changed.borrow_mut().push(tab_id);
+            return;
+        }
         let page = if let Event::PageOpened { opened } = event {
             PageEvent::Opened(opened)
         } else if let Event::PageClosed { tab_id } = event {

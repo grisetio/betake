@@ -14,6 +14,7 @@ const LATE_RELOAD_LOAD: Duration = Duration::from_millis(300);
 const DISPOSE_STALL: Duration = Duration::from_millis(2000);
 const FRAME_NETWORK_STALL: Duration = Duration::from_millis(500);
 const POPUP_SETUP_STALL: Duration = Duration::from_millis(500);
+const SELF_CLOSE: Duration = Duration::from_millis(200);
 const FRAME_DIALOG: Duration = Duration::from_millis(100);
 const FRAME_DETACH: Duration = Duration::from_millis(400);
 
@@ -103,6 +104,7 @@ const NORMAL_WINDOW: (i64, i64) = (1280, 800);
 const SAVED: &[u8] = b"%PDF";
 const API_URL: &str = "https://lab.test/api";
 const PICTURE_URL: &str = "https://lab.test/pic.png";
+const STALLED_URL: &str = "https://lab.test/stalled.png";
 const PICTURE_BODY: &str = "iVBORw==";
 const LOAD_MEDIA_CALL: &str = "const image = new Image();";
 const LARGE_BYTES: i64 = 30 * 1024 * 1024;
@@ -266,6 +268,15 @@ impl Chrome {
                                 Some(&parent),
                             );
                         });
+                    }
+                    "closes-itself" => {
+                        self.emit(
+                            "Network.requestWillBeSent",
+                            json!({"requestId": "I9", "loaderId": "L0", "request": {"url": STALLED_URL, "method": "GET"}, "type": "Image", "frameId": frame, "timestamp": 1.0}),
+                            Some(session),
+                        );
+                        let target_id = target_id.to_owned();
+                        self.later(SELF_CLOSE, move |chrome| chrome.destroy(&target_id));
                     }
                     "chooser" => self.emit(
                         "Page.fileChooserOpened",

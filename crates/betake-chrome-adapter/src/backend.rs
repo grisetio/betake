@@ -1096,7 +1096,8 @@ impl Backend for ChromeBackend {
         wait: Duration,
     ) -> Result<DownloadWait, Failure> {
         let running = self.current()?;
-        Ok(running.page(page_key)?.await_download(since, wait).await)
+        running.sync_browser_events().await;
+        running.page(page_key)?.await_download(since, wait).await
     }
 
     async fn read_download(&self, download: &DownloadKey) -> Result<Option<Bytes>, Failure> {
@@ -1121,7 +1122,7 @@ impl Backend for ChromeBackend {
         wait: Duration,
     ) -> Result<CapturedJson, Failure> {
         let running = self.current()?;
-        Ok(running.page(page_key)?.json_responses(wait).await)
+        running.page(page_key)?.json_responses(wait).await
     }
 
     async fn received_media(
@@ -1131,7 +1132,7 @@ impl Backend for ChromeBackend {
         wait: Duration,
     ) -> Result<Option<MediaBody>, Failure> {
         let running = self.current()?;
-        Ok(running.page(page_key)?.received_media(url, wait).await)
+        running.page(page_key)?.received_media(url, wait).await
     }
 
     async fn expect_media(
@@ -1151,10 +1152,10 @@ impl Backend for ChromeBackend {
         wait: Duration,
     ) -> Result<MediaArrival, Failure> {
         let running = self.current()?;
-        Ok(running
+        running
             .page(page_key)?
             .media_arrival(expected, drawn, wait)
-            .await)
+            .await
     }
 
     async fn discard_download(&self, download: &DownloadKey) {

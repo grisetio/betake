@@ -44,6 +44,10 @@ pub(crate) struct Loads {
 }
 
 impl Loads {
+    pub(crate) fn wake(&self) {
+        self.touch();
+    }
+
     fn touch(&self) {
         self.changed
             .send_modify(|revision| *revision = revision.wrapping_add(1));

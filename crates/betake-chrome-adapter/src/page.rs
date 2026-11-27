@@ -307,6 +307,13 @@ impl PageState {
         }
     }
 
+    fn close(&mut self, failure: Failure) {
+        self.closed = true;
+        self.fail_waiter(failure);
+        self.loads.wake();
+        self.capture.media.wake();
+    }
+
     fn main_frame_navigated(&mut self, frame_id: FrameId, loader_id: LoaderId, url: &str) {
         self.loaders.record(&loader_id);
         self.main_frame_id = Some(frame_id);
@@ -597,11 +604,7 @@ impl ChromePage {
     }
 
     pub(crate) fn shutdown(&self, failure: Failure) {
-        {
-            let mut state = lock(&self.state);
-            state.closed = true;
-            state.fail_waiter(failure);
-        }
+        lock(&self.state).close(failure);
         self.set_up.send_replace(true);
         if let Some(handle) = lock(&self.task).take() {
             handle.abort();
@@ -1122,20 +1125,33 @@ impl ChromePage {
         lock(&self.state).loads.download_began(url)
     }
 
-    pub(crate) async fn await_download(&self, since: Duration, wait: Duration) -> DownloadWait {
+    fn open(&self) -> Result<MutexGuard<'_, PageState>, Failure> {
+        let state = lock(&self.state);
+        if state.closed {
+            Err(Failure::Gone)
+        } else {
+            Ok(state)
+        }
+    }
+
+    pub(crate) async fn await_download(
+        &self,
+        since: Duration,
+        wait: Duration,
+    ) -> Result<DownloadWait, Failure> {
         let floor = tokio::time::Instant::now().checked_sub(since);
         let deadline = tokio::time::Instant::now() + wait;
         let grace = (tokio::time::Instant::now() + DOWNLOAD_START_GRACE).min(deadline);
         self.sync_events().await;
-        let mut changed = lock(&self.state).loads.watch();
+        let mut changed = self.open()?.loads.watch();
         loop {
-            let waited = lock(&self.state).loads.waited(floor);
+            let waited = self.open()?.loads.waited(floor);
             let until = match waited {
                 Waited::Started => {
-                    return DownloadWait {
+                    return Ok(DownloadWait {
                         started: true,
                         loading: None,
-                    };
+                    });
                 }
                 Waited::Idle if tokio::time::Instant::now() >= grace => break,
                 Waited::Idle => grace,
@@ -1148,23 +1164,23 @@ impl ChromePage {
                 Err(_) => {}
             }
         }
-        DownloadWait {
+        Ok(DownloadWait {
             started: false,
-            loading: lock(&self.state).loads.loading(floor),
-        }
+            loading: self.open()?.loads.loading(floor),
+        })
     }
 
-    pub(crate) async fn json_responses(&self, wait: Duration) -> CapturedJson {
+    pub(crate) async fn json_responses(&self, wait: Duration) -> Result<CapturedJson, Failure> {
         let deadline = tokio::time::Instant::now() + wait;
         self.sync_events().await;
         loop {
             let now = tokio::time::Instant::now();
-            if lock(&self.state).capture.settled() || now >= deadline {
+            if self.open()?.capture.settled() || now >= deadline {
                 break;
             }
             tokio::time::sleep(DATA_LOADING_POLL.min(deadline - now)).await;
         }
-        lock(&self.state).capture.captured()
+        Ok(self.open()?.capture.captured())
     }
 
     async fn media_body(&self, response: &MediaResponse) -> Option<MediaBody> {
@@ -1182,38 +1198,50 @@ impl ChromePage {
         })
     }
 
-    async fn media_found(&self, url: &str, floor: u64, wait: Duration) -> Option<MediaResponse> {
+    async fn media_found(
+        &self,
+        url: &str,
+        floor: u64,
+        wait: Duration,
+    ) -> Result<Option<MediaResponse>, Failure> {
         let deadline = tokio::time::Instant::now() + wait;
         let grace = (tokio::time::Instant::now() + MEDIA_ARRIVAL_GRACE).min(deadline);
         self.sync_events().await;
-        let mut changed = lock(&self.state).capture.media.watch();
+        let mut changed = self.open()?.capture.media.watch();
         loop {
-            let found = lock(&self.state).capture.media.find(url, floor);
+            let found = self.open()?.capture.media.find(url, floor);
             let until = match found {
-                Found::Ended(response) => return Some(response),
-                Found::Absent if tokio::time::Instant::now() >= grace => return None,
+                Found::Ended(response) => return Ok(Some(response)),
+                Found::Absent if tokio::time::Instant::now() >= grace => return Ok(None),
                 Found::Absent => grace,
                 Found::Pending => deadline,
             };
             match tokio::time::timeout_at(until, changed.changed()).await {
                 Ok(Ok(())) => {}
-                Ok(Err(_)) => return None,
-                Err(_) if until == deadline => return None,
+                Ok(Err(_)) => return Ok(None),
+                Err(_) if until == deadline => return Ok(None),
                 Err(_) => {}
             }
         }
     }
 
-    pub(crate) async fn received_media(&self, url: &str, wait: Duration) -> Option<MediaBody> {
-        let readable = lock(&self.state).capture.media.readable(url);
+    pub(crate) async fn received_media(
+        &self,
+        url: &str,
+        wait: Duration,
+    ) -> Result<Option<MediaBody>, Failure> {
+        let readable = self.open()?.capture.media.readable(url);
         let found = match readable {
             Some(response) => Some(response),
             None => self
                 .media_found(url, 0, wait)
-                .await
+                .await?
                 .filter(MediaResponse::readable),
         };
-        self.media_body(&found?).await
+        let Some(found) = found else {
+            return Ok(None);
+        };
+        Ok(self.media_body(&found).await)
     }
 
     pub(crate) fn expect_media(&self, url: &str) -> MediaExpectation {
@@ -1225,12 +1253,12 @@ impl ChromePage {
         expected: MediaExpectation,
         drawn: bool,
         wait: Duration,
-    ) -> MediaArrival {
-        let Some((url, floor)) = lock(&self.state).capture.media.unexpect(expected.0) else {
-            return MediaArrival::Unloaded;
+    ) -> Result<MediaArrival, Failure> {
+        let Some((url, floor)) = self.open()?.capture.media.unexpect(expected.0) else {
+            return Ok(MediaArrival::Unloaded);
         };
-        let arrived = self.media_found(&url, floor, wait).await;
-        match arrived {
+        let arrived = self.media_found(&url, floor, wait).await?;
+        Ok(match arrived {
             Some(response) if response.revalidated() => MediaArrival::Revalidated,
             Some(response) if !response.readable() => MediaArrival::Unloaded,
             Some(response) => match self.media_body(&response).await {
@@ -1247,7 +1275,7 @@ impl ChromePage {
                 body.map_or(MediaArrival::MemoryCached, MediaArrival::Body)
             }
             None => MediaArrival::Unloaded,
-        }
+        })
     }
 
     pub(crate) async fn viewport(&self) -> Result<Value, Failure> {
@@ -1845,9 +1873,7 @@ async fn page_event_loop(
 }
 
 fn finish_page_loop(state: &Mutex<PageState>, error: CdpError) {
-    let mut guard = lock(state);
-    guard.closed = true;
-    guard.fail_waiter(map_failure(error));
+    lock(state).close(map_failure(error));
 }
 
 async fn refresh_title_from_history(cdp: &CdpPage, owner: &Owner) {

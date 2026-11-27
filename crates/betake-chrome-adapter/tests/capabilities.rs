@@ -941,6 +941,23 @@ async fn a_scripted_upload_no_chooser_answers_or_with_a_path_for_a_name_leaves_n
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_scripted_wait_on_a_tab_that_closes_itself_returns_when_it_closes() {
+    let mut lab = ScriptedLab::open().await;
+    lab.visit("closes-itself").await;
+    let asked = tokio::time::Instant::now();
+    let (_, received) = lab
+        .adapter
+        .call(ops::ReceivedMedia {
+            tab_id: lab.tab.clone(),
+            url: "https://lab.test/stalled.png".to_owned(),
+        })
+        .await;
+    assert!(received.is_err(), "{received:?}");
+    assert!(asked.elapsed() < Duration::from_millis(1500));
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_scripted_download_is_saved_taken_and_one_past_the_limit_is_cancelled() {
     let mut lab = ScriptedLab::open().await;
     let started = Event::DownloadStarted {

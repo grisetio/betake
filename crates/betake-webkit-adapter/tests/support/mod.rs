@@ -44,12 +44,7 @@ impl AdapterProcess {
         Self::from_command(command)
     }
 
-    #[cfg(target_os = "linux")]
-    pub fn from_std_command(std_command: std::process::Command) -> Self {
-        Self::from_command(Command::from(std_command))
-    }
-
-    fn from_command(mut command: Command) -> Self {
+    pub fn from_command(mut command: Command) -> Self {
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -308,7 +303,8 @@ pub async fn assert_no_browser_running(adapter_pid: u32) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let lingering = running_for_adapter(adapter_pid).await;
-    panic!("browser processes for adapter {adapter_pid} outlived it: {lingering:#?}");
+    let pids: Vec<u32> = lingering.iter().map(|listed| listed.pid).collect();
+    panic!("browser processes {pids:?} for adapter {adapter_pid} outlived it: {lingering:#?}");
 }
 
 pub fn scratch_left(adapter_pid: u32) -> Vec<std::path::PathBuf> {

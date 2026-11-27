@@ -18,7 +18,7 @@ use betake_adapter_protocol::{
 };
 use betake_registry::Engine;
 use betake_webkit_adapter::{EMPTY_IDENTITY_DIGEST, PROXY_VARIABLE, pinned_version};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::scripted::{FakeWebKitDir, Scripted};
 use crate::support::{
@@ -434,6 +434,27 @@ async fn navigation_cross_site_target_swap_history_popup_and_errors_work() {
         .await;
     assert_eq!(shown_file.unwrap().unwrap().media_type, "application/json");
 
+    let (_, cross_json) = adapter
+        .call(ops::Navigate {
+            tab_id: tab.clone(),
+            url: "http://cross-site.test/data.json".to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await;
+    assert!(cross_json.is_ok());
+    let (_, cross_shown) = adapter
+        .call(ops::ShownDocument {
+            tab_id: tab.clone(),
+        })
+        .await;
+    assert_eq!(cross_shown.unwrap().state, ShownDocumentState::Kept);
+    let (_, cross_file) = adapter
+        .call(ops::ShownFile {
+            tab_id: tab.clone(),
+        })
+        .await;
+    assert_eq!(cross_file.unwrap().unwrap().media_type, "application/json");
+
     let (mut popup_events, _) = adapter
         .call(ops::Navigate {
             tab_id: tab.clone(),
@@ -847,13 +868,7 @@ async fn dialogs_uploads_downloads_and_window_sizing_work_over_webkit_protocol()
             .1,
         Ok(())
     );
-    let metrics: Vec<&Value> = scripted
-        .sent("Emulation.setDeviceMetricsOverride")
-        .into_iter()
-        .collect::<Vec<_>>()
-        .leak()
-        .iter()
-        .collect();
+    let metrics = scripted.sent("Emulation.setDeviceMetricsOverride");
     assert!(
         metrics
             .iter()
@@ -867,4 +882,168 @@ async fn dialogs_uploads_downloads_and_window_sizing_work_over_webkit_protocol()
     assert_no_browser_running(pid).await;
     assert_no_scratch_left(pid).await;
     assert!(!uploaded_path.exists());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn await_download_waits_for_delayed_filename_before_take_downloads() {
+    let scripted = Scripted::new("plain");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "dl").await;
+
+    let (_, navigated) = adapter
+        .call(ops::Navigate {
+            tab_id: tab.clone(),
+            url: "about:blank#delayed-download".to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await;
+    assert!(navigated.is_ok());
+
+    let (_, waited) = adapter
+        .call(ops::AwaitDownload {
+            tab_id: tab.clone(),
+            since_ms: 500,
+            timeout_ms: 5_000,
+        })
+        .await;
+    assert!(waited.unwrap().started);
+
+    let (_, taken) = adapter
+        .call(ops::TakeDownloads {
+            tab_id: tab,
+            timeout_ms: 5_000,
+        })
+        .await;
+    assert_eq!(
+        taken,
+        Ok(vec![DownloadedFile {
+            name: "Delayed.pdf".to_owned(),
+            mime_type: "application/pdf".to_owned(),
+            content: Bytes::from_static(b"%PDF-webkit"),
+            failure: None,
+        }])
+    );
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn zoomed_capture_restores_device_scale_when_deadline_expires() {
+    let scripted = Scripted::new("view-and-input");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "zoom-cancel").await;
+
+    let (_, warmed) = adapter
+        .call(ops::Capture {
+            tab_id: tab.clone(),
+            target: None,
+        })
+        .await;
+    assert!(warmed.is_ok());
+
+    let (_, armed) = adapter
+        .call(ops::Navigate {
+            tab_id: tab.clone(),
+            url: "about:blank#stall-snapshot".to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await;
+    assert!(armed.is_ok());
+
+    let ticket = adapter.send(
+        ops::CaptureView {
+            tab_id: tab.clone(),
+            target: None,
+            marks: Vec::new(),
+            media: Vec::new(),
+            region: Some(rect(20.0, 30.0, 100.0, 80.0)),
+        },
+        1_000,
+    );
+    let (_, outcome) = adapter.finish(&ticket).await;
+    assert_eq!(outcome, Err(AdapterError::DeadlineExpired));
+
+    let waited = tokio::time::Instant::now();
+    loop {
+        let metrics = scripted.sent("Emulation.setDeviceMetricsOverride");
+        if metrics.iter().any(|m| m["deviceScaleFactor"] == json!(4.0))
+            && metrics.last().and_then(|m| m.get("deviceScaleFactor")) == Some(&json!(1.0))
+        {
+            break;
+        }
+        assert!(
+            waited.elapsed() < std::time::Duration::from_secs(5),
+            "deviceScaleFactor was not restored to 1.0 after deadline expiry: {metrics:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+
+    assert!(adapter.wait_exit().await.success());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn open_dialogs_do_not_stall_sync_or_post_load_and_close_on_cross_site_commit() {
+    let scripted = Scripted::new("plain");
+    let mut adapter = scripted.started().await;
+    let tab = open_tab(&mut adapter, "dlg").await;
+
+    let hold = adapter.send(
+        ops::HoldDialogs {
+            tab_id: tab.clone(),
+        },
+        30_000,
+    );
+    assert_eq!(adapter.finish(&hold).await.1, Ok(()));
+
+    let (events, _) = adapter
+        .call(ops::Navigate {
+            tab_id: tab.clone(),
+            url: "about:blank#post-load-dialog".to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await;
+    assert!(
+        events.contains(&Event::DialogOpened {
+            tab_id: tab.clone(),
+            dialog: Dialog {
+                kind: DialogKind::Confirm,
+                message: "After load?".to_owned(),
+                default_value: String::new(),
+            },
+            held: true,
+        }),
+        "post-load dialog must surface without stalling the event loop: {events:?}"
+    );
+
+    let trees_before = scripted.sent("Page.getResourceTree").len();
+    let (_, synced) = adapter.call(ops::Sync {}).await;
+    assert_eq!(synced, Ok(()));
+    assert_eq!(
+        scripted.sent("Page.getResourceTree").len(),
+        trees_before,
+        "round_trip must skip Page.getResourceTree while a dialog is open"
+    );
+
+    let (swap_events, swapped) = adapter
+        .call(ops::Navigate {
+            tab_id: tab.clone(),
+            url: "http://cross-site.test/after-dialog".to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await;
+    assert!(swapped.is_ok());
+    assert!(
+        swap_events.contains(&Event::DialogClosed { tab_id: tab }),
+        "cross-site commit must emit DialogClosed for the old target's held dialog: {swap_events:?}"
+    );
+
+    assert_eq!(
+        adapter
+            .call(ops::ReleaseDialogs {
+                hold: HoldId::from(hold.id()),
+            })
+            .await
+            .1,
+        Ok(())
+    );
+    assert!(adapter.wait_exit().await.success());
 }

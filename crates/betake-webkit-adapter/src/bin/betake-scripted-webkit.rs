@@ -71,8 +71,11 @@ struct FakeWebKit {
     worlds: HashMap<i64, WorldInfo>,
     globals: HashMap<String, i64>,
     outbox: Vec<Value>,
+    delayed: Vec<(std::time::Duration, Vec<Value>)>,
     download_path: Option<String>,
     stale_clicks: bool,
+    stall_snapshot: bool,
+    dialog_open: bool,
     closing: bool,
 }
 
@@ -103,8 +106,11 @@ impl FakeWebKit {
             worlds: HashMap::new(),
             globals: HashMap::new(),
             outbox: Vec::new(),
+            delayed: Vec::new(),
             download_path: None,
             stale_clicks: false,
+            stall_snapshot: false,
+            dialog_open: false,
             closing: false,
         }
     }
@@ -325,19 +331,88 @@ impl FakeWebKit {
         if let Some(fragment) = url.strip_prefix("about:blank#") {
             self.answer(message, json!({}));
             match fragment {
-                "confirm" => self.emit_proxy(
-                    proxy_id,
-                    "Dialog.javascriptDialogOpening",
-                    json!({"type": "confirm", "message": "Proceed?"}),
-                ),
-                "prompt" => self.emit_proxy(
-                    proxy_id,
-                    "Dialog.javascriptDialogOpening",
-                    json!({"type": "prompt", "message": "Name?", "defaultPrompt": "Ada"}),
-                ),
+                "confirm" => {
+                    self.dialog_open = true;
+                    self.emit_proxy(
+                        proxy_id,
+                        "Dialog.javascriptDialogOpening",
+                        json!({"type": "confirm", "message": "Proceed?"}),
+                    );
+                }
+                "prompt" => {
+                    self.dialog_open = true;
+                    self.emit_proxy(
+                        proxy_id,
+                        "Dialog.javascriptDialogOpening",
+                        json!({"type": "prompt", "message": "Name?", "defaultPrompt": "Ada"}),
+                    );
+                }
+                "post-load-dialog" => {
+                    self.loaders_seq += 1;
+                    let loader_id = format!("L{}", self.loaders_seq);
+                    if let Some(page) = self.pages.get_mut(proxy_id) {
+                        page.loader.clone_from(&loader_id);
+                        page.url = url.to_owned();
+                    }
+                    self.emit_target(
+                        proxy_id,
+                        &active_target,
+                        "Page.frameNavigated",
+                        json!({
+                            "frame": {
+                                "id": frame,
+                                "loaderId": loader_id,
+                                "url": url,
+                                "securityOrigin": "http://127.0.0.1",
+                                "mimeType": "text/html",
+                            }
+                        }),
+                    );
+                    self.emit_target(
+                        proxy_id,
+                        &active_target,
+                        "Page.domContentEventFired",
+                        json!({"timestamp": 5.0, "frameId": frame}),
+                    );
+                    self.emit_target(
+                        proxy_id,
+                        &active_target,
+                        "Page.loadEventFired",
+                        json!({"timestamp": 5.0, "frameId": frame}),
+                    );
+                    self.dialog_open = true;
+                    self.emit_proxy(
+                        proxy_id,
+                        "Dialog.javascriptDialogOpening",
+                        json!({"type": "confirm", "message": "After load?"}),
+                    );
+                }
+                "stall-snapshot" => self.stall_snapshot = true,
                 "stale-click" => self.stale_clicks = true,
                 "popup" => {
                     self.create_page(context, Some(proxy_id.to_owned()));
+                }
+                "delayed-download" => {
+                    if let Some(path) = &self.download_path {
+                        drop(std::fs::write(format!("{path}/D3"), SAVED_DOWNLOAD));
+                    }
+                    self.emit_browser(
+                        "Playwright.downloadCreated",
+                        json!({"pageProxyId": proxy_id, "frameId": frame, "uuid": "D3", "url": url}),
+                    );
+                    self.delayed.push((
+                        std::time::Duration::from_millis(150),
+                        vec![
+                            json!({
+                                "method": "Playwright.downloadFilenameSuggested",
+                                "params": {"uuid": "D3", "suggestedFilename": "Delayed.pdf"},
+                            }),
+                            json!({
+                                "method": "Playwright.downloadFinished",
+                                "params": {"uuid": "D3", "error": ""},
+                            }),
+                        ],
+                    ));
                 }
                 "download" => {
                     if let Some(path) = &self.download_path {
@@ -530,17 +605,63 @@ impl FakeWebKit {
                     if page.provisional_target.as_deref() == Some(target_id.as_str()) {
                         let old = std::mem::replace(&mut page.active_target, target_id.clone());
                         page.provisional_target = None;
-                        Some((
-                            old,
-                            page.frame.clone(),
-                            page.loader.clone(),
-                            page.url.clone(),
-                        ))
+                        let new_frame = format!("F-swap-{}", self.targets_seq);
+                        page.frame.clone_from(&new_frame);
+                        Some((old, new_frame, page.loader.clone(), page.url.clone()))
                     } else {
                         None
                     }
                 });
                 if let Some((old_target, frame, loader, url)) = swapped {
+                    let mime_type = if url.ends_with(".json") {
+                        "application/json"
+                    } else {
+                        "text/html"
+                    };
+                    let req_id = format!("R-swap-{}", self.loaders_seq);
+                    self.emit_target(
+                        proxy_id,
+                        &target_id,
+                        "Network.requestWillBeSent",
+                        json!({
+                            "requestId": req_id,
+                            "frameId": frame,
+                            "loaderId": loader,
+                            "documentURL": url,
+                            "request": {"url": url, "method": "GET", "headers": {}},
+                            "timestamp": 2.0,
+                            "walltime": 2.0,
+                            "initiator": {"type": "other"},
+                            "type": "Document",
+                        }),
+                    );
+                    self.emit_target(
+                        proxy_id,
+                        &target_id,
+                        "Network.responseReceived",
+                        json!({
+                            "requestId": req_id,
+                            "frameId": frame,
+                            "loaderId": loader,
+                            "timestamp": 2.0,
+                            "type": "Document",
+                            "response": {
+                                "url": url,
+                                "status": 200,
+                                "statusText": "OK",
+                                "headers": {"Content-Type": mime_type, "Content-Length": "13"},
+                                "mimeType": mime_type,
+                                "source": "network",
+                            },
+                        }),
+                    );
+                    self.emit_target(
+                        proxy_id,
+                        &target_id,
+                        "Network.loadingFinished",
+                        json!({"requestId": req_id, "timestamp": 2.0}),
+                    );
+                    self.dialog_open = false;
                     self.emit_proxy(
                         proxy_id,
                         "Target.didCommitProvisionalTarget",
@@ -561,7 +682,7 @@ impl FakeWebKit {
                                 "loaderId": loader,
                                 "url": url,
                                 "securityOrigin": "http://cross-site.test",
-                                "mimeType": "text/html",
+                                "mimeType": mime_type,
                             }
                         }),
                     );
@@ -611,9 +732,12 @@ impl FakeWebKit {
                 }
                 self.answer(message, json!({}));
             }
+            "Dialog.handleJavaScriptDialog" => {
+                self.dialog_open = false;
+                self.answer(message, json!({}));
+            }
             "Emulation.setActiveAndFocused"
             | "Dialog.enable"
-            | "Dialog.handleJavaScriptDialog"
             | "Input.dispatchMouseEvent"
             | "Input.dispatchKeyEvent" => {
                 self.answer(message, json!({}));
@@ -656,6 +780,9 @@ impl FakeWebKit {
                 self.answer_inner(proxy_id, target_id, inner_id, json!({}));
             }
             "Page.getResourceTree" => {
+                if self.dialog_open {
+                    return;
+                }
                 let Some(page) = self.pages.get(proxy_id) else {
                     self.refuse_inner(proxy_id, target_id, inner_id, "Target closed");
                     return;
@@ -776,12 +903,24 @@ impl FakeWebKit {
                 );
             }
             "Page.snapshotRect" => {
-                self.answer_inner(
-                    proxy_id,
-                    target_id,
-                    inner_id,
-                    json!({"dataURL": TINY_PNG_DATA_URL}),
-                );
+                if self.stall_snapshot {
+                    let inner = json!({"id": inner_id, "result": {"dataURL": TINY_PNG_DATA_URL}});
+                    self.delayed.push((
+                        std::time::Duration::from_secs(10),
+                        vec![json!({
+                            "method": "Target.dispatchMessageFromTarget",
+                            "pageProxyId": proxy_id,
+                            "params": {"targetId": target_id, "message": inner.to_string()},
+                        })],
+                    ));
+                } else {
+                    self.answer_inner(
+                        proxy_id,
+                        target_id,
+                        inner_id,
+                        json!({"dataURL": TINY_PNG_DATA_URL}),
+                    );
+                }
             }
             "Network.getResponseBody" => {
                 self.answer_inner(
@@ -794,6 +933,9 @@ impl FakeWebKit {
             "Runtime.evaluate" => {
                 let expr = params["expression"].as_str().unwrap_or_default();
                 if expr == "document.title" {
+                    if self.dialog_open {
+                        return;
+                    }
                     let title = self
                         .pages
                         .get(proxy_id)
@@ -1155,12 +1297,23 @@ async fn main() -> ExitCode {
                 continue;
             };
             log_message(&mut log, &message);
-            let (outbox, closing) = {
+            let (outbox, delayed, closing) = {
                 let mut guard = lock(&state);
                 guard.handle(&message);
-                (std::mem::take(&mut guard.outbox), guard.closing)
+                (
+                    std::mem::take(&mut guard.outbox),
+                    std::mem::take(&mut guard.delayed),
+                    guard.closing,
+                )
             };
             write_messages(&writer, outbox).await;
+            for (delay, messages) in delayed {
+                let writer = Arc::clone(&writer);
+                tokio::spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    write_messages(&writer, messages).await;
+                });
+            }
             if closing {
                 return ExitCode::SUCCESS;
             }

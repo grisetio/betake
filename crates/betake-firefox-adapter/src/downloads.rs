@@ -19,7 +19,9 @@ use crate::adapter::Adapter;
 use crate::clock::within;
 use crate::dialogs::{state_tab_id, wire_command};
 use crate::failure::Failure;
+use crate::private::BrowserKind;
 use crate::request::Request;
+use crate::tabs::TabBinding;
 
 pub const DOWNLOAD_FOLDER: &str = "betake-downloads";
 
@@ -81,39 +83,72 @@ async fn read_reported(folder: PathBuf, reported: String) -> Result<Vec<u8>, Dow
 }
 
 impl Adapter {
-    fn download_folder(&self) -> PathBuf {
-        self.config.profile_dir().join(DOWNLOAD_FOLDER)
+    fn download_folder_for(&self, browser: BrowserKind) -> Option<PathBuf> {
+        match browser {
+            BrowserKind::Main => Some(self.config.profile_dir().join(DOWNLOAD_FOLDER)),
+            BrowserKind::Private => self
+                .private
+                .borrow()
+                .profile_dir()
+                .map(|profile| profile.join(DOWNLOAD_FOLDER)),
+        }
     }
 
-    fn all_finished(&self, taken: &[Pending]) -> bool {
-        self.bookkeeping.borrow().downloads.all_finished(taken)
+    fn all_finished(&self, browser: BrowserKind, taken: &[Pending]) -> bool {
+        self.bookkeeping_for(browser)
+            .borrow()
+            .downloads
+            .all_finished(taken)
     }
 
-    async fn discard(&self, request: &Request, command: FirefoxCommand) -> Result<(), Failure> {
+    async fn discard_on(
+        self: &Rc<Self>,
+        browser: BrowserKind,
+        request: &Request,
+        command: FirefoxCommand,
+    ) -> Result<(), Failure> {
         let budget = request.deadline().remaining_ms();
         let Ok(mut pending) = self
-            .channel()
+            .channel_for(browser)
             .and_then(|channel| Ok(channel.request_command_with_timeout(&command, Some(budget))?))
         else {
             return Ok(());
         };
         match self.awaited(request, &mut pending).await {
-            Ok(_) | Err(Failure::DeadlineExpired) => Ok(()),
-            Err(failure) => Err(failure),
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(failure)) => {
+                if browser == BrowserKind::Private && failure.is_browser_crashed() {
+                    self.probe_private_soon();
+                }
+                Ok(())
+            }
+            Err(Failure::DeadlineExpired) => {
+                pending.abandon();
+                Ok(())
+            }
+            Err(failure) => {
+                pending.abandon();
+                Err(failure)
+            }
         }
     }
 
-    fn abandon_downloads(&self, taken: impl IntoIterator<Item = Pending>) {
+    fn abandon_downloads(&self, browser: BrowserKind, taken: impl IntoIterator<Item = Pending>) {
         for pending in taken {
-            let collected = self.bookkeeping.borrow_mut().downloads.collect(pending);
+            let collected = self
+                .bookkeeping_for(browser)
+                .borrow_mut()
+                .downloads
+                .collect(pending);
             if let Some(discard) = collected.discard {
-                self.send_unasked(&wire_command(discard));
+                self.send_unasked_on(browser, &wire_command(discard));
             }
         }
     }
 
     async fn hand_over(
         &self,
+        browser: BrowserKind,
         request: &Request,
         filename: &str,
         declared: &str,
@@ -123,10 +158,13 @@ impl Adapter {
         let mime_type = download_type(Some(declared), &name);
         let read = match outcome {
             Outcome::Failed(failure) => Err(failure),
-            Outcome::Stored { path } => {
-                self.cancellable(request, read_reported(self.download_folder(), path))
-                    .await?
-            }
+            Outcome::Stored { path } => match self.download_folder_for(browser) {
+                Some(folder) => {
+                    self.cancellable(request, read_reported(folder, path))
+                        .await?
+                }
+                None => Err(DownloadFailure::Failed),
+            },
         };
         let (content, failure) = match read {
             Ok(content) => (Bytes::from(content), None),
@@ -146,26 +184,34 @@ pub async fn take_downloads(
     request: Rc<Request>,
     call: ops::TakeDownloads,
 ) -> Result<Vec<DownloadedFile>, Failure> {
-    let taken = adapter
-        .bookkeeping
-        .borrow_mut()
-        .downloads
-        .take(&state_tab_id(&call.tab_id));
-    if taken.is_empty() {
-        return Ok(Vec::new());
-    }
+    let tab = state_tab_id(&call.tab_id);
+    let main_taken = adapter.bookkeeping.borrow_mut().downloads.take(&tab);
+    let (browser, taken) = if !main_taken.is_empty() {
+        (BrowserKind::Main, main_taken)
+    } else {
+        let private_taken = adapter
+            .private_bookkeeping
+            .borrow_mut()
+            .downloads
+            .take(&tab);
+        if private_taken.is_empty() {
+            return Ok(Vec::new());
+        }
+        (BrowserKind::Private, private_taken)
+    };
+    let _private_active = (browser == BrowserKind::Private).then(|| adapter.hold_private_active());
     let waited = adapter
         .bounded(&request, async {
             within(
                 bounded_count(call.timeout_ms),
-                adapter.changed_until(|adapter| adapter.all_finished(&taken)),
+                adapter.changed_until(|adapter| adapter.all_finished(browser, &taken)),
             )
             .await;
             Ok(())
         })
         .await;
     if let Err(failure) = waited {
-        adapter.abandon_downloads(taken);
+        adapter.abandon_downloads(browser, taken);
         return Err(failure);
     }
     let mut files = Vec::with_capacity(taken.len());
@@ -176,23 +222,27 @@ pub async fn take_downloads(
             declared,
             outcome,
             discard,
-        } = adapter.bookkeeping.borrow_mut().downloads.collect(pending);
+        } = adapter
+            .bookkeeping_for(browser)
+            .borrow_mut()
+            .downloads
+            .collect(pending);
         let discard = discard.map(wire_command);
         let handed = adapter
-            .hand_over(&request, &filename, &declared, outcome)
+            .hand_over(browser, &request, &filename, &declared, outcome)
             .await;
         let discarded = match (&handed, discard) {
             (Err(_), Some(discard)) => {
-                adapter.send_unasked(&discard);
+                adapter.send_unasked_on(browser, &discard);
                 Ok(())
             }
-            (Ok(_), Some(discard)) => adapter.discard(&request, discard).await,
+            (Ok(_), Some(discard)) => adapter.discard_on(browser, &request, discard).await,
             (_, None) => Ok(()),
         };
         match handed.and_then(|file| discarded.map(|()| file)) {
             Ok(file) => files.push(file),
             Err(failure) => {
-                adapter.abandon_downloads(remaining);
+                adapter.abandon_downloads(browser, remaining);
                 return Err(failure);
             }
         }
@@ -206,35 +256,42 @@ pub async fn await_download(
     call: ops::AwaitDownload,
 ) -> Result<ProtocolWait, Failure> {
     let tab = state_tab_id(&call.tab_id);
-    let plan =
-        adapter
-            .bookkeeping
-            .borrow()
-            .downloads
-            .await_plan(&tab, call.since_ms, call.timeout_ms);
+    if adapter.bookkeeping.borrow().downloads.pending(&tab)
+        || adapter.private_bookkeeping.borrow().downloads.pending(&tab)
+    {
+        return Ok(ProtocolWait {
+            started: true,
+            loading: None,
+        });
+    }
+    let TabBinding { browser, handle } = adapter.tabs.borrow().binding(&call.tab_id)?;
+    let plan = adapter
+        .bookkeeping_for(browser)
+        .borrow()
+        .downloads
+        .await_plan(&tab, call.since_ms, call.timeout_ms);
     let AwaitPlan::Ask { since_ms, wait_ms } = plan else {
         return Ok(ProtocolWait {
             started: true,
             loading: None,
         });
     };
-    let handle = adapter.tabs.borrow().handle(&call.tab_id)?;
+    let command = FirefoxCommand::DownloadAwait {
+        tab: TabHandle::new(handle),
+        since_ms,
+        wait_ms,
+    };
     let waited = adapter
-        .call_command(
-            &request,
-            &FirefoxCommand::DownloadAwait {
-                tab: TabHandle::new(handle),
-                since_ms,
-                wait_ms,
-            },
-        )
+        .run_for_browser(browser, async {
+            adapter.call_command_on(browser, &request, &command).await
+        })
         .await?;
     let loading = waited
         .as_object()
         .and_then(|waited| waited.text("loading"))
         .map(str::to_owned);
     let wait = adapter
-        .bookkeeping
+        .bookkeeping_for(browser)
         .borrow()
         .downloads
         .awaited(&tab, loading);

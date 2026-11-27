@@ -12,6 +12,7 @@ use betake_adapter_protocol::{
     AdapterSession, Call, DeadlineMs, Event, FromBroker, Incoming, MINORS, Outcome, RequestId,
     Responder,
 };
+use betake_core::supervision::SupervisionPolicy;
 use betake_firefox::addon_files::read_addons;
 use betake_firefox::launch::{
     Browser as LaunchBrowser, BrowserMode as FirefoxBrowserMode, Build,
@@ -30,8 +31,9 @@ use crate::config::Config;
 use crate::extension_wire::failure;
 use crate::failure::Failure;
 use crate::input::{InputGate, InputState};
-use crate::lifecycle::{Browser, find_app_checked};
+use crate::lifecycle::{Browser, find_app_checked, system_machine};
 use crate::outbox::Outbox;
+use crate::private::{BrowserKind, PrivateBrowser, PrivateJars, PrivateState};
 use crate::request::Request;
 use crate::tabs::Tabs;
 
@@ -54,8 +56,14 @@ pub struct Adapter {
     closed: Notify,
     pub(crate) lifecycle: Arc<Mutex<()>>,
     pub(crate) browser: RefCell<Browser>,
+    pub(crate) private: RefCell<PrivateBrowser>,
+    pub(crate) private_state: RefCell<PrivateState>,
+    pub(crate) private_jars: RefCell<PrivateJars>,
+    pub(crate) private_lock: Arc<Mutex<()>>,
+    pub(crate) private_jar_lock: Arc<Mutex<()>>,
     pub(crate) tabs: RefCell<Tabs>,
     pub(crate) bookkeeping: RefCell<Bookkeeping>,
+    pub(crate) private_bookkeeping: RefCell<Bookkeeping>,
     pub(crate) input: RefCell<InputState>,
     pub(crate) input_gate: InputGate,
     pub(crate) responses_changed: Notify,
@@ -70,16 +78,43 @@ pub struct Adapter {
 
 impl Adapter {
     pub fn new(config: Config, outbox: Outbox) -> Rc<Self> {
-        let browser = Browser::new(&config);
-        Self::with_browser(config, outbox, browser)
+        let machine = system_machine(&config);
+        let browser = Browser::new_with_machine(&config, machine.clone());
+        let private = PrivateBrowser::new(&config, machine);
+        Self::with_browsers(
+            config,
+            outbox,
+            browser,
+            private,
+            SupervisionPolicy::default(),
+        )
     }
 
+    #[cfg(test)]
     pub(crate) fn with_browser(config: Config, outbox: Outbox, browser: Browser) -> Rc<Self> {
+        let private = PrivateBrowser::new(&config, None);
+        Self::with_browsers(
+            config,
+            outbox,
+            browser,
+            private,
+            SupervisionPolicy::default(),
+        )
+    }
+
+    pub(crate) fn with_browsers(
+        config: Config,
+        outbox: Outbox,
+        browser: Browser,
+        private: PrivateBrowser,
+        supervision: SupervisionPolicy,
+    ) -> Rc<Self> {
         let (version, pinned_release, stopped_configuration) = initial_installation(&config);
         let engine = EngineInfo {
             name: config.engine.clone(),
             version,
         };
+        let idle_stop = config.private_idle_stop;
         Rc::new(Self {
             config,
             session: RefCell::new(AdapterSession::new(
@@ -94,8 +129,14 @@ impl Adapter {
             closed: Notify::new(),
             lifecycle: Arc::new(Mutex::new(())),
             browser: RefCell::new(browser),
+            private: RefCell::new(private),
+            private_state: RefCell::new(PrivateState::new(idle_stop, supervision)),
+            private_jars: RefCell::new(PrivateJars::default()),
+            private_lock: Arc::new(Mutex::new(())),
+            private_jar_lock: Arc::new(Mutex::new(())),
             tabs: RefCell::new(Tabs::default()),
             bookkeeping: RefCell::new(Bookkeeping::default()),
+            private_bookkeeping: RefCell::new(Bookkeeping::default()),
             input: RefCell::new(InputState::default()),
             input_gate: InputGate::default(),
             responses_changed: Notify::new(),
@@ -107,6 +148,13 @@ impl Adapter {
             running_configuration: RefCell::new(None),
             pinned_release: RefCell::new(pinned_release),
         })
+    }
+
+    pub(crate) fn bookkeeping_for(&self, browser: BrowserKind) -> &RefCell<Bookkeeping> {
+        match browser {
+            BrowserKind::Main => &self.bookkeeping,
+            BrowserKind::Private => &self.private_bookkeeping,
+        }
     }
 
     pub(crate) fn pinned_release(&self) -> Option<Release> {
@@ -135,11 +183,16 @@ impl Adapter {
         self.sync_launch_configuration();
     }
 
-    pub(crate) fn is_active_channel(&self, channel: &Rc<ExtensionChannel>) -> bool {
-        self.browser
-            .borrow()
-            .channel()
-            .is_some_and(|active| Rc::ptr_eq(&active, channel))
+    pub(crate) fn is_active_channel_for(
+        &self,
+        browser: BrowserKind,
+        channel: &Rc<ExtensionChannel>,
+    ) -> bool {
+        let active = match browser {
+            BrowserKind::Main => self.browser.borrow().channel(),
+            BrowserKind::Private => self.private.borrow().channel(),
+        };
+        active.is_some_and(|active| Rc::ptr_eq(&active, channel))
     }
 
     pub(crate) fn sync_launch_configuration(&self) {
@@ -278,7 +331,7 @@ impl Adapter {
         });
     }
 
-    pub async fn shut_down(&self) {
+    pub async fn shut_down(self: &Rc<Self>) {
         self.closing.set(true);
         self.closed.notify_waiters();
         for request in self.requests.borrow().values() {
@@ -292,7 +345,8 @@ impl Adapter {
             settled.await;
         }
         let _turn = self.lifecycle.lock().await;
-        if let Err(failure) = self.close_browser().await {
+        let (main, _) = tokio::join!(self.close_browser(), self.stop_private());
+        if let Err(failure) = main {
             eprintln!("betake-firefox-adapter: {failure}");
         }
     }
@@ -335,31 +389,54 @@ impl Adapter {
     }
 
     pub(crate) fn channel(&self) -> Result<Rc<ExtensionChannel>, Failure> {
-        self.browser
-            .borrow()
-            .channel()
-            .filter(|channel| channel.is_open())
-            .ok_or(Failure::NotRunning)
+        self.channel_for(BrowserKind::Main)
     }
 
-    pub(crate) fn send_unasked(&self, command: &FirefoxCommand) {
-        if let Ok(channel) = self.channel() {
+    pub(crate) fn channel_for(
+        &self,
+        browser: BrowserKind,
+    ) -> Result<Rc<ExtensionChannel>, Failure> {
+        match browser {
+            BrowserKind::Main => self
+                .browser
+                .borrow()
+                .channel()
+                .filter(|channel| channel.is_open())
+                .ok_or(Failure::NotRunning),
+            BrowserKind::Private => {
+                let private = self.private.borrow();
+                if !private.is_running() {
+                    return Err(Failure::NotRunning);
+                }
+                private.channel().ok_or(Failure::NotRunning)
+            }
+        }
+    }
+
+    pub(crate) fn send_unasked_on(&self, browser: BrowserKind, command: &FirefoxCommand) {
+        if let Ok(channel) = self.channel_for(browser) {
             let _ = channel.request_command_with_timeout(command, Some(UNASKED_TIMEOUT_MS));
         }
     }
 
-    pub(crate) fn post(&self, method: &str, params: Object) -> Result<Pending, Failure> {
-        Ok(self.channel()?.request(method, params)?)
+    pub(crate) fn post_on(
+        &self,
+        browser: BrowserKind,
+        method: &str,
+        params: Object,
+    ) -> Result<Pending, Failure> {
+        Ok(self.channel_for(browser)?.request(method, params)?)
     }
 
-    pub(crate) fn send(
+    pub(crate) fn send_on(
         &self,
+        browser: BrowserKind,
         request: &Request,
         method: &str,
         params: Object,
     ) -> Result<Pending, Failure> {
         admitted(request)?;
-        self.post(method, params)
+        self.post_on(browser, method, params)
     }
 
     pub(crate) async fn awaited(
@@ -385,18 +462,29 @@ impl Adapter {
         self.awaited(request, pending).await?
     }
 
+    pub(crate) async fn exchange_on(
+        &self,
+        browser: BrowserKind,
+        request: &Request,
+        method: &str,
+        params: Object,
+    ) -> Result<WireJson, Failure> {
+        let mut pending = self.send_on(browser, request, method, params)?;
+        let answered = self.answer(request, &mut pending).await;
+        if answered.is_err() {
+            pending.abandon();
+        }
+        answered
+    }
+
     pub(crate) async fn exchange(
         &self,
         request: &Request,
         method: &str,
         params: Object,
     ) -> Result<WireJson, Failure> {
-        let mut pending = self.send(request, method, params)?;
-        let answered = self.answer(request, &mut pending).await;
-        if answered.is_err() {
-            pending.abandon();
-        }
-        answered
+        self.exchange_on(BrowserKind::Main, request, method, params)
+            .await
     }
 
     pub(crate) async fn changed_until(&self, mut reached: impl FnMut(&Self) -> bool) {
@@ -417,24 +505,35 @@ impl Adapter {
         self.clock
     }
 
-    pub(crate) fn reset_tabs(&self) {
-        self.tabs.borrow_mut().clear();
-        self.bookkeeping.borrow_mut().reset();
-        self.input.borrow_mut().reset();
+    pub(crate) async fn sleep_until(&self, elapsed: Duration) {
+        self.clock.sleep_until(elapsed).await;
+    }
+
+    pub(crate) fn reset_browser_tabs(&self, browser: BrowserKind) {
+        let removed = self.tabs.borrow_mut().clear_browser(browser);
+        {
+            let mut input = self.input.borrow_mut();
+            for tab_id in removed {
+                input.forget(&tab_id);
+            }
+        }
+        self.bookkeeping_for(browser).borrow_mut().reset();
         self.responses_changed.notify_waiters();
         self.activity.notify_waiters();
     }
 
-    pub(crate) async fn call_command(
+    pub(crate) async fn call_command_on(
         &self,
+        browser: BrowserKind,
         request: &Request,
         command: &FirefoxCommand,
     ) -> Result<WireJson, Failure> {
-        let channel = self.channel()?;
-        self.call_command_on(&channel, request, command).await
+        let channel = self.channel_for(browser)?;
+        self.call_command_on_channel(&channel, request, command)
+            .await
     }
 
-    pub(crate) async fn call_command_on(
+    pub(crate) async fn call_command_on_channel(
         &self,
         channel: &Rc<ExtensionChannel>,
         request: &Request,

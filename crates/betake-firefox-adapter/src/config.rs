@@ -23,6 +23,7 @@ const SIGNED_ENGINE: &str = "firefox-signed";
 const SYSTEM_TEMPORARY_DIR: &str = "/tmp";
 pub const DEFAULT_LAUNCH_TIMEOUT: Duration = Duration::from_secs(90);
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+pub const DEFAULT_PRIVATE_IDLE_STOP: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -39,6 +40,7 @@ pub struct Config {
     pub refuse_nonlocal_connections: bool,
     pub machine_identity: Option<LaunchIdentity>,
     pub browser_output: Option<PathBuf>,
+    pub private_idle_stop: Duration,
     pub firefox_app_copy_dir: Option<PathBuf>,
     pub isolated_test_root: Option<PathBuf>,
     pub profile_dir: Option<PathBuf>,
@@ -210,6 +212,21 @@ impl Fields<'_> {
                 .as_u64()
                 .map(Duration::from_millis)
                 .ok_or_else(|| self.wrong(field, "a non-negative integer")),
+        }
+    }
+
+    fn optional_seconds(
+        &self,
+        field: &'static str,
+        default: Duration,
+    ) -> Result<Duration, ConfigError> {
+        match self.fields.get(field) {
+            None | Some(Value::Null) => Ok(default),
+            Some(value) => value
+                .as_f64()
+                .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+                .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+                .ok_or_else(|| self.wrong(field, "a non-negative finite number")),
         }
     }
 
@@ -491,6 +508,8 @@ impl Config {
                 .optional_bool("refuse_nonlocal_connections", false)?,
             machine_identity: fields.machine_identity()?,
             browser_output: fields.optional_path("browser_output")?,
+            private_idle_stop: fields
+                .optional_seconds("private_idle_stop_seconds", DEFAULT_PRIVATE_IDLE_STOP)?,
             firefox_app_copy_dir: fields.optional_path("firefox_app_copy_dir")?,
             isolated_test_root,
             profile_dir: fields.optional_path("profile_dir")?,
@@ -592,6 +611,42 @@ mod tests {
             "isolated_test_root": root,
         });
         assert!(read_json(&root, non_private).is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn private_idle_stop_seconds_defaults_and_validates() {
+        let root = unique_tmp("idle");
+        let base = json!({
+            "data_dir": root.join("data"),
+            "runtime_dir": root.join("runtime"),
+            "browser_dir": root.join("browser"),
+            "addon_paths": [],
+            "disable_addons": true,
+            "phishing_list": null,
+            "engine": "firefox-patched",
+            "release_line": "rapid",
+        });
+        assert_eq!(
+            read_json(&root, base.clone()).unwrap().private_idle_stop,
+            DEFAULT_PRIVATE_IDLE_STOP
+        );
+
+        let mut custom = base.clone();
+        custom["private_idle_stop_seconds"] = json!(1.5);
+        assert_eq!(
+            read_json(&root, custom).unwrap().private_idle_stop,
+            Duration::from_millis(1500)
+        );
+
+        let mut negative = base.clone();
+        negative["private_idle_stop_seconds"] = json!(-1.0);
+        assert!(read_json(&root, negative).is_err());
+
+        let mut invalid = base;
+        invalid["private_idle_stop_seconds"] = json!("60");
+        assert!(read_json(&root, invalid).is_err());
 
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -36,8 +36,10 @@ use betake_firefox::plan::Clock as _;
 use crate::channel::ExtensionChannel;
 use crate::clock::{Stopwatch, pause, wall_ms, within};
 use crate::failure::Failure;
+use crate::private::BrowserKind;
 use crate::reading::AdapterPageHost;
 use crate::request::Request;
+use crate::tabs::TabBinding;
 
 pub use keyboard::{fill, press, select, type_text};
 pub use pointer::{
@@ -63,6 +65,15 @@ pub struct InputGate(Mutex<()>);
 
 pub struct InputTurn<'gate> {
     _held: MutexGuard<'gate, ()>,
+}
+
+#[cfg(test)]
+impl InputGate {
+    pub(crate) async fn lock(&self) -> InputTurn<'_> {
+        InputTurn {
+            _held: self.0.lock().await,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -96,12 +107,6 @@ impl InputState {
         self.known.pointers.remove(tab_id);
         self.known.wheeled.remove(tab_id);
         self.known.held.remove(tab_id).is_some()
-    }
-
-    pub fn reset(&mut self) {
-        self.known.pointers.clear();
-        self.known.wheeled.clear();
-        self.known.held.clear();
     }
 
     fn draws(&mut self) -> Result<(&mut dyn Draws, &mut Known), Failure> {
@@ -242,6 +247,7 @@ fn editing() -> Editing {
 pub(crate) struct Input {
     adapter: Rc<Adapter>,
     request: Rc<Request>,
+    browser: BrowserKind,
     channel: Rc<ExtensionChannel>,
     tab_id: TabId,
     tab: TabHandle,
@@ -253,11 +259,20 @@ impl Input {
         request: &Rc<Request>,
         tab_id: &TabId,
     ) -> Result<Self, Failure> {
-        let handle = adapter.tabs.borrow().handle(tab_id)?;
-        let channel = adapter.channel()?;
+        let TabBinding { browser, handle } = adapter.tabs.borrow().binding(tab_id)?;
+        let channel = match adapter.channel_for(browser) {
+            Ok(channel) => channel,
+            Err(failure) => {
+                if browser == BrowserKind::Private && failure.is_browser_crashed() {
+                    adapter.probe_private_soon();
+                }
+                return Err(failure);
+            }
+        };
         Ok(Self {
             adapter: Rc::clone(adapter),
             request: Rc::clone(request),
+            browser,
             channel,
             tab_id: tab_id.clone(),
             tab: TabHandle::new(handle),
@@ -267,6 +282,7 @@ impl Input {
     pub(crate) fn bound(
         adapter: Rc<Adapter>,
         request: Rc<Request>,
+        browser: BrowserKind,
         channel: Rc<ExtensionChannel>,
         tab_id: TabId,
         tab: TabHandle,
@@ -274,6 +290,7 @@ impl Input {
         Self {
             adapter,
             request,
+            browser,
             channel,
             tab_id,
             tab,
@@ -281,15 +298,17 @@ impl Input {
     }
 
     fn still_bound(&self) -> bool {
-        self.adapter.is_active_channel(&self.channel)
+        self.adapter
+            .is_active_channel_for(self.browser, &self.channel)
             && self
                 .adapter
                 .tabs
                 .borrow()
-                .handle(&self.tab_id)
+                .binding(&self.tab_id)
                 .ok()
-                .as_deref()
-                == Some(self.tab.as_str())
+                .is_some_and(|binding| {
+                    binding.browser == self.browser && binding.handle == self.tab.as_str()
+                })
     }
 
     async fn sleep(&self, duration: Duration) -> Result<(), Failure> {
@@ -386,9 +405,17 @@ impl Input {
         if !self.still_bound() {
             return Err(Failure::TabNotFound);
         }
-        self.adapter
-            .call_command_on(&self.channel, &self.request, &command)
-            .await
+        let outcome = self
+            .adapter
+            .call_command_on_channel(&self.channel, &self.request, &command)
+            .await;
+        if self.browser == BrowserKind::Private
+            && let Err(ref failure) = outcome
+            && failure.is_browser_crashed()
+        {
+            self.adapter.probe_private_soon();
+        }
+        outcome
     }
 
     async fn cleanup(&self, command: Command) -> Option<Json> {
@@ -916,6 +943,7 @@ impl Input {
         let mut host = AdapterPageHost::new(
             Rc::clone(&self.adapter),
             Rc::clone(&self.request),
+            self.browser,
             Rc::clone(&self.channel),
             self.tab_id.clone(),
             self.tab.as_str().to_owned(),

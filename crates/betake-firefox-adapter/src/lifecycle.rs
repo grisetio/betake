@@ -26,7 +26,7 @@ use betake_firefox::lifecycle::{
 };
 use betake_firefox::preparation::{
     Addon as PreparedAddon, AddonId, LaunchFiles, Platform as PreparePlatform, Policies, Pref,
-    PrepareError, ProfileLayout, experiment_path, prepare, prepare_profile,
+    PrepareError, PreparedInstallation, ProfileLayout, experiment_path, prepare, prepare_profile,
 };
 use betake_firefox::wire::command::{Command as FirefoxCommand, DataWatch};
 use betake_firefox::wire::error::{ErrorCode as EngineErrorCode, Outcome as EngineOutcome};
@@ -52,6 +52,7 @@ use crate::config::Config;
 use crate::extension_wire::{CHANNEL_ENV, FrameDecoder, failure as extension_failure};
 use crate::failure::{Failure, UNEXPECTED_FAILURE_DETAIL, from_launch_error, from_lifecycle_error};
 use crate::machine::{MachineSource, SystemMachine};
+use crate::private::BrowserKind;
 use crate::private_files::{PrivateFs, browser_output_stdio, ensure_installation_directories};
 use crate::request::Request;
 
@@ -62,8 +63,16 @@ const KILLED_EXIT: Duration = Duration::from_secs(5);
 const STRIPPED_ENVIRONMENT_PREFIXES: [&[u8]; 2] = [b"MOZ_", b"XRE_"];
 
 type Turn = OwnedMutexGuard<()>;
-type SharedMachine = Arc<StdMutex<Box<dyn MachineSource>>>;
+pub(crate) type SharedMachine = Arc<StdMutex<Box<dyn MachineSource>>>;
 type LocalBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+
+pub(crate) fn system_machine(config: &Config) -> Option<SharedMachine> {
+    config.measures_machine().then(|| {
+        Arc::new(StdMutex::new(
+            Box::new(SystemMachine::new(&config.data_dir)) as Box<dyn MachineSource>,
+        ))
+    })
+}
 
 pub(crate) enum Browser {
     Scripted(ScriptedBrowser),
@@ -77,15 +86,10 @@ impl Default for Browser {
 }
 
 impl Browser {
-    pub(crate) fn new(config: &Config) -> Self {
+    pub(crate) fn new_with_machine(config: &Config, machine: Option<SharedMachine>) -> Self {
         if config.scripted_browser.is_some() {
             return Self::Scripted(ScriptedBrowser::default());
         }
-        let machine: Option<SharedMachine> = config.measures_machine().then(|| {
-            Arc::new(StdMutex::new(
-                Box::new(SystemMachine::new(&config.data_dir)) as Box<dyn MachineSource>,
-            ))
-        });
         Self::real_with(
             config,
             machine,
@@ -520,8 +524,8 @@ where
         tokio::task::spawn_local(async move {
             reader
                 .run(&reader_channel, |event| {
-                    if reader_adapter.is_active_channel(&reader_channel) {
-                        reader_adapter.extension_event(event);
+                    if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel) {
+                        reader_adapter.extension_event(BrowserKind::Main, event);
                     }
                 })
                 .await;
@@ -647,7 +651,7 @@ impl<T, P, C> FirefoxShell<T, P, C> {
     }
 }
 
-async fn run_blocking<T, W>(work: W) -> Result<T, Failure>
+pub(crate) async fn run_blocking<T, W>(work: W) -> Result<T, Failure>
 where
     T: Send + 'static,
     W: FnOnce() -> Result<T, Failure> + Send + 'static,
@@ -760,6 +764,33 @@ fn prepare_profile_files(
     let profile_dir = config.profile_dir();
     let browser_home = config.browser_home();
     let installation = prepare(&files, &profile_dir).map_err(from_prepare_error)?;
+    prepare_profile_files_into(
+        installation,
+        &browser_home,
+        config.firefox_app_copy_dir.as_deref(),
+        app,
+        addons,
+        config.phishing_list.as_deref(),
+        prefs,
+        policies,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "main and private profile preparation share every layout input directly"
+)]
+pub(crate) fn prepare_profile_files_into(
+    installation: PreparedInstallation,
+    browser_home: &Path,
+    app_copy_home: Option<&Path>,
+    app: &Path,
+    addons: &Addons,
+    phishing_list: Option<&Path>,
+    prefs: &betake_firefox::launch::Prefs,
+    policies: &Object,
+) -> Result<(), Failure> {
+    let files = PrivateFs;
     let prepared_addons: Vec<PreparedAddon> = addons
         .iter()
         .map(|(id, path)| {
@@ -783,12 +814,12 @@ fn prepare_profile_files(
         .collect();
     let policies = Policies::from_launch_object(policies);
     let layout = ProfileLayout {
-        browser_home: &browser_home,
-        app_copy_home: config.firefox_app_copy_dir.as_deref(),
+        browser_home,
+        app_copy_home,
         app,
         platform: PreparePlatform::current(),
         addons: &prepared_addons,
-        phishing_list: config.phishing_list.as_deref(),
+        phishing_list,
     };
     let launch_files = LaunchFiles {
         prefs: &prepared_prefs,
@@ -799,7 +830,7 @@ fn prepare_profile_files(
         .map_err(from_prepare_error)
 }
 
-fn from_prepare_error(error: PrepareError) -> Failure {
+pub(crate) fn from_prepare_error(error: PrepareError) -> Failure {
     match error {
         PrepareError::Io { source, .. } => from_launch_error(&LaunchError::Os(source)),
         PrepareError::PrivateFiles(source) => match source.downcast_ref::<PrivateFsError>() {
@@ -815,13 +846,13 @@ fn from_prepare_error(error: PrepareError) -> Failure {
             ),
             None => Failure::BrowserCrashed(UNEXPECTED_FAILURE_DETAIL.to_owned()),
         },
+        PrepareError::PrivateProfileInsidePersistent => Failure::PrivateProfileInsidePersistent,
         PrepareError::PhishingListUnreadable { .. }
         | PrepareError::PhishingListEmpty(_)
         | PrepareError::PhishingListUnlisted(_)
         | PrepareError::PhishingListWithoutSources
         | PrepareError::PhishingListNotTaken { .. }
         | PrepareError::AddonIdNotAFileName(_)
-        | PrepareError::PrivateProfileInsidePersistent
         | PrepareError::NotJson(_)
         | PrepareError::PathNotUnicode(_) => {
             Failure::BrowserCrashed(UNEXPECTED_FAILURE_DETAIL.to_owned())
@@ -841,7 +872,7 @@ async fn await_removal(path: &Path) {
     }
 }
 
-async fn connect_real(
+pub(crate) async fn connect_real(
     adapter: &Adapter,
     request: &Request,
     listener: &ChannelListener,
@@ -919,7 +950,7 @@ async fn observe_machine(
     }
 }
 
-fn wire_to_protocol_value(value: &WireJson) -> Value {
+pub(crate) fn wire_to_protocol_value(value: &WireJson) -> Value {
     match value {
         WireJson::Null => Value::Null,
         WireJson::Bool(flag) => Value::Bool(*flag),
@@ -942,7 +973,7 @@ fn wire_to_protocol_value(value: &WireJson) -> Value {
     }
 }
 
-async fn launch_rpc(
+pub(crate) async fn launch_rpc(
     adapter: &Adapter,
     request: &Request,
     channel: &Rc<ExtensionChannel>,
@@ -1011,7 +1042,7 @@ const OS_ERROR_CAUSES: [(io::ErrorKind, LaunchFailureCause); 9] = [
     (io::ErrorKind::Other, LaunchFailureCause::OsError),
 ];
 
-fn not_started(error: &io::Error) -> Failure {
+pub(crate) fn not_started(error: &io::Error) -> Failure {
     let kind = error.kind();
     Failure::launch(
         OS_ERROR_CAUSES
@@ -1022,7 +1053,7 @@ fn not_started(error: &io::Error) -> Failure {
     )
 }
 
-fn spawn_scripted(executable: &Path, channel: &Path) -> io::Result<Child> {
+pub(crate) fn spawn_scripted(executable: &Path, channel: &Path) -> io::Result<Child> {
     let inherited = std::env::vars_os().filter(|(name, _)| {
         let name = name.as_encoded_bytes();
         name != CHANNEL_ENV.as_bytes()
@@ -1041,7 +1072,7 @@ fn spawn_scripted(executable: &Path, channel: &Path) -> io::Result<Child> {
         .spawn()
 }
 
-async fn connect_scripted(
+pub(crate) async fn connect_scripted(
     adapter: &Adapter,
     request: &Request,
     listener: &ChannelListener,
@@ -1086,7 +1117,7 @@ async fn connect_scripted(
     Ok((stream, decoder))
 }
 
-async fn quit(channel: &Rc<ExtensionChannel>) {
+pub(crate) async fn quit(channel: &Rc<ExtensionChannel>) {
     if let Ok(mut pending) = channel.request("quit", Object::new()) {
         let _ = pending.reply().await;
     }
@@ -1094,7 +1125,7 @@ async fn quit(channel: &Rc<ExtensionChannel>) {
 
 impl Adapter {
     fn take_scripted(&self) -> Option<ScriptedBrowser> {
-        self.reset_tabs();
+        self.reset_browser_tabs(BrowserKind::Main);
         match &mut *self.browser.borrow_mut() {
             Browser::Scripted(browser) => Some(std::mem::take(browser)),
             Browser::Real(_) => None,
@@ -1102,7 +1133,7 @@ impl Adapter {
     }
 
     fn take_real_driver(&self) -> Option<Box<dyn RealLifecycle>> {
-        self.reset_tabs();
+        self.reset_browser_tabs(BrowserKind::Main);
         match &mut *self.browser.borrow_mut() {
             Browser::Real(real) => {
                 real.channel = None;
@@ -1322,8 +1353,8 @@ impl Adapter {
                 tokio::task::spawn_local(async move {
                     reader
                         .run(&reader_channel, |event| {
-                            if adapter.is_active_channel(&reader_channel) {
-                                adapter.extension_event(event);
+                            if adapter.is_active_channel_for(BrowserKind::Main, &reader_channel) {
+                                adapter.extension_event(BrowserKind::Main, event);
                             }
                         })
                         .await;
@@ -1358,8 +1389,18 @@ pub async fn start(
 
 pub async fn stop(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Stop) -> Result<(), Failure> {
     let turn = lifecycle_turn(&adapter, &request).await?;
-    adapter.close_within(&request, turn, false).await?;
-    Ok(())
+    let private_adapter = Rc::clone(&adapter);
+    let private_stop = tokio::task::spawn_local(async move {
+        let _ = private_adapter.stop_private().await;
+    });
+    let main = adapter.close_within(&request, turn, false).await;
+    let _ = adapter
+        .bounded(&request, async {
+            let _ = private_stop.await;
+            Ok(())
+        })
+        .await;
+    main.map(|_| ())
 }
 
 pub async fn recover(
@@ -1368,8 +1409,22 @@ pub async fn recover(
     _: ops::Recover,
 ) -> Result<(), Failure> {
     let turn = lifecycle_turn(&adapter, &request).await?;
-    let turn = adapter.close_within(&request, turn, true).await?;
-    adapter.start_browser(&request, turn).await
+    let private_adapter = Rc::clone(&adapter);
+    let private_stop = tokio::task::spawn_local(async move {
+        let _ = private_adapter.stop_private().await;
+    });
+    let main = async {
+        let turn = adapter.close_within(&request, turn, true).await?;
+        adapter.start_browser(&request, turn).await
+    }
+    .await;
+    let _ = adapter
+        .bounded(&request, async {
+            let _ = private_stop.await;
+            Ok(())
+        })
+        .await;
+    main
 }
 
 pub async fn check_health(
@@ -1404,14 +1459,26 @@ pub async fn check_health(
 }
 
 pub async fn sync(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Sync) -> Result<(), Failure> {
-    if adapter.channel().is_err() {
-        return Ok(());
-    }
-    match adapter.exchange(&request, "ping", Object::new()).await {
-        Ok(_) => Ok(()),
-        Err(failure) if failure.answered_by_the_browser() => Ok(()),
-        Err(failure) => Err(failure),
-    }
+    let main = async {
+        if adapter.channel().is_err() {
+            return Ok(());
+        }
+        match adapter.exchange(&request, "ping", Object::new()).await {
+            Ok(_) => Ok(()),
+            Err(failure) if failure.answered_by_the_browser() => Ok(()),
+            Err(failure) => Err(failure),
+        }
+    };
+    let private = async {
+        if adapter.channel_for(BrowserKind::Private).is_err() {
+            return;
+        }
+        let _ = adapter
+            .exchange_on(BrowserKind::Private, &request, "ping", Object::new())
+            .await;
+    };
+    let (main, ()) = tokio::join!(main, private);
+    main
 }
 
 #[cfg(test)]
@@ -1451,6 +1518,7 @@ mod tests {
             refuse_nonlocal_connections: false,
             machine_identity: None,
             browser_output: None,
+            private_idle_stop: crate::config::DEFAULT_PRIVATE_IDLE_STOP,
             firefox_app_copy_dir: None,
             isolated_test_root: None,
             profile_dir: None,

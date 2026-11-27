@@ -174,6 +174,7 @@ impl Harness {
             refuse_nonlocal_connections: false,
             machine_identity: None,
             browser_output: None,
+            private_idle_stop: crate::config::DEFAULT_PRIVATE_IDLE_STOP,
             firefox_app_copy_dir: None,
             isolated_test_root: None,
             profile_dir: None,
@@ -197,15 +198,25 @@ impl Harness {
         let reader_adapter = Rc::clone(&adapter);
         tokio::task::spawn_local(async move {
             reader
-                .run(&channel, |event| reader_adapter.extension_event(event))
+                .run(&channel, |event| {
+                    reader_adapter.extension_event(crate::private::BrowserKind::Main, event);
+                })
                 .await;
         });
         let log = Log::default();
         tokio::task::spawn_local(serve(peer, Rc::new(answer), Rc::clone(&log)));
         {
             let mut tabs = adapter.tabs.borrow_mut();
-            tabs.bind(TabId::new("tab-1"), "1".to_owned());
-            tabs.bind(TabId::new("tab-2"), "2".to_owned());
+            tabs.bind(
+                crate::private::BrowserKind::Main,
+                TabId::new("tab-1"),
+                "1".to_owned(),
+            );
+            tabs.bind(
+                crate::private::BrowserKind::Main,
+                TabId::new("tab-2"),
+                "2".to_owned(),
+            );
         }
         let mut harness = Self {
             adapter,
@@ -1329,7 +1340,7 @@ async fn a_close_tab_cancelled_while_letting_go_keeps_the_tab_open() {
             Err(AdapterError::Cancelled)
         );
         assert!(!harness.methods().contains(&"close_tab".to_owned()));
-        assert!(harness.adapter.tabs.borrow().handle(&tab("tab-1")).is_ok());
+        assert!(harness.adapter.tabs.borrow().binding(&tab("tab-1")).is_ok());
     })
     .await;
 }
@@ -1437,11 +1448,11 @@ async fn input_that_finishes_after_its_tab_is_rebound_leaves_the_new_tab_alone()
         .await;
         let ticket = harness.send(hold_drag(), 30_000);
         harness.seen("input_run").await;
-        harness
-            .adapter
-            .tabs
-            .borrow_mut()
-            .bind(tab("tab-1"), "9".to_owned());
+        harness.adapter.tabs.borrow_mut().bind(
+            crate::private::BrowserKind::Main,
+            tab("tab-1"),
+            "9".to_owned(),
+        );
         let (outcome, events) = harness.finish(&ticket).await;
         assert_eq!(outcome, Ok(()));
         assert_eq!(visible(&events), 1);

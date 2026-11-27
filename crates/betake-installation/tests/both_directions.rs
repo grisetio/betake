@@ -20,12 +20,6 @@ use betake_machine::{
 };
 use betake_private_fs::PrivateDir;
 use betake_profile_guard::{Authority, ProfileGuardError, SystemProbe};
-use betake_security_watch::fetch::{Fetch, FetchError};
-use betake_security_watch::hold::watch_state_path;
-use betake_security_watch::pydate::Instant;
-use betake_security_watch::releases::PRODUCT_DETAILS_URL;
-use betake_security_watch::version::ReleaseLine;
-use betake_security_watch::watch::run_watch;
 use serde_json::{Value, json};
 
 type Outcome<T = ()> = Result<T, Box<dyn Error>>;
@@ -41,29 +35,21 @@ const TRACES: [&str; 2] = [
     "22222222-2222-4222-8222-222222222222",
     "44444444-4444-4444-8444-444444444444",
 ];
-const WATCH_MOMENTS: [i64; 3] = [
-    1_793_188_800_000_000,
-    1_793_210_400_000_000,
-    1_793_275_200_000_000,
-];
-const PRODUCT_DETAILS: &str = "mozilla-product-details/firefox.json";
 static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FileKind {
     Journal,
     MachineIdentity,
-    SecurityWatch,
     ProfileAuthority,
     TailnetState,
     ArtifactStores,
 }
 
 impl FileKind {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 5] = [
         Self::Journal,
         Self::MachineIdentity,
-        Self::SecurityWatch,
         Self::ProfileAuthority,
         Self::TailnetState,
         Self::ArtifactStores,
@@ -73,7 +59,6 @@ impl FileKind {
         match self {
             Self::Journal => "journal",
             Self::MachineIdentity => "machine-identity",
-            Self::SecurityWatch => "security-watch",
             Self::ProfileAuthority => "profile-authority",
             Self::TailnetState => "tailnet",
             Self::ArtifactStores => "artifacts",
@@ -87,7 +72,7 @@ impl FileKind {
             Self::ProfileAuthority => vec![data.firefox_profile_dir()],
             Self::TailnetState => vec![data.tailnet_state_dir()],
             Self::ArtifactStores => vec![data.capture_dir(), data.look_dir(), data.download_dir()],
-            Self::MachineIdentity | Self::SecurityWatch => Vec::new(),
+            Self::MachineIdentity => Vec::new(),
         }
     }
 
@@ -96,7 +81,6 @@ impl FileKind {
         match self {
             Self::Journal => vec![data.journal_dir().join(DATABASE_NAME)],
             Self::MachineIdentity => vec![data.machine_identity_path()],
-            Self::SecurityWatch => vec![watch_state_path(data.path())],
             Self::ProfileAuthority => vec![installation.runtime().firefox_profile_authority_path()],
             Self::TailnetState => vec![data.tailnet_state_dir().join(TAILNET_STATE_FILE)],
             Self::ArtifactStores => Vec::new(),
@@ -565,77 +549,6 @@ fn machine_versions(installation: &Installation) -> Outcome<Versions> {
     )
 }
 
-struct Recorded(BTreeMap<String, String>);
-
-impl Fetch for Recorded {
-    fn fetch(&mut self, url: &str) -> Result<Vec<u8>, FetchError> {
-        let name = self
-            .0
-            .get(url)
-            .ok_or(FetchError::Refused { status: Some(404) })?;
-        fs::read(repository().join("fixtures").join(name))
-            .map_err(|_| FetchError::Refused { status: None })
-    }
-}
-
-fn watch_responses(index: usize) -> BTreeMap<String, String> {
-    match index {
-        1 => BTreeMap::new(),
-        _ => BTreeMap::from([(PRODUCT_DETAILS_URL.to_owned(), PRODUCT_DETAILS.to_owned())]),
-    }
-}
-
-fn carried(stored: &Value) -> Outcome {
-    let document: Value = serde_json::from_str(text(stored, "stored")?)?;
-    let releases = document["releases"].as_array().ok_or("no releases list")?;
-    assert!(
-        !releases.is_empty(),
-        "the watch carried no releases: {document}"
-    );
-    assert!(
-        !document["releases_checked_at"].is_null(),
-        "the watch lost its last check: {document}"
-    );
-    assert!(
-        !document["releases_failed_at"].is_null(),
-        "the watch hid its failed check: {document}"
-    );
-    Ok(())
-}
-
-fn watch_step(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
-    let stored = watch_written(writer, installation, index)?;
-    if index == 1 {
-        carried(&stored)?;
-    }
-    Ok(stored)
-}
-
-fn watch_written(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
-    let at = *WATCH_MOMENTS.get(index).ok_or("no moment for this watch")?;
-    let responses = watch_responses(index);
-    let data = installation.data().path();
-    match writer {
-        Writer::Python => installation.python(
-            FileKind::SecurityWatch,
-            json!({"line": ReleaseLine::Rapid.as_str(), "at": at, "responses": responses}),
-        ),
-        Writer::Rust => {
-            run_watch(data, ReleaseLine::Rapid, &mut Recorded(responses), || {
-                Instant::from_unix_micros(at)
-            })?;
-            Ok(json!({"stored": fs::read_to_string(watch_state_path(data))?}))
-        }
-    }
-}
-
-fn watch_versions(installation: &Installation) -> Outcome<Versions> {
-    versions_in(
-        &fs::read_to_string(watch_state_path(installation.data().path()))?,
-        "format",
-    )
-}
-
 fn mode(path: &Path) -> io::Result<u32> {
     Ok(fs::symlink_metadata(path)?.mode() & 0o7777)
 }
@@ -871,11 +784,6 @@ fn the_machine_identity_continues_in_both_directions() {
 }
 
 #[test]
-fn the_security_watch_state_continues_in_both_directions() {
-    both_directions(FileKind::SecurityWatch, 3, watch_step, watch_versions).unwrap();
-}
-
-#[test]
 fn the_tailnet_state_keeps_its_modes_in_both_directions() {
     both_directions(FileKind::TailnetState, 3, tailnet_step, no_versions).unwrap();
 }
@@ -972,7 +880,6 @@ fn the_kinds_are_every_entry_python_writes_in_the_installation() {
     let installation = Installation::new("inventory").unwrap();
     journal_step(Writer::Python, &installation, 0).unwrap();
     machine_step(Writer::Python, &installation, 0).unwrap();
-    watch_step(Writer::Python, &installation, 0).unwrap();
     installation
         .python(FileKind::ProfileAuthority, json!({}))
         .unwrap();

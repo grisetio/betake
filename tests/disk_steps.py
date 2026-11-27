@@ -5,13 +5,11 @@ import os
 import sqlite3
 import sys
 import zoneinfo
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from betake import profile_lock
-from betake.firefox_releases import ReleaseLine
 from betake.installation import InstallationPaths
 from betake.machine_identity import Area, Size
 from betake.machine_measure import MeasuredDisplay, MeasuredMachine
@@ -19,8 +17,6 @@ from betake.machine_setup import MachineSetup
 from betake.profile_lock import ProfileLock
 from betake.protected_fs import ensure_private_directory
 from betake.protocol import ProtocolError
-from betake.security_hold import watch_state_path
-from betake.security_watch import FetchError, run_watch
 from betake.tailnet_node import (
     TAILNET_STATE_FILE,
     UnsafeStateError,
@@ -30,11 +26,6 @@ from tests import artifact_store_steps, journal_scripts
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 ZONES = REPOSITORY / "fixtures" / "machine" / "zoneinfo"
-EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-
-
-def moment(micros: int) -> datetime:
-    return EPOCH + timedelta(microseconds=micros)
 
 
 class InstalledJournal(journal_scripts.Runner):
@@ -109,26 +100,6 @@ def machine_identity(
     }
 
 
-def security_watch(
-    paths: InstallationPaths, request: dict[str, Any]
-) -> dict[str, object]:
-    responses: dict[str, str] = request["responses"]
-
-    def fetch(url: str) -> bytes:
-        name = responses.get(url)
-        if name is None:
-            raise FetchError(url, 404)
-        return (REPOSITORY / "fixtures" / name).read_bytes()
-
-    run_watch(
-        paths.data_dir,
-        ReleaseLine(request["line"]),
-        fetch,
-        now=lambda: moment(request["at"]),
-    )
-    return {"stored": watch_state_path(paths.data_dir).read_text(encoding="utf-8")}
-
-
 def profile_authority(
     paths: InstallationPaths, request: dict[str, Any]
 ) -> dict[str, object]:
@@ -189,8 +160,6 @@ def perform(request: dict[str, Any]) -> object:
             return journal(paths, request)
         case "machine-identity":
             return machine_identity(paths, request)
-        case "security-watch":
-            return security_watch(paths, request)
         case "profile-authority":
             return profile_authority(paths, request)
         case "tailnet":

@@ -528,10 +528,14 @@ impl Broker {
         link: &EngineLink,
         base: Option<&Context>,
     ) -> Result<Object, RequestFailure> {
-        let turn = self.creating.acquire().await;
-        while self.tabs.borrow().pending_close(tab) {
-            self.closes_finished.notified().await;
-        }
+        let turn = loop {
+            let turn = self.creating.acquire().await;
+            if !self.tabs.borrow().pending_close(tab) {
+                break turn;
+            }
+            drop(turn);
+            self.await_close(tab).await;
+        };
         let loaded = self.tabs.borrow_mut().begin_close(owner, tab)?;
         let closed = async {
             if loaded {

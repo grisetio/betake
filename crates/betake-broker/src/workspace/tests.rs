@@ -16,6 +16,7 @@ use crate::broker::{Admitted, Broker, BrowserSetup, Submitted};
 use crate::clock::Clock;
 use crate::engine::Launcher;
 use crate::identity::random_uuid;
+use crate::race::{First, first};
 use crate::recorder::Recorder;
 use crate::requests::Recorded;
 use crate::security::Security;
@@ -561,4 +562,47 @@ fn closing_an_idle_session_pages_holds_off_the_browser_idle_stop() {
             .asked()
             .contains(&json!(["close_tab", {"tab_id": "tab-1"}]))
     );
+}
+
+#[test]
+fn a_close_that_meets_an_outside_close_of_its_tab_waits_without_holding_tab_creation() {
+    let agent = session("agent");
+    let script = Scripted::new(
+        "close-meets-outside",
+        &json!([
+            {"operation": "start", "result": null},
+            created("tab-1"),
+            created("tab-2"),
+            {"operation": "check_health", "result": null, "repeat": true},
+            {"operation": "stop", "result": null},
+        ]),
+    );
+    scenario(&script, |broker| async move {
+        ask(&broker, agent, "r1", Command::TabNew { private: false }).await;
+        ask(&broker, agent, "r2", Command::TabNew { private: false }).await;
+        let held = broker.creating.acquire().await.expect("the creation turn");
+        let closing = ask(
+            &broker,
+            agent,
+            "r3",
+            Command::TabClose {
+                tab: JsonString::from("tab-1"),
+            },
+        );
+        let outside = async {
+            settle(&broker).await;
+            broker.page_closed(&betake_adapter_protocol::TabId::new("tab-1".to_owned()));
+            drop(held);
+            settle(&broker).await;
+        };
+        let First::Left(closed) = first(closing, outside).await else {
+            panic!("the close never finished");
+        };
+        assert_eq!("not_found", failed(&closed).0);
+        let tabs = ask(&broker, agent, "r4", Command::TabList).await;
+        assert_eq!(
+            vec![("tab-2".to_owned(), true, true, false)],
+            listed(succeeded(&tabs))
+        );
+    });
 }

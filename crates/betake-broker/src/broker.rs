@@ -971,10 +971,6 @@ impl Broker {
         }
         let warnings = self.drain_warnings(session);
         let mut concluded = conclude(request_id, outcome, &warnings)?;
-        if concluded.bounded {
-            trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
-            self.requeue_warnings(session, warnings);
-        }
         let published = pending
             .filter(|_| concluded.failure.is_none())
             .map(|prepared| self.publish(prepared));
@@ -982,8 +978,11 @@ impl Broker {
             if suspected_crash(&failure) && unhealthy.is_none() {
                 unhealthy = self.confirm_suspect(&base, operation, &failure).await;
             }
-            let warnings = concluded.sealed.terminal.warnings.clone();
             concluded = conclude(request_id, Err(failure), &warnings)?;
+        }
+        if concluded.bounded {
+            trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
+            self.requeue_warnings(session, warnings);
         }
         let warning_codes = concluded
             .sealed

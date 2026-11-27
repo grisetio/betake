@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::time::{Duration, SystemTime};
 
+use betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS;
 use betake_firefox::clock::Clock as WallClock;
 use betake_firefox::plan::Clock as PlanClock;
 use tokio::sync::Notify;
@@ -37,8 +38,6 @@ impl PlanClock for Stopwatch {
         self.elapsed().as_secs_f64()
     }
 }
-
-pub const UNBOUND_ENGINE_TIMEOUT_MS: u64 = 30_000;
 
 #[derive(Debug)]
 pub struct Deadline {
@@ -110,28 +109,24 @@ impl Deadline {
         }
     }
 
+    pub fn is_bounded(&self) -> bool {
+        self.until.get().is_some()
+    }
+
     pub fn expired(&self) -> bool {
-        let Some(until) = self.until.get() else {
-            return false;
-        };
-        self.paused_at.get().is_none() && until.saturating_duration_since(Instant::now()).is_zero()
+        self.paused_at.get().is_none() && self.remaining().is_zero()
     }
 
     pub async fn elapsed(&self) {
-        let Some(_) = self.until.get() else {
+        if !self.is_bounded() {
             std::future::pending::<()>().await;
-            unreachable!();
-        };
-        loop {
+        }
+        while let Some(until) = self.until.get() {
             let changed = self.changed.notified();
             if self.paused_at.get().is_some() {
                 changed.await;
                 continue;
             }
-            let Some(until) = self.until.get() else {
-                std::future::pending::<()>().await;
-                unreachable!();
-            };
             if Instant::now() >= until {
                 return;
             }
@@ -151,11 +146,7 @@ impl Deadline {
     }
 
     pub fn remaining_ms(&self) -> u64 {
-        let Some(until) = self.until.get() else {
-            return UNBOUND_ENGINE_TIMEOUT_MS;
-        };
-        let reference = self.paused_at.get().unwrap_or_else(Instant::now);
-        let remaining = until.saturating_duration_since(reference);
+        let remaining = self.remaining();
         let partial = u128::from(!remaining.subsec_nanos().is_multiple_of(1_000_000));
         u64::try_from(remaining.as_millis() + partial)
             .unwrap_or(u64::MAX)

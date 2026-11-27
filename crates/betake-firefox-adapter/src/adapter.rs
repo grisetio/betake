@@ -503,7 +503,20 @@ impl Adapter {
         pending: &mut Pending,
     ) -> Result<Result<WireJson, Failure>, Failure> {
         self.bounded(request, async {
-            Ok(match pending.reply().await {
+            let reply = if request.deadline().is_bounded() {
+                pending.reply().await
+            } else {
+                match crate::clock::within(
+                    Duration::from_millis(betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS),
+                    pending.reply(),
+                )
+                .await
+                {
+                    Some(reply) => reply,
+                    None => return Err(Failure::DeadlineExpired),
+                }
+            };
+            Ok(match reply {
                 Ok(Ok(value)) => Ok(value),
                 Ok(Err(error)) => Err(failure(&error)),
                 Err(_) => Err(Failure::ChannelLost),

@@ -173,7 +173,7 @@ def run_scenarios(scenarios: list[dict[str, object]]) -> list[dict[str, object]]
 
 
 class FirefoxExperimentNavigationTests(unittest.TestCase):
-    def test_await_document_ignores_stale_newtab_and_blank_events_until_commit(
+    def test_await_document_ignores_stale_newtab_and_blank_events(
         self,
     ) -> None:
         target = "http://127.0.0.1:52793/navigation/0"
@@ -344,6 +344,7 @@ class FirefoxExperimentNavigationTests(unittest.TestCase):
                     "name": "direct_download_completes_without_commit",
                     "initialUrl": "about:newtab",
                     "expectedUrl": "http://127.0.0.1:52793/report.csv",
+                    "timeoutMs": 300,
                     "steps": [
                         {
                             "event": "onBeforeNavigate",

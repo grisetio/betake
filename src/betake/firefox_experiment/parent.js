@@ -629,7 +629,11 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
         return;
       }
       const current = browser.currentURI?.spec ?? null;
-      if (details.url !== current && (current === BLANK_PAGE || current === priorUrl)) {
+      if (
+        committedUrl !== null &&
+        details.url !== current &&
+        (current === BLANK_PAGE || current === priorUrl)
+      ) {
         awaitLocation(browser, details.url).then(() => finish(resolve));
         return;
       }

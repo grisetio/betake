@@ -22,12 +22,10 @@ from benchmark.runner import RunConfig, run_pi, run_suite, run_task
 from benchmark.server import FixtureServer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from benchmark.tasks import select_tasks
-from betake.installation import (
-    ADDON_PATHS_ENV,
-    BROWSER_DIR_ENVS,
-    PHISHING_LIST_ENV,
-    BrokerEngine,
-)
+
+ADDON_PATHS_ENV = "BETAKE_ADDON_PATHS"
+PATCHED_BROWSER_DIR_ENV = "BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+PHISHING_LIST_ENV = "BETAKE_UBLOCK_PHISHING_LIST"
 
 
 class RecordedBroker:
@@ -277,7 +275,7 @@ class EnvironmentTests(unittest.TestCase):
     def test_the_patched_build_brings_its_add_ons_and_list(self) -> None:
         chosen = self.configured(
             {
-                BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
+                PATCHED_BROWSER_DIR_ENV: "/patched",
                 ADDON_PATHS_ENV: "/ublock",
                 PHISHING_LIST_ENV: "/phishing.txt",
             }
@@ -295,7 +293,7 @@ class EnvironmentTests(unittest.TestCase):
             named.broker.touch()
             chosen = self.configured(
                 {
-                    BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
+                    PATCHED_BROWSER_DIR_ENV: "/patched",
                     CLI_ENV: str(named.cli),
                     BROKER_ENV: str(named.broker),
                 }
@@ -310,7 +308,7 @@ class EnvironmentTests(unittest.TestCase):
             mock.patch.dict(
                 os.environ,
                 {
-                    BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
+                    PATCHED_BROWSER_DIR_ENV: "/patched",
                     BROKER_ENV: str(Path(directory) / "absent"),
                 },
             ),

@@ -10,7 +10,7 @@ Confirming a deletion or answering a prompt is the agent's decision. When a dial
 
 ## Uploads go through the agent's own reads (2026-10-28)
 
-The agent's CLI reads the file, so an agent can upload only what it could already read and a sandbox around it still holds (`tests.test_uploads.BrokerUploadTests.test_the_broker_uses_only_the_content_the_cli_sends`). Files in betake's own state are refused so that neither a page nor a slip can send them out (#107).
+The agent's CLI reads the file, so an agent can upload only what it could already read and a sandbox around it still holds (`boundary/cli/cases/upload-file/case.json`). Files in betake's own state are refused so that neither a page nor a slip can send them out (#107).
 
 ## Page data and media come from what the tab holds (2026-10-28)
 

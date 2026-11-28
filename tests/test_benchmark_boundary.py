@@ -5,6 +5,7 @@ import asyncio
 import dataclasses
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,7 +21,8 @@ from benchmark.engine.firefox_launch import FixtureServer
 from benchmark.engine.scoring import BASELINE, CANDIDATE, REFERENCE, RESULTS_SCHEMA
 from benchmark.handoff_viewer import ScriptedViewer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
-from betake import firefox_driver, installation
+from betake import firefox_driver
+from betake.adapter.firefox import RELEASE_LINE_ENV, RELEASE_TAG, ReleaseLine
 from betake.diagnostics import DiagnosticStage
 from betake.driver import (
     DriverPoint,
@@ -31,10 +33,7 @@ from betake.driver import (
     PointerPress,
 )
 from betake.firefox_identity import firefox_presentation
-from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
-from betake.handoff import parse_viewer_message
 from betake.registry import HANDOFF_PERSON_ACTIVE_SECONDS
-from betake.session import SESSION_ENVIRONMENT_VARIABLE
 from tests import live_engines, presented_device_case
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
@@ -47,6 +46,11 @@ BENCHMARK = REPOSITORY / "benchmark"
 PACKAGE = "betake"
 SUPPORT = "tests"
 IMPORTERS = frozenset({"__import__", "import_module"})
+BROKER_VARIABLES = REPOSITORY / "crates/betake-installation/src/environment.rs"
+BROKER_ENGINES = REPOSITORY / "crates/betake-installation/src/settings.rs"
+CLIENT = REPOSITORY / "crates/betake-client/src/client.rs"
+VIEWER_MESSAGES = REPOSITORY / "fixtures/core/handoff/messages.json"
+PARSED_TYPES = frozenset({"move", "down", "up", "moves"})
 WRITE_VARIABLE = "BETAKE_WRITE_ENGINE_LAUNCH"
 EME_PREF = "media.eme.enabled"
 TEST_SUPPORT = {
@@ -188,6 +192,81 @@ def fake_build(directory: Path, manifest: object | None) -> Path:
         (app / builds.PATCH_MANIFEST_IN_APP).parent.mkdir(parents=True, exist_ok=True)
         (app / builds.PATCH_MANIFEST_IN_APP).write_text(json.dumps(manifest))
     return directory
+
+
+def rust_variables() -> frozenset[str]:
+    return frozenset(
+        re.findall(r'=> "([A-Z_]+)"', BROKER_VARIABLES.read_text(encoding="utf-8"))
+    )
+
+
+def point(message: dict[str, object]) -> dict[str, float]:
+    return {
+        "x": float(cast("float", message["x"])),
+        "y": float(cast("float", message["y"])),
+    }
+
+
+def viewer_input(message: dict[str, object]) -> dict[str, object]:
+    kind = message["type"]
+    if kind == "move":
+        return {"kind": "pointer_move", "point": point(message)}
+    if kind in ("down", "up"):
+        return {
+            "kind": "pointer_press",
+            "point": point(message),
+            "button": message.get("button", PointerButton.LEFT.value),
+            "pressed": kind == "down",
+            "clicks": message.get("clicks", 1),
+        }
+    points = cast("list[dict[str, object]]", message["points"])
+    return {
+        "kind": "pointer_path",
+        "points": [
+            {"point": point(entry), "at_ms": float(cast("float", entry["t"]))}
+            for entry in points
+        ],
+    }
+
+
+def forwarded(event: object) -> dict[str, object]:
+    if isinstance(event, PointerMove):
+        return {"kind": "pointer_move", "point": dataclasses.asdict(event.point)}
+    if isinstance(event, PointerPress):
+        return {
+            "kind": "pointer_press",
+            "point": dataclasses.asdict(event.point),
+            "button": event.button.value,
+            "pressed": event.pressed,
+            "clicks": event.clicks,
+        }
+    assert isinstance(event, PointerPath), event
+    return {
+        "kind": "pointer_path",
+        "points": [
+            {"point": dataclasses.asdict(entry.point), "at_ms": float(entry.at_ms)}
+            for entry in event.points
+        ],
+    }
+
+
+def parsed_vectors() -> list[tuple[dict[str, object], object]]:
+    vectors = json.loads(VIEWER_MESSAGES.read_text(encoding="utf-8"))["parse"]
+    parsed = []
+    for vector in vectors:
+        try:
+            payload = json.loads(vector.get("payload", ""))
+        except ValueError:
+            continue
+        if (
+            isinstance(payload, dict)
+            and isinstance(payload.get("type"), str)
+            and payload["type"] in PARSED_TYPES
+            and isinstance(vector["input"], dict)
+            and "forward" in vector["input"]
+        ):
+            parsed.append((payload, vector["input"]["forward"]))
+    return parsed
 
 
 class SentMessages:
@@ -353,23 +432,8 @@ class IsolationTests(unittest.TestCase):
 
 class ParityTests(unittest.TestCase):
     def test_the_launch_names_are_the_broker_s(self) -> None:
-        self.assertEqual(
-            (
-                installation.ADDON_PATHS_ENV,
-                installation.BROKER_ENGINE_ENV,
-                installation.BROWSER_DIR_ENVS[
-                    installation.BrokerEngine.FIREFOX_PATCHED
-                ],
-                installation.DISABLE_ADDONS_ENV,
-                installation.FIREFOX_PREFS_ENV,
-                installation.MACHINE_IDENTITY_ENV,
-                installation.PHISHING_LIST_ENV,
-                installation.REFUSE_NONLOCAL_CONNECTIONS_ENV,
-                installation.SERVE_VIEW_ON_LOOPBACK_ENV,
-                SESSION_ENVIRONMENT_VARIABLE,
-                installation.BrokerEngine.FIREFOX_PATCHED.value,
-            ),
-            (
+        self.assertLessEqual(
+            {
                 isolation.ADDON_PATHS_ENV,
                 isolation.BROKER_ENGINE_ENV,
                 isolation.BROWSER_DIR_ENV,
@@ -379,10 +443,25 @@ class ParityTests(unittest.TestCase):
                 isolation.PHISHING_LIST_ENV,
                 isolation.REFUSE_NONLOCAL_CONNECTIONS_ENV,
                 isolation.SERVE_VIEW_ON_LOOPBACK_ENV,
-                isolation.SESSION_ENV,
-                isolation.PATCHED_ENGINE,
-            ),
+            },
+            rust_variables(),
         )
+        self.assertIn(
+            f'SESSION_VARIABLE: &str = "{isolation.SESSION_ENV}";',
+            CLIENT.read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            f'Self::FirefoxPatched => "{isolation.PATCHED_ENGINE}",',
+            BROKER_ENGINES.read_text(encoding="utf-8"),
+        )
+
+    def test_the_viewer_messages_are_read_as_the_broker_reads_them(self) -> None:
+        vectors = parsed_vectors()
+
+        self.assertEqual(PARSED_TYPES, {payload["type"] for payload, _ in vectors})
+        for payload, expected in vectors:
+            with self.subTest(payload=payload):
+                self.assertEqual(expected, viewer_input(payload))
 
     def test_the_engines_and_their_browser_variables_are_the_live_suite_s(
         self,
@@ -408,25 +487,31 @@ class ParityTests(unittest.TestCase):
         pad = DriverPoint(550, 400)
         self.assertEqual(
             [
-                PointerMove(pad),
-                PointerPress(pad, PointerButton.LEFT, True),
-                PointerPress(pad, PointerButton.LEFT, False),
+                forwarded(event)
+                for event in (
+                    PointerMove(pad),
+                    PointerPress(pad, PointerButton.LEFT, True),
+                    PointerPress(pad, PointerButton.LEFT, False),
+                )
             ],
-            [parse_viewer_message(json.dumps(message)) for message in viewer.sent],
+            [viewer_input(message) for message in viewer.sent],
         )
 
     def test_the_device_input_is_the_input_the_identity_case_sent(self) -> None:
         viewer = SentMessages()
         device.move(cast("ScriptedViewer", viewer))
         device.press(cast("ScriptedViewer", viewer))
-        sent = [parse_viewer_message(json.dumps(message)) for message in viewer.sent]
+        sent = [viewer_input(message) for message in viewer.sent]
         self.assertEqual(
             [
-                PointerPath(
-                    (
-                        PathPoint(
-                            DriverPoint(*at), index * (MOVE_INTERVAL_SECONDS * 1000)
-                        ),
+                forwarded(
+                    PointerPath(
+                        (
+                            PathPoint(
+                                DriverPoint(*at),
+                                index * (MOVE_INTERVAL_SECONDS * 1000),
+                            ),
+                        )
                     )
                 )
                 for index, at in enumerate(MOVE_POINTS)
@@ -434,19 +519,25 @@ class ParityTests(unittest.TestCase):
             sent[: len(MOVE_POINTS)],
         )
         self.assertEqual(
-            identity_case_input(),
+            [forwarded(event) for event in identity_case_input()],
             [
-                *(PointerMove(DriverPoint(*at)) for at in MOVE_POINTS),
+                *(forwarded(PointerMove(DriverPoint(*at))) for at in MOVE_POINTS),
                 *sent[len(MOVE_POINTS) :],
             ],
         )
 
     def test_the_binary_names_are_the_project_s_binaries(self) -> None:
-        project = tomllib.loads((REPOSITORY / "pyproject.toml").read_text("utf-8"))
+        broker = REPOSITORY / "crates" / binaries.BROKER_NAME
         cli = tomllib.loads(
             (REPOSITORY / "crates" / "betake-cli" / "Cargo.toml").read_text("utf-8")
         )
-        self.assertIn(binaries.BROKER_NAME, project["project"]["scripts"])
+        self.assertEqual(
+            binaries.BROKER_NAME,
+            tomllib.loads((broker / "Cargo.toml").read_text("utf-8"))["package"][
+                "name"
+            ],
+        )
+        self.assertTrue((broker / "src" / "main.rs").is_file())
         self.assertIn(binaries.CLI_NAME, {target["name"] for target in cli["bin"]})
 
     def test_a_refused_target_and_a_person_s_active_time_are_the_broker_s(
@@ -519,7 +610,7 @@ class ParityTests(unittest.TestCase):
     ) -> None:
         self.assertEqual(
             (
-                installation.RELEASE_TAG.pattern,
+                RELEASE_TAG.pattern,
                 RELEASE_LINE_ENV,
                 {line.name: line.value for line in ReleaseLine},
             ),

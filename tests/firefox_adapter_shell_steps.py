@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from betake.adapter import AdapterCodec, AdapterFrameDecoder, Hello, encode_message
+from betake.adapter.firefox import InstallationPaths, firefox_driver_config
 from betake.adapter.schema import load_schema
 from betake.firefox_driver import PLATFORM, plan_launch
 from betake.firefox_install import MACOS
-from betake.installation import InstallationPaths, firefox_driver_config
 from betake.protocol import MAX_FRAME_BYTES
 
 ADAPTER: Final = "betake-firefox-adapter"

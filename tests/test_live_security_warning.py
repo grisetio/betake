@@ -1,18 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
-from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
-from betake.security_hold import (
-    AdvisoryVerdict,
-    WatchedRelease,
-    WatchState,
-    watch_state_path,
-    write_watch_state,
-)
+from betake.protected_fs import replace_private_file
 from tests.live_engines import (
     FIREFOX_BUILDS,
     Engine,
@@ -23,43 +17,64 @@ from tests.live_engines import (
 from tests.live_support import LiveHarness
 
 EXPLOITED_FLAW = "CVE-2026-0001"
+WATCH_STATE_NAME = "security-watch.json"
+VERSION = re.compile(r"(?P<numbers>\d+(?:\.\d+)*)(?:esr)?")
+
+
+def firefox_version(text: str) -> str:
+    match = VERSION.fullmatch(text.strip())
+    if match is None:
+        raise ValueError(f"{text!r} is not a Firefox release version")
+    numbers = [int(part) for part in match["numbers"].split(".")]
+    while len(numbers) > 1 and numbers[-1] == 0:
+        numbers.pop()
+    shown = numbers if len(numbers) > 1 else [*numbers, 0]
+    return ".".join(str(number) for number in shown)
 
 
 @parallel_live
 @engine_specific(
-    Engine.FIREFOX_PATCHED, covered_by="tests/test_security_warning_broker.py"
+    Engine.FIREFOX_PATCHED,
+    covered_by="boundary.broker.test_cases.BrokerCases.test_security_update_warns_when_tolerance_is_spent",
 )
 class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
-    def running_version(self) -> FirefoxVersion:
+    def running_version(self) -> str:
         config = firefox_config(
             FIREFOX_BUILDS[self.engine.name],
             self.engine.browser_dir,
             self.browsing_settings(),
         )
-        return FirefoxVersion.parse(config.release.version)
+        return firefox_version(config.release.version)
 
-    def write_state(self, *releases: WatchedRelease) -> None:
-        write_watch_state(
-            watch_state_path(self.data_dir),
-            WatchState(
-                ReleaseLine.RAPID, releases, releases_checked_at=datetime.now(UTC)
-            ),
+    def write_state(self, *releases: dict[str, object]) -> None:
+        state = {
+            "format": 1,
+            "line": "rapid",
+            "releases_checked_at": datetime.now(UTC).isoformat(),
+            "releases_failed_at": None,
+            "advisories_failed_at": None,
+            "releases": list(releases),
+        }
+        replace_private_file(
+            self.data_dir / WATCH_STATE_NAME,
+            (json.dumps(state, indent=2, sort_keys=True) + "\n").encode("utf-8"),
         )
 
     def release(
         self,
-        version: FirefoxVersion,
+        version: str,
         days_ago: int,
         exploited: tuple[str, ...] = (),
-    ) -> WatchedRelease:
-        return WatchedRelease(
-            UpstreamRelease(
-                version, (datetime.now(UTC) - timedelta(days=days_ago)).date()
+    ) -> dict[str, object]:
+        return {
+            "version": version,
+            "published_on": (
+                (datetime.now(UTC) - timedelta(days=days_ago)).date().isoformat()
             ),
-            AdvisoryVerdict.EXPLOITED if exploited else AdvisoryVerdict.NOT_EXPLOITED,
-            advisory="mfsa2026-121",
-            exploited=exploited,
-        )
+            "verdict": "exploited" if exploited else "not_exploited",
+            "advisory": "mfsa2026-121",
+            "exploited": list(exploited),
+        }
 
     def session_payload(self, session: str, *arguments: str) -> dict[str, object]:
         completed = self.cli(session, *arguments, "--json")
@@ -72,7 +87,7 @@ class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
         session = self.session_name("security")
         with self.broker():
             running = self.running_version()
-            newer = FirefoxVersion.parse(f"{running}.1")
+            newer = firefox_version(f"{running}.1")
             self.write_state(self.release(running, 3))
             opened = self.session_result(session, "tab", "new", self.pages.index_url)
             current = self.session_result(session, "security", "status")
@@ -91,7 +106,7 @@ class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
             self.stop_broker()
 
         self.assertIn("tab_id", opened)
-        self.assertEqual(str(running), current["running_version"])
+        self.assertEqual(running, current["running_version"])
         self.assertFalse(current["warning"])
         self.assertEqual([], current["unknown"])
         self.assertEqual("succeeded", warned["status"])
@@ -123,7 +138,7 @@ class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
         )
         self.assertTrue(status["warning"])
         self.assertEqual("exploited_in_the_wild", status["warning_reason"])
-        self.assertEqual(str(newer), status["newest_version"])
+        self.assertEqual(newer, status["newest_version"])
         self.assertEqual([EXPLOITED_FLAW], status["exploited"])
         self.assertEqual("succeeded", after_list["status"])
         self.assertNotIn("warnings", after_list)

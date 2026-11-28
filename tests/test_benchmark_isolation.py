@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -24,16 +25,17 @@ from benchmark.isolation import (
     results_outside_tree,
 )
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
-from betake.installation import (
-    ADDON_PATHS_ENV,
-    BROKER_ENGINE_ENV,
-    PHISHING_LIST_ENV,
-    SERVE_VIEW_ON_LOOPBACK_ENV,
-    BrokerEngine,
-    InstallationPaths,
-)
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
+ADDON_PATHS_ENV = "BETAKE_ADDON_PATHS"
+BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
+PHISHING_LIST_ENV = "BETAKE_UBLOCK_PHISHING_LIST"
+SERVE_VIEW_ON_LOOPBACK_ENV = "BETAKE_SERVE_VIEW_ON_LOOPBACK"
+PATCHED_BROWSER_DIR_ENV = "BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+DISABLE_ADDONS_ENV = "BETAKE_DISABLE_ADDONS"
+REFUSE_NONLOCAL_CONNECTIONS_ENV = "BETAKE_REFUSE_NONLOCAL_CONNECTIONS"
+FIREFOX_PREFS_ENV = "BETAKE_FIREFOX_PREFS"
+PATCHED_ENGINE = "firefox-patched"
 PATH_VARIABLES = (
     "BETAKE_DATA_DIR",
     "BETAKE_RUNTIME_DIR",
@@ -107,9 +109,7 @@ class VariableTests(unittest.TestCase):
     def test_the_broker_drives_the_patched_build_with_its_add_ons(self) -> None:
         variables = isolated_variables(Path("/tmp/x"), Path("/b"), "/a:/c")
 
-        self.assertEqual(
-            BrokerEngine.FIREFOX_PATCHED.value, variables[BROKER_ENGINE_ENV]
-        )
+        self.assertEqual(PATCHED_ENGINE, variables[BROKER_ENGINE_ENV])
         self.assertEqual("/a:/c", variables[ADDON_PATHS_ENV])
         paths = guarded_paths(variables)
         self.assertNotIn(BROKER_ENGINE_ENV, paths)
@@ -121,9 +121,9 @@ class VariableTests(unittest.TestCase):
             Path("/tmp/x"), Path("/b"), None, Path("/lists/phishing-filter.txt")
         )
 
-        paths = InstallationPaths.from_environment(variables)
-
-        self.assertEqual(Path("/lists/phishing-filter.txt"), paths.phishing_list)
+        self.assertEqual(
+            Path("/lists/phishing-filter.txt"), Path(variables[PHISHING_LIST_ENV])
+        )
         self.assertNotIn(
             PHISHING_LIST_ENV, isolated_variables(Path("/tmp/x"), Path("/b"), None)
         )
@@ -131,18 +131,19 @@ class VariableTests(unittest.TestCase):
     def test_the_resolved_installation_is_the_patched_build(self) -> None:
         variables = isolated_variables(Path("/tmp/x"), Path("/b"), "/a")
 
-        paths = InstallationPaths.from_environment(variables)
-
-        self.assertIs(BrokerEngine.FIREFOX_PATCHED, paths.engine)
-        self.assertEqual(Path("/b"), paths.browser_dir)
-        self.assertEqual((Path("/a"),), paths.addon_paths)
+        self.assertEqual(PATCHED_ENGINE, variables[BROKER_ENGINE_ENV])
+        self.assertEqual(Path("/b"), Path(variables[PATCHED_BROWSER_DIR_ENV]))
+        self.assertEqual(
+            (Path("/a"),),
+            tuple(
+                Path(entry) for entry in variables[ADDON_PATHS_ENV].split(os.pathsep)
+            ),
+        )
 
     def test_the_benchmark_person_opens_the_view_on_loopback(self) -> None:
         variables = isolated_variables(Path("/tmp/x"), Path("/b"), None)
 
-        paths = InstallationPaths.from_environment(variables)
-
-        self.assertTrue(paths.serve_view_on_loopback)
+        self.assertEqual("1", variables[SERVE_VIEW_ON_LOOPBACK_ENV])
         self.assertNotIn(SERVE_VIEW_ON_LOOPBACK_ENV, guarded_paths(variables))
 
 
@@ -218,12 +219,11 @@ class BinariesTests(unittest.TestCase):
 
         self.assertEqual(Binaries(cli, broker), chosen)
 
-    def test_unset_the_cli_is_refused_and_the_broker_is_the_projects(self) -> None:
+    def test_an_unset_binary_is_refused_in_one_line(self) -> None:
         with self.assertRaisesRegex(BinaryMissing, f"^{CLI_ENV} is unset; "):
             binaries({})
-        chosen = binaries({CLI_ENV: sys.executable})
-
-        self.assertEqual(Path(sys.executable).parent / "betake-broker", chosen.broker)
+        with self.assertRaisesRegex(BinaryMissing, f"^{BROKER_ENV} is unset; "):
+            binaries({CLI_ENV: sys.executable})
 
     def test_a_named_binary_that_is_no_file_is_refused(self) -> None:
         with self.assertRaisesRegex(
@@ -248,9 +248,10 @@ class IsolatedBrokerTests(unittest.TestCase):
             broker = self.build(Path(browser))
             try:
                 stored = Path(broker.variables["BETAKE_MACHINE_IDENTITY"])
-                paths = InstallationPaths.from_environment(broker.variables)
-
-                self.assertEqual(SYNTHETIC_IDENTITY, paths.machine_identity)
+                self.assertEqual(
+                    json.loads(json.dumps(SYNTHETIC_IDENTITY.record())),
+                    json.loads(stored.read_text(encoding="utf-8")),
+                )
                 self.assertEqual(0o600, stored.stat().st_mode & 0o777)
                 self.assertTrue(stored.is_relative_to(broker.root))
             finally:
@@ -268,7 +269,17 @@ class IsolatedBrokerTests(unittest.TestCase):
             )
             try:
                 found = [
-                    InstallationPaths.from_environment(broker.variables)
+                    (
+                        broker.variables.get(DISABLE_ADDONS_ENV) == "1",
+                        broker.variables.get(REFUSE_NONLOCAL_CONNECTIONS_ENV) == "1",
+                        json.loads(
+                            Path(broker.variables[FIREFOX_PREFS_ENV]).read_text(
+                                encoding="utf-8"
+                            )
+                        )
+                        if FIREFOX_PREFS_ENV in broker.variables
+                        else {},
+                    )
                     for broker in (plain, set_up)
                 ]
             finally:
@@ -277,14 +288,7 @@ class IsolatedBrokerTests(unittest.TestCase):
 
         self.assertEqual(
             [(False, False, {}), (True, True, prefs)],
-            [
-                (
-                    paths.disable_addons,
-                    paths.refuse_nonlocal_connections,
-                    dict(paths.firefox_prefs),
-                )
-                for paths in found
-            ],
+            found,
         )
 
     def test_the_agent_finds_the_named_cli_first_on_its_path(self) -> None:

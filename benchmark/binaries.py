@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,15 +44,13 @@ def _cli(environ: Mapping[str, str]) -> Path:
 
 def _broker(environ: Mapping[str, str]) -> Path:
     named = _named(environ, BROKER_ENV)
-    if named is not None:
-        return named
-    entry_point = Path(sys.executable).parent / BROKER_NAME
-    if not entry_point.is_file():
+    if named is None:
         raise BinaryMissing(
-            f"{BROKER_ENV} is unset and the project's {BROKER_NAME} is not at "
-            f"{entry_point}; set {BROKER_ENV} or run through devenv shell -- uv run"
+            f"{BROKER_ENV} is unset; build {BROKER_NAME} with devenv shell -- cargo "
+            f"build --locked --bin {BROKER_NAME} and set {BROKER_ENV} to "
+            f"target/debug/{BROKER_NAME}"
         )
-    return entry_point
+    return named
 
 
 def binaries(environ: Mapping[str, str] | None = None) -> Binaries:

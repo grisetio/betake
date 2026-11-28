@@ -9,9 +9,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from .capture_store import ARTIFACT_NAME, MAX_CAPTURE_BYTES
-
-DOWNLOAD_MAX_BYTES: Final[int] = MAX_CAPTURE_BYTES
+DOWNLOAD_MAX_BYTES: Final[int] = 25 * 1024 * 1024
+ARTIFACT_NAME: Final[re.Pattern[str]] = re.compile(
+    r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9])?"
+)
 DOWNLOAD_NAME_MAX_CHARS: Final[int] = 100
 DOWNLOAD_FALLBACK_NAME: Final[str] = "download"
 DOWNLOAD_FALLBACK_TYPE: Final[str] = "application/octet-stream"

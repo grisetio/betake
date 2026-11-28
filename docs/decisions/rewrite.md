@@ -167,4 +167,4 @@ Accepted risk: if an engine ever captures JPEG, measurement fails where Python's
 
 `ink_weight` seeds its colour clusters from NumPy's default argsort of the distances, which is not stable, so equal distances fall in whatever order the sort leaves them. The Rust port reproduces the scalar introsort that NumPy 2.5.3 runs on aarch64, and on x86-64 builds or CPUs that fall back to it. NumPy's x86-64 builds hand the same argsort to x86-simd-sort on CPUs that meet its X86_V3 or X86_V4 dispatch target, and there ties can fall in another order.
 
-Accepted risk: every betake host and CI runner is aarch64, oracle on Linux and the Apple Silicon Mac, so the tied-colour vector in `tests/test_image_vectors.py` carries no platform guard. On an x86-64 host that dispatches to x86-simd-sort, its Python check can fail, and rewriting the vectors there would break the Rust check. Seeding the clusters independently of tie order would remove the risk (#788).
+The Python check that could fail on an x86-64 host went with the Python image measurement (2026-11-28, #718). The vectors in `fixtures/image/` keep the aarch64 order, which the Rust port gives on every host.

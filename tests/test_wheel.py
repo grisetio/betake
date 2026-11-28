@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import configparser
 import os
 import unittest
 import zipfile
@@ -65,18 +64,15 @@ class WheelContractTests(unittest.TestCase):
         self.wheel = WheelArtifact(Path(WHEEL_PATH))
         self.addCleanup(self.wheel.close)
 
-    def test_wheel_exposes_the_broker_entry_point(self) -> None:
+    def test_wheel_exposes_no_entry_points(self) -> None:
         self.assertEqual("betake", self.wheel.metadata["Name"])
-
-        entry_points_name = self.wheel.member_ending_with(".dist-info/entry_points.txt")
-        entry_points = configparser.ConfigParser()
-        entry_points.read_string(self.wheel.read(entry_points_name).decode())
-
         self.assertEqual(
-            {
-                "betake-broker": "betake.installation:serve_installation_from_environment",
-            },
-            dict(entry_points["console_scripts"]),
+            [],
+            [
+                name
+                for name in self.wheel.packaged_files
+                if name.endswith(".dist-info/entry_points.txt")
+            ],
         )
 
     def test_wheel_carries_the_upstream_licenses(self) -> None:
@@ -135,7 +131,6 @@ class WheelContractTests(unittest.TestCase):
                 f"{self.wheel.dist_info}/METADATA",
                 f"{self.wheel.dist_info}/RECORD",
                 f"{self.wheel.dist_info}/WHEEL",
-                f"{self.wheel.dist_info}/entry_points.txt",
                 *(
                     f"{self.wheel.dist_info}/licenses/licenses/{name}"
                     for name in UPSTREAM_LICENSES

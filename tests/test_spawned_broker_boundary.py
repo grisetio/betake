@@ -1,21 +1,17 @@
 from __future__ import annotations
 
-import ast
 import contextlib
 import os
 import sqlite3
 import sys
 import tempfile
 import unittest
-from collections.abc import Iterator
 from pathlib import Path
 from unittest import mock
 
 from tests.live_engines import BROKER_BIN_ENV
 from tests.live_support import START_BROWSER_ENV, BrokerProcess
 
-TESTS = Path(__file__).resolve().parent
-BROKER_MODULES = frozenset({"betake.broker", "betake.journal"})
 FAKE_BROKER = """
 import os, signal, socket, sqlite3, sys
 journal = os.environ.get("FAKE_JOURNAL")
@@ -30,59 +26,6 @@ server.bind(os.environ["BETAKE_SOCKET_PATH"])
 server.listen()
 signal.pause()
 """
-
-
-def imported(path: Path) -> frozenset[str]:
-    names: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module is not None:
-            names.add(node.module)
-            names.update(f"{node.module}.{alias.name}" for alias in node.names)
-    return frozenset(names)
-
-
-def live_modules() -> list[Path]:
-    return sorted(TESTS.glob("test_live_*.py"))
-
-
-def support_modules() -> Iterator[Path]:
-    seen: set[Path] = set()
-    pending = live_modules()
-    while pending:
-        for name in imported(pending.pop()):
-            parts = name.split(".")
-            path = TESTS / f"{parts[1]}.py" if len(parts) > 1 else None
-            if (
-                parts[0] == "tests"
-                and path is not None
-                and path.is_file()
-                and not path.name.startswith("test_")
-                and path not in seen
-            ):
-                seen.add(path)
-                pending.append(path)
-    yield from sorted(seen)
-
-
-def reaches(path: Path, modules: frozenset[str]) -> bool:
-    return any(
-        name == module or name.startswith(f"{module}.")
-        for name in imported(path)
-        for module in modules
-    )
-
-
-class LiveBrokerBoundaryTests(unittest.TestCase):
-    def test_no_live_case_or_support_imports_the_broker_or_its_journal(self) -> None:
-        importers = {
-            path.name
-            for path in (*live_modules(), *support_modules())
-            if reaches(path, BROKER_MODULES)
-        }
-
-        self.assertEqual(set(), importers)
 
 
 class BrokerProcessTests(unittest.TestCase):

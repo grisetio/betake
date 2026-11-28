@@ -54,7 +54,7 @@ REPORT_SCHEMA_VERSION = 1
 CLIPBOARD_CLASSES = frozenset(
     {
         "tests.test_live_firefox_paste.FirefoxPasteTests",
-        "tests.test_live_firefox_input.FirefoxInputClipboardTests",
+        "tests.test_live_firefox_input.FirefoxInputLiveTests",
     }
 )
 LIVE_WORKERS_ENV = "BETAKE_LIVE_WORKERS"

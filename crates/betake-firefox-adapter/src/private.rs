@@ -1174,10 +1174,13 @@ where
                 .unwrap_or_else(default_channel_parent);
             let listener = match ChannelListener::open(&channel_parent) {
                 Ok(listener) => listener,
-                Err(error) => {
+                Err(source) => {
                     remove_scratch_generation_async(&self.scratch, generation).await;
                     scratch_guard.disarm();
-                    return Err(from_launch_error(&LaunchError::Os(error)));
+                    return Err(from_launch_error(&LaunchError::OsAt {
+                        path: channel_parent,
+                        source,
+                    }));
                 }
             };
             let launch = match plan_launch(
@@ -1247,10 +1250,17 @@ where
             let (stdout, stderr) = match browser_output_stdio(self.config.browser_output.as_deref())
             {
                 Ok(streams) => streams,
-                Err(error) => {
+                Err(source) => {
                     remove_scratch_generation_async(&self.scratch, generation).await;
                     scratch_guard.disarm();
-                    return Err(from_launch_error(&LaunchError::Os(error)));
+                    let error = match &self.config.browser_output {
+                        Some(path) => LaunchError::OsAt {
+                            path: path.clone(),
+                            source,
+                        },
+                        None => LaunchError::Os(source),
+                    };
+                    return Err(from_launch_error(&error));
                 }
             };
             let Some(executable) = launch.arguments.first() else {
@@ -1276,10 +1286,13 @@ where
                 .kill_on_drop(true);
             let mut child = match command.spawn() {
                 Ok(child) => child,
-                Err(error) => {
+                Err(source) => {
                     remove_scratch_generation_async(&self.scratch, generation).await;
                     scratch_guard.disarm();
-                    return Err(from_launch_error(&LaunchError::Os(error)));
+                    return Err(from_launch_error(&LaunchError::OsAt {
+                        path: PathBuf::from(executable),
+                        source,
+                    }));
                 }
             };
             let expected_pid = child.id();

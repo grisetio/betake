@@ -549,11 +549,14 @@ async function openNewTabPage(tabs, win, browser, timeoutMs) {
 function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
   return new Promise((resolve, reject) => {
     let started = false;
+    let committedUrl = null;
+    let settled = false;
     let retargeted = false;
     let downloaded = false;
     let timer = null;
     let errorPageTimer = null;
     let downloadTimer = null;
+    const priorUrl = browser.currentURI?.spec ?? null;
     const navigation = lazy.WebNavigation;
     const listeners = [];
     const unwatchDownloads =
@@ -572,6 +575,10 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
       listeners.push([name, listener]);
     };
     const finish = (settle, value) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       lazy.clearTimeout(timer);
       lazy.clearTimeout(errorPageTimer);
       lazy.clearTimeout(downloadTimer);
@@ -583,16 +590,30 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
     };
     const ours = details => details.browser === browser && details.frameId === 0;
     const expected = details => expectedUrl === null || details.url === expectedUrl;
-    const onStart = details => {
+    const isStaleBlank = details =>
+      expectedUrl !== null && expectedUrl !== BLANK_PAGE && details.url === BLANK_PAGE;
+    const isStalePrior = details =>
+      priorUrl !== null &&
+      expectedUrl !== null &&
+      expectedUrl !== priorUrl &&
+      details.url === priorUrl;
+    const onBeforeNavigate = details => {
       if (ours(details) && (started || expected(details))) {
         started = true;
       }
     };
-    const onDocument = details => {
-      if (!ours(details) || !started) {
+    const onCommitted = details => {
+      if (!ours(details) || (!started && !expected(details))) {
         return;
       }
-      if (expectedUrl !== null && expectedUrl !== BLANK_PAGE && details.url === BLANK_PAGE) {
+      if (isStaleBlank(details)) {
+        return;
+      }
+      started = true;
+      committedUrl = details.url;
+    };
+    const onDocument = details => {
+      if (!ours(details) || !started) {
         return;
       }
       if (isErrorPage(details.url)) {
@@ -602,6 +623,18 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
           () => finish(reject, new DriverError("navigation_failed", { status })),
           ERROR_PAGE_GRACE_MS
         );
+        return;
+      }
+      if (isStaleBlank(details) || (isStalePrior(details) && committedUrl !== priorUrl)) {
+        return;
+      }
+      const current = browser.currentURI?.spec ?? null;
+      if (
+        committedUrl !== null &&
+        details.url !== current &&
+        (current === BLANK_PAGE || current === priorUrl)
+      ) {
+        awaitLocation(browser, details.url).then(() => finish(resolve));
         return;
       }
       finish(resolve);
@@ -634,8 +667,8 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
       }
       finish(reject, new DriverError("navigation_failed", { status }));
     };
-    listen("onBeforeNavigate", onStart);
-    listen("onCommitted", onStart);
+    listen("onBeforeNavigate", onBeforeNavigate);
+    listen("onCommitted", onCommitted);
     for (const name of DOCUMENT_EVENTS) {
       listen(name, onDocument);
     }

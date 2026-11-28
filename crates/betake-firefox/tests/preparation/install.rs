@@ -448,6 +448,41 @@ fn a_link_planted_at_the_staged_copy_is_not_followed() {
     copied.remove().unwrap();
 }
 
+#[test]
+fn concurrent_prepare_launch_installs_share_one_app_copy_without_missing_the_lock() {
+    let copied = CopiedInstall::new().unwrap();
+    let policies = policies_document(&["-DisableAppUpdate", "true"]).unwrap();
+    for round in 0..32 {
+        let round_root = copied.scratch.path().join(format!("round-{round}"));
+        let shared_copy = app_copy(&round_root.join("shared"));
+        let barrier = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let app = &copied.app;
+                let shared_copy = &shared_copy;
+                let policies = &policies;
+                let install = round_root.join(format!("worker-{worker}/install"));
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    barrier.wait();
+                    let executable = prepare_launch_install(
+                        &OwnerOnlyFiles,
+                        app,
+                        &install,
+                        policies,
+                        Platform::Macos,
+                        Some(shared_copy),
+                    )
+                    .unwrap();
+                    assert_eq!(install.join(Platform::Macos.executable()), executable);
+                    assert_eq!(b"xul".as_slice(), fs::read(xul(&install)).unwrap());
+                });
+            }
+        });
+    }
+    copied.remove().unwrap();
+}
+
 #[cfg(target_os = "macos")]
 const SIGNED_INFO: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <plist version=\"1.0\"><dict>\

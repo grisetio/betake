@@ -12,6 +12,7 @@ use rustix::io::Errno;
 
 const STAGED_SUFFIX: &str = ".staged";
 const STAGED_FILE_ATTEMPTS: u32 = 100;
+const LOCK_OPEN_ATTEMPTS: u32 = 16;
 const MADE_DIRECTORY_MODE: Mode = Mode::RWXU.union(Mode::RWXG).union(Mode::RWXO);
 const MADE_FILE_MODE: Mode = Mode::RUSR
     .union(Mode::WUSR)
@@ -230,13 +231,30 @@ impl Directory {
     }
 
     pub(crate) fn lock(&self, name: &OsStr, mode: Mode) -> io::Result<File> {
-        let held = rustix::fs::openat(
-            &self.handle,
-            name,
-            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            mode,
-        )?;
-        let held = File::from(held);
+        let create =
+            OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let open = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let mut opened = None;
+        for _ in 0..LOCK_OPEN_ATTEMPTS {
+            match rustix::fs::openat(&self.handle, name, create, mode) {
+                Ok(descriptor) => {
+                    opened = Some(descriptor);
+                    break;
+                }
+                Err(Errno::EXIST) => {
+                    match rustix::fs::openat(&self.handle, name, open, Mode::empty()) {
+                        Ok(descriptor) => {
+                            opened = Some(descriptor);
+                            break;
+                        }
+                        Err(Errno::NOENT) => {}
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let held = File::from(opened.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?);
         held.lock()?;
         Ok(held)
     }
@@ -625,5 +643,44 @@ mod tests {
         assert!(directory.open_in(OsStr::new("real")).is_ok());
         assert!(directory.open_in(OsStr::new("linked")).is_err());
         assert!(directory.open_or_make_in(OsStr::new("linked")).is_err());
+    }
+
+    #[test]
+    fn concurrent_locks_create_the_lock_file_without_missing_it() {
+        let temporary = Temporary::new("concurrent-lock").unwrap();
+        let mode = Mode::RUSR.union(Mode::WUSR);
+        for round in 0..200 {
+            let round_dir = temporary.0.join(format!("r{round}"));
+            fs::create_dir(&round_dir).unwrap();
+            let directory = Directory::open(&round_dir).unwrap();
+            let barrier = std::sync::Barrier::new(4);
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    let directory = &directory;
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        let _held = directory.lock(OsStr::new(".app.lock"), mode).unwrap();
+                    });
+                }
+            });
+            assert!(round_dir.join(".app.lock").is_file());
+        }
+    }
+
+    #[test]
+    fn a_linked_lock_file_is_not_followed() {
+        let temporary = Temporary::new("linked-lock").unwrap();
+        let outside = temporary.0.join("outside");
+        fs::write(&outside, "kept").unwrap();
+        symlink(&outside, temporary.0.join(".app.lock")).unwrap();
+        let directory = Directory::open(&temporary.0).unwrap();
+
+        assert!(
+            directory
+                .lock(OsStr::new(".app.lock"), Mode::RUSR.union(Mode::WUSR))
+                .is_err()
+        );
+        assert_eq!("kept", fs::read_to_string(&outside).unwrap());
     }
 }

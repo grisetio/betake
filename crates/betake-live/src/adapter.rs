@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use betake_adapter_protocol::types::{self, AdapterError};
 use betake_adapter_protocol::{
     AnyCall, AnyOutcome, BrokerSession, Call, Completion, DeadlineMs, Event, EventName,
-    FromAdapter, MINORS, RequestId, StreamId, TabId, Welcome, ops,
+    FromAdapter, MINORS, RequestId, StreamId, TabId, Ticket, Welcome, ops,
 };
 use serde_json::Value;
 
@@ -126,6 +126,7 @@ pub struct LiveAdapter {
     process: Option<Child>,
     link: Option<Link>,
     completions: HashMap<RequestId, Completion>,
+    closing: HashMap<RequestId, TabId>,
     streams: HashMap<StreamId, Deliver>,
     handlers: HashMap<EventName, Deliver>,
     page_loads: HashMap<TabId, Vec<types::PageLoad>>,
@@ -160,6 +161,7 @@ impl LiveAdapter {
             process: None,
             link: None,
             completions: HashMap::new(),
+            closing: HashMap::new(),
             streams: HashMap::new(),
             handlers: HashMap::new(),
             page_loads: HashMap::new(),
@@ -490,6 +492,15 @@ impl LiveAdapter {
         call: C,
         deadline: Option<DeadlineMs>,
     ) -> Result<C::Output, LiveAdapterError> {
+        let ticket = self.send(call, deadline)?;
+        self.await_ticket(ticket, CALL_GUARD)
+    }
+
+    pub fn send<C: Call>(
+        &mut self,
+        call: C,
+        deadline: Option<DeadlineMs>,
+    ) -> Result<Ticket<C>, LiveAdapterError> {
         let closing = if let AnyCall::CloseTab(close) = call.clone().into_any() {
             Some(close.tab_id)
         } else {
@@ -506,8 +517,35 @@ impl LiveAdapter {
                 .send(call, deadline)
                 .map_err(|error| LiveAdapterError::Send(format!("{error:?}")))?
         };
+        if let Some(tab_id) = closing {
+            self.closing.insert(ticket.id(), tab_id);
+        }
         self.flush()?;
-        let guard = clock::now() + CALL_GUARD;
+        Ok(ticket)
+    }
+
+    pub fn cancel<C: Call>(&mut self, ticket: &Ticket<C>) -> Result<bool, LiveAdapterError> {
+        let cancelled = {
+            let Some(link) = self.link.as_mut() else {
+                return Err(LiveAdapterError::Gone(format!(
+                    "the adapter is not running, so the {} cancel was not sent",
+                    C::OPERATION.as_str()
+                )));
+            };
+            link.session
+                .cancel(ticket)
+                .map_err(|error| LiveAdapterError::Send(format!("{error:?}")))?
+        };
+        self.flush()?;
+        Ok(cancelled)
+    }
+
+    pub fn await_ticket<C: Call>(
+        &mut self,
+        ticket: Ticket<C>,
+        timeout: Duration,
+    ) -> Result<C::Output, LiveAdapterError> {
+        let guard = clock::now() + timeout;
         let completion = loop {
             if let Some(completion) = self.completions.remove(&ticket.id()) {
                 break completion;
@@ -523,6 +561,7 @@ impl LiveAdapter {
             }
             self.pump(guard);
         };
+        let closing = self.closing.remove(&ticket.id());
         if let AnyOutcome::CreateTab(Ok(tab)) = completion.clone().into_outcome() {
             self.opened(&tab.tab_id);
         }
@@ -543,6 +582,42 @@ impl LiveAdapter {
                 operation: C::OPERATION.as_str(),
                 error,
             }),
+        }
+    }
+
+    pub fn pump_once(&mut self, timeout: Duration) -> Result<(), LiveAdapterError> {
+        if self.link.is_none() {
+            return Err(LiveAdapterError::Gone("the adapter is not running".into()));
+        }
+        self.pump(clock::now() + timeout);
+        match &self.lost {
+            Some(lost) => Err(LiveAdapterError::Gone(lost.clone())),
+            None => Ok(()),
+        }
+    }
+
+    pub fn pump_until(
+        &mut self,
+        timeout: Duration,
+        mut predicate: impl FnMut(&Self) -> bool,
+    ) -> Result<(), LiveAdapterError> {
+        let deadline = clock::now() + timeout;
+        loop {
+            if predicate(self) {
+                return Ok(());
+            }
+            if let Some(lost) = &self.lost {
+                return Err(LiveAdapterError::Gone(lost.clone()));
+            }
+            if self.link.is_none() {
+                return Err(LiveAdapterError::Gone("the adapter is not running".into()));
+            }
+            if clock::now() >= deadline {
+                return Err(LiveAdapterError::Timeout(
+                    "the awaited adapter state".into(),
+                ));
+            }
+            self.pump(deadline);
         }
     }
 
@@ -575,49 +650,14 @@ impl LiveAdapter {
         open: C,
         deliver: impl FnMut(&Event) + 'static,
     ) -> Result<StreamId, LiveAdapterError> {
-        let ticket_id = {
-            let Some(link) = self.link.as_mut() else {
-                return Err(LiveAdapterError::Gone(
-                    "the adapter is not running, so the stream was not opened".into(),
-                ));
-            };
-            link.session
-                .send(open, None)
-                .map_err(|error| LiveAdapterError::Send(format!("{error:?}")))?
-        };
-        let stream = StreamId::from(ticket_id.id());
+        let ticket = self.send(open, None)?;
+        let stream = StreamId::from(ticket.id());
         self.streams.insert(stream, Box::new(deliver));
-        self.flush()?;
-        let guard = clock::now() + CALL_GUARD;
-        let completion = loop {
-            if let Some(completion) = self.completions.remove(&ticket_id.id()) {
-                break completion;
-            }
-            if let Some(lost) = self.lost.clone() {
+        match self.await_ticket(ticket, CALL_GUARD) {
+            Ok(()) => Ok(stream),
+            Err(error) => {
                 self.streams.remove(&stream);
-                return Err(LiveAdapterError::Gone(lost));
-            }
-            if clock::now() >= guard {
-                self.streams.remove(&stream);
-                return Err(LiveAdapterError::Timeout("the stream's opening".into()));
-            }
-            self.pump(guard);
-        };
-        match ticket_id.claim(completion) {
-            Ok(Ok(())) => Ok(stream),
-            Ok(Err(error)) => {
-                self.streams.remove(&stream);
-                Err(LiveAdapterError::Failed {
-                    operation: C::OPERATION.as_str(),
-                    error,
-                })
-            }
-            Err(completion) => {
-                self.streams.remove(&stream);
-                Err(LiveAdapterError::Gone(format!(
-                    "a result for {:?} answered another request",
-                    completion.operation()
-                )))
+                Err(error)
             }
         }
     }
@@ -753,6 +793,9 @@ impl LiveAdapter {
 
 impl Drop for LiveAdapter {
     fn drop(&mut self) {
+        if let Some(link) = self.link.as_mut() {
+            link.input = None;
+        }
         if let Some(mut process) = self.process.take() {
             drop(process.stdin.take());
             if !matches!(
@@ -763,6 +806,9 @@ impl Drop for LiveAdapter {
                 let _ = process.wait();
             }
         }
+        if let Some(reader) = self.link.take().and_then(|mut link| link.reader.take()) {
+            let _ = reader.join();
+        }
     }
 }
 
@@ -772,14 +818,50 @@ mod tests {
     use std::path::PathBuf;
     use std::thread;
 
-    use betake_adapter_protocol::types::{Capabilities, EngineInfo, Tab};
+    use std::cell::RefCell;
+    use std::process::{Command, Stdio};
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use betake_adapter_protocol::types::{AdapterError, Capabilities, EngineInfo, Frame, Tab};
     use betake_adapter_protocol::{
-        AdapterSession, Event, EventName, FromBroker, MINORS, Received, TabId, ops,
+        AdapterSession, BrokerSession, Bytes, Event, EventName, FromBroker, MINORS, Received,
+        StreamId, TabId, ops,
     };
     use serde_json::json;
 
-    use super::{LiveAdapter, LiveAdapterError, adapter_program};
+    use super::{Link, LiveAdapter, LiveAdapterError, adapter_program, read_into};
+    use crate::clock;
     use crate::engine::Environ;
+
+    fn connected() -> (LiveAdapter, thread::JoinHandle<()>) {
+        let (broker_reads, adapter_writes) = std::io::pipe().unwrap();
+        let (adapter_reads, broker_writes) = std::io::pipe().unwrap();
+        let fake = thread::spawn(move || serve(adapter_reads, adapter_writes));
+        let mut adapter = LiveAdapter::new(
+            json!({"profile_dir": "/r/profile"}),
+            PathBuf::from("/r/profile-adapter.json"),
+            Some(PathBuf::from("/nonexistent")),
+            None,
+        )
+        .unwrap();
+        adapter.connect(broker_reads, broker_writes).unwrap();
+        (adapter, fake)
+    }
+
+    fn opened_tab(adapter: &mut LiveAdapter) -> TabId {
+        adapter
+            .call(
+                ops::CreateTab {
+                    url: Some("http://127.0.0.1/".into()),
+                    tab_id: None,
+                    jar: None,
+                },
+                None,
+            )
+            .unwrap()
+            .tab_id
+    }
 
     fn serve(mut from_broker: impl Read, mut to_broker: impl Write) {
         let mut adapter = AdapterSession::new(
@@ -791,6 +873,8 @@ mod tests {
             MINORS.to_vec(),
         );
         let mut buffer = vec![0_u8; 65536];
+        let mut streams = Vec::new();
+        let mut held = None;
         loop {
             let Ok(read) = from_broker.read(&mut buffer) else {
                 return;
@@ -839,11 +923,46 @@ mod tests {
                         let error = betake_adapter_protocol::types::AdapterError::Cancelled;
                         adapter.answer(incoming.responder, Err(error)).unwrap();
                     }
+                    FromBroker::Call(Received::StreamFramesOpen(incoming)) => {
+                        streams.push(StreamId::from(incoming.responder.id()));
+                        adapter.answer(incoming.responder, Ok(())).unwrap();
+                    }
+                    FromBroker::Call(Received::StreamClose(incoming)) => {
+                        streams.retain(|open| *open != incoming.call.stream);
+                        adapter.answer(incoming.responder, Ok(())).unwrap();
+                    }
+                    FromBroker::Call(Received::Sync(incoming)) => {
+                        for stream in &streams {
+                            adapter
+                                .event(Event::StreamFrame {
+                                    stream: *stream,
+                                    frame: Frame {
+                                        jpeg: Bytes::from_static(b"frame"),
+                                        width: 1,
+                                        height: 1,
+                                    },
+                                })
+                                .unwrap();
+                        }
+                        adapter
+                            .event(Event::TabNavigated {
+                                tab_id: TabId::new("tab-7"),
+                                url: "http://127.0.0.1/next".into(),
+                            })
+                            .unwrap();
+                        adapter.answer(incoming.responder, Ok(())).unwrap();
+                    }
+                    FromBroker::Call(Received::GetUrl(incoming)) => held = Some(incoming.responder),
+                    FromBroker::Cancel(_) => {
+                        if let Some(responder) = held.take() {
+                            adapter
+                                .answer(responder, Err(AdapterError::Cancelled))
+                                .unwrap();
+                        }
+                    }
                     FromBroker::Call(other) => panic!("unexpected call {:?}", other.operation()),
-                    FromBroker::Welcomed(_)
-                    | FromBroker::Refused(_)
-                    | FromBroker::Cancel(_)
-                    | FromBroker::Violation(_) => {}
+                    FromBroker::Welcomed(_) | FromBroker::Refused(_) | FromBroker::Violation(_) => {
+                    }
                 }
             }
             while let Some(encoded) = adapter.poll_transmit() {
@@ -920,6 +1039,127 @@ mod tests {
         assert!(matches!(closed, Event::PageClosed { .. }));
         adapter.close().unwrap();
         fake.join().unwrap();
+    }
+
+    #[test]
+    fn pumping_delivers_stream_frames_and_handled_events_without_another_call() {
+        let (mut adapter, fake) = connected();
+        let tab = opened_tab(&mut adapter);
+        let frames = Rc::new(RefCell::new(Vec::new()));
+        let navigations = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&frames);
+        let stream = adapter
+            .stream_tab(tab, move |frame| seen.borrow_mut().push(frame.width))
+            .unwrap();
+        let seen = Rc::clone(&navigations);
+        adapter.set_handler(EventName::TabNavigated, move |event| {
+            if let Event::TabNavigated { url, .. } = event {
+                seen.borrow_mut().push(url.clone());
+            }
+        });
+        let sync = adapter.send(ops::Sync {}, None).unwrap();
+        adapter
+            .pump_until(Duration::from_secs(5), |_| {
+                !frames.borrow().is_empty() && !navigations.borrow().is_empty()
+            })
+            .unwrap();
+        assert_eq!(vec![1], *frames.borrow());
+        assert_eq!(
+            vec!["http://127.0.0.1/next".to_owned()],
+            *navigations.borrow()
+        );
+        adapter.await_ticket(sync, Duration::from_secs(5)).unwrap();
+        assert!(matches!(
+            adapter.pump_until(Duration::from_millis(50), |_| false),
+            Err(LiveAdapterError::Timeout(_))
+        ));
+        adapter.pump_once(Duration::from_millis(10)).unwrap();
+        adapter.close_stream(stream).unwrap();
+        adapter.close().unwrap();
+        fake.join().unwrap();
+    }
+
+    #[test]
+    fn a_sent_request_answers_after_a_later_one_and_a_cancelled_one_fails_cancelled() {
+        let (mut adapter, fake) = connected();
+        let tab = opened_tab(&mut adapter);
+        let held = adapter
+            .send(
+                ops::GetUrl {
+                    tab_id: tab.clone(),
+                },
+                None,
+            )
+            .unwrap();
+        let closing = adapter
+            .send(
+                ops::CloseTab {
+                    tab_id: tab.clone(),
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(vec![tab.clone()], adapter.tab_ids);
+        adapter
+            .await_ticket(closing, Duration::from_secs(5))
+            .unwrap();
+        assert!(adapter.tab_ids.is_empty());
+        assert!(matches!(
+            adapter.pump_until(Duration::from_millis(50), |_| false),
+            Err(LiveAdapterError::Timeout(_))
+        ));
+        assert!(adapter.cancel(&held).unwrap());
+        let cancelled = adapter
+            .await_ticket(held, Duration::from_secs(5))
+            .unwrap_err();
+        assert!(
+            matches!(
+                cancelled,
+                LiveAdapterError::Failed {
+                    operation: "get_url",
+                    error: AdapterError::Cancelled,
+                }
+            ),
+            "{cancelled}"
+        );
+        adapter.close().unwrap();
+        fake.join().unwrap();
+    }
+
+    #[test]
+    fn dropping_a_running_adapter_closes_its_input_instead_of_killing_it() {
+        let directory = crate::tempdir::TempDir::new("adapter-drop", None).unwrap();
+        let marker = directory.path().join("closed");
+        let mut child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("cat >/dev/null; echo closed > \"$0\"")
+            .arg(&marker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let output = child.stdout.take().unwrap();
+        let mut adapter = LiveAdapter::new(
+            json!({}),
+            directory.path().join("adapter.json"),
+            Some(PathBuf::from("/bin/sh")),
+            None,
+        )
+        .unwrap();
+        let (arrivals, reader) = read_into(output);
+        adapter.link = Some(Link {
+            session: BrokerSession::new(MINORS.to_vec()).unwrap(),
+            input: Some(Box::new(input)),
+            arrivals,
+            reader: Some(reader),
+            ended: false,
+        });
+        adapter.process = Some(child);
+        let started = clock::now();
+        drop(adapter);
+        assert!(clock::seconds_since(started) < 2.0);
+        assert_eq!("closed\n", std::fs::read_to_string(&marker).unwrap());
     }
 
     #[test]

@@ -168,7 +168,38 @@ impl From<String> for PrefValue {
 
 pub type SearchEngines = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 
-pub type SearchEngineRecords = BTreeMap<String, BTreeMap<String, String>>;
+pub type SearchEngineFields = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchEngineRecords(Vec<(String, SearchEngineFields)>);
+
+impl SearchEngineRecords {
+    pub fn get_mut(&mut self, name: &str) -> Option<&mut SearchEngineFields> {
+        self.0
+            .iter_mut()
+            .find(|(known, _)| known == name)
+            .map(|(_, fields)| fields)
+    }
+}
+
+impl FromIterator<(String, SearchEngineFields)> for SearchEngineRecords {
+    fn from_iter<I: IntoIterator<Item = (String, SearchEngineFields)>>(records: I) -> Self {
+        let mut ordered = Self::default();
+        for (name, fields) in records {
+            match ordered.get_mut(&name) {
+                Some(known) => *known = fields,
+                None => ordered.0.push((name, fields)),
+            }
+        }
+        ordered
+    }
+}
+
+impl Serialize for SearchEngineRecords {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(name, fields)| (name, fields)))
+    }
+}
 
 pub fn search_engine_records(engines: SearchEngines) -> SearchEngineRecords {
     engines
@@ -661,6 +692,18 @@ mod tests {
         Engine, EngineScope, Lane, Platform, PlatformScope, PrefValue, search_engine_records,
     };
     use crate::suites::ALL;
+
+    #[test]
+    fn search_engine_records_keep_their_declared_order() {
+        let records = search_engine_records(&[
+            ("duckduckgo", &[("host", "duckduckgo.com")]),
+            ("bing", &[("host", "bing.com")]),
+        ]);
+        assert_eq!(
+            r#"{"duckduckgo":{"host":"duckduckgo.com"},"bing":{"host":"bing.com"}}"#,
+            serde_json::to_string(&records).unwrap()
+        );
+    }
 
     #[test]
     fn declared_search_engines_become_records_a_suite_can_rewrite() {

@@ -3,7 +3,6 @@ from __future__ import annotations
 import shlex
 import unittest
 
-from betake.cli import parse_command
 from betake.page_content import (
     PASSAGE_GAP,
     compact_text,
@@ -12,6 +11,7 @@ from betake.page_content import (
     parse_article,
 )
 from betake.reference import fetch_continuation
+from tests.broker_client import sent_request
 
 
 class ArticleTests(unittest.TestCase):
@@ -153,7 +153,7 @@ class ContinuationTests(unittest.TestCase):
                 line = fetch_continuation(url, 12_000, full=full)
                 tokens = shlex.split(line)
                 self.assertEqual("betake", tokens[0])
-                command = parse_command(tokens[1:])
+                command = sent_request(tokens[1:])
                 self.assertEqual("web.fetch", command.operation)
                 self.assertEqual([url], command.arguments["urls"])
                 self.assertEqual(12_000, command.arguments["from_byte"])
@@ -161,7 +161,7 @@ class ContinuationTests(unittest.TestCase):
 
     def test_the_continuation_keeps_the_find_text(self) -> None:
         line = fetch_continuation("https://a.test/", 900, full=False, find="it's here")
-        command = parse_command(shlex.split(line)[1:])
+        command = sent_request(shlex.split(line)[1:])
 
         self.assertEqual("it's here", command.arguments["find"])
         self.assertEqual(900, command.arguments["from_byte"])

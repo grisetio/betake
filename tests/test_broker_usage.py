@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 from betake.broker import Broker
 from betake.driver import (
@@ -16,7 +17,7 @@ from betake.driver import (
     DriverSnapshotDocument,
 )
 from betake.journal import RequestEvent, RequestPhase, SQLiteJournal, UsageTable
-from betake.skill import skill_hash
+from boundary.cli.run import skill_hash
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
@@ -27,6 +28,10 @@ from tests.broker_test_support import (
 )
 from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_broker_journal import stored_events
+
+NO_LAB_ENGINES = dict.fromkeys(
+    ("BETAKE_CHROME_FOR_TESTING_DIR", "BETAKE_WEBKIT_DIR", "BETAKE_LIGHTHOUSE_DIR"), ""
+)
 
 
 def run_cli_discarding_stderr(root: Path, arguments: tuple[str, ...]) -> int:
@@ -65,7 +70,7 @@ class BrokerUsageTests(unittest.TestCase):
                 journal_factory=lambda: SQLiteJournal.open(journal_directory),
                 supervision=FIRST_RESTART_ONLY,
             )
-            with RunningBroker(broker):
+            with RunningBroker(broker), mock.patch.dict(os.environ, NO_LAB_ENGINES):
                 tab_id = open_initial_tab(root / "broker.sock")
                 driver.queue_page_load(tab_id, "https://mail.example/inbox?q=secret")
                 opened = run_cli(root, ("open", "https://mail.example/inbox?q=secret"))

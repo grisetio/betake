@@ -27,9 +27,7 @@ dev = [
 ]
 
 [project.scripts]
-betake = "betake.cli:main"
 betake-broker = "betake.installation:serve_installation_from_environment"
-live-web = "betake.cli:former_name_main"
 
 [build-system]
 requires = ["uv_build==0.12.5"]

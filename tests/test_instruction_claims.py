@@ -38,6 +38,7 @@ SAMPLE = Repository(
     devenv_scripts=frozenset({"lint"}),
     devenv_test=True,
     console_scripts=frozenset({"tool"}),
+    cargo_binaries=frozenset({"demo-cli"}),
     extras=frozenset({"browser"}),
     crates=frozenset({"demo", "serde_json"}),
     workspace_crates=frozenset({"demo"}),
@@ -70,6 +71,8 @@ ACCEPTED_SPANS = (
     "--report",
     "lint",
     "tool",
+    "demo-cli",
+    "demo-cli tab list",
     "gh",
     "scripts/check",
     "scripts/check fast --report",
@@ -224,6 +227,11 @@ class TrackedInstructionTests(unittest.TestCase):
         self.assertTrue(local)
         linked = linked_paths(INSTRUCTIONS_NAME, read(INSTRUCTIONS_NAME))
         self.assertEqual(set(), local - linked)
+
+    def test_the_workspace_binaries_are_commands(self) -> None:
+        self.assertLessEqual(
+            {"betake", "betake-broker", "betake-skill"}, repository().cargo_binaries
+        )
 
     def test_root_instructions_map_every_top_level_directory(self) -> None:
         root = claims(read(INSTRUCTIONS_NAME))

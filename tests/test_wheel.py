@@ -65,7 +65,7 @@ class WheelContractTests(unittest.TestCase):
         self.wheel = WheelArtifact(Path(WHEEL_PATH))
         self.addCleanup(self.wheel.close)
 
-    def test_wheel_exposes_client_and_broker_entry_points(self) -> None:
+    def test_wheel_exposes_the_broker_entry_point(self) -> None:
         self.assertEqual("betake", self.wheel.metadata["Name"])
 
         entry_points_name = self.wheel.member_ending_with(".dist-info/entry_points.txt")
@@ -74,9 +74,7 @@ class WheelContractTests(unittest.TestCase):
 
         self.assertEqual(
             {
-                "betake": "betake.cli:main",
                 "betake-broker": "betake.installation:serve_installation_from_environment",
-                "live-web": "betake.cli:former_name_main",
             },
             dict(entry_points["console_scripts"]),
         )

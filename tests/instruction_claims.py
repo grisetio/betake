@@ -53,6 +53,7 @@ class Repository:
     devenv_scripts: frozenset[str] = frozenset()
     devenv_test: bool = False
     console_scripts: frozenset[str] = frozenset()
+    cargo_binaries: frozenset[str] = frozenset()
     extras: frozenset[str] = frozenset()
     crates: frozenset[str] = frozenset()
     workspace_crates: frozenset[str] = frozenset()
@@ -84,6 +85,24 @@ def locked_packages(root: Path) -> list[dict[str, object]]:
     if not lock.exists():
         return []
     return tomllib.loads(lock.read_text(encoding="utf-8")).get("package", [])
+
+
+def cargo_binaries(root: Path, tracked: frozenset[str]) -> frozenset[str]:
+    names: set[str] = set()
+    for manifest in sorted(tracked):
+        parts = Path(manifest).parts
+        if len(parts) != 3 or parts[0] != "crates" or parts[2] != "Cargo.toml":
+            continue
+        declared = tomllib.loads((root / manifest).read_text(encoding="utf-8"))
+        names.update(str(target["name"]) for target in declared.get("bin", []))
+        if f"crates/{parts[1]}/src/main.rs" in tracked and not declared.get("bin"):
+            names.add(str(declared["package"]["name"]))
+    names.update(
+        Path(name).stem
+        for name in tracked
+        if fnmatch.fnmatchcase(name, "crates/*/src/bin/*.rs")
+    )
+    return frozenset(names)
 
 
 @dataclass(frozen=True)
@@ -120,6 +139,7 @@ def load_repository(root: Path = REPOSITORY_ROOT) -> Repository:
         devenv_scripts=frozenset(DEVENV_SCRIPT.findall(devenv)),
         devenv_test=DEVENV_TEST in devenv,
         console_scripts=frozenset(project.get("scripts", {})),
+        cargo_binaries=cargo_binaries(root, frozenset(modes)),
         extras=frozenset(project.get("optional-dependencies", {})),
         crates=frozenset(str(package["name"]) for package in packages),
         workspace_crates=frozenset(
@@ -372,7 +392,11 @@ def command_problem(words: Sequence[str], repository: Repository) -> str | None:
         return paths_problem(rest[1:], repository)
     if head in EXTERNAL_TOOLS:
         return None
-    if head in repository.devenv_scripts or head in repository.console_scripts:
+    if (
+        head in repository.devenv_scripts
+        or head in repository.console_scripts
+        or head in repository.cargo_binaries
+    ):
         return None
     if head in repository.executables:
         return argument_problem(rest, repository)
@@ -384,6 +408,7 @@ def is_command(word: str, repository: Repository) -> bool:
         word in EXTERNAL_TOOLS
         or word in repository.devenv_scripts
         or word in repository.console_scripts
+        or word in repository.cargo_binaries
         or word in repository.executables
     )
 

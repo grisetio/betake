@@ -298,20 +298,5 @@ class FetchAddressTests(ReaderBrokerTestCase):
         )
 
 
-class CliAddressTests(unittest.TestCase):
-    def test_the_cli_says_how_to_write_a_refused_address(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for command in (("open",), ("tab", "new"), ("fetch",)):
-                for url, reason in CRAFTED.items():
-                    with self.subTest(command=command, url=url):
-                        completed = run_cli(root, (*command, url))
-                        self.assertEqual(2, completed.returncode)
-                        self.assertEqual(
-                            f"betake: error: URL refused: {reason}\n",
-                            completed.stderr,
-                        )
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import io
 import json
 import sys
 import tempfile
@@ -11,8 +10,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final, cast
 
-from betake.cli import main as cli_main
-from betake.client import ClientResult
 from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.journal import (
     EventContext,
@@ -24,8 +21,9 @@ from betake.journal import (
     project_usage_report,
 )
 from betake.registry import PlainResult, command_for_operation
-from betake.skill import skill_hash
 from betake.usage import ClientUsage, CommandStep, UsageTracker
+from boundary.cli.run import skill_hash
+from tests.broker_client import rendered_result, sent_request
 
 SESSION_461: Final[Path] = (
     Path(__file__).resolve().parents[1] / "fixtures" / "usage" / "session-461.json"
@@ -113,24 +111,12 @@ def replay(
 
 
 def rendered_report(journal: SQLiteJournal) -> str:
-    out = io.StringIO()
-    err = io.StringIO()
-    status = cli_main(
-        ["report", "usage"],
-        dispatch=lambda parsed: ClientResult(
-            "replay",
-            project_usage_report(
-                journal.usage_report(
-                    -(-cast("int", parsed.arguments["since_ms"]) // 86_400_000)
-                )
-            ),
-        ),
-        stdout=out,
-        stderr=err,
+    arguments = ("report", "usage")
+    since_ms = cast("int", sent_request(arguments).arguments["since_ms"])
+    return rendered_result(
+        arguments,
+        project_usage_report(journal.usage_report(-(-since_ms // 86_400_000))),
     )
-    if status != 0:
-        raise RuntimeError(err.getvalue())
-    return out.getvalue()
 
 
 def main() -> None:

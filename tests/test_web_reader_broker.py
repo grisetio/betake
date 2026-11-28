@@ -13,7 +13,6 @@ from urllib.parse import quote
 
 from betake import web_reader
 from betake.broker import Broker
-from betake.cli import parse_command
 from betake.driver import (
     DriverPageLoad,
     DriverRenderedText,
@@ -34,6 +33,7 @@ from betake.registry import (
     SEARCH_LIMITS,
 )
 from betake.shown_documents import ViewerShown
+from tests.broker_client import sent_request
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
@@ -713,7 +713,7 @@ class FetchTests(ReaderBrokerTestCase):
             [first] = self.pages_of(self.fetch(url))
             collected = [first]
             while collected[-1].get("truncated"):
-                command = parse_command(shlex.split(str(collected[-1]["continue"]))[1:])
+                command = sent_request(shlex.split(str(collected[-1]["continue"]))[1:])
                 [following] = self.pages_of(
                     self.fetch(
                         *cast("list[str]", command.arguments["urls"]),

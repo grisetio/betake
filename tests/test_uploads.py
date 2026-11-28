@@ -11,7 +11,6 @@ from typing import Any
 from unittest import mock
 
 from betake.broker import Broker
-from betake.cli import parse_command
 from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
@@ -19,7 +18,7 @@ from betake.driver import (
     VisibleInputMarker,
 )
 from betake.journal import SQLiteJournal
-from betake.uploads import UPLOAD_MAX_BYTES, UploadFile, is_upload, read_upload
+from betake.uploads import UploadFile
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -31,73 +30,6 @@ from tests.broker_test_support import (
 )
 
 SENTINEL = b"upload-sentinel-7d1c0a"
-
-
-class ReadUploadTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self._temporary.name)
-
-    def tearDown(self) -> None:
-        self._temporary.cleanup()
-
-    def test_a_file_is_sent_by_name_resolved_path_and_content(self) -> None:
-        photo = self.root / "photo.png"
-        photo.write_bytes(b"png bytes")
-        link = self.root / "link.png"
-        link.symlink_to(photo)
-
-        upload = read_upload(str(link))
-
-        self.assertEqual("link.png", upload["name"])
-        self.assertEqual(os.path.realpath(photo), upload["path"])
-        self.assertEqual(b"png bytes", base64.b64decode(upload["content"]))
-        self.assertTrue(is_upload(upload))
-
-    def test_only_readable_regular_files_within_the_limit_are_read(self) -> None:
-        large = self.root / "large.bin"
-        with large.open("wb") as file:
-            file.truncate(UPLOAD_MAX_BYTES + 1)
-        fifo = self.root / "pipe"
-        os.mkfifo(fifo)
-        cases = {
-            self.root / "missing.png": "FILE cannot be read",
-            self.root: "FILE must be a regular file",
-            fifo: "FILE must be a regular file",
-            large: f"FILE must not exceed {UPLOAD_MAX_BYTES} bytes",
-        }
-        for path, message in cases.items():
-            with self.subTest(path=path.name):
-                with self.assertRaises(ValueError) as raised:
-                    read_upload(str(path))
-                self.assertIn(message, str(raised.exception))
-
-    def test_the_cli_reads_the_file_into_the_request(self) -> None:
-        photo = self.root / "photo.png"
-        photo.write_bytes(b"png")
-
-        parsed = parse_command(["upload", "@e2", str(photo)])
-
-        self.assertEqual("@e2", parsed.arguments["ref"])
-        self.assertEqual(read_upload(str(photo)), parsed.arguments["file"])
-        with self.assertRaises(ValueError) as raised:
-            parse_command(["upload", "@e2", str(self.root / "missing.png")])
-        self.assertIn("FILE cannot be read", str(raised.exception))
-
-    def test_malformed_uploads_are_refused_on_the_wire(self) -> None:
-        valid = {"name": "a.png", "path": "/tmp/a.png", "content": "cG5n"}
-        self.assertTrue(is_upload(valid))
-        for change in (
-            {"name": ""},
-            {"name": ".."},
-            {"name": "dir/a.png"},
-            {"name": "a" * 256},
-            {"path": "relative/a.png"},
-            {"content": "A" * (4 * -(-UPLOAD_MAX_BYTES // 3) + 4)},
-            {"extra": True},
-        ):
-            with self.subTest(change=change):
-                self.assertFalse(is_upload({**valid, **change}))
 
 
 def driver_with_upload_button(target: object) -> FakeDriver:

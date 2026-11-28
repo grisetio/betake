@@ -218,14 +218,12 @@ class BinariesTests(unittest.TestCase):
 
         self.assertEqual(Binaries(cli, broker), chosen)
 
-    def test_unset_they_are_the_projects_python_entry_points(self) -> None:
-        chosen = binaries({})
+    def test_unset_the_cli_is_refused_and_the_broker_is_the_projects(self) -> None:
+        with self.assertRaisesRegex(BinaryMissing, f"^{CLI_ENV} is unset; "):
+            binaries({})
+        chosen = binaries({CLI_ENV: sys.executable})
 
-        self.assertEqual(
-            (Path(sys.executable).parent, "betake", "betake-broker"),
-            (chosen.cli.parent, chosen.cli.name, chosen.broker.name),
-        )
-        self.assertEqual(chosen.cli.parent, chosen.broker.parent)
+        self.assertEqual(Path(sys.executable).parent / "betake-broker", chosen.broker)
 
     def test_a_named_binary_that_is_no_file_is_refused(self) -> None:
         with self.assertRaisesRegex(

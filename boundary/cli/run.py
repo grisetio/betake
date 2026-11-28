@@ -6,7 +6,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 import tempfile
 import threading
 import tty
@@ -49,15 +48,12 @@ class BinaryMissing(RuntimeError):
 
 def binary() -> Path:
     named = os.environ.get(BINARY_VARIABLE)
-    if named:
-        return Path(named).absolute()
-    entry_point = Path(sys.executable).parent / "betake"
-    if not entry_point.is_file():
+    if not named:
         raise BinaryMissing(
-            f"{BINARY_VARIABLE} is unset and the project's betake is not at "
-            f"{entry_point}; set {BINARY_VARIABLE} or run through devenv shell -- uv run"
+            f"{BINARY_VARIABLE} is unset; run devenv shell -- ci/tier1 boundary, "
+            f"which builds betake with cargo, or set {BINARY_VARIABLE} to a betake binary"
         )
-    return entry_point
+    return Path(named).absolute()
 
 
 def skill_hash() -> str:
@@ -179,15 +175,16 @@ def _run_binary(
     opened: list[int] = []
     terminal_output = bytearray()
     terminal: int | None = None
+    stdin: int = subprocess.PIPE
+    stdout = _destination(case.streams["stdout"], opened)
     if case.terminal:
         terminal, follower = os.openpty()
         tty.setraw(follower)
         opened.append(follower)
-        stdin: int = follower
-        stdout = follower
-    else:
-        stdin = subprocess.PIPE
-        stdout = _destination(case.streams["stdout"], opened)
+        if "stdin" in case.terminal:
+            stdin = follower
+        if "stdout" in case.terminal:
+            stdout = follower
     stderr = _destination(case.streams["stderr"], opened)
     try:
         process = subprocess.Popen(
@@ -219,7 +216,8 @@ def _run_binary(
             process.send_signal(case.signal)
         try:
             out, err = process.communicate(
-                None if case.terminal else case.stdin, timeout=case.timeout
+                None if "stdin" in case.terminal else case.stdin,
+                timeout=case.timeout,
             )
         except subprocess.TimeoutExpired:
             process.kill()
@@ -234,7 +232,8 @@ def _run_binary(
     if reading is not None and terminal is not None:
         reading.join(case.timeout)
         os.close(terminal)
-        out = bytes(terminal_output)
+        if "stdout" in case.terminal:
+            out = bytes(terminal_output)
     return status, out or b"", err or b""
 
 

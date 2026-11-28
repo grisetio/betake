@@ -4,16 +4,33 @@ import os
 import socket
 import struct
 import subprocess
-import sys
+import tempfile
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from benchmark.binaries import CLI_ENV, CLI_NAME
+from benchmark.binaries import CLI_ENV
 from betake.protocol import decode_payload, encode_frame
+from boundary.cli.broker import REQUEST_ID, FakeBroker
+from boundary.cli.cases import Step
+from boundary.cli.run import SEARCH_PATH
 from tests.hang_guard import HANG_GUARD_SECONDS
 
 _LENGTH_PREFIX = struct.Struct(">I")
+_WELCOME: Mapping[str, object] = {
+    "type": "welcome",
+    "protocol": {"major": 1, "minor": 0},
+    "broker_instance_id": "broker-1",
+    "principal": "agent",
+    "session": {"id": "session-1"},
+}
+
+
+@dataclass(frozen=True)
+class SentRequest:
+    operation: str
+    arguments: Mapping[str, object]
 
 
 def receive_message(connection: socket.socket) -> dict[str, object]:
@@ -183,7 +200,77 @@ def project_cli(environ: Mapping[str, str] = os.environ) -> Path:
         if not executable.is_file():
             raise RuntimeError(f"{CLI_ENV} names no file: {executable}")
         return executable
-    executable = Path(sys.executable).parent / CLI_NAME
-    if not executable.is_file():
-        raise RuntimeError(f"the project's betake CLI is not at {executable}")
-    return executable
+    raise RuntimeError(
+        f"{CLI_ENV} is unset; run devenv shell -- ci/tier1 unit, which builds "
+        f"betake with cargo, or set {CLI_ENV} to a betake binary"
+    )
+
+
+def _run_against_fake_broker(
+    arguments: Sequence[str], replies: Sequence[Mapping[str, object]], timeout: float
+) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
+    with tempfile.TemporaryDirectory(prefix="betake-sent-") as scratch:
+        socket_path = Path(scratch) / "broker.sock"
+        steps = (
+            Step(receive=None, send=(_WELCOME,), chunks=(), hang=False),
+            Step(receive=None, send=tuple(replies), chunks=(), hang=False),
+        )
+        with FakeBroker(socket_path, (steps,), timeout) as broker:
+            completed = subprocess.run(
+                [project_cli(), *arguments],
+                env={
+                    "PATH": SEARCH_PATH,
+                    "HOME": scratch,
+                    "BETAKE_SOCKET_PATH": str(socket_path),
+                },
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+    frames = [
+        decode_payload(message)
+        for messages in broker.connections
+        for message in messages
+        if isinstance(message, bytes)
+    ]
+    return completed, frames
+
+
+def sent_request(
+    arguments: Sequence[str], *, timeout: float = HANG_GUARD_SECONDS
+) -> SentRequest:
+    completed, frames = _run_against_fake_broker(arguments, (), timeout)
+    requests = [frame for frame in frames if frame.get("type") == "request"]
+    if len(requests) != 1:
+        raise AssertionError(
+            f"betake {' '.join(arguments)} sent {len(requests)} requests; "
+            f"stderr: {completed.stderr}"
+        )
+    [request] = requests
+    return SentRequest(
+        cast("str", request["operation"]),
+        cast("Mapping[str, object]", request["arguments"]),
+    )
+
+
+def rendered_result(
+    arguments: Sequence[str],
+    result: Mapping[str, object],
+    *,
+    timeout: float = HANG_GUARD_SECONDS,
+) -> str:
+    replies = (
+        {"type": "accepted", "request_id": REQUEST_ID},
+        {
+            "type": "result",
+            "request_id": REQUEST_ID,
+            "status": "succeeded",
+            "result": result,
+        },
+    )
+    completed, _ = _run_against_fake_broker(arguments, replies, timeout)
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr)
+    return completed.stdout

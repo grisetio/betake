@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import Final, cast
 from urllib.parse import parse_qs, urlparse
 
-from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.driver import LOADING_KEY
 from tests.handoff_viewer_support import wait_until
 from tests.live_engines import Platform, engine_neutral, quarantined, serial_live
 from tests.live_support import LiveHarness
 
+LATE_DOWNLOADS_KEY: Final = "late_downloads"
 CONTENT: Final = b"when,amount\n2026-11-01,12\n"
 WITHIN_WAIT_S: Final = 0.8
 PAST_WAIT_S: Final = 5.0

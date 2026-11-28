@@ -92,7 +92,6 @@ type Browsing = Callable[[Path, BrowsingSettings], SemanticDriver]
 @dataclass(frozen=True)
 class EngineDriver:
     browsing: Browsing
-    in_process: Browsing | None = None
 
 
 def loopback_only_prefs() -> dict[str, object]:
@@ -163,7 +162,7 @@ def _firefox_adapter_driver(engine: Engine) -> EngineDriver:
 
         return AdapterProxy(ProcessLauncher(live_adapter_command(), write_config))
 
-    return EngineDriver(browsing, _firefox_driver(engine).browsing)
+    return EngineDriver(browsing)
 
 
 async def release_driver(driver: SemanticDriver) -> None:
@@ -188,13 +187,8 @@ class LiveEngine:
         installed = (LAUNCH_INSTALL_DIRECTORY, *EXECUTABLE_IN_APP.parts)
         return program[-len(installed) :] == installed
 
-    def browsing(
-        self, settings: BrowsingSettings, *, in_process: bool = False
-    ) -> SemanticDriver:
-        browsing = self.driver.browsing
-        if in_process and self.driver.in_process is not None:
-            browsing = self.driver.in_process
-        return browsing(self.browser_dir, settings)
+    def browsing(self, settings: BrowsingSettings) -> SemanticDriver:
+        return self.driver.browsing(self.browser_dir, settings)
 
 
 def live_suite_enabled(environ: Mapping[str, str]) -> bool:

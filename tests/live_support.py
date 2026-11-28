@@ -9,7 +9,6 @@ import signal
 import socket
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -26,7 +25,6 @@ from types import TracebackType
 from typing import ClassVar, Self, TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
-from betake.firefox_releases import RELEASE_LINE_ENV
 from betake.protected_fs import ensure_private_directory, replace_private_file
 from betake.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
 from tests.broker_client import (
@@ -56,6 +54,7 @@ START_BROWSER_ENV = "BETAKE_START_BROWSER"
 PROCESS_TIMEOUT = 180.0
 BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
 ISOLATED_TEST_ROOT_ENV = "BETAKE_ISOLATED_TEST_ROOT"
+RELEASE_LINE_ENV = "BETAKE_FIREFOX_RELEASE_LINE"
 END_SESSION_OPERATION = "harness.end_session"
 CHECK_BROWSER_OPERATION = "harness.check_browser"
 SYSTEM_TEMPORARY_DIR = Path("/tmp")
@@ -1143,7 +1142,11 @@ class FixturePages:
 def broker_bin(environ: Mapping[str, str] = os.environ) -> Path:
     value = environ.get(BROKER_BIN_ENV)
     if not value:
-        return Path(sys.executable).parent / "betake-broker"
+        raise RuntimeError(
+            f"{BROKER_BIN_ENV} is unset; build betake-broker with devenv shell -- "
+            "cargo build --locked --bin betake-broker and set "
+            f"{BROKER_BIN_ENV} to target/debug/betake-broker"
+        )
     return Path(value).absolute() if "/" in value else Path(value)
 
 

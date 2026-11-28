@@ -10,6 +10,13 @@ rust_betake() {
   fi
 }
 
+rust_broker() {
+  if [ -z "${BETAKE_BROKER_BIN-}" ]; then
+    cargo build --quiet --locked --bin betake-broker
+    export BETAKE_BROKER_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake-broker"
+  fi
+}
+
 step=${1:?usage: ci/tier1 lint|typecheck|unit|boundary|broker-boundary|go|rust-lint|rust-test|package|advisories [arguments]}
 shift
 case "$step" in
@@ -25,6 +32,7 @@ typecheck)
 unit)
   python -c "import betake"
   rust_betake
+  rust_broker
   python -m tests.unit_runner "$@"
   ;;
 boundary)
@@ -32,6 +40,7 @@ boundary)
   python -m unittest -q -b boundary.test_isolation boundary.cli.test_cases "$@"
   ;;
 broker-boundary)
+  rust_broker
   python -m unittest discover -s boundary/broker -t . -q -b "$@"
   ;;
 go)

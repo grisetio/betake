@@ -3,13 +3,11 @@ from __future__ import annotations
 import asyncio
 import signal
 import tempfile
-import time
 import unittest
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from betake.broker import Broker
 from betake.browser_processes import ShutdownPolicy
 from betake.firefox_channel import FirefoxChannel
 from betake.firefox_driver import (
@@ -22,8 +20,6 @@ from betake.firefox_driver import (
 from betake.firefox_install import MACOS
 from betake.protocol import ProtocolError
 from betake.protocol.errors import BROWSER_CRASHED, PROFILE_IN_USE
-from betake.supervision import SupervisionPolicy
-from tests.broker_test_support import RunningBroker
 from tests.browser_process_fakes import (
     FAST,
     LEFTOVER_TREE,
@@ -36,7 +32,6 @@ from tests.browser_process_fakes import (
     record,
 )
 from tests.hang_guard import HANG_GUARD_SECONDS
-from tests.test_browser_supervision import _ManualClock
 
 RELEASE = FirefoxRelease("153.6.0", "20261022211647")
 
@@ -414,109 +409,6 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
             self.assertEqual(set(LEFTOVER_TREE), {pid for pid, _ in self.table.sent})
             for pid in (500, 501, 502):
                 self.assertIn(pid, self.table.records)
-
-
-UNRESPONSIVE_BROWSER = SupervisionPolicy(
-    initial_delay=0.0,
-    backoff_base=2.0,
-    backoff_factor=2.0,
-    backoff_cap=8.0,
-    watchdog_interval=15.0,
-    probe_timeout=5.0,
-    probe_attempts=1,
-)
-
-
-class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
-    def status(self, running: RunningBroker) -> str:
-        return running.broker._browser_state.value
-
-    def wait_until(self, condition: Callable[[], bool]) -> None:
-        deadline = time.monotonic() + HANG_GUARD_SECONDS
-        while not condition():
-            if time.monotonic() > deadline:
-                self.fail("condition was not reached")
-            time.sleep(0.005)
-
-    def test_the_supervisor_backs_off_without_relaunching_on_a_surviving_browser(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = self.make(root)
-            clock = _ManualClock()
-            broker = Broker(
-                root / "broker.sock",
-                driver=driver,
-                supervision=UNRESPONSIVE_BROWSER,
-                clock=clock,
-            )
-            with RunningBroker(broker) as running:
-                driver.launches[0].closes = "hang"
-                driver.channel.ping_failure = RuntimeError("frozen")
-                self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
-
-                self.advance(running, clock, 15.0)
-                for attempt in range(1, 4):
-                    self.wait_until(lambda a=attempt: self.kill_attempts() >= a)
-                    self.wait_until(
-                        lambda: (
-                            running.broker._next_restart_at > clock.now
-                            and self.status(running) == "failed"
-                        )
-                    )
-                    self.assertEqual(1, len(driver.launches))
-                    self.assertIn(300, self.table.records)
-                    self.assertTrue(self.authority.exists())
-                    if attempt == 3:
-                        self.table.immune.clear()
-                    self.advance(running, clock, running.broker._next_restart_at)
-
-                self.wait_until(lambda: self.status(running) == "running")
-
-            self.assertEqual(2, len(driver.launches))
-            self.assertNotIn(300, self.table.records)
-
-    def test_a_leftover_that_cannot_be_reaped_fails_the_start_and_the_supervisor_retries(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = self.make(root)
-            clock = _ManualClock()
-            self.table.records[700] = record(700, 1, "/bin/zsh")
-            self.add_leftover(driver, parent_pid=700)
-            broker = Broker(
-                root / "broker.sock",
-                driver=driver,
-                supervision=UNRESPONSIVE_BROWSER,
-                clock=clock,
-            )
-            with RunningBroker(broker, start_browser=False) as running:
-                with self.assertRaises(ProtocolError) as failed:
-                    running.launch_browser()
-                state = self.status(running)
-                for pid in (*LEFTOVER_TREE, 700):
-                    self.table.records.pop(pid)
-                self.advance(running, clock, running.broker._next_restart_at)
-                self.wait_until(lambda: self.status(running) == "running")
-
-        self.assertEqual(PROFILE_IN_USE, failed.exception.code)
-        self.assertEqual("failed", state)
-        self.assertEqual([], self.table.sent)
-        self.assertEqual(1, len(driver.launches))
-
-    def kill_attempts(self) -> int:
-        return sum(
-            1
-            for pid, number in self.table.sent
-            if (pid, number) == (300, signal.SIGKILL)
-        )
-
-    def advance(self, running: RunningBroker, clock: _ManualClock, when: float) -> None:
-        asyncio.run_coroutine_threadsafe(clock.advance_to(when), running.loop).result(
-            HANG_GUARD_SECONDS
-        )
 
 
 if __name__ == "__main__":

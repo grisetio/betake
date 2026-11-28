@@ -2,59 +2,46 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import sys
 import zoneinfo
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from betake import profile_lock
-from betake.installation import InstallationPaths
-from betake.machine_identity import Area, Size
+from betake.machine_identity import Area, Size, identity_path
 from betake.machine_measure import MeasuredDisplay, MeasuredMachine
 from betake.machine_setup import MachineSetup
 from betake.profile_lock import ProfileLock
-from betake.protected_fs import ensure_private_directory
 from betake.protocol import ProtocolError
-from betake.tailnet_node import (
-    TAILNET_STATE_FILE,
-    UnsafeStateError,
-    check_state_directory,
-)
-from tests import artifact_store_steps, journal_scripts
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 ZONES = REPOSITORY / "fixtures" / "machine" / "zoneinfo"
 
 
-class InstalledJournal(journal_scripts.Runner):
-    def __init__(self, directory: Path) -> None:
-        super().__init__(directory.parent)
-        self.directory = directory
+@dataclass(frozen=True)
+class Installation:
+    data_dir: Path
+    runtime_dir: Path
 
-    def path(self, name: str) -> Path:
-        return self.directory / Path(name).relative_to(journal_scripts.DIRECTORY)
+    @classmethod
+    def from_environment(cls, environ: dict[str, str]) -> Installation:
+        return cls(
+            Path(environ["BETAKE_DATA_DIR"]), Path(environ["BETAKE_RUNTIME_DIR"])
+        )
 
+    @property
+    def machine_identity_path(self) -> Path:
+        return identity_path(self.data_dir)
 
-def journal(paths: InstallationPaths, request: dict[str, Any]) -> dict[str, object]:
-    runner = InstalledJournal(paths.journal_dir)
-    results = [runner.run(step) for step in request["steps"]]
-    if runner.journal is not None:
-        raise AssertionError("a journal step must end with its journal closed")
-    database = runner.path(journal_scripts.DATABASE)
-    connection = sqlite3.connect(f"{database.as_uri()}?immutable=1", uri=True)
-    try:
-        (schema_version,) = connection.execute(
-            "SELECT schema_version FROM journal_metadata"
-        ).fetchone()
-        (user_version,) = connection.execute("PRAGMA user_version").fetchone()
-    finally:
-        connection.close()
-    return {
-        "results": results,
-        "versions": {"schema_version": schema_version, "user_version": user_version},
-    }
+    @property
+    def firefox_profile_dir(self) -> Path:
+        return self.data_dir / "firefox-profile"
+
+    @property
+    def firefox_profile_authority_path(self) -> Path:
+        return self.runtime_dir / "firefox-profile-authority.json"
 
 
 def measured_display(display: dict[str, Any] | None) -> MeasuredDisplay | None:
@@ -83,9 +70,7 @@ def measured(spec: dict[str, Any]) -> MeasuredMachine:
     )
 
 
-def machine_identity(
-    paths: InstallationPaths, request: dict[str, Any]
-) -> dict[str, object]:
+def machine_identity(paths: Installation, request: dict[str, Any]) -> dict[str, object]:
     zoneinfo.reset_tzpath([str(ZONES)])
     zoneinfo.ZoneInfo.clear_cache()
     machine = measured(request["measured"])
@@ -101,7 +86,7 @@ def machine_identity(
 
 
 def profile_authority(
-    paths: InstallationPaths, request: dict[str, Any]
+    paths: Installation, request: dict[str, Any]
 ) -> dict[str, object]:
     authority_path = paths.firefox_profile_authority_path
     lock = ProfileLock(paths.firefox_profile_dir, authority_path)
@@ -125,47 +110,13 @@ def profile_authority(
     }
 
 
-def tailnet(paths: InstallationPaths, request: dict[str, Any]) -> dict[str, object]:
-    settings = paths.tailnet
-    if settings is None:
-        raise AssertionError("the installation names no tailnet helper")
-    state_dir = settings.state_dir
-    ensure_private_directory(paths.data_dir)
-    if request["action"] == "prepare":
-        ensure_private_directory(state_dir)
-        state_file = state_dir / TAILNET_STATE_FILE
-        state_file.write_bytes(b"{}")
-        state_file.chmod(0o600)
-    try:
-        checked = str(check_state_directory(state_dir))
-    except UnsafeStateError as error:
-        checked = f"unsafe: {error}"
-    return {"checked": checked, "configured": settings.configured}
-
-
-def artifacts(paths: InstallationPaths, request: dict[str, Any]) -> list[object]:
-    stores = {
-        "captures": paths.capture_dir,
-        "looks": paths.look_dir,
-        "downloads": paths.download_dir,
-    }
-    store = request["store"]
-    return artifact_store_steps.run(store, stores[store], request["steps"])
-
-
 def perform(request: dict[str, Any]) -> object:
-    paths = InstallationPaths.from_environment(request["environment"])
+    paths = Installation.from_environment(request["environment"])
     match request["kind"]:
-        case "journal":
-            return journal(paths, request)
         case "machine-identity":
             return machine_identity(paths, request)
         case "profile-authority":
             return profile_authority(paths, request)
-        case "tailnet":
-            return tailnet(paths, request)
-        case "artifacts":
-            return artifacts(paths, request)
         case kind:
             raise ValueError(f"unknown file kind {kind!r}")
 

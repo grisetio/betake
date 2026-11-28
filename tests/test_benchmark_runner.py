@@ -22,12 +22,10 @@ from benchmark.runner import RunConfig, run_pi, run_suite, run_task
 from benchmark.server import FixtureServer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from benchmark.tasks import select_tasks
-from betake.installation import (
-    ADDON_PATHS_ENV,
-    BROWSER_DIR_ENVS,
-    PHISHING_LIST_ENV,
-    BrokerEngine,
-)
+
+ADDON_PATHS_ENV = "BETAKE_ADDON_PATHS"
+PATCHED_BROWSER_DIR_ENV = "BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+PHISHING_LIST_ENV = "BETAKE_UBLOCK_PHISHING_LIST"
 
 
 class RecordedBroker:
@@ -275,13 +273,19 @@ class EnvironmentTests(unittest.TestCase):
         return seen[0]
 
     def test_the_patched_build_brings_its_add_ons_and_list(self) -> None:
-        chosen = self.configured(
-            {
-                BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
-                ADDON_PATHS_ENV: "/ublock",
-                PHISHING_LIST_ENV: "/phishing.txt",
-            }
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            named = Binaries(Path(directory) / "cli", Path(directory) / "broker")
+            named.cli.touch()
+            named.broker.touch()
+            chosen = self.configured(
+                {
+                    PATCHED_BROWSER_DIR_ENV: "/patched",
+                    ADDON_PATHS_ENV: "/ublock",
+                    PHISHING_LIST_ENV: "/phishing.txt",
+                    CLI_ENV: str(named.cli),
+                    BROKER_ENV: str(named.broker),
+                }
+            )
 
         self.assertEqual(
             (Path("/patched"), "/ublock", Path("/phishing.txt")),
@@ -295,7 +299,7 @@ class EnvironmentTests(unittest.TestCase):
             named.broker.touch()
             chosen = self.configured(
                 {
-                    BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
+                    PATCHED_BROWSER_DIR_ENV: "/patched",
                     CLI_ENV: str(named.cli),
                     BROKER_ENV: str(named.broker),
                 }
@@ -305,25 +309,28 @@ class EnvironmentTests(unittest.TestCase):
 
     def test_a_named_binary_that_is_missing_stops_the_run_in_one_line(self) -> None:
         stderr = io.StringIO()
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            mock.patch.dict(
-                os.environ,
-                {
-                    BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
-                    BROKER_ENV: str(Path(directory) / "absent"),
-                },
-            ),
-            mock.patch("benchmark.cli.resolve_pi_executable", lambda name: name),
-            contextlib.redirect_stderr(stderr),
-        ):
-            skill = Path(directory)
-            (skill / "SKILL.md").write_text("skill", encoding="utf-8")
-            arguments = cli.build_parser().parse_args(["run", "--model", "m"])
-            code = cli.run(arguments, skill)
-            expected = f"benchmark stopped: {BROKER_ENV} names no file: " + str(
-                (Path(directory) / "absent").absolute()
-            )
+        with tempfile.TemporaryDirectory() as directory:
+            cli_binary = Path(directory) / "cli"
+            cli_binary.touch()
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        PATCHED_BROWSER_DIR_ENV: "/patched",
+                        CLI_ENV: str(cli_binary),
+                        BROKER_ENV: str(Path(directory) / "absent"),
+                    },
+                ),
+                mock.patch("benchmark.cli.resolve_pi_executable", lambda name: name),
+                contextlib.redirect_stderr(stderr),
+            ):
+                skill = Path(directory)
+                (skill / "SKILL.md").write_text("skill", encoding="utf-8")
+                arguments = cli.build_parser().parse_args(["run", "--model", "m"])
+                code = cli.run(arguments, skill)
+                expected = f"benchmark stopped: {BROKER_ENV} names no file: " + str(
+                    (Path(directory) / "absent").absolute()
+                )
 
         self.assertEqual((1, expected + "\n"), (code, stderr.getvalue()))
 

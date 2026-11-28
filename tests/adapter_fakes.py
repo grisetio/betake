@@ -1,25 +1,22 @@
 from __future__ import annotations
 
 import asyncio
-import socket
 import threading
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
-    Iterable,
     Iterator,
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager
 from fnmatch import fnmatchcase
-from pathlib import Path
-from typing import ClassVar, Self, cast
+from typing import Any
 
-from betake.broker import Broker
-from betake.browser_processes import ShutdownPolicy
+from betake.adapter.proxy import AdapterLink, AdapterProxy, AdapterReceiver
+from betake.adapter.server import AdapterServer, EngineDescription
 from betake.downloads import DownloadedFile
 from betake.driver import (
     NO_FOCUSED_FIELD,
@@ -69,6 +66,7 @@ from betake.driver import (
     ObservationLookupKind,
     PageOpenedHandler,
     ScrollDirection,
+    SemanticDriver,
     ShownDocumentState,
     Unset,
     UnsupportedCodecError,
@@ -81,45 +79,9 @@ from betake.observation import ObservationAdapterError, ObservationAdapterFailur
 from betake.output_bounds import normalize_rendered_text, render_page_text
 from betake.page_classifier import PageSignals
 from betake.page_scripts import MAIN_TEXT_SCRIPT
-from betake.protocol import ProtocolError, encode_frame
-from betake.protocol.clock import ClockCommand, ClockReading, clock_request
+from betake.protocol import ProtocolError
 from betake.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
-from betake.session import session_identity
-from betake.supervision import SupervisionPolicy
 from betake.uploads import UploadFile
-from tests.broker_client import (  # noqa: F401
-    connect_command,
-    error_of,
-    open_command_request,
-    project_cli,
-    receive_message,
-    result_of,
-    run_cli,
-    send_command_request,
-)
-from tests.hang_guard import HANG_GUARD_SECONDS
-
-DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id
-
-
-def _broker_close_timeout(policy: ShutdownPolicy) -> float:
-    return (
-        policy.graceful_timeout
-        + 3 * policy.terminate_timeout
-        + policy.kill_timeout
-        + HANG_GUARD_SECONDS
-    )
-
-
-def workspace_id_for(session: str) -> str:
-    return session_identity(session).workspace_id
-
-
-FIRST_RESTART_ONLY = SupervisionPolicy(
-    backoff_base=3600.0,
-    backoff_cap=3600.0,
-    watchdog_interval=3600.0,
-)
 
 
 class _DriverGate:
@@ -1105,170 +1067,75 @@ class FakeDriver:
         return tab
 
 
-class RunningBroker:
-    _entered: ClassVar[dict[int, RunningBroker]] = {}
+LOOPBACK_ENGINE = EngineDescription("loopback", "0")
 
-    @classmethod
-    def of(cls, broker: Broker) -> RunningBroker:
-        return cls._entered[id(broker)]
 
-    def __init__(self, broker: Broker, *, start_browser: bool = True) -> None:
-        self.broker = broker
-        self.start_browser = start_browser
-        self.loop = asyncio.new_event_loop()
-        self.thread = threading.Thread(target=self._run, daemon=True)
+type Serve = Callable[[Callable[[bytes], None]], AdapterServer]
 
-    def _run(self) -> None:
-        asyncio.set_event_loop(self.loop)
-        self.loop.run_forever()
 
-    def _shutdown_loop(self, timeout: float = HANG_GUARD_SECONDS) -> None:
-        async def _cancel_remaining() -> None:
-            current = asyncio.current_task()
-            pending = [
-                task
-                for task in asyncio.all_tasks()
-                if task is not current and not task.done()
-            ]
-            for task in pending:
-                task.cancel()
-            if pending:
-                await asyncio.wait(pending, timeout=min(timeout, 1.0))
+class LoopbackLink:
+    def __init__(self, serve: Serve, receiver: AdapterReceiver) -> None:
+        self.server = serve(self._to_broker)
+        self._receiver = receiver
+        self._to_adapter: deque[bytes] = deque()
+        self._from_adapter: deque[bytes] = deque()
+        self._pumping = False
+        self.closed = False
 
-        with suppress(Exception):
-            asyncio.run_coroutine_threadsafe(_cancel_remaining(), self.loop).result(
-                min(timeout, 2.0)
-            )
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(timeout)
-        if not self.thread.is_alive():
-            self.loop.close()
+    def write(self, data: bytes) -> None:
+        if not self.closed:
+            self._to_adapter.append(data)
+            self._pump()
 
-    def __enter__(self) -> Self:
-        self.thread.start()
-        start_future = asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop)
+    def flush(self) -> None:
+        if not self.closed:
+            self.server.drain()
+            self._pump()
+
+    async def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        await self.server.ended()
+        self._receiver.lost()
+
+    def crash(self) -> None:
+        self.closed = True
+        self._receiver.lost()
+
+    def _to_broker(self, data: bytes) -> None:
+        if not self.closed:
+            self._from_adapter.append(data)
+            self._pump()
+
+    def _pump(self) -> None:
+        if self._pumping:
+            return
+        self._pumping = True
         try:
-            start_future.result(HANG_GUARD_SECONDS)
-            RunningBroker._entered[id(self.broker)] = self
-            if self.start_browser:
-                self.launch_browser()
-        except BaseException:
-            start_future.cancel()
-            RunningBroker._entered.pop(id(self.broker), None)
-            with suppress(Exception):
-                asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
-                    _broker_close_timeout(ShutdownPolicy())
-                )
-            self._shutdown_loop()
-            raise
-        return self
-
-    def launch_browser(self, timeout: float = HANG_GUARD_SECONDS) -> None:
-        asyncio.run_coroutine_threadsafe(
-            self.broker._start_browser(None), self.loop
-        ).result(timeout)
-
-    def stop_browser(self, timeout: float = HANG_GUARD_SECONDS) -> None:
-        asyncio.run_coroutine_threadsafe(
-            self.broker._stop_browser(None), self.loop
-        ).result(timeout)
-
-    def forget_session(self, workspace_id: str, timeout: float = 10.0) -> None:
-        async def _forget() -> None:
-            async with self.broker._tab_reclamation_turn(workspace_id):
-                await self.broker._tabs.forget(workspace_id)
-                self.broker._reader.forget(workspace_id)
-                self.broker._drop_session_state(workspace_id)
-
-        asyncio.run_coroutine_threadsafe(_forget(), self.loop).result(timeout)
-
-    def check_health(self, timeout: float = 10.0) -> None:
-        asyncio.run_coroutine_threadsafe(
-            self.broker._driver.check_health(), self.loop
-        ).result(timeout)
-
-    def has_open_cooldowns(self, timeout: float = 10.0) -> bool:
-        async def _check() -> bool:
-            return bool(self.broker._pacing.open_cooldowns())
-
-        return asyncio.run_coroutine_threadsafe(_check(), self.loop).result(timeout)
-
-    def __exit__(self, *args: object) -> None:
-        RunningBroker._entered.pop(id(self.broker), None)
-        try:
-            asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
-                _broker_close_timeout(ShutdownPolicy())
-            )
+            while not self.closed and (self._to_adapter or self._from_adapter):
+                if self._to_adapter:
+                    self.server.feed(self._to_adapter.popleft())
+                else:
+                    self._receiver.received(self._from_adapter.popleft())
         finally:
-            self._shutdown_loop()
+            self._pumping = False
 
 
-class ClockRefused(RuntimeError):
-    def __init__(self, message: Mapping[str, object]) -> None:
-        super().__init__(f"broker refused the clock role: {message!r}")
-        self.message = message
+class Loopback:
+    def __init__(self, serve: Serve) -> None:
+        self.serve = serve
+        self.links: list[LoopbackLink] = []
+
+    async def __call__(self, receiver: AdapterReceiver) -> AdapterLink:
+        link = LoopbackLink(self.serve, receiver)
+        self.links.append(link)
+        return link
 
 
-def tell_clock(
-    socket_path: Path, command: ClockCommand, *, timeout: float = HANG_GUARD_SECONDS
-) -> ClockReading:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(timeout)
-        connection.connect(str(socket_path))
-        connection.sendall(
-            encode_frame(
-                {
-                    "type": "hello",
-                    "protocol": {"major": 1, "minors": [0]},
-                    "role": "clock",
-                }
-            )
-        )
-        welcome = receive_message(connection)
-        if welcome.get("type") != "welcome":
-            raise ClockRefused(welcome)
-        connection.sendall(encode_frame(clock_request("clock", command).to_message()))
-        return ClockReading.parse(result_of(receive_message(connection)))
+def serving(driver: SemanticDriver) -> Serve:
+    return lambda write: AdapterServer(driver, write, LOOPBACK_ENGINE)
 
 
-def bytes_under(root: Path, *, excluding: Iterable[Path] = ()) -> bytes:
-    skipped = tuple(excluding)
-    return b"".join(
-        path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file() and not any(path.is_relative_to(each) for each in skipped)
-    )
-
-
-def exported_logs(root: Path) -> bytes:
-    exported = run_cli(root, ("logs", "export"))
-    if exported.returncode != 0:
-        raise RuntimeError(f"logs export failed: {exported.stderr}")
-    return exported.stdout.encode()
-
-
-def open_initial_tab(socket_path: Path, *, session: str | None = None) -> str:
-    with open_command_request(
-        socket_path,
-        session=session,
-        request_id=f"initial-tab-{session or 'default'}",
-        operation="tab.list",
-        arguments={},
-    ) as connection:
-        receive_message(connection)
-        terminal = receive_message(connection)
-    if terminal.get("status") != "succeeded":
-        raise RuntimeError(f"initial tab was not opened: {terminal!r}")
-    result = terminal["result"]
-    assert isinstance(result, dict)
-    tabs = result["tabs"]
-    assert isinstance(tabs, list)
-    return str(tabs[0]["tab_id"])
-
-
-def main_text_waits(driver: FakeDriver) -> list[int]:
-    return [
-        cast("dict[str, int]", argument)["waitMs"]
-        for _, script, argument in driver.script_calls
-        if script == MAIN_TEXT_SCRIPT and cast("dict[str, int]", argument)["waitMs"] > 0
-    ]
+def loopback_proxy(driver: SemanticDriver, **options: Any) -> AdapterProxy:
+    return AdapterProxy(Loopback(serving(driver)), **options)

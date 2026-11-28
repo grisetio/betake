@@ -11,6 +11,7 @@ from typing import Final, cast
 from betake.adapter.firefox import (
     FirefoxAdapter,
     config_path,
+    release_line_from_environment,
     serve_standard_streams,
 )
 from betake.adapter.process import ADAPTER_COMMAND_ENV, adapter_command_from_environment
@@ -23,7 +24,6 @@ from betake.firefox_driver import (
     read_release,
 )
 from betake.firefox_private import PrivateFirefoxDriver
-from betake.firefox_releases import release_line_from_environment
 from betake.machine_identity import MachineIdentity
 from betake.private_browsing import PrivateBrowsing
 

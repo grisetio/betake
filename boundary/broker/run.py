@@ -65,15 +65,13 @@ class BinaryMissing(RuntimeError):
 
 def binary() -> Path:
     named = os.environ.get(BINARY_VARIABLE)
-    if named:
-        return Path(named).absolute()
-    entry_point = Path(sys.executable).parent / "betake-broker"
-    if not entry_point.is_file():
+    if not named:
         raise BinaryMissing(
-            f"{BINARY_VARIABLE} is unset and the project's betake-broker is not at "
-            f"{entry_point}; set {BINARY_VARIABLE} or run through devenv shell -- uv run"
+            f"{BINARY_VARIABLE} is unset; run devenv shell -- ci/tier1 broker-boundary, "
+            f"which builds betake-broker with cargo, or set {BINARY_VARIABLE} to a "
+            "betake-broker binary"
         )
-    return entry_point
+    return Path(named).absolute()
 
 
 @dataclass(frozen=True)

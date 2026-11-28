@@ -33,10 +33,7 @@ from betake.firefox_driver import (
 from betake.firefox_install import POLICIES_FILE, launch_install
 from betake.launch_failures import LaunchFailureCause
 from betake.private_browsing import firefox_browsing
-from betake.supervision import SupervisionPolicy
-from tests.broker_test_support import RunningBroker
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import (
     Platform,
     engine_neutral,
@@ -44,6 +41,7 @@ from tests.live_engines import (
     platform_specific,
     serial_live,
 )
+from tests.live_support import LiveHarness
 
 PRIVATE_JAR = "fresh-tab"
 KEPT_SIZE_PROBE = """async () => {
@@ -56,8 +54,7 @@ KEPT_SIZE_PROBE = """async () => {
 SOCKET_SAMPLES = 3
 ACCEPTED_EXPERIMENT_WATCH_SECONDS = 2.0
 SOCKET_SAMPLE_SECONDS = 2.5
-WATCHDOG_SECONDS = 1.0
-CONTENT_CRASH_WATCH_SECONDS = 5.0
+CONTENT_CRASH_WATCH_SECONDS = 20.0
 RESTART_TIMEOUT_SECONDS = 90.0
 SIDELOAD_CHECK_WATCH_SECONDS = 5.0
 EARLIER_EXPERIMENT_MARK = "earlierExperiment"
@@ -553,7 +550,7 @@ class FirefoxFreshTabTests(FirefoxCase):
 
 @parallel_live
 @engine_neutral
-class FirefoxSupervisionLiveTests(InProcessLiveHarness, unittest.TestCase):
+class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
     def browser_tree(self) -> dict[int, str]:
         records = [
             record for record in PsProcessTable().snapshot() if not record.defunct
@@ -594,13 +591,10 @@ class FirefoxSupervisionLiveTests(InProcessLiveHarness, unittest.TestCase):
         return set(pids) & live
 
     def test_only_a_failed_liveness_probe_restarts_the_browser(self) -> None:
-        broker = self.in_process_broker()
-        broker._supervision = SupervisionPolicy(watchdog_interval=WATCHDOG_SECONDS)
-        with RunningBroker(broker, start_browser=False) as running:
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "open", self.pages.index_url)
-            generation = running.broker._browser_generation
+            generation = self.browser_generation()
             content = self.content_pids()
             self.assertTrue(content)
 
@@ -608,8 +602,8 @@ class FirefoxSupervisionLiveTests(InProcessLiveHarness, unittest.TestCase):
                 os.kill(pid, signal.SIGKILL)
             time.sleep(CONTENT_CRASH_WATCH_SECONDS)
 
-            self.assertEqual(generation, running.broker._browser_generation)
-            self.assertEqual("running", running.broker._browser_state.value)
+            self.assertEqual(generation, self.browser_generation())
+            self.assertEqual("running", self.browser_state())
             self.session_result(session, "open", self.pages.next_url)
             self.assertEqual(
                 {"url": self.pages.next_url},
@@ -620,8 +614,8 @@ class FirefoxSupervisionLiveTests(InProcessLiveHarness, unittest.TestCase):
             os.kill(self.main_pid(), signal.SIGKILL)
             deadline = time.monotonic() + RESTART_TIMEOUT_SECONDS
             while (
-                running.broker._browser_generation == generation
-                or running.broker._browser_state.value != "running"
+                self.browser_generation() == generation
+                or self.browser_state() != "running"
             ):
                 self.assertLess(time.monotonic(), deadline, "browser did not restart")
                 time.sleep(0.5)
@@ -631,7 +625,7 @@ class FirefoxSupervisionLiveTests(InProcessLiveHarness, unittest.TestCase):
                 {"url": self.pages.next_url},
                 self.session_result(session, "get", "url"),
             )
-            self.stop_browser()
+            self.stop_broker()
         self.assertEqual({}, self.browser_tree())
 
 

@@ -7,4 +7,8 @@ if [ -z "${BETAKE_BIN-}" ]; then
   cargo build --quiet --locked --bin betake
   export BETAKE_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake"
 fi
+if [ -z "${BETAKE_BROKER_BIN-}" ]; then
+  cargo build --quiet --locked --bin betake-broker --bin betake-firefox-adapter
+  export BETAKE_BROKER_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake-broker"
+fi
 exec python -m tests.live "$@"

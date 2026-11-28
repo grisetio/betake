@@ -5,8 +5,8 @@ A case judges any broker binary from outside: it starts the broker, speaks the c
 ## What the runner does
 
 1. Makes a temporary root holding `home/` and a stub browser app that nothing starts, then places the case's `place` entries.
-2. Starts the binary `BETAKE_BROKER_BIN` names, or the project's `betake-broker`, with `--controllable-clock` when `launch.clock` is true, umask 022, the root as working directory and only this environment: `PATH=/usr/bin:/bin`, `HOME=<root>/home`, `BETAKE_DATA_DIR=<root>/data`, `BETAKE_RUNTIME_DIR=<root>/runtime`, `BETAKE_SOCKET_PATH=<root>/run/broker.sock`, `BETAKE_FIREFOX_PATCHED_BROWSER_DIR=<root>/browser`, and with `launch.adapter` also `BETAKE_ADAPTER_COMMAND`, which makes the broker start `boundary/fake_adapter.py` as its browser. Nothing is inherited, so no case reaches the user's broker, data or browser.
-3. Waits until the broker exits or closes a connection the runner opened and ended at once, which the Python broker does only once its startup, socket mode included, is complete, and fails if the broker sends anything on it instead; then runs the steps in order, sends SIGTERM to the broker's pid if it still runs, and deletes the root. The broker must exit 0 then, and a broker that exits before then fails, whatever its status, unless an `exit` step waited for that exit.
+2. Starts the binary `BETAKE_BROKER_BIN` names with `--controllable-clock` when `launch.clock` is true, umask 022, the root as working directory and only this environment: `PATH=/usr/bin:/bin`, `HOME=<root>/home`, `BETAKE_DATA_DIR=<root>/data`, `BETAKE_RUNTIME_DIR=<root>/runtime`, `BETAKE_SOCKET_PATH=<root>/run/broker.sock`, `BETAKE_FIREFOX_PATCHED_BROWSER_DIR=<root>/browser`, and with `launch.adapter` also `BETAKE_ADAPTER_COMMAND`, which makes the broker start `boundary/fake_adapter.py` as its browser. Nothing is inherited, so no case reaches the user's broker, data or browser.
+3. Waits until the broker exits or closes a connection the runner opened and ended at once, which the broker does only once its startup, socket mode included, is complete, and fails if the broker sends anything on it instead; then runs the steps in order, sends SIGTERM to the broker's pid if it still runs, and deletes the root. The broker must exit 0 then, and a broker that exits before then fails, whatever its status, unless an `exit` step waited for that exit.
 
 Without a browser no operation holds a session's turn, so no case without `launch.adapter` makes two requests overlap. `boundary/broker/cases/session-order-and-separation/case.json` pins only the journal order of one session's requests and that sessions keep their request ids and rows apart; order under contention, sessions that do not wait for each other and the queue timeout wait for cases with the fake adapter.
 
@@ -39,9 +39,9 @@ Each step has one action:
 
 ## Record it
 
-Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"exit": null}`, `{"output": null}`. Then run `devenv shell -- uv run python -m boundary.broker.record <case>`. It runs the case twice on the Python broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
+Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"exit": null}`, `{"output": null}`. Then run `devenv shell -- cargo build --locked --bin betake-broker` and `BETAKE_BROKER_BIN=target/debug/betake-broker devenv shell -- uv run python -m boundary.broker.record <case>`. It runs the case twice on that broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
 
-Review the diff. It is what every broker must reproduce. An expectation that looks wrong is a Python bug: report it, and keep the case pinning what Python does.
+Review the diff. It is what every broker must reproduce. An expectation that looks wrong is a broker bug: report it, and keep the case pinning what the broker does.
 
 ## Browser cases
 

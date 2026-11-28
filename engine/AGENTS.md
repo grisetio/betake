@@ -7,7 +7,7 @@
 - `engine/firefox/check-patches` applies each patch alone, each ordered pair, and the whole series in both orders to the pinned release.
 - `devenv shell -- uv run python -m unittest tests.test_firefox_patchset tests.test_firefox_release_lines` covers the patch tooling without a build.
 - `engine/firefox/build.sh` builds under the directory `FIREFOX_WORK` names and refuses one inside the tracked tree.
-- No module under `engine/` imports `betake`, because these tools outlive the Python package; `tests/test_engine_isolation.py` fails if one does. `engine/firefox/release_data.py` is the release and advisory reader `engine/firefox/release_lines.py` uses.
+- No module under `engine/` imports `betake`; `tests/test_engine_isolation.py` fails if one does. `engine/firefox/release_data.py` is the release and advisory reader `engine/firefox/release_lines.py` uses.
 
 ## Playwright bundle
 

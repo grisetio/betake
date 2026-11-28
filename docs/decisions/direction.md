@@ -48,22 +48,14 @@ Both amend earlier rules, and the exceptions are recorded with them: [windows](b
 
 The core moves to Rust one component at a time, behind behaviour tests at the CLI and protocol boundary and a driver interface that is a wire protocol with one process per engine. Tests that reach into Python internals cannot follow a rewrite, and the knowledge of which behaviour is right lives in the tests. In Rust, tab kinds, capabilities and the session state machines become types the compiler enforces.
 
-The rewrite has started (2026-11-20, user, #552). Everything moves to Rust, and the work goes in this order:
-
-1. CLI boundary tests that run against the binary BETAKE_BIN names, passing on Python first, because they are the only check that a Rust component behaves as the Python one did.
-2. A Rust CLI, because it is the smallest component with the whole boundary in front of it, and it talks to the Python broker over the frame protocol that `betake-protocol` ports.
-3. A driver adapter protocol, a fake adapter and a controllable clock, so that the broker can be tested without a browser or waits on the wall clock.
-4. A Rust broker driving Firefox through the Python Firefox adapter, so that the broker changes language while the browser code stays as the live gate proved it.
-5. A Rust Firefox adapter, last, because every change to it needs the live gate.
-
-Python feature work is frozen. New features, including #540, #541 and the lab work from #544 on, are built in Rust only, and Python gets bug fixes until its component is replaced.
+The rewrite started on 2026-11-20 (user, #552) and finished on 2026-11-28 (#719): the CLI, the broker and the adapters are Rust, and the Python package is at tag `pre-python-removal`. New features are built in Rust.
 
 These stay in another language:
 
 - The Firefox extension and the viewer's JavaScript, because they run inside the browser.
 - The Go tailnet helper, because tsnet and pion are Go-only.
 - The build scripts in `engine/`.
-- The Python test suites, as the parity oracle until the port is done, because porting the tests together with the code would leave no independent check.
+- The Python test suites, boundary cases and benchmarks, because they judge the Rust binaries from outside and so stay an independent check.
 
 Rejected:
 

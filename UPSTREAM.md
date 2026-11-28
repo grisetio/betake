@@ -29,7 +29,7 @@ with its license, source repository, pinned version, and local changes.
 
 - Source repository: https://github.com/microsoft/playwright
 - License: Apache-2.0, upstream `NOTICE` and `LICENSE` copied at
-  `licenses/playwright-Apache-2.0.txt` and included in the wheel
+  `licenses/playwright-Apache-2.0.txt`
 - Pinned version: the tag and commit in `engine/playwright/REVISION`, at first
   1.62.0 (`e3950d9c140d007bd52853b45813c6274b24e36f`), the release the
   `viewer` extra pins
@@ -53,7 +53,7 @@ with its license, source repository, pinned version, and local changes.
 
 - Source repository: https://github.com/microsoft/playwright
 - License: Apache-2.0, upstream `NOTICE` and `LICENSE` copied at
-  `licenses/playwright-Apache-2.0.txt` and included in the wheel
+  `licenses/playwright-Apache-2.0.txt`
 - Pinned version: 1.62.0, commit `e3950d9c140d007bd52853b45813c6274b24e36f`
 - Adapted: `filterCookies` and `isLocalHostname` from
   `packages/playwright-core/src/server/network.ts` as `sentTo` in
@@ -69,8 +69,7 @@ with its license, source repository, pinned version, and local changes.
 ## mozilla/foundation-security-advisories advisory records
 
 - Source repository: https://github.com/mozilla/foundation-security-advisories
-- License: MPL-2.0, the same text as `licenses/firefox-MPL-2.0.txt`. It is
-  not included in the wheel, because the records are test data only.
+- License: MPL-2.0, the same text as `licenses/firefox-MPL-2.0.txt`
 - Pinned version: branch `main`, commit
   `dc82650a7cac9a46e72cbac90ab2a3b07ed7ec8e`, fetched 2026-11-02.
 - Copied: `announce/<year>/<name>.yml` for MFSA 2016-92, 2019-18, 2020-50,
@@ -205,7 +204,7 @@ with its license, source repository, pinned version, and local changes.
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability
-- License: Apache-2.0, copied at `licenses/readability-Apache-2.0.txt` and included in the wheel; `crates/betake-broker/src/web_reader.rs` also embeds `src/betake/readability.js` in the Rust broker binary
+- License: Apache-2.0, copied at `licenses/readability-Apache-2.0.txt`; `crates/betake-broker/src/web_reader.rs` embeds `src/betake/readability.js` in the Rust broker binary
 - Pinned version: `@mozilla/readability` 0.6.0, commit `4d5dd0bbe0bfbc44e219dc86865131e79639e30b`
 - Copied unchanged: `Readability.js` as `src/betake/readability.js`, SHA-256
   `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream
@@ -301,8 +300,7 @@ with its license, source repository, pinned version, and local changes.
 
 - Source repository: https://github.com/mozilla-firefox/firefox
 - License: MPL-2.0, copied at `licenses/firefox-MPL-2.0.txt`, byte-identical
-  to https://www.mozilla.org/media/MPL/2.0/index.txt. It is not included in
-  the wheel, because no Firefox code ships in it.
+  to https://www.mozilla.org/media/MPL/2.0/index.txt
 - Pinned version: the tag and commit in `engine/firefox/REVISION`, at first
   `FIREFOX_159_0_RELEASE` (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`).
   Mozilla's add-on-devel build of 160.0 used for comparison was built from
@@ -351,8 +349,7 @@ with its license, source repository, pinned version, and local changes.
 ## tailscale/tailscale test DERP and STUN servers
 
 - Source repository: https://github.com/tailscale/tailscale
-- License: BSD-3-Clause, copied at `licenses/tailscale-BSD-3-Clause.txt`. It
-  is not included in the wheel, because the adapted code is test-only.
+- License: BSD-3-Clause, copied at `licenses/tailscale-BSD-3-Clause.txt`
 - Pinned version: v1.102.2, the version `tailnet/go.mod` requires
   (`tstest/integration/integration.go`, `RunDERPAndSTUN`)
 - Adapted into `tailnet/internal/serve/serve_test.go` (`relays`):
@@ -366,8 +363,7 @@ with its license, source repository, pinned version, and local changes.
 
 - Source repository: https://github.com/python/cpython
 - License: PSF-2.0, upstream `LICENSE` copied at
-  `licenses/cpython-PSF-2.0.txt`. It is not included in the wheel, because
-  the ported code is Rust that the wheel does not ship.
+  `licenses/cpython-PSF-2.0.txt`
 - Pinned version: 3.12.14, tag `v3.12.14`, commit
   `2abcf904b8dac8c999d2b3aac76681abb333798a`, the interpreter the Python
   broker runs on
@@ -414,8 +410,7 @@ with its license, source repository, pinned version, and local changes.
 - Source repository: https://github.com/python/cpython
 - License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
   data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
-  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
-  wheel, because the adapted code is in the Rust crate only.
+  copied at `licenses/unicode-Unicode-3.0.txt`.
 - Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
 - Adapted into `crates/betake-core/src/python/url.rs`: `urlsplit`,
   `urlparse`, `urlunsplit`, `urlunparse`, `urljoin`, `hostname`, `unquote`,
@@ -472,8 +467,7 @@ with its license, source repository, pinned version, and local changes.
 - Source repository: https://github.com/python/cpython
 - License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
   data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
-  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
-  wheel, because the adapted code is in the Rust crate only.
+  copied at `licenses/unicode-Unicode-3.0.txt`.
 - Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
 - Adapted into `crates/betake-observation/src/difflib.rs`:
   `SequenceMatcher(None, a, b).ratio()` from `Lib/difflib.py`, over
@@ -491,8 +485,7 @@ with its license, source repository, pinned version, and local changes.
 - Source repository: https://github.com/python/cpython
 - License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
   data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
-  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
-  wheel, because the adapted code is in the Rust crate only.
+  copied at `licenses/unicode-Unicode-3.0.txt`.
 - Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
 - Adapted into `crates/betake-page-data/src/pyre.rs`: `re.search` from
   `Lib/re/_parser.py` (parsing and `getwidth`), `Lib/re/_compiler.py`
@@ -528,8 +521,7 @@ with its license, source repository, pinned version, and local changes.
 - Source repository: https://github.com/python/cpython
 - License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
   data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
-  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
-  wheel, because the adapted code is in the Rust crate only.
+  copied at `licenses/unicode-Unicode-3.0.txt`.
 - Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
 - Adapted into `crates/betake-protocol/src/python.rs`: `str` repr from
   `unicode_repr` in `Objects/unicodeobject.c`, and `str.isprintable`,
@@ -550,8 +542,7 @@ with its license, source repository, pinned version, and local changes.
 ## python-pillow/Pillow separable resampling, decoding limits and mode conversion
 
 - Source repository: https://github.com/python-pillow/Pillow
-- License: MIT-CMU, copied at `licenses/pillow-MIT-CMU.txt`. It is not included
-  in the wheel, because the adapted code is in the Rust crate only.
+- License: MIT-CMU, copied at `licenses/pillow-MIT-CMU.txt`
 - Pinned version: 13.0.0, the release `pyproject.toml` pins
 - Adapted into `crates/betake-image/src/resample.rs`: separable horizontal and
   vertical resampling (`ResampleFilter::Bilinear`, `ResampleFilter::Bicubic`,
@@ -581,9 +572,9 @@ with its license, source repository, pinned version, and local changes.
 ## numpy/numpy argsort quicksort
 
 - Source repository: https://github.com/numpy/numpy
-- License: BSD-3-Clause, copied at `licenses/numpy-BSD-3-Clause.txt`. It is not
-  included in the wheel, because the adapted code is in the Rust crate only.
-- Pinned version: 2.5.3, the release `pyproject.toml` pins
+- License: BSD-3-Clause, copied at `licenses/numpy-BSD-3-Clause.txt`
+- Pinned version: 2.5.3, the release `pyproject.toml` pinned at tag
+  `pre-python-removal`
 - Adapted into `crates/betake-image/src/python.rs`: `numpy_argsort` from
   `aquicksort_` in `numpy/_core/src/npysort/quicksort.hpp` and `aheapsort_` in
   `numpy/_core/src/npysort/npysort_heapsort.h`, the scalar introsort
@@ -608,8 +599,7 @@ with its license, source repository, pinned version, and local changes.
 ## python/cpython float sum
 
 - Source repository: https://github.com/python/cpython
-- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. It is not included
-  in the wheel, because the adapted code is in the Rust crate only.
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`
 - Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
 - Adapted into `crates/betake-image/src/python.rs`: `python_sum` from the
   float path of `builtin_sum_impl` in `Python/bltinmodule.c`, Neumaier's
@@ -619,8 +609,7 @@ with its license, source repository, pinned version, and local changes.
 ## python/cpython fnmatch in page waits
 
 - Source repository: https://github.com/python/cpython
-- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. It is not
-  included in the wheel, because the adapted code is in the Rust crate only.
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`
 - Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
 - Adapted into `crates/betake-page/src/glob.rs`: `fnmatchcase` and
   `translate` from `Lib/fnmatch.py`, with character classes read as
@@ -635,7 +624,8 @@ with its license, source repository, pinned version, and local changes.
   https://github.com/ko-zu/psl
 - License: MPL-2.0 for both, copied at `licenses/firefox-MPL-2.0.txt`
 - Pinned version: the list bundled in the `publicsuffixlist` 1.1.2.20261023
-  wheel that `uv.lock` pins, list version 2026-10-22_08-36-41_UTC, commit
+  wheel that `uv.lock` pinned at tag `pre-python-removal`, list version
+  2026-10-22_08-36-41_UTC, commit
   `8437e5262f13305f94087abe699b4fe2be1d1de8`
 - Copied unchanged: the bundled `public_suffix_list.dat` as
   `crates/betake-classifier/data/public_suffix_list.dat`.
@@ -693,8 +683,7 @@ with its license, source repository, pinned version, and local changes.
 ## NixOS/nixpkgs Playwright Chromium packaging
 
 - Source repository: https://github.com/NixOS/nixpkgs
-- License: MIT, copied at `licenses/nixpkgs-MIT.txt`. It is not included in
-  the wheel, because the adapted code builds the dev shell's browser.
+- License: MIT, copied at `licenses/nixpkgs-MIT.txt`
 - Pinned version: c8f90650c15282fa8656a041bfbbd2403997a9a7, the nixpkgs that
   `devenv.lock`'s devenv-nixpkgs imports
   (`pkgs/development/web/playwright/chromium.nix`, `chromium-linux`)
@@ -711,8 +700,7 @@ with its license, source repository, pinned version, and local changes.
 ## NixOS/nixpkgs Playwright WebKit packaging
 
 - Source repository: https://github.com/NixOS/nixpkgs
-- License: MIT, copied at `licenses/nixpkgs-MIT.txt`. It is not included in
-  the wheel, because the adapted code builds the dev shell's browser.
+- License: MIT, copied at `licenses/nixpkgs-MIT.txt`
 - Pinned version: c8f90650c15282fa8656a041bfbbd2403997a9a7, the nixpkgs that
   `devenv.lock`'s devenv-nixpkgs imports
   (`pkgs/development/web/playwright/webkit.nix`, `webkit-linux` and `libjxl'`)
@@ -736,8 +724,7 @@ with its license, source repository, pinned version, and local changes.
 - Licenses: BSD-2-Clause for WebKit's inspector protocol definitions, copied
   at `licenses/webkit-BSD-2-Clause.txt`; Apache-2.0 for Playwright's added
   domains (`Dialog`, `Emulation`, `Input`, `Playwright`, `Screencast`), copied
-  at `licenses/playwright-Apache-2.0.txt`. Neither is included in the wheel,
-  because the generated protocol types ship only in the Rust workspace.
+  at `licenses/playwright-Apache-2.0.txt`.
 - Pinned version: Playwright WebKit build revision 2336 (browser version 26.5,
   from Playwright `v1.62.0`, WebKit base commit
   `343e13bf22dca9d0ec227801419aab0f9001a32f`), pinned in

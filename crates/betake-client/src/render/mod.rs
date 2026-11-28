@@ -579,6 +579,33 @@ fn render_capture_status(result: &Object, streams: &mut Streams) -> Rendered {
     }
 }
 
+fn render_capture_stopped(result: &Object, streams: &mut Streams) -> Rendered {
+    if boolean(get(result, "active")) != Some(false) {
+        return Err(Invalid::CaptureStatus);
+    }
+    streams.out(&Text::from("stopped\n"));
+    Ok(())
+}
+
+fn render_capture_purged(result: &Object, streams: &mut Streams) -> Rendered {
+    let purged = integer(get(result, "purged")).ok_or(Invalid::Field("purged"))?;
+    streams.out(&text!("purged ", purged, "\n"));
+    Ok(())
+}
+
+fn render_tab_closed(result: &Object, streams: &mut Streams) -> Rendered {
+    let current = get(result, "current_tab_id");
+    if is_none(current) {
+        streams.out(&Text::from(
+            "current_tab_id: none\nNext:\n  betake tab new\n",
+        ));
+        return Ok(());
+    }
+    let current = string(current).ok_or(Invalid::Field("current_tab_id"))?;
+    streams.out(&text!("current_tab_id: ", current, "\n"));
+    Ok(())
+}
+
 fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams) -> Rendered {
     let plain = command.operation.command().plain_result;
     match plain {
@@ -611,6 +638,9 @@ fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams)
         PlainResult::DetectionReport => reports::render_detection_report(result, streams),
         PlainResult::SecurityStatus => reports::render_security_status(result, streams),
         PlainResult::CaptureStatus => render_capture_status(result, streams),
+        PlainResult::CaptureStopped => render_capture_stopped(result, streams),
+        PlainResult::CapturePurged => render_capture_purged(result, streams),
+        PlainResult::TabClosed => render_tab_closed(result, streams),
         PlainResult::Field(field) => {
             let value = string(get(result, field)).ok_or(Invalid::Field(field))?;
             streams.out(&text!(value, "\n"));

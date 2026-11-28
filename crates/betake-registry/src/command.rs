@@ -71,8 +71,11 @@ pub enum PlainResult {
     LogList,
     LogExport(&'static str),
     CaptureStatus,
+    CaptureStopped,
+    CapturePurged,
     SecurityStatus,
     TabList,
+    TabClosed,
     DetectionReport,
     UsageReport,
     SearchResults,
@@ -99,8 +102,11 @@ impl PlainResult {
             Self::LogList => "log_list",
             Self::LogExport(_) => "log_export",
             Self::CaptureStatus => "capture_status",
+            Self::CaptureStopped => "capture_stopped",
+            Self::CapturePurged => "capture_purged",
             Self::SecurityStatus => "security_status",
             Self::TabList => "tab_list",
+            Self::TabClosed => "tab_closed",
             Self::DetectionReport => "detection_report",
             Self::UsageReport => "usage_report",
             Self::SearchResults => "search_results",
@@ -125,8 +131,11 @@ impl PlainResult {
             | Self::MatchList
             | Self::LogList
             | Self::CaptureStatus
+            | Self::CaptureStopped
+            | Self::CapturePurged
             | Self::SecurityStatus
             | Self::TabList
+            | Self::TabClosed
             | Self::DetectionReport
             | Self::UsageReport
             | Self::SearchResults

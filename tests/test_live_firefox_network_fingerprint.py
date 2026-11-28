@@ -5,8 +5,7 @@ import unittest
 from pathlib import Path
 from typing import Final, cast
 
-from betake.firefox_driver import find_app
-from betake.protected_fs import ensure_private_directory
+from benchmark.engine.builds import find_app
 from tests.firefox_live_support import (
     FirefoxAddonCase,
     mozilla_app,
@@ -17,6 +16,7 @@ from tests.network_fingerprint import Record, differences
 from tests.network_fingerprint_fixture import (
     PAGE,
     RESOURCES,
+    ensure_private_directory,
     fingerprint_server,
     settle,
     undriven_capture,
@@ -42,8 +42,9 @@ class NetworkFingerprintTests(FirefoxAddonCase):
     async def driven_capture(self) -> Record:
         with fingerprint_server() as server:
             config = self.addon_config()
-            ensure_private_directory(config.profile_dir)
-            server.trust_in(config.profile_dir)
+            profile = Path(cast("str", config["profile_dir"]))
+            ensure_private_directory(profile)
+            server.trust_in(profile)
             driver = await self.launched(config)
             await driver.create_tab(server.url(PAGE))
             await asyncio.to_thread(settle, server)

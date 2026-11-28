@@ -6,16 +6,15 @@ import unittest
 from pathlib import Path
 from typing import cast
 
-from betake.ublock_policy import (
-    ASSETS_IN_ADDON,
-    PHISHING_FILTER_LIST,
-    shipped_filter_lists,
-)
 from tests.addon_support import (
     REMOTE_SCHEMES,
     UBLOCK_REMOTE_KEYS,
     offline_ublock,
 )
+
+ASSETS_IN_ADDON = Path("assets/assets.json")
+PHISHING_FILTER_LIST = "curben-phishing"
+USER_FILTERS = "user-filters"
 
 PHISHING_URL = "http://127.0.0.1:9/phishing-filter.txt"
 UBLOCK_ASSETS: dict[str, dict[str, object]] = {
@@ -56,6 +55,20 @@ UBLOCK_ASSETS: dict[str, dict[str, object]] = {
         "contentURL": "https://someonewhocares.org/hosts/hosts",
     },
 }
+
+
+def shipped_filter_lists(ublock: Path) -> tuple[str, ...]:
+    assets = json.loads((ublock / ASSETS_IN_ADDON).read_text("utf-8"))
+    return (
+        USER_FILTERS,
+        *(
+            key
+            for key, asset in assets.items()
+            if isinstance(asset, dict)
+            and asset.get("content") == "filters"
+            and asset.get("off") is not True
+        ),
+    )
 
 
 def sources(asset: dict[str, object]) -> list[str]:

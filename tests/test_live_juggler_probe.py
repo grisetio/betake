@@ -3,11 +3,8 @@ from __future__ import annotations
 import json
 import unittest
 
+from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import engine_neutral, parallel_live
-from tests.test_live_firefox_driver import (
-    FirefoxCase,
-    FixtureServer,
-)
 
 UNREGISTERED_PACKAGE = "betake-unregistered"
 JUGGLER_WORKER_URLS = {

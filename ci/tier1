@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
-
 rust_betake() {
   if [ -z "${BETAKE_BIN-}" ]; then
     cargo build --quiet --locked --bin betake
@@ -17,22 +15,29 @@ rust_broker() {
   fi
 }
 
+rust_adapter() {
+  if [ -z "${BETAKE_FIREFOX_ADAPTER_BIN-}" ]; then
+    cargo build --quiet --locked --bin betake-firefox-adapter
+    export BETAKE_FIREFOX_ADAPTER_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake-firefox-adapter"
+  fi
+}
+
 step=${1:?usage: ci/tier1 lint|typecheck|unit|boundary|broker-boundary|go|rust-lint|rust-test|package|advisories [arguments]}
 shift
 case "$step" in
 lint)
   status=0
-  ruff format --check --output-format concise src tests engine boundary || status=$?
-  ruff check --output-format concise src tests engine boundary || status=$?
+  ruff format --check --output-format concise tests engine boundary || status=$?
+  ruff check --output-format concise tests engine boundary || status=$?
   exit "$status"
   ;;
 typecheck)
   basedpyright --pythonpath "$(command -v python)" "$@"
   ;;
 unit)
-  python -c "import betake"
   rust_betake
   rust_broker
+  rust_adapter
   python -m tests.unit_runner "$@"
   ;;
 boundary)

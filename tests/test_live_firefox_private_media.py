@@ -5,14 +5,10 @@ import threading
 import unittest
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Final, Self, cast
+from typing import Final, Self
 
-from betake.driver import DriverMediaBody
-from betake.firefox_data import media_reply_body
-from betake.firefox_driver import FirefoxDriver
-from betake.page_data import REDACTED
-from betake.private_browsing import PrivateBrowsing, firefox_browsing
 from tests.firefox_live_support import FirefoxCase
+from tests.live_adapter import LiveAdapter
 from tests.live_engines import engine_neutral, parallel_live
 
 AVATAR: Final = b"\x89PNG\r\n\x1a\nprivate-avatar"
@@ -22,6 +18,14 @@ PICTURE_PAGE: Final = (
     b"<script>fetch('/data.json')</script>"
 )
 EMPTY_PAGE: Final = b"<!doctype html><title>Empty</title><p>nothing here</p>"
+REDACTED: Final = "[redacted]"
+
+
+def browsing_profiles(adapter: LiveAdapter) -> list[str]:
+    return [
+        record.command.split()[record.command.split().index("-profile") + 1]
+        for record in adapter.browsers()
+    ]
 
 
 class JarMediaSite:
@@ -73,22 +77,10 @@ class JarMediaSite:
 @parallel_live
 @engine_neutral
 class FirefoxPrivateMediaTests(FirefoxCase):
-    async def cached_copy(
-        self, browsing: PrivateBrowsing, tab_id: str, url: str
-    ) -> DriverMediaBody | None:
-        driver = cast("FirefoxDriver", browsing._driver(tab_id))
-        return media_reply_body(
-            await driver._call(
-                "media_cached", {"tab": driver._handle(tab_id), "url": url}
-            )
-        )
-
     async def test_each_jar_reads_only_its_own_received_and_cached_copies(
         self,
     ) -> None:
-        browsing = firefox_browsing(self.config(), idle_stop_seconds=0)
-        await browsing.start()
-        self.addAsyncCleanup(browsing.stop)
+        browsing = await self.started()
         with JarMediaSite() as site:
             avatar = site.url("/avatar.png")
             main = await browsing.create_tab(site.url("/picture"))
@@ -99,21 +91,15 @@ class FirefoxPrivateMediaTests(FirefoxCase):
                 await browsing.received_media(tab.tab_id, avatar)
                 for tab in (main, first, second)
             ]
-            cached = [
-                await self.cached_copy(browsing, tab.tab_id, avatar)
-                for tab in (main, first, second)
-            ]
             served = site.served["/avatar.png"]
 
-        self.assertTrue(browsing.is_private(first.tab_id))
-        self.assertTrue(browsing.is_private(second.tab_id))
+        self.assertEqual(2, len(browsing_profiles(browsing)))
         self.assertEqual(
             [{"name": "Mara", "session_token": REDACTED}],
             [json.loads(response.content) for response in data.responses],
         )
-        expected = DriverMediaBody(AVATAR, "image/png")
+        expected = {"content": AVATAR, "declared_type": "image/png"}
         self.assertEqual([expected, expected, None], received)
-        self.assertEqual([expected, expected, None], cached)
         self.assertEqual(2, served)
 
 

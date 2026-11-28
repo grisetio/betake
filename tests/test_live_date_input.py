@@ -4,11 +4,11 @@ import time
 import unittest
 from typing import NamedTuple, cast
 
-from betake.date_keys import SEGMENT_PARTS, SEGMENTED_TYPES, segment_keys
 from tests.broker_client import (
     open_command_request,
     receive_message,
 )
+from tests.date_keys import SEGMENT_PARTS, SEGMENTED_TYPES, segment_keys
 from tests.live_engines import Platform, engine_neutral, quarantined, serial_live
 from tests.live_support import LiveHarness
 

@@ -222,7 +222,6 @@ dependencies = [
  "betake-firefox",
  "betake-machine",
  "betake-private-fs",
- "betake-profile-guard",
  "betake-protocol",
  "nix 0.30.1",
  "rustix",

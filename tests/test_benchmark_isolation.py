@@ -249,7 +249,7 @@ class IsolatedBrokerTests(unittest.TestCase):
             try:
                 stored = Path(broker.variables["BETAKE_MACHINE_IDENTITY"])
                 self.assertEqual(
-                    json.loads(json.dumps(SYNTHETIC_IDENTITY.record())),
+                    SYNTHETIC_IDENTITY,
                     json.loads(stored.read_text(encoding="utf-8")),
                 )
                 self.assertEqual(0o600, stored.stat().st_mode & 0o777)

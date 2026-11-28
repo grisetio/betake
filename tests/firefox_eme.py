@@ -5,7 +5,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from betake.firefox_driver import DRIVER_PREFS
 from tests.live_engines import PROXY_PORT_PREFS
 
 GMP_DEFAULT_URL: Final = (
@@ -29,7 +28,16 @@ WIDEVINE: Final = "com.widevine.alpha"
 CLEAR_KEY: Final = "org.w3.clearkey"
 BASIC_CONFIGURATION: Final = "mp4"
 EME_PREF: Final = "media.eme.enabled"
-DECIDED_EME: Final[Mapping[str, object]] = {EME_PREF: DRIVER_PREFS[EME_PREF]}
+DRIVER_EME_ENABLED: Final = False
+DRIVER_PREFS_SOURCE: Final = (
+    Path(__file__).resolve().parent.parent
+    / "crates"
+    / "betake-firefox"
+    / "src"
+    / "launch"
+    / "prefs.rs"
+)
+DECIDED_EME: Final[Mapping[str, object]] = {EME_PREF: DRIVER_EME_ENABLED}
 EME_OFF_ANSWER: Final = "NotSupportedError: EME has been preffed off"
 GRANTED: Final = "granted"
 EME_RUN: Final = "eme"

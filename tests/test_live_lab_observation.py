@@ -3,18 +3,11 @@ from __future__ import annotations
 import json
 import threading
 import unittest
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Final, Self
+from typing import Any, Final, Self
 
-from betake.driver import LoadState, ObservationLookupKind
-from betake.observation import (
-    ObservationFrame,
-    ObservationMatch,
-    ObservationNode,
-    ObservationPart,
-)
 from tests.firefox_live_support import FirefoxCase
 from tests.live_engines import engine_neutral, parallel_live
 
@@ -25,6 +18,7 @@ PAGES: Final = LAB_FIXTURES / "pages"
 FINDS: Final = LAB_FIXTURES / "finds.json"
 OBSERVED: Final = LAB_FIXTURES / "observed.txt"
 CROSS_ORIGIN: Final = "{cross}"
+DOM_CONTENT_LOADED: Final = "domcontentloaded"
 SETTLE_QUIET_MS: Final = 300
 SETTLE_TIMEOUT_MS: Final = 5_000
 
@@ -72,7 +66,7 @@ def quoted(text: str) -> str:
     return json.dumps(text, ensure_ascii=False)
 
 
-def node_line(node: ObservationNode) -> str:
+def node_line(node: Any) -> str:
     line = node.role
     if node.name is not None:
         line += f" {quoted(node.name)}"
@@ -85,8 +79,8 @@ def node_line(node: ObservationNode) -> str:
     return line
 
 
-def frame_line(frame: ObservationFrame) -> str:
-    line = "frame loaded" if frame.document is not None else "frame unloaded"
+def frame_line(frame: Any) -> str:
+    line = "frame loaded" if frame.loaded else "frame unloaded"
     if frame.url is not None:
         line += f" {frame.url}"
     if frame.target is not None:
@@ -94,15 +88,10 @@ def frame_line(frame: ObservationFrame) -> str:
     return line
 
 
-def part_lines(parts: tuple[ObservationPart, ...], depth: int) -> Iterator[str]:
-    for part in parts:
-        if isinstance(part, ObservationFrame):
-            yield "  " * depth + frame_line(part)
-            if part.document is not None:
-                yield from part_lines(part.document.parts, depth + 1)
-        else:
-            yield "  " * depth + node_line(part)
-            yield from part_lines(part.children, depth + 1)
+def part_lines(entries: Iterable[Any], depth: int) -> Iterator[str]:
+    for entry in entries:
+        line = frame_line(entry) if entry.kind == "frame" else node_line(entry)
+        yield "  " * (depth + entry.depth) + line
 
 
 def find_line(kind: str, query: str, name: str | None) -> str:
@@ -112,7 +101,7 @@ def find_line(kind: str, query: str, name: str | None) -> str:
     return line
 
 
-def match_line(match: ObservationMatch) -> str:
+def match_line(match: Any) -> str:
     line = f"  {match.role}"
     if match.name is not None:
         line += f" {quoted(match.name)}"
@@ -141,19 +130,17 @@ class LabObservationTests(FirefoxCase):
                 await driver.navigate(
                     tab.tab_id,
                     f"{site.origin}/{page}",
-                    wait_until=LoadState.DOM_CONTENT_LOADED,
+                    wait_until=DOM_CONTENT_LOADED,
                 )
                 await driver.settle(
                     tab.tab_id, quiet_ms=SETTLE_QUIET_MS, timeout_ms=SETTLE_TIMEOUT_MS
                 )
                 snapshot = await driver.capture(tab.tab_id)
                 lines.append(f"page {page} {snapshot.url}")
-                lines.extend(part_lines(snapshot.document.parts, 1))
+                lines.extend(part_lines(snapshot.document.entries, 1))
                 for kind, query, name in read["finds"]:
                     lines.append(find_line(kind, query, name))
-                    matches = await driver.find(
-                        tab.tab_id, ObservationLookupKind(kind), query, name=name
-                    )
+                    matches = await driver.find(tab.tab_id, kind, query, name=name)
                     lines.extend(match_line(match) for match in matches)
             outline = site.neutral("\n".join(lines) + "\n")
 

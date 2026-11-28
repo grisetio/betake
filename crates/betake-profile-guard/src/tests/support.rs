@@ -103,10 +103,7 @@ pub(crate) struct Holder {
 impl Holder {
     pub(crate) fn python(script: &str, arguments: &[&Path]) -> Self {
         let mut command = Command::new("python3");
-        command
-            .args(["-c", script])
-            .args(arguments)
-            .env("PYTHONPATH", repository_root().join("src"));
+        command.args(["-c", script]).args(arguments);
         Self::start(command)
     }
 

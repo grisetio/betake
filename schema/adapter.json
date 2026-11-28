@@ -321,7 +321,7 @@
   },
 
   "seam": {
-    "doc": "How each member of the driver interface, SemanticDriver in the Python broker, maps onto messages. call: a request whose arguments are the member's parameters and whose result is its return value; callbacks a member takes become events. handler: the broker's handler runs for each event, with the fields named in passes. mirror: the broker answers from state it keeps from events, without a round trip. context: a begin request and an end request around a block. stream: an open request, data events through callbacks, and stream_close.",
+    "doc": "How each member of the driver interface the broker calls maps onto messages. call: a request whose arguments are the member's parameters and whose result is its return value; callbacks a member takes become events. handler: the broker's handler runs for each event, with the fields named in passes. mirror: the broker answers from state it keeps from events, without a round trip. context: a begin request and an end request around a block. stream: an open request, data events through callbacks, and stream_close.",
     "members": {
       "capture": {"shape": "call", "request": "capture"},
       "find": {"shape": "call", "request": "find"},

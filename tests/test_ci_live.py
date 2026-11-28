@@ -10,6 +10,7 @@ from tests.addon_support import CONSENT_O_MATIC_PATH_ENV, UBLOCK_PATH_ENV
 from tests.done import REPOSITORY_ROOT
 from tests.firefox_build_support import MOZILLA_APP_ENV
 from tests.live import CALLER_VARIABLES, gate_arguments, gate_environment
+from tests.live_adapter import ADAPTER_BIN_ENV
 from tests.live_engines import (
     ADAPTER_COMMAND_ENV,
     BROKER_BIN_ENV,
@@ -56,6 +57,7 @@ class GateEnvironmentTests(unittest.TestCase):
         overrides = {
             CLI_ENV: "/bin/betake",
             BROKER_BIN_ENV: "/bin/betake-broker",
+            ADAPTER_BIN_ENV: "/bin/betake-firefox-adapter",
             ADAPTER_COMMAND_ENV: '["/bin/betake-firefox-adapter"]',
         }
         self.assertEqual(overrides, gate_environment({**overrides, **BROKER_VARIABLES}))

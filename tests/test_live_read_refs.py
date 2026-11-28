@@ -6,9 +6,10 @@ from typing import cast
 
 from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from benchmark.studio_fixtures import png_image
-from betake.registry import READ_REF_LIMIT
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
+
+READ_REF_LIMIT = 100
 
 CATALOG = (
     "<html><head><title>Catalog</title></head><body>"

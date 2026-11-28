@@ -7,12 +7,13 @@ import unittest
 from pathlib import Path
 from typing import TypedDict, cast
 
-from betake.device_identity import WINDOW_WIDTH
 from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import (
     LiveHarness,
     looked_refs,
 )
+
+WINDOW_WIDTH = 1440
 
 CANVAS = (
     "<html><head><title>Canvas</title><style>body{margin:0}"

@@ -12,36 +12,29 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from betake.firefox_driver import (
-    CHANNEL_ENV,
-    DRIVER_PREFS,
-    NONLOCAL_CONNECTIONS_ENV,
-    PATCH_GATES,
-    POLICY_ARGUMENTS,
-    FirefoxDriverConfig,
-    FirefoxRelease,
-    launch_prefs,
-)
-from betake.firefox_identity import WINDOW_ENV, firefox_presentation
-from betake.firefox_install import POLICIES_FILE, launch_install
-from betake.machine_identity import HDR_QUERY
+from benchmark.engine.builds import EXECUTABLE_IN_APP, RESOURCES_IN_APP
 from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.windowed_diff import (
     ABSENT,
+    CHANNEL_ENV,
+    HDR_QUERY,
     HISTORY_FLOODING_PAGE,
+    POLICIES_FILE,
     WATCHDOG,
+    WINDOW_ENV,
     Kind,
     Mode,
+    adapter_config,
     checked_out,
     classify,
     comparable,
     differences,
     differs,
-    driver_config,
     event_summary,
     identity_checks,
     launch_arguments,
+    launch_plan,
     launch_variables,
     main_display,
     noise_floor,
@@ -57,19 +50,86 @@ from tests.windowed_diff import (
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 IDENTITY = SYNTHETIC_IDENTITY
+SCREEN = IDENTITY["screen"]
+AVAILABLE = IDENTITY["available"]
+GRAPHICS = IDENTITY["graphics"]
+NONLOCAL_CONNECTIONS_ENV = "MOZ_DISABLE_NONLOCAL_CONNECTIONS"
+PATCH_GATES = {
+    "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
+    "MOZ_HEADLESS_DRAG": "1",
+    "MOZ_HEADLESS_REFRESH_RATE": "60",
+    "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
+    "MOZ_HEADLESS_CLICK_COUNT": "500",
+    "MOZ_HEADLESS_FRAME_CAPTURE": "1",
+    "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+}
+POLICY_ARGUMENTS = (
+    "-DisableAppUpdate",
+    "true",
+    "-ExtensionSettings__driver@betake.invalid__updates_disabled",
+    "true",
+)
+DRIVER_PREFS: dict[str, object] = {
+    "xpinstall.signatures.required": False,
+    "extensions.experiments.enabled": True,
+    "extensions.autoDisableScopes": 0,
+    "extensions.startupScanScopes": 1,
+    "termsofuse.acceptedVersion": 4,
+    "termsofuse.bypassNotification": True,
+    "browser.shell.checkDefaultBrowser": False,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "startup.homepage_welcome_url": "",
+    "startup.homepage_welcome_url.additional": "",
+    "browser.aboutwelcome.enabled": False,
+    "browser.startup.page": 0,
+    "browser.sessionstore.resume_from_crash": False,
+    "browser.tabs.warnOnClose": False,
+    "browser.warnOnQuit": False,
+    "toolkit.startup.max_resumed_crashes": -1,
+    "datareporting.policy.dataSubmissionEnabled": False,
+    "datareporting.healthreport.uploadEnabled": False,
+    "app.shield.optoutstudies.enabled": False,
+    "app.normandy.enabled": False,
+    "signon.rememberSignons": False,
+    "signon.autofillForms": False,
+    "browser.formfill.enable": False,
+    "extensions.formautofill.addresses.enabled": False,
+    "extensions.formautofill.creditCards.enabled": False,
+    "widget.macos.native-context-menus": False,
+    "browser.download.alwaysOpenPanel": False,
+    "browser.download.force_save_internally_handled_attachments": True,
+    "print.always_print_silent": False,
+    "print.prefer_system_dialog": False,
+    "browser.toolbars.bookmarks.visibility": "never",
+    "media.eme.enabled": False,
+    "layers.gpu-process.allow-headless": True,
+}
+
+
+def device_pixels(points: int) -> str:
+    return str(points * IDENTITY["pixel_ratio"])
+
+
+IDENTITY_GATES = {
+    "MOZ_HEADLESS_WIDTH": device_pixels(SCREEN["width"]),
+    "MOZ_HEADLESS_HEIGHT": device_pixels(SCREEN["height"]),
+    "MOZ_HEADLESS_COLOR_DEPTH": str(IDENTITY["colour_depth"]),
+    "MOZ_HEADLESS_HDR": "1" if IDENTITY["hdr"] else "0",
+    "MOZ_HEADLESS_REFRESH_RATE": str(IDENTITY["refresh_rate"]),
+}
 
 
 def window_report() -> dict[str, Any]:
     return {
         "screen": {
-            "width": IDENTITY.screen.width,
-            "height": IDENTITY.screen.height,
-            "availLeft": IDENTITY.available.left,
-            "availTop": IDENTITY.available.top,
-            "availWidth": IDENTITY.available.width,
-            "availHeight": IDENTITY.available.height,
-            "colorDepth": IDENTITY.colour_depth,
-            "pixelDepth": IDENTITY.colour_depth,
+            "width": SCREEN["width"],
+            "height": SCREEN["height"],
+            "availLeft": AVAILABLE["left"],
+            "availTop": AVAILABLE["top"],
+            "availWidth": AVAILABLE["width"],
+            "availHeight": AVAILABLE["height"],
+            "colorDepth": IDENTITY["colour_depth"],
+            "pixelDepth": IDENTITY["colour_depth"],
             "orientation": "landscape-primary",
         },
         "window": {
@@ -83,11 +143,11 @@ def window_report() -> dict[str, Any]:
             "innerHeight": 656,
             "mozInnerScreenX": 0,
             "mozInnerScreenY": 110,
-            "devicePixelRatio": IDENTITY.pixel_ratio,
+            "devicePixelRatio": IDENTITY["pixel_ratio"],
             "visualViewport": [1280, 656, 1],
         },
         "media": {
-            HDR_QUERY: IDENTITY.hdr,
+            HDR_QUERY: IDENTITY["hdr"],
             "(color-gamut: p3)": True,
             "(color: 10)": True,
             "(prefers-color-scheme: dark)": False,
@@ -98,10 +158,10 @@ def window_report() -> dict[str, Any]:
             "hidden": False,
             "timeline": [["pageshow", True, "visible"]],
         },
-        "frames": [1000 / IDENTITY.refresh_rate] * 30,
+        "frames": [1000 / IDENTITY["refresh_rate"]] * 30,
         "timers": [10.2] * 20,
         "events": [],
-        "fonts": {"checked": len(IDENTITY.fonts), "missing": []},
+        "fonts": {"checked": len(IDENTITY["fonts"]), "missing": []},
     }
 
 
@@ -109,14 +169,14 @@ def record(label: str, mode: Mode, **changes: Any) -> dict[str, Any]:
     reports: dict[str, Any] = {
         "window": window_report(),
         "detect": {
-            "rafMedianMs": 1000 / IDENTITY.refresh_rate,
+            "rafMedianMs": 1000 / IDENTITY["refresh_rate"],
             "navigator": {
                 "webdriver": False,
-                "hardwareConcurrency": IDENTITY.logical_cores,
+                "hardwareConcurrency": IDENTITY["logical_cores"],
             },
             "webgl": {
-                "unmaskedVendor": IDENTITY.graphics and IDENTITY.graphics.vendor,
-                "unmaskedRenderer": IDENTITY.graphics and IDENTITY.graphics.renderer,
+                "unmaskedVendor": GRAPHICS and GRAPHICS["vendor"],
+                "unmaskedRenderer": GRAPHICS and GRAPHICS["renderer"],
             },
             "globals": ["Array", "Object"],
         },
@@ -141,7 +201,7 @@ def record(label: str, mode: Mode, **changes: Any) -> dict[str, Any]:
         "page": {
             "log": [],
             "idleFrames": [10.0] * 30,
-            "display": {"colorDepth": IDENTITY.colour_depth},
+            "display": {"colorDepth": IDENTITY["colour_depth"]},
         },
         "plan": {"pages": 4, "windows": 1},
     }
@@ -199,16 +259,6 @@ class PlanTests(unittest.TestCase):
 SCRATCH = Path("/tmp/betake-windowed-test")
 
 
-def config(probe: dict[str, object] | None = None) -> FirefoxDriverConfig:
-    return driver_config(
-        Path("/apps/Nightly.app"),
-        SCRATCH,
-        FirefoxRelease("159.0a1", "20261102114232"),
-        IDENTITY,
-        probe or {},
-    )
-
-
 class EventShapeTests(unittest.TestCase):
     def test_page_events_give_the_window_offset_from_screen_and_client(
         self,
@@ -236,19 +286,37 @@ class PlanOrderTests(unittest.TestCase):
 
 
 class LaunchTests(unittest.TestCase):
-    def test_only_the_headless_launch_passes_the_headless_flag(self) -> None:
-        app, profile = Path("/apps/Nightly.app"), Path("/tmp/profile")
+    @classmethod
+    def setUpClass(cls) -> None:
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        cls.root = Path(directory.name)
+        cls.app = cls.root / "Nightly.app"
+        (cls.app / EXECUTABLE_IN_APP).parent.mkdir(parents=True)
+        (cls.app / EXECUTABLE_IN_APP).write_bytes(b"firefox")
+        (cls.app / RESOURCES_IN_APP).mkdir(parents=True, exist_ok=True)
 
-        self.assertIn("-headless", launch_arguments(app, profile, Mode.HEADLESS))
-        self.assertNotIn("-headless", launch_arguments(app, profile, Mode.WINDOWED))
+    def config(
+        self, probe: dict[str, object] | None = None, scratch: Path = SCRATCH
+    ) -> dict[str, object]:
+        return adapter_config(self.app, scratch, IDENTITY, probe or {})
+
+    def plan(self, environ: dict[str, str] | None = None) -> dict[str, Any]:
+        return launch_plan(self.config(), {} if environ is None else environ)
+
+    def test_only_the_headless_launch_passes_the_headless_flag(self) -> None:
+        planned = self.plan()["arguments"]
+
+        self.assertIn("-headless", launch_arguments(planned, Mode.HEADLESS))
+        self.assertNotIn("-headless", launch_arguments(planned, Mode.WINDOWED))
 
     def test_both_modes_share_every_other_argument(self) -> None:
-        app, profile = Path("/apps/Nightly.app"), Path("/tmp/profile")
-        headless = launch_arguments(app, profile, Mode.HEADLESS)
+        planned = self.plan()["arguments"]
+        headless = launch_arguments(planned, Mode.HEADLESS)
 
         self.assertEqual(
             [argument for argument in headless if argument != "-headless"],
-            launch_arguments(app, profile, Mode.WINDOWED),
+            launch_arguments(planned, Mode.WINDOWED),
         )
 
     @unittest.skipUnless(sys.platform == "darwin", "the fake build is a macOS app")
@@ -256,31 +324,26 @@ class LaunchTests(unittest.TestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            app = root / "Nightly.app"
-            (app / "Contents" / "MacOS").mkdir(parents=True)
-            (app / "Contents" / "MacOS" / "firefox").write_bytes(b"firefox")
-            (app / "Contents" / "Resources").mkdir()
-            launched = driver_config(
-                app, root / "scratch", config().release, IDENTITY, {}
-            )
+            planned = launch_plan(self.config(scratch=Path(directory) / "scratch"))
+            arguments = launch_arguments(planned["arguments"], Mode.WINDOWED)
 
-            executable = prepare_install(app, launched)
-            install = launch_install(launched.browser_home)
+            executable = prepare_install(
+                self.app, Path(arguments[0]), planned["policies"]
+            )
+            install = Path(planned["environment"]["HOME"]) / "install"
             policies = json.loads(
-                (install / launched.platform.distribution / POLICIES_FILE).read_text()
+                (
+                    install / RESOURCES_IN_APP / "distribution" / POLICIES_FILE
+                ).read_text()
             )["policies"]
-            arguments = launch_arguments(
-                executable, Path("/tmp/profile"), Mode.WINDOWED
-            )
 
-        self.assertEqual(install / launched.platform.executable, executable)
+        self.assertEqual(install / EXECUTABLE_IN_APP, executable)
         self.assertIs(policies["DisableAppUpdate"], True)
         self.assertEqual(str(executable), arguments[0])
         self.assertFalse(set(POLICY_ARGUMENTS[::2]) & set(arguments))
 
     def test_the_launch_uses_every_production_driver_pref(self) -> None:
-        prefs = launch_prefs(config())
+        prefs = self.plan()["prefs"]
 
         for name, value in DRIVER_PREFS.items():
             self.assertEqual(prefs[name], value, name)
@@ -289,14 +352,14 @@ class LaunchTests(unittest.TestCase):
     def test_the_identity_reaches_the_browser_without_the_driver_placement(
         self,
     ) -> None:
-        variables = launch_variables(config(), {})
+        variables = launch_variables(self.plan())
 
         self.assertEqual(
-            variables["MOZ_HEADLESS_COLOR_DEPTH"], str(IDENTITY.colour_depth)
+            variables["MOZ_HEADLESS_COLOR_DEPTH"], str(IDENTITY["colour_depth"])
         )
-        self.assertEqual(variables["TZ"], IDENTITY.time_zone)
+        self.assertEqual(variables["TZ"], IDENTITY["time_zone"])
         self.assertEqual(variables[NONLOCAL_CONNECTIONS_ENV], "1")
-        gates = {**PATCH_GATES, **firefox_presentation(IDENTITY).patch_gates}
+        gates = {**PATCH_GATES, **IDENTITY_GATES}
         for name, value in gates.items():
             self.assertEqual(variables[name], value, name)
         self.assertNotIn(WINDOW_ENV, variables)
@@ -304,32 +367,32 @@ class LaunchTests(unittest.TestCase):
 
     def test_no_variable_forces_headless_mode_on_the_windowed_launch(self) -> None:
         variables = launch_variables(
-            config(), {"MOZ_HEADLESS": "1", "MOZ_HEADLESS_WIDTH": "1", "XRE_X": "1"}
+            self.plan({"MOZ_HEADLESS": "1", "MOZ_HEADLESS_WIDTH": "1", "XRE_X": "1"})
         )
 
         self.assertNotIn("MOZ_HEADLESS", variables)
         self.assertNotIn("XRE_X", variables)
         self.assertEqual(
-            variables["MOZ_HEADLESS_WIDTH"], str(IDENTITY.device_screen.width)
+            variables["MOZ_HEADLESS_WIDTH"], device_pixels(SCREEN["width"])
         )
 
     def test_the_browser_home_stays_in_the_run_scratch(self) -> None:
-        variables = launch_variables(config(), {})
+        variables = launch_variables(self.plan())
 
-        self.assertEqual(variables["HOME"], str(SCRATCH / "home"))
-        self.assertEqual(variables["TMPDIR"], str(SCRATCH / "home" / "tmp"))
+        self.assertEqual(variables["HOME"], str(SCRATCH / "profile-home"))
+        self.assertEqual(variables["TMPDIR"], str(SCRATCH / "profile-home" / "tmp"))
 
     def test_popups_open_as_tabs_so_the_run_keeps_one_window(self) -> None:
-        prefs = launch_prefs(config())
+        prefs = self.plan()["prefs"]
 
         self.assertEqual(prefs["browser.link.open_newwindow"], 3)
         self.assertEqual(prefs["browser.link.open_newwindow.restriction"], 0)
 
     def test_the_prefs_keep_the_identity_and_loopback_settings(self) -> None:
-        prefs = launch_prefs(config({"server": "x"}))
+        prefs = launch_plan(self.config({"server": "x"}), {})["prefs"]
 
         self.assertEqual(
-            prefs["layout.css.devPixelsPerPx"], f"{IDENTITY.pixel_ratio}.0"
+            prefs["layout.css.devPixelsPerPx"], f"{IDENTITY['pixel_ratio']}.0"
         )
         self.assertEqual(prefs["network.proxy.http"], "127.0.0.1")
         self.assertEqual(prefs["betake.probe.config"], '{"server": "x"}')
@@ -369,7 +432,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(difference.path, "window.screen.availTop")
         self.assertEqual(difference.kind, Kind.PREF)
         self.assertEqual(difference.windowed, 33)
-        self.assertEqual(difference.headless, (IDENTITY.available.top,) * 2)
+        self.assertEqual(difference.headless, (AVAILABLE["top"],) * 2)
 
     def test_the_origin_of_each_run_is_replaced(self) -> None:
         self.assertEqual(
@@ -380,7 +443,7 @@ class ComparisonTests(unittest.TestCase):
     def test_frame_series_compare_as_a_refresh_rate(self) -> None:
         flat = comparable(record("headless", Mode.HEADLESS))
 
-        self.assertEqual(flat["window.frames.refreshRate"], IDENTITY.refresh_rate)
+        self.assertEqual(flat["window.frames.refreshRate"], IDENTITY["refresh_rate"])
         self.assertNotIn("window.frames", flat)
 
     def test_the_window_chrome_is_compared_as_its_own_value(self) -> None:
@@ -445,10 +508,10 @@ class ClassificationTests(unittest.TestCase):
 
 MACHINE: dict[str, Any] = {
     "display": {
-        "pixelRatio": IDENTITY.pixel_ratio,
-        "refreshHz": float(IDENTITY.refresh_rate),
+        "pixelRatio": IDENTITY["pixel_ratio"],
+        "refreshHz": float(IDENTITY["refresh_rate"]),
     },
-    "timeZone": IDENTITY.time_zone,
+    "timeZone": IDENTITY["time_zone"],
 }
 
 
@@ -477,7 +540,7 @@ class IdentityTests(unittest.TestCase):
         )
 
     def test_a_frame_rate_within_one_hertz_agrees(self) -> None:
-        frames = [1000 / (IDENTITY.refresh_rate + 1)] * 30
+        frames = [1000 / (IDENTITY["refresh_rate"] + 1)] * 30
 
         agreed = self.checks(
             record("windowed", Mode.WINDOWED, window__frames=frames), MACHINE

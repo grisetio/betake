@@ -23,7 +23,6 @@ from benchmark.studio_fixtures import (
     STATEMENTS_PATH,
 )
 from benchmark.tasks import KNOWN_TASKS
-from betake.downloads import DOWNLOAD_MAX_BYTES
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
@@ -36,6 +35,8 @@ from tests.paper_site import (
     PAPER_NAME,
     PaperSite,
 )
+
+DOWNLOAD_MAX_BYTES = 25 * 1024 * 1024
 
 
 class EndlessDownload:

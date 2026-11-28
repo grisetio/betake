@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
-import dataclasses
 import json
 import os
 import tempfile
@@ -14,8 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar, Final, Self, cast
 
-from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig, read_release
-from betake.launch_failures import LaunchCheckError, LaunchFailureCause
+from benchmark.engine.builds import read_release
 from tests.addon_support import (
     CONSENT_O_MATIC_PATH_ENV,
     UBLOCK_PATH_ENV,
@@ -24,14 +22,14 @@ from tests.addon_support import (
     instrumented_ublock,
 )
 from tests.firefox_build_support import MOZILLA_APP_ENV, app_from_environment
+from tests.live_adapter import AdapterError, LiveAdapter
 from tests.live_engines import (
-    FIREFOX_BUILDS,
     BrowsingSettings,
     Engine,
     LiveEngineCase,
     LiveEngineSetupError,
     Platform,
-    firefox_config,
+    adapter_config_path,
     kill_browsers_launched_under,
     platform_specific,
     release_tree_acls,
@@ -185,7 +183,19 @@ class _SharedRunner:
             self._loop.close()
 
 
-async def _stop_driver_bounded(driver: FirefoxDriver, timeout: float) -> bool:
+type AdapterConfig = dict[str, object]
+OPTIONAL_CONFIG_FIELDS: Final = frozenset(
+    {
+        "channel_parent",
+        "patch_gates",
+        "launch_timeout_ms",
+        "handshake_timeout_ms",
+        "shutdown_policy",
+    }
+)
+
+
+async def _stop_driver_bounded(driver: LiveAdapter, timeout: float) -> bool:
     task = asyncio.create_task(driver.stop())
     done, pending = await asyncio.wait({task}, timeout=timeout)
     if pending:
@@ -199,7 +209,7 @@ async def _stop_driver_bounded(driver: FirefoxDriver, timeout: float) -> bool:
 class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     shared_driver: ClassVar[bool] = False
     _shared_runner: ClassVar[_SharedRunner | None] = None
-    _shared_driver: ClassVar[FirefoxDriver | None] = None
+    _shared_driver: ClassVar[LiveAdapter | None] = None
     _shared_temporary: ClassVar[tempfile.TemporaryDirectory[str] | None] = None
     _shared_root: ClassVar[Path | None] = None
     _shared_runs: ClassVar[int] = 0
@@ -317,26 +327,49 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.assert_no_browser_left, self.root)
         self.runs = 0
 
-    def _config_under(
-        self, base: Path, run: int, **changes: object
-    ) -> FirefoxDriverConfig:
+    def _config_under(self, base: Path, run: int, **changes: object) -> AdapterConfig:
         root = base / f"run-{run}"
-        config = firefox_config(
-            FIREFOX_BUILDS[self.engine.name],
-            self.engine.browser_dir,
+        config = self.engine.adapter_config(
             BrowsingSettings(
                 profile_dir=root / "profile",
                 profile_authority_path=root / "profile-authority.json",
                 ignore_https_errors=False,
                 disable_addons=True,
                 idle_stop_seconds=0,
-            ),
+            )
         )
-        return dataclasses.replace(config, **changes)
+        unknown = sorted(set(changes) - set(config) - OPTIONAL_CONFIG_FIELDS)
+        if unknown:
+            raise TypeError(f"the adapter config has no field {unknown[0]}")
+        if "firefox_prefs" in changes:
+            changes = {
+                **changes,
+                "firefox_prefs": {
+                    **cast("Mapping[str, object]", config["firefox_prefs"]),
+                    **cast("Mapping[str, object]", changes["firefox_prefs"]),
+                },
+            }
+        return {**config, **changes}
 
-    def config(self, **changes: object) -> FirefoxDriverConfig:
+    def config(self, **changes: object) -> AdapterConfig:
         self.runs += 1
         return self._config_under(self.root, self.runs, **changes)
+
+    def adapter(self, config: AdapterConfig | None = None) -> LiveAdapter:
+        config = self.config() if config is None else config
+        profile = Path(cast("str", config["profile_dir"]))
+        return LiveAdapter(
+            config,
+            adapter_config_path(
+                BrowsingSettings(
+                    profile_dir=profile,
+                    profile_authority_path=profile.parent / "profile-authority.json",
+                    ignore_https_errors=False,
+                    disable_addons=True,
+                    idle_stop_seconds=0,
+                )
+            ),
+        )
 
     async def discard_shared_driver(self) -> None:
         cls = type(self)
@@ -357,34 +390,36 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
             return
         try:
             async with asyncio.timeout(SHARED_DRIVER_RESET_TIMEOUT_SECONDS):
-                for tab_id in list(driver._tabs):
+                for tab_id in list(driver.tab_ids):
                     await driver.close_tab(tab_id)
                 await driver.check_health()
         except Exception:  # noqa: BLE001
             await self.discard_shared_driver()
 
-    async def started(self, driver: FirefoxDriver | None = None) -> FirefoxDriver:
+    async def started(self, driver: LiveAdapter | None = None) -> LiveAdapter:
         cls = type(self)
         if driver is None and cls.shared_driver:
             shared = cls.__dict__.get("_shared_driver")
             if shared is None:
                 cls._shared_runs += 1
                 config = self._config_under(cls._ensure_shared_root(), cls._shared_runs)
-                shared = FirefoxDriver(config)
+                shared = self.adapter(config)
                 await shared.start()
                 cls._shared_driver = shared
             self.addAsyncCleanup(self._reset_shared_driver)
             return shared
-        driver = FirefoxDriver(self.config()) if driver is None else driver
-        await driver.start()
+        driver = self.adapter() if driver is None else driver
         self.addAsyncCleanup(driver.stop)
+        await driver.start()
         return driver
 
-    async def refused_cause(self, driver: FirefoxDriver) -> LaunchFailureCause:
-        with self.assertRaises(LaunchCheckError) as caught:
+    async def refused_cause(self, driver: LiveAdapter) -> str:
+        self.addAsyncCleanup(driver.stop)
+        with self.assertRaises(AdapterError) as caught:
             await driver.start()
+        self.assertEqual("launch_failed", caught.exception.kind, caught.exception)
         self.assertIsNone(driver.browser_pid)
-        return caught.exception.cause
+        return cast("str", caught.exception.cause)
 
 
 ADDON_STARTUP_TIMEOUT_SECONDS = 120.0
@@ -411,8 +446,11 @@ class FirefoxAddonCase(FirefoxCase):
             ),
         )
 
-    def addon_config(self, *, disable_addons: bool = False) -> FirefoxDriverConfig:
-        return self.config(addon_paths=self.addon_paths, disable_addons=disable_addons)
+    def addon_config(self, *, disable_addons: bool = False) -> AdapterConfig:
+        return self.config(
+            addon_paths=[str(path) for path in self.addon_paths],
+            disable_addons=disable_addons,
+        )
 
     async def wait_for(self, prefix: str, count: int, timeout: float) -> bool:
         return await asyncio.to_thread(
@@ -449,10 +487,8 @@ class FirefoxAddonCase(FirefoxCase):
             for prefix in ("/addon/start", "/addon/ready", "/addon/consent-start")
         }
 
-    async def launched(self, config: FirefoxDriverConfig) -> FirefoxDriver:
+    async def launched(self, config: AdapterConfig) -> LiveAdapter:
         before = self.addon_starts()
-        driver = FirefoxDriver(config)
-        await driver.start()
-        self.addAsyncCleanup(driver.stop)
+        driver = await self.started(self.adapter(config))
         await self.assert_addons_started(before)
         return driver

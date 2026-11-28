@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from typing import cast
+from urllib.parse import parse_qs, urlsplit
 
-from betake.driver import LoadState
-from betake.firefox_driver import FirefoxDriver
 from tests.addon_support import FIXTURE_PATH, NON_ESSENTIAL_CATEGORIES
 from tests.firefox_live_support import FirefoxAddonCase
+from tests.live_adapter import LiveAdapter
 from tests.live_engines import engine_neutral, parallel_live
 
 PAGES_PER_PROCESS = 16
@@ -15,20 +14,28 @@ CONSENT_TIMEOUT = 90.0
 ONBOARDING_TIMEOUT = 30.0
 DISABLED_OBSERVATION_SECONDS = 10.0
 CENSUS_SETTLE_SECONDS = 1.0
+CENSUS_TIMEOUT = 30.0
+DOM_CONTENT_LOADED = "domcontentloaded"
 BANNER_STATE_EXPRESSION = """() => {
   const banner = document.querySelector("#onetrust-banner-sdk");
   return banner !== null && banner.offsetHeight > 0;
 }"""
 
 
-async def windows(driver: FirefoxDriver) -> int:
-    ping = cast("dict[str, int]", await driver._call("ping"))
-    return ping["windows"]
-
-
 @parallel_live
 @engine_neutral
 class FirefoxConsentTests(FirefoxAddonCase):
+    async def windows(self) -> int:
+        self.assertTrue(
+            await self.wait_for("/addon/census", 1, CENSUS_TIMEOUT),
+            "the add-on reported no census",
+        )
+        await asyncio.sleep(CENSUS_SETTLE_SECONDS)
+        (windows,) = parse_qs(
+            urlsplit(self.server.requests("/addon/census")[-1]).query
+        )["windows"]
+        return int(windows)
+
     async def answered(self) -> bool:
         return await asyncio.to_thread(
             self.server.wait_for_consent, "saved", CONSENT_TIMEOUT
@@ -40,7 +47,8 @@ class FirefoxConsentTests(FirefoxAddonCase):
 
         self.assertTrue(await self.answered(), "the banner was not answered")
         self.assertIs(
-            False, await driver.run_page_script(tab.tab_id, BANNER_STATE_EXPRESSION)
+            False,
+            await driver.run_page_script(tab.tab_id, BANNER_STATE_EXPRESSION),
         )
         (presented,) = self.server.consents("presented")
         self.assertEqual(
@@ -63,7 +71,7 @@ class FirefoxConsentTests(FirefoxAddonCase):
             ["/addon/consent-onboarding?rejected=true"],
             self.server.requests("/addon/consent-onboarding"),
         )
-        before = await windows(driver)
+        before = await self.windows()
         self.assertEqual([], self.server.requests("/addon/tab-created"))
         self.assertEqual([], self.server.requests("/addon/window-created"))
 
@@ -71,7 +79,7 @@ class FirefoxConsentTests(FirefoxAddonCase):
         self.assertTrue(await self.answered())
         await asyncio.sleep(CENSUS_SETTLE_SECONDS)
 
-        self.assertEqual(before + 1, await windows(driver))
+        self.assertEqual(before + 1, await self.windows())
         self.assertEqual(1, self.server.count("/addon/tab-created"))
         self.assertEqual(1, self.server.count("/addon/window-created"))
         self.assertEqual(
@@ -82,14 +90,15 @@ class FirefoxConsentTests(FirefoxAddonCase):
     async def test_disabled_addons_start_neither_addon_and_leave_the_banner(
         self,
     ) -> None:
-        driver = FirefoxDriver(self.addon_config(disable_addons=True))
+        driver = self.adapter(self.addon_config(disable_addons=True))
         await driver.start()
         self.addAsyncCleanup(driver.stop)
         tab = await driver.create_tab(self.server.url(FIXTURE_PATH))
         await asyncio.sleep(DISABLED_OBSERVATION_SECONDS)
 
         self.assertIs(
-            True, await driver.run_page_script(tab.tab_id, BANNER_STATE_EXPRESSION)
+            True,
+            await driver.run_page_script(tab.tab_id, BANNER_STATE_EXPRESSION),
         )
         self.assertEqual([], self.server.requests("/addon/"))
         self.assertEqual([], self.server.consents("saved"))
@@ -99,10 +108,10 @@ class FirefoxConsentTests(FirefoxAddonCase):
 @parallel_live
 @engine_neutral
 class FirefoxAddonLifecycleTests(FirefoxAddonCase):
-    async def navigate(self, driver: FirefoxDriver, tab_id: str, path: str) -> None:
+    async def navigate(self, driver: LiveAdapter, tab_id: str, path: str) -> None:
         hits = self.server.count(path)
         tab = await driver.navigate(
-            tab_id, self.server.url(path), wait_until=LoadState.DOM_CONTENT_LOADED
+            tab_id, self.server.url(path), wait_until=DOM_CONTENT_LOADED
         )
         self.assertEqual(self.server.url(path), tab.url)
         self.assertEqual(hits + 1, self.server.count(path), path)

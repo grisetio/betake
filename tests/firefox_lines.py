@@ -39,7 +39,6 @@ from benchmark.engine.report_paths import (
     unstable_paths,
     value_at,
 )
-from betake.firefox_driver import PATCH_GATES
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     RunningBrowser,
@@ -55,6 +54,15 @@ TOU_VARIANTS: dict[str, dict[str, object | None]] = {
         **dict.fromkeys(TOU_ACCEPTANCE),
         "termsofuse.bypassNotification": True,
     },
+}
+PATCH_GATES = {
+    "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
+    "MOZ_HEADLESS_DRAG": "1",
+    "MOZ_HEADLESS_REFRESH_RATE": "60",
+    "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
+    "MOZ_HEADLESS_CLICK_COUNT": "500",
+    "MOZ_HEADLESS_FRAME_CAPTURE": "1",
+    "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
 }
 DIALOG_TIMES_MS = (2000, 5000, 10000)
 DOWNGRADE_MESSAGE = "last used with a newer version"

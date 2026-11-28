@@ -1,25 +1,23 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import time
 import unittest
 from collections.abc import Callable
-from typing import Final, cast
+from typing import Any, Final, cast
 
-from betake.browser_processes import PsProcessTable
-from betake.driver import DriverPageOpened
-from betake.firefox_driver import FirefoxDriver
-from betake.protocol import ProtocolError
 from tests import test_live_popup_windows as popup_windows
 from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.live_adapter import AdapterError
 from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import LiveHarness
 from tests.macos_windows import on_screen_windows
+from tests.process_table import process_snapshot
 
 SIZED: Final = "popup,width=320,height=240"
-SIZED_INNER: Final = [320, 240]
+SIZED_INNER: Final = (320, 240)
 SETTLE_SECONDS: Final = 0.5
+NOT_FOUND: Final = "not_found"
 POP_UPS_ALLOWED: Final = {"dom.disable_open_during_load": False}
 EVENT_TIMEOUT_SECONDS: Final = 10.0
 POLL_SECONDS: Final = 0.05
@@ -62,17 +60,7 @@ PAGES: Final = {
         )
         + "</script>"
     ),
-    "/follows-link": (
-        "<!doctype html><title>Link</title>"
-        '<a id="next" href="/link-target" target="_blank">next</a>'
-        "<script>document.getElementById('next').click();</script>"
-    ),
     "/target": "<!doctype html><title>Target</title><p>target</p>",
-    "/link-target": (
-        "<!doctype html><title>Link target</title><script>"
-        + REPORT % "{page: 'link target', opener: window.opener !== null}"
-        + "</script>"
-    ),
     "/opens-and-closes": (
         "<!doctype html><title>Closer</title><script>"
         "window.open('/target', '_blank').close();"
@@ -82,6 +70,16 @@ PAGES: Final = {
     ),
     "/closes-itself": (
         "<!doctype html><title>Closing</title><script>window.close();</script>"
+    ),
+    "/follows-link": (
+        "<!doctype html><title>Link</title>"
+        '<a id="next" href="/link-target" target="_blank">next</a>'
+        "<script>document.getElementById('next').click();</script>"
+    ),
+    "/link-target": (
+        "<!doctype html><title>Link target</title><script>"
+        + REPORT % "{page: 'link target', opener: window.opener !== null}"
+        + "</script>"
     ),
 }
 SESSION_PAGES: Final = {
@@ -99,7 +97,7 @@ SESSION_PAGES: Final = {
 
 
 def browser_tree(root: int) -> frozenset[int]:
-    records = PsProcessTable().snapshot()
+    records = process_snapshot()
     tree = {root}
     grew = True
     while grew:
@@ -116,20 +114,11 @@ def browser_tree(root: int) -> frozenset[int]:
 class FirefoxPopUpDriverTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(FixtureServer(pages=PAGES))
-        self.opened: list[DriverPageOpened] = []
+        self.opened: list[Any] = []
         self.navigated: list[tuple[str, str]] = []
         self.closed: list[str] = []
-        config = self.config()
-        driver = FirefoxDriver(
-            dataclasses.replace(
-                config, extra_prefs={**config.extra_prefs, **POP_UPS_ALLOWED}
-            )
-        )
-
-        async def record_opened(event: DriverPageOpened) -> None:
-            self.opened.append(event)
-
-        driver.set_page_opened_handler(record_opened)
+        driver = self.adapter(self.config(firefox_prefs=POP_UPS_ALLOWED))
+        driver.set_page_opened_handler(self.opened.append)
         driver.set_navigation_handler(
             lambda tab_id, url: self.navigated.append((tab_id, url))
         )
@@ -149,16 +138,10 @@ class FirefoxPopUpDriverTests(FirefoxCase):
     async def open(self, path: str) -> str:
         return (await self.driver.create_tab(self.url(path))).tab_id
 
-    async def windows(self) -> int:
-        ping = cast("dict[str, int]", await self.driver._call("ping"))
-        return ping["windows"]
-
-    async def until_windows(self, count: int) -> None:
-        deadline = time.monotonic() + EVENT_TIMEOUT_SECONDS
-        while await self.windows() != count:
-            if time.monotonic() > deadline:
-                self.fail(f"the browser never returned to {count} windows")
-            await asyncio.sleep(POLL_SECONDS)
+    async def assert_not_found(self, tab_id: str) -> None:
+        with self.assertRaises(AdapterError) as caught:
+            await self.driver.get_url(tab_id)
+        self.assertEqual(NOT_FOUND, caught.exception.code)
 
     def nothing_on_screen(self) -> None:
         pid = self.driver.browser_pid
@@ -178,7 +161,6 @@ class FirefoxPopUpDriverTests(FirefoxCase):
     async def test_a_window_open_pop_up_is_reported_once_with_its_opener(
         self,
     ) -> None:
-        with_opener = await self.windows() + 1
         opener = await self.open("/opens-sign-in")
         await self.eventually(lambda: bool(self.opened), "no pop-up was reported")
         popup = self.opened[0].tab.tab_id
@@ -192,20 +174,17 @@ class FirefoxPopUpDriverTests(FirefoxCase):
         self.assertEqual(self.url("/signed-in"), await self.driver.get_url(popup))
         self.assertEqual("Signed in", await self.driver.get_title(popup))
         self.assertEqual(self.url("/opens-sign-in"), await self.driver.get_url(opener))
-        self.assertEqual(with_opener, await self.windows())
         await self.driver.create_tab(self.url("/target"))
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(SETTLE_SECONDS)
         self.assertEqual(1, len(self.opened))
 
         await self.driver.close_tab(popup)
         self.assertEqual([], self.closed)
-        with self.assertRaises(ProtocolError):
-            await self.driver.get_url(popup)
+        await self.assert_not_found(popup)
 
     async def test_a_sized_pop_up_gets_its_own_window_and_its_requested_size(
         self,
     ) -> None:
-        with_opener = await self.windows() + 1
         opener = await self.open("/opens-sized")
         await self.eventually(
             lambda: bool(
@@ -216,16 +195,14 @@ class FirefoxPopUpDriverTests(FirefoxCase):
         popup_view = self.reports("pop-up")[0]
 
         self.assertEqual([opener], [event.opener_tab_id for event in self.opened])
-        self.assertEqual(SIZED_INNER, popup_view["inner"])
+        self.assertEqual(SIZED_INNER, tuple(cast("list[int]", popup_view["inner"])))
         self.assertTrue(popup_view["opener"])
         self.assertEqual([False] * 6, popup_view["bars"])
         self.assertEqual(["visible"], [r["state"] for r in self.reports("opener")])
         self.assertEqual([], self.reports("opener visibility"))
-        self.assertEqual(with_opener + 1, await self.windows())
         self.nothing_on_screen()
 
         await self.driver.close_tab(self.opened[0].tab.tab_id)
-        await self.until_windows(with_opener)
         await self.eventually(
             lambda: bool(self.reports("pop-up closed")),
             "the opener never saw its pop-up close",
@@ -237,18 +214,20 @@ class FirefoxPopUpDriverTests(FirefoxCase):
     async def test_a_sized_pop_up_without_an_opener_keeps_its_opener_tab(
         self,
     ) -> None:
-        with_opener = await self.windows() + 1
         opener = await self.open("/opens-sized-alone")
         await self.eventually(
             lambda: bool(self.opened and self.reports("pop-up")),
             "the pop-up was not adopted or never reported",
         )
+        popup = self.opened[0].tab.tab_id
 
         self.assertEqual([opener], [event.opener_tab_id for event in self.opened])
-        self.assertEqual(SIZED_INNER, self.reports("pop-up")[0]["inner"])
+        self.assertEqual(
+            SIZED_INNER, tuple(cast("list[int]", self.reports("pop-up")[0]["inner"]))
+        )
         self.assertFalse(self.reports("pop-up")[0]["opener"])
-        await self.driver.close_tab(self.opened[0].tab.tab_id)
-        await self.until_windows(with_opener)
+        await self.driver.close_tab(popup)
+        await self.assert_not_found(popup)
 
     async def test_a_link_pop_up_without_an_opener_keeps_its_opener_tab(
         self,
@@ -267,20 +246,16 @@ class FirefoxPopUpDriverTests(FirefoxCase):
     async def test_pop_ups_that_close_at_once_are_reported_closed_and_forgotten(
         self,
     ) -> None:
-        with_opener = await self.windows() + 1
         opener = await self.open("/opens-and-closes")
         await self.eventually(
             lambda: len(self.closed) >= 2, "the pop-ups were not reported closed"
         )
-        await self.until_windows(with_opener)
         await asyncio.sleep(SETTLE_SECONDS)
 
         self.assertEqual({opener}, {event.opener_tab_id for event in self.opened})
         self.assertCountEqual([event.tab.tab_id for event in self.opened], self.closed)
         for tab_id in self.closed:
-            with self.assertRaises(ProtocolError) as caught:
-                await self.driver.get_url(tab_id)
-            self.assertEqual("not_found", caught.exception.code)
+            await self.assert_not_found(tab_id)
         self.assertEqual(
             self.url("/opens-and-closes"), await self.driver.get_url(opener)
         )

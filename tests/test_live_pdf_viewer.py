@@ -9,10 +9,14 @@ from typing import cast
 
 from PIL import Image
 
-from betake.shown_documents import VIEWER_DETAIL
 from tests.live_engines import engine_neutral, parallel_live, serial_live
 from tests.live_support import LiveHarness
 from tests.paper_site import CORRUPT_PATH, PLATE_TEXTS, PLATES_PATH, PaperSite
+
+VIEWER_DETAIL = (
+    "the tab shows a PDF in the browser's viewer; use betake read, betake look or "
+    "betake save"
+)
 
 DARK: int = 96
 VIEWER_HISTORY_SECONDS: float = 1.5

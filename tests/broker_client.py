@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import cast
 
 from benchmark.binaries import CLI_ENV
-from betake.protocol import decode_payload, encode_frame
 from boundary.cli.broker import REQUEST_ID, FakeBroker
 from boundary.cli.cases import Step
 from boundary.cli.run import SEARCH_PATH
+from boundary.frames import decode_payload
+from boundary.frames import encode as encode_frame
 from tests.hang_guard import HANG_GUARD_SECONDS
 
 _LENGTH_PREFIX = struct.Struct(">I")

@@ -49,7 +49,7 @@ class FakeRunner:
 
 
 def clean(changed: frozenset[str] = frozenset()) -> Worktree:
-    return Worktree(frozenset({"src/betake/cli.py"}), changed=changed)
+    return Worktree(frozenset({"tests/done.py"}), changed=changed)
 
 
 class RuntimeDataTests(unittest.TestCase):
@@ -108,17 +108,17 @@ class ScratchTests(unittest.TestCase):
 class LiveGateTests(unittest.TestCase):
     def test_browser_code_needs_the_live_gate(self) -> None:
         changed = {
-            "src/betake/observation.py",
+            "crates/betake-observation/src/find.rs",
             "src/betake/firefox_experiment/page.js",
             "engine/firefox/patches/0001-x.patch",
-            "src/betake/registry.py",
+            "boundary/frames.py",
             "docs/decisions/testing.md",
         }
         self.assertEqual(
             [
+                "crates/betake-observation/src/find.rs",
                 "engine/firefox/patches/0001-x.patch",
                 "src/betake/firefox_experiment/page.js",
-                "src/betake/observation.py",
             ],
             live_gate_paths(changed),
         )
@@ -166,12 +166,12 @@ class CheckTests(unittest.TestCase):
         self.assertEqual([], runner.ran)
 
     def test_a_failing_step_shows_its_output_and_stops(self) -> None:
-        runner = FakeRunner("typecheck", "src/betake/cli.py:3:1 - error: bad\n")
+        runner = FakeRunner("typecheck", "tests/done.py:3:1 - error: bad\n")
         status, lines = check(clean, runner, max_workers=1)
         self.assertEqual(1, status)
         self.assertEqual(
             [
-                "src/betake/cli.py:3:1 - error: bad",
+                "tests/done.py:3:1 - error: bad",
                 f"typecheck failed; rerun it alone with devenv shell -- typecheck, then {DONE_COMMAND}",
             ],
             lines,
@@ -226,7 +226,7 @@ class CheckTests(unittest.TestCase):
     def test_passing_with_browser_changes_names_the_live_gate_it_cannot_verify(
         self,
     ) -> None:
-        worktree = clean(changed=frozenset({"src/betake/observation.py"}))
+        worktree = clean(changed=frozenset({"tests/live_support.py"}))
         status, lines = check(lambda: worktree, FakeRunner())
         self.assertEqual(0, status)
         self.assertIn(f"run {LIVE_COMMAND} on each engine", lines[1])
@@ -242,7 +242,7 @@ class CheckTests(unittest.TestCase):
                 "nix/package.nix",
                 "flake.nix",
                 "devenv.lock",
-                "src/betake/cli.py",
+                "boundary/frames.py",
                 "tests/test_done.py",
             }
         )

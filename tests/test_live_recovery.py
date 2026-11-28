@@ -8,12 +8,13 @@ import time
 import unittest
 from typing import cast
 
-from betake.browser_processes import ProcessRecord, PsProcessTable
+from benchmark.efficiency.usage import ProcessRecord
 from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
+from tests.process_table import process_snapshot
 
 
 def refused_loopback_url() -> str:
@@ -97,9 +98,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
             self.stop_broker()
 
     def profile_browser_tree(self) -> dict[int, str]:
-        records = [
-            record for record in PsProcessTable().snapshot() if not record.defunct
-        ]
+        records = [record for record in process_snapshot() if not record.defunct]
         arguments = {
             f" -profile {path}"
             for path in (str(self.profile_dir), str(self.profile_dir.resolve()))
@@ -126,7 +125,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
     def alive(self, tree: dict[int, str]) -> set[int]:
         return {
             record.pid
-            for record in PsProcessTable().snapshot()
+            for record in process_snapshot()
             if not record.defunct and tree.get(record.pid) == record.started
         }
 

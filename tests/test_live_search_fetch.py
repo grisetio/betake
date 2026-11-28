@@ -9,14 +9,18 @@ from pathlib import Path
 from typing import Final, TypedDict, cast
 from urllib.parse import parse_qs, quote, urlparse
 
-from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
+from tests.search_engines import SEARCH_ENGINES
+
+FETCH_CONCURRENCY = 4
+FETCH_CONTENT_BYTES = 12000
+SEARCH_RENDER_WAIT_MS = 4000
 
 ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
 SLOW_SECONDS = 1.0
 EMPTY_RESULTS = b"<html><body><p>Nothing matched.</p></body></html>"
-CONSENT_WALL_SECONDS = SEARCH_LIMITS.render_wait_ms / 1000 + 1.0
+CONSENT_WALL_SECONDS = SEARCH_RENDER_WAIT_MS / 1000 + 1.0
 
 
 class SearchResult(TypedDict):
@@ -409,7 +413,7 @@ class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
             [page["title"].split(" |")[0] for page in pages],
         )
         self.assertGreaterEqual(self.web.peak_in_flight, 2)
-        self.assertLessEqual(self.web.peak_in_flight, FETCH_LIMITS.concurrency)
+        self.assertLessEqual(self.web.peak_in_flight, FETCH_CONCURRENCY)
         self.assertEqual(before["tabs"], after["tabs"])
 
     def test_one_unreachable_url_is_a_line_and_the_rest_still_return(self) -> None:
@@ -451,7 +455,7 @@ class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
         [full] = fetched_pages(self.session_result(session, "fetch", url, "--full"))
 
         self.assertTrue(first["truncated"])
-        self.assertLessEqual(len(first["content"].encode()), FETCH_LIMITS.content_bytes)
+        self.assertLessEqual(len(first["content"].encode()), FETCH_CONTENT_BYTES)
         self.assertGreater(len(pieces), 1)
         self.assertNotIn("truncated", full)
         self.assertEqual(full["content"], "".join(pieces))

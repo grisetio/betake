@@ -23,6 +23,7 @@ SAMPLE = Repository(
     tracked=frozenset(
         {
             "AGENTS.md",
+            "ci/tier1",
             "crates/demo/src/lib.rs",
             "helper/go.mod",
             "pkg/tool.py",
@@ -33,7 +34,7 @@ SAMPLE = Repository(
             "tests/support.py",
         }
     ),
-    executables=frozenset({"scripts/check"}),
+    executables=frozenset({"ci/tier1", "scripts/check"}),
     ignored=frozenset({".work/"}),
     devenv_scripts=frozenset({"lint"}),
     devenv_test=True,
@@ -86,6 +87,7 @@ ACCEPTED_SPANS = (
     "devenv shell -- uv run python -m unittest tests.test_alpha.AlphaTests",
     "devenv shell -- uv run python -m unittest discover -s tests",
     "devenv shell -- uv run python -m unittest discover -s tests -p 'test_al*.py'",
+    "devenv shell -- ci/tier1 unit -p 'test_al*.py'",
     "devenv shell -- go -C helper test -race ./...",
     "devenv shell -- gofmt -l helper",
     "devenv shell -- ruff format --check pkg tests",
@@ -122,6 +124,8 @@ REFUSED_SPANS = (
     "devenv shell -- uv run python -m unittest tests.test_alpha.BetaTests",
     "devenv shell -- uv run python -m unittest discover -s missing",
     "devenv shell -- uv run python -m unittest discover -s tests -p 'test_beta*.py'",
+    "devenv shell -- ci/tier1 unit -p 'test_beta*.py'",
+    "devenv shell -- ci/tier1 unit -k alpha",
     "devenv shell -- go test ./...",
     "devenv shell -- go -C pkg test ./...",
     "devenv shell -- gofmt -l missing",

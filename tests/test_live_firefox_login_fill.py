@@ -6,14 +6,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, cast
 
-from betake.driver import (
-    DriverPoint,
-    FilledLogin,
-    LoginRole,
-    PastedText,
-    PointerTap,
-    TextEntry,
-)
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import Engine, engine_specific, serial_live
 
@@ -25,6 +17,41 @@ FRAME_LEFT: Final = 320
 CROSS_TOP: Final = 10
 SAME_TOP: Final = 170
 NESTED_TOP: Final = 330
+USERNAME_ROLE: Final = "username"
+CURRENT_PASSWORD: Final = "current-password"
+NEW_PASSWORD: Final = "new-password"
+ONE_TIME_CODE: Final = "one-time-code"
+NO_ROLE: Final = "none"
+
+type Point = dict[str, float]
+type Input = dict[str, object]
+
+
+def point(x: float, y: float) -> Point:
+    return {"x": x, "y": y}
+
+
+def pointer_tap(at: Point) -> Input:
+    return {"kind": "pointer_tap", "point": at, "button": "left", "clicks": 1}
+
+
+def filled_login(
+    username: str | None = None, password: str | None = None, code: str | None = None
+) -> Input:
+    return {
+        "kind": "filled_login",
+        "username": username,
+        "password": password,
+        "code": code,
+    }
+
+
+def text_entry(text: str) -> Input:
+    return {"kind": "text_entry", "text": text}
+
+
+def pasted_text(text: str) -> Input:
+    return {"kind": "pasted_text", "text": text, "chord": False}
 
 
 def framed(name: str, host: str, path: str, top: int, left: int = FRAME_LEFT) -> str:
@@ -118,7 +145,7 @@ FRAME: Final = (
 """
     + REPORTER
 )
-BLANK: Final = DriverPoint(700, 500)
+BLANK: Final = point(700, 500)
 WAIT_SECONDS: Final = 15.0
 POLL_SECONDS: Final = 0.02
 SETTLE_SECONDS: Final = 0.3
@@ -132,11 +159,11 @@ TYPED: Final = "typed"
 PASTED: Final = " pasted"
 
 
-def at(top: int, left: int = 0) -> DriverPoint:
-    return DriverPoint(left + 150, top + 14)
+def at(top: int, left: int = 0) -> Point:
+    return point(left + 150, top + 14)
 
 
-def in_frame(frame_top: int, top: int) -> DriverPoint:
+def in_frame(frame_top: int, top: int) -> Point:
     return at(frame_top + top, FRAME_LEFT)
 
 
@@ -144,9 +171,9 @@ def in_frame(frame_top: int, top: int) -> DriverPoint:
 class Fill:
     name: str
     doc: str
-    focus: DriverPoint
+    focus: Point
     focused: str
-    login: FilledLogin
+    login: Input
     events: tuple[tuple[str, str], ...]
     values: dict[str, str]
 
@@ -157,7 +184,7 @@ FILLS: Final = (
         "top",
         at(50),
         "pass",
-        FilledLogin(USERNAME, PASSWORD),
+        filled_login(USERNAME, PASSWORD),
         (
             ("beforeinput", "user"),
             ("input", "user"),
@@ -172,7 +199,7 @@ FILLS: Final = (
         "top",
         at(90),
         "user2",
-        FilledLogin(USERNAME, PASSWORD),
+        filled_login(USERNAME, PASSWORD),
         (
             ("beforeinput", "user2"),
             ("input", "user2"),
@@ -187,7 +214,7 @@ FILLS: Final = (
         "top",
         at(210),
         "pass3",
-        FilledLogin(password=PASSWORD),
+        filled_login(password=PASSWORD),
         (("beforeinput", "pass3"), ("input", "pass3")),
         {"pass3": PASSWORD},
     ),
@@ -196,7 +223,7 @@ FILLS: Final = (
         "top",
         at(290),
         "mailpass",
-        FilledLogin(USERNAME, PASSWORD),
+        filled_login(USERNAME, PASSWORD),
         (
             ("beforeinput", "mail"),
             ("input", "mail"),
@@ -211,7 +238,7 @@ FILLS: Final = (
         "top",
         at(330),
         "lone",
-        FilledLogin(USERNAME, PASSWORD),
+        filled_login(USERNAME, PASSWORD),
         (("beforeinput", "lone"), ("input", "lone")),
         {"lone": PASSWORD},
     ),
@@ -220,7 +247,7 @@ FILLS: Final = (
         "top",
         at(410),
         "bpass",
-        FilledLogin(USERNAME, PASSWORD),
+        filled_login(USERNAME, PASSWORD),
         (
             ("beforeinput", "buser"),
             ("input", "buser"),
@@ -235,7 +262,7 @@ FILLS: Final = (
         "same",
         in_frame(SAME_TOP, 50),
         "fpass",
-        FilledLogin(USERNAME, PASSWORD),
+        filled_login(USERNAME, PASSWORD),
         (
             ("beforeinput", "fuser"),
             ("input", "fuser"),
@@ -250,7 +277,7 @@ FILLS: Final = (
         "same",
         in_frame(SAME_TOP, 90),
         "fotc",
-        FilledLogin(code=CODE),
+        filled_login(code=CODE),
         (("beforeinput", "fotc"), ("input", "fotc")),
         {"fotc": CODE},
     ),
@@ -259,7 +286,7 @@ FILLS: Final = (
         "nested",
         in_frame(NESTED_TOP, 10),
         "fuser",
-        FilledLogin(USERNAME, PASSWORD),
+        filled_login(USERNAME, PASSWORD),
         (
             ("beforeinput", "fuser"),
             ("input", "fuser"),
@@ -271,28 +298,28 @@ FILLS: Final = (
     ),
 )
 ROLES: Final = (
-    ("top", at(10), "user", LoginRole.USERNAME, True),
-    ("top", at(50), "pass", LoginRole.CURRENT_PASSWORD, True),
-    ("top", at(250), "mail", LoginRole.USERNAME, True),
-    ("top", at(330), "lone", LoginRole.CURRENT_PASSWORD, False),
-    ("top", at(530), "nuser", LoginRole.USERNAME, True),
-    ("top", at(570), "npass", LoginRole.NEW_PASSWORD, True),
-    ("top", at(610), "otc", LoginRole.ONE_TIME_CODE, False),
-    ("top", at(650), "search", LoginRole.NONE, False),
-    ("top", at(490, FRAME_LEFT), "shown", LoginRole.CURRENT_PASSWORD, False),
-    ("cross", in_frame(CROSS_TOP, 10), "fuser", LoginRole.NONE, False),
-    ("cross", in_frame(CROSS_TOP, 50), "fpass", LoginRole.NONE, False),
-    ("cross", in_frame(CROSS_TOP, 90), "fotc", LoginRole.NONE, False),
-    ("same", in_frame(SAME_TOP, 10), "fuser", LoginRole.USERNAME, True),
-    ("same", in_frame(SAME_TOP, 50), "fpass", LoginRole.CURRENT_PASSWORD, True),
-    ("same", in_frame(SAME_TOP, 90), "fotc", LoginRole.ONE_TIME_CODE, False),
-    ("nested", in_frame(NESTED_TOP, 10), "fuser", LoginRole.USERNAME, True),
-    ("nested", in_frame(NESTED_TOP, 50), "fpass", LoginRole.CURRENT_PASSWORD, True),
+    ("top", at(10), "user", USERNAME_ROLE, True),
+    ("top", at(50), "pass", CURRENT_PASSWORD, True),
+    ("top", at(250), "mail", USERNAME_ROLE, True),
+    ("top", at(330), "lone", CURRENT_PASSWORD, False),
+    ("top", at(530), "nuser", USERNAME_ROLE, True),
+    ("top", at(570), "npass", NEW_PASSWORD, True),
+    ("top", at(610), "otc", ONE_TIME_CODE, False),
+    ("top", at(650), "search", NO_ROLE, False),
+    ("top", at(490, FRAME_LEFT), "shown", CURRENT_PASSWORD, False),
+    ("cross", in_frame(CROSS_TOP, 10), "fuser", NO_ROLE, False),
+    ("cross", in_frame(CROSS_TOP, 50), "fpass", NO_ROLE, False),
+    ("cross", in_frame(CROSS_TOP, 90), "fotc", NO_ROLE, False),
+    ("same", in_frame(SAME_TOP, 10), "fuser", USERNAME_ROLE, True),
+    ("same", in_frame(SAME_TOP, 50), "fpass", CURRENT_PASSWORD, True),
+    ("same", in_frame(SAME_TOP, 90), "fotc", ONE_TIME_CODE, False),
+    ("nested", in_frame(NESTED_TOP, 10), "fuser", USERNAME_ROLE, True),
+    ("nested", in_frame(NESTED_TOP, 50), "fpass", CURRENT_PASSWORD, True),
 )
 REFUSED: Final = (
-    ("fpass", in_frame(CROSS_TOP, 50), FilledLogin(USERNAME, PASSWORD)),
-    ("fuser", in_frame(CROSS_TOP, 10), FilledLogin(USERNAME, PASSWORD)),
-    ("fotc", in_frame(CROSS_TOP, 90), FilledLogin(code=CODE)),
+    ("fpass", in_frame(CROSS_TOP, 50), filled_login(USERNAME, PASSWORD)),
+    ("fuser", in_frame(CROSS_TOP, 10), filled_login(USERNAME, PASSWORD)),
+    ("fotc", in_frame(CROSS_TOP, 90), filled_login(code=CODE)),
 )
 
 
@@ -339,9 +366,9 @@ class FirefoxLoginFillTests(FirefoxCase):
             await asyncio.sleep(POLL_SECONDS)
         return self.seen(start)
 
-    async def focus(self, point: DriverPoint, doc: str, target: str) -> int:
+    async def focus(self, point: Point, doc: str, target: str) -> int:
         start = len(self.server.reports)
-        await self.driver.forward_input(self.tab, PointerTap(point))
+        await self.driver.forward_input(self.tab, pointer_tap(point))
         await self.until(
             lambda seen: any(
                 (r["doc"], r["kind"], r["target"]) == (doc, "focusin", target)
@@ -399,13 +426,13 @@ class FirefoxLoginFillTests(FirefoxCase):
     ) -> None:
         await self.focus(at(490), "top", "apass")
         start = len(self.server.reports)
-        await self.driver.forward_input(self.tab, PointerTap(BLANK))
+        await self.driver.forward_input(self.tab, pointer_tap(BLANK))
         await self.until(
             lambda seen: any(r["kind"] == "mousedown" for r in seen), start
         )
         await asyncio.sleep(SETTLE_SECONDS)
         start = len(self.server.reports)
-        await self.driver.forward_input(self.tab, FilledLogin(USERNAME, PASSWORD))
+        await self.driver.forward_input(self.tab, filled_login(USERNAME, PASSWORD))
         await asyncio.sleep(0.5)
         self.assertEqual([], self.seen(start))
 
@@ -427,8 +454,8 @@ class FirefoxLoginFillTests(FirefoxCase):
                 await self.driver.forward_input(self.tab, login)
                 await asyncio.sleep(SETTLE_SECONDS)
                 self.assertEqual([], self.seen(start))
-                await self.driver.forward_input(self.tab, TextEntry(TYPED))
-                await self.driver.forward_input(self.tab, PastedText(PASTED))
+                await self.driver.forward_input(self.tab, text_entry(TYPED))
+                await self.driver.forward_input(self.tab, pasted_text(PASTED))
                 seen = await self.until(
                     lambda seen, target=target: (
                         [r["value"] for r in seen if r["kind"] == "input"][-1:]

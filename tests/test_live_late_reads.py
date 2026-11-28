@@ -6,9 +6,12 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, cast
 
-from betake.registry import FETCH_LIMITS, MAIN_TEXT_IDLE_MS, MAIN_TEXT_WAIT_MS
 from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import LiveHarness
+
+MAIN_TEXT_WAIT_MS = 4000
+MAIN_TEXT_IDLE_MS = 1000
+FETCH_SETTLE_MS = 2000
 
 LATE_SECONDS: Final = 0.8
 LATE_SECTION: Final = "Late Section"
@@ -277,9 +280,7 @@ class LiveLateReadTests(LiveHarness, unittest.TestCase):
         page, elapsed = self.timed_fetch("/ticker")
 
         self.assertEqual("chrome_only", page["page_text"])
-        self.assertLess(
-            elapsed, (FETCH_LIMITS.settle_ms + MAIN_TEXT_IDLE_MS) / 1000 + 0.5
-        )
+        self.assertLess(elapsed, (FETCH_SETTLE_MS + MAIN_TEXT_IDLE_MS) / 1000 + 0.5)
 
     def test_fetch_and_read_say_when_the_page_shows_no_text(self) -> None:
         session = self.session_name()

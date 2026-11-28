@@ -3,7 +3,7 @@
 Why betake is built as it is, where code and tests cannot say: reasons, rejected alternatives, accepted risks, outside constraints, and directions not yet built.
 
 - [Goal](decisions/goal.md): the long-term goal, and what it takes to change a decision.
-- [Direction](decisions/direction.md): the 2026-11-15 direction: one browser for agents, signed-in and lab tabs, lab engines, design sessions, architecture, and the Rust rewrite started on 2026-11-20.
+- [Direction](decisions/direction.md): the 2026-11-15 direction: one browser for agents, signed-in and lab tabs, lab engines, design sessions, architecture, and the Rust rewrite, from 2026-11-20 to 2026-11-28.
 - [Rewrite](decisions/rewrite.md): how the Rust rewrite is carried out: the order of the ports, which component owns what, what a port keeps, packaging, the switch and the way back.
 - [Lab](decisions/lab.md): lab targets, the proxy and what it can see, the sandbox on each platform, their accepted risks, and the lab engines' builds.
 - [Browser](decisions/browser.md): the engine and its release line, DRM, Safe Browsing, headless, WebGL on Linux, the presented device, recovery.

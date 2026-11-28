@@ -8,7 +8,7 @@ An adapter writes events and results on one stream, in the order they happened, 
 
 ## Synchronous driver members are answered from events (2026-11-20)
 
-The take calls, `open_dialog`, `held_pointer`, `requests_in_flight`, `page_load_tab_ids` and `launch_configuration` are synchronous in `SemanticDriver`, so a round trip cannot answer them. The broker keeps them from events. The accepted cost is two events for each network request, which `requests_in_flight` needs to count.
+The take calls, `open_dialog`, `held_pointer`, `requests_in_flight`, `page_load_tab_ids` and `launch_configuration` were synchronous in the Python driver interface, so a round trip cannot answer them. The broker keeps them from events. The accepted cost is two events for each network request, which `requests_in_flight` needs to count.
 
 ## Bytes travel as raw attachment frames (2026-11-20)
 
@@ -20,11 +20,11 @@ A snapshot travels as entries with their depth, not as a nested tree. serde_json
 
 ## The schema is its own small format (2026-11-20)
 
-JSON Schema describes documents but has no requests, events or capabilities, and protobuf brings the codec rejected above. A small format lets one test compare the schema with `SemanticDriver` and lets the Rust side generate its types from the same file.
+JSON Schema describes documents but has no requests, events or capabilities, and protobuf brings the codec rejected above. A small format let one test compare the schema with the Python driver interface and lets the Rust side generate its types from the same file.
 
 ## Deadlines travel with each request (2026-11-20)
 
-The Python driver reads its deadline from a context variable the broker sets. An adapter process cannot see it, so each request carries the milliseconds left. The adapter enforces waits it is asked for; the broker owns the overall deadline and cancels when it passes, because only the broker knows how long the agent's command has.
+A driver inside the broker could read its deadline from the broker's own state. An adapter process cannot see it, so each request carries the milliseconds left. The adapter enforces waits it is asked for; the broker owns the overall deadline and cancels when it passes, because only the broker knows how long the agent's command has.
 
 ## A stream open that succeeds across the broker's cancel is not a violation (2026-11-21, orchestrator under #552)
 

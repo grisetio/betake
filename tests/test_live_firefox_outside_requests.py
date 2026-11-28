@@ -9,13 +9,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Final, cast
 
-from betake.browser_processes import PsProcessTable
 from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
 from tests.macos_windows import OnScreenWindow, on_screen_windows
+from tests.process_table import process_snapshot
 from tests.test_live_native_windows import (
     OPEN_AND_SAVE_PANEL_OWNER,
     browser_processes,
@@ -73,7 +73,7 @@ OUTSIDE_PAGE: Final = (
 def application_processes() -> dict[int, str]:
     return {
         record.pid: record.command
-        for record in PsProcessTable().snapshot()
+        for record in process_snapshot()
         if not record.defunct
         and record.parent_pid == LAUNCHD_PID
         and APPLICATION_EXECUTABLE.match(record.command)

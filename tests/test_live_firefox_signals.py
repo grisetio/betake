@@ -6,12 +6,10 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, Self
 
-from betake.driver import DriverPageLoad, LoadState
-from betake.firefox_signals import cookie_request
-from betake.page_classifier import AbckState
 from tests.firefox_live_support import FirefoxCase
 from tests.live_engines import engine_neutral, parallel_live
 
+DOM_CONTENT_LOADED: Final = "domcontentloaded"
 SECRET: Final = "secret-value"
 SET_COOKIES: Final = (
     f"_abck={SECRET}~0~tail; Path=/",
@@ -74,23 +72,19 @@ class FirefoxSignalLiveTests(FirefoxCase):
         driver = await self.started()
         with SignalServer() as server:
             tab = await driver.create_tab(server.url("/cookies"))
-            reply = await driver._call(
-                "page_cookies", cookie_request(driver._handle(tab.tab_id))
-            )
-            self.assertEqual({"names": ["_abck", "datadome"], "abck": "valid"}, reply)
-            self.assertNotIn(SECRET, json.dumps(reply))
             signals = await driver.read_current_page_signals(tab.tab_id)
             self.assertEqual(
-                (("_abck", "datadome"), AbckState.VALID),
+                (("_abck", "datadome"), "valid"),
                 (signals.cookie_names, signals.abck_state),
             )
+            self.assertNotIn(SECRET, json.dumps(signals))
 
     async def test_each_document_load_reports_its_final_status(self) -> None:
         driver = await self.started()
         with SignalServer() as server:
             tab = await driver.create_tab(server.url("/blocked"))
             [blocked] = driver.take_page_loads(tab.tab_id)
-            self.assertEqual(DriverPageLoad(server.url("/blocked"), 403), blocked)
+            self.assertEqual({"url": server.url("/blocked"), "status": 403}, blocked)
             signals = await driver.read_page_signals(tab.tab_id, blocked)
             self.assertEqual(
                 ("Access denied", 403, ()),
@@ -99,10 +93,10 @@ class FirefoxSignalLiveTests(FirefoxCase):
             await driver.navigate(
                 tab.tab_id,
                 server.url("/redirect"),
-                wait_until=LoadState.DOM_CONTENT_LOADED,
+                wait_until=DOM_CONTENT_LOADED,
             )
             self.assertEqual(
-                (DriverPageLoad(server.url("/cookies"), 200),),
+                ({"url": server.url("/cookies"), "status": 200},),
                 driver.take_page_loads(tab.tab_id),
             )
             stale = await driver.read_page_signals(tab.tab_id, blocked)

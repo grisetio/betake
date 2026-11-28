@@ -4,13 +4,16 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import signal
+import stat
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -24,36 +27,12 @@ from typing import Any, Final
 
 from benchmark.efficiency.metrics import MIB
 from benchmark.efficiency.usage import MacUsageReader
-from betake.firefox_driver import (
-    AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
-    CHANNEL_ENV,
-    FirefoxBuild,
-    FirefoxDriverConfig,
-    FirefoxRelease,
-    experiment_archive,
-    experiment_path,
+from benchmark.engine.builds import (
+    EXECUTABLE_IN_APP,
+    RESOURCES_IN_APP,
+    BenchmarkError,
     find_app,
-    launch_prefs,
-    plan_launch,
-    read_release,
 )
-from betake.firefox_driver import launch_environment as driver_launch_environment
-from betake.firefox_identity import WINDOW_ENV
-from betake.firefox_install import app_copy, launch_install, prepare_launch_install
-from betake.machine_identity import (
-    HDR_QUERY,
-    MachineIdentity,
-    inside_repository,
-    load_machine_identity,
-    source_repository,
-)
-from betake.machine_measure import (
-    DISPLAYS_COMMAND,
-    LOCAL_TIME,
-    main_display,
-    zone_name,
-)
-from betake.protocol import ProtocolError
 from tests.firefox_build_support import (
     LOG_TAIL_CHARS,
     LOOPBACK_ONLY_PREFS,
@@ -68,7 +47,11 @@ from tests.firefox_build_support import (
     stop_process_group,
     write_probe_xpi,
 )
+from tests.live_adapter import adapter_program
+from tests.live_engines import app_copy_home_for, release_line
 from tests.presented_device import offset_problems, window_problems
+
+type Identity = Mapping[str, Any]
 
 RUN_LIMIT_SECONDS: Final = 90
 WATCHDOG_GRACE_SECONDS: Final = 10
@@ -82,6 +65,29 @@ FRAME_SHARE: Final = 0.95
 REFRESH_TOLERANCE_HZ: Final = 1
 POINTER_MOVES: Final = 12
 HISTORY_FLOODING_PAGE: Final = "tells.html"
+REPOSITORY: Final = Path(__file__).resolve().parent.parent
+EXPERIMENT_DIR: Final = REPOSITORY / "src" / "betake" / "firefox_experiment"
+EXPERIMENT_SUFFIXES: Final = frozenset({".js", ".json", ".mjs"})
+EXPERIMENT_XPI: Final = "driver@betake.invalid.xpi"
+PATCHED_ENGINE: Final = "firefox-patched"
+CHANNEL_ENV: Final = "BETAKE_FIREFOX_CHANNEL"
+WINDOW_ENV: Final = "BETAKE_FIREFOX_WINDOW"
+INERT_CHANNEL: Final = "inert-channel"
+HEADLESS_ARGUMENT: Final = "-headless"
+HDR_QUERY: Final = "(video-dynamic-range: high)"
+DISTRIBUTION_IN_APP: Final = RESOURCES_IN_APP / "distribution"
+POLICIES_FILE: Final = "policies.json"
+APP_COPY: Final = "app"
+APP_COPY_SOURCE: Final = "app.source"
+CLONE_COMMAND: Final = ("/bin/cp", "-c", "-R")
+OWNER_ONLY_DIRECTORY: Final = 0o700
+GROUP_OR_OTHER_ACCESS: Final = 0o077
+DISPLAYS_COMMAND: Final = ("/usr/sbin/system_profiler", "SPDisplaysDataType", "-json")
+LOCAL_TIME: Final = Path("/etc/localtime")
+ZONE_MARKER: Final = "zoneinfo/"
+MAIN_DISPLAY: Final = "spdisplays_yes"
+DISPLAY_SIZE: Final = re.compile(r"(\d+) x (\d+)")
+DISPLAY_RATE: Final = re.compile(r"@ ([\d.]+)Hz")
 WINDOWED_PREFS: Final[Mapping[str, object]] = {
     "browser.link.open_newwindow": 3,
     "browser.link.open_newwindow.restriction": 0,
@@ -306,6 +312,10 @@ class Interrupted(Exception):
     pass
 
 
+class PlanError(RuntimeError):
+    pass
+
+
 def pointer_steps() -> list[dict[str, object]]:
     return [
         {"type": "move", "x": 100 + 20 * index, "y": 300, "delayMs": 16}
@@ -335,12 +345,10 @@ def page_plan(mode: Mode) -> tuple[PlannedPage, ...]:
     )
 
 
-def probe_config(
-    base_url: str, mode: Mode, identity: MachineIdentity
-) -> dict[str, Any]:
+def probe_config(base_url: str, mode: Mode, identity: Identity) -> dict[str, Any]:
     return {
         "server": base_url,
-        "identityFonts": list(identity.fonts),
+        "identityFonts": list(identity["fonts"]),
         "pages": [
             {
                 "url": f"{base_url}/{page.page}",
@@ -354,71 +362,174 @@ def probe_config(
     }
 
 
-def driver_config(
+def adapter_config(
     app: Path,
     scratch: Path,
-    release: FirefoxRelease,
-    identity: MachineIdentity,
+    identity: Identity,
     probe: Mapping[str, object],
-) -> FirefoxDriverConfig:
-    return FirefoxDriverConfig(
-        profile_dir=scratch / "profile",
-        browser_dir=app,
-        build=FirefoxBuild.PATCHED,
-        release=release,
-        profile_authority_path=scratch / "profile-authority.json",
-        home_dir=scratch / "home",
-        extra_prefs={
+) -> dict[str, object]:
+    return {
+        "data_dir": str(scratch / "data"),
+        "runtime_dir": str(scratch / "runtime"),
+        "browser_dir": str(app),
+        "addon_paths": [],
+        "disable_addons": True,
+        "phishing_list": None,
+        "engine": PATCHED_ENGINE,
+        "release_line": release_line(),
+        "firefox_prefs": {
             **LOOPBACK_ONLY_PREFS,
             **PROBE_PREFS,
             **WINDOWED_PREFS,
             "betake.probe.config": json.dumps(probe),
         },
-        refuse_nonlocal_connections=True,
-        machine_identity=identity,
-    )
+        "refuse_nonlocal_connections": True,
+        "machine_identity": dict(identity),
+        "profile_dir": str(scratch / "profile"),
+        "profile_authority_path": str(scratch / "profile-authority.json"),
+    }
 
 
-def launch_variables(
-    config: FirefoxDriverConfig, environ: Mapping[str, str] = os.environ
-) -> dict[str, str]:
-    environment = driver_launch_environment(
-        config, config.profile_dir / "inert-channel", environ
+ZONEINFO: Final = (
+    Path(__file__).resolve().parent.parent / "fixtures" / "machine" / "zoneinfo"
+)
+
+
+def launch_plan(
+    config: Mapping[str, object], environ: Mapping[str, str] = os.environ
+) -> dict[str, Any]:
+    channel = Path(str(config["profile_dir"])) / INERT_CHANNEL
+    env = dict(environ)
+    existing_tzpath = env.get("BETAKE_TZPATH")
+    env["BETAKE_TZPATH"] = (
+        f"{existing_tzpath}:{ZONEINFO}"
+        if existing_tzpath
+        else f"{ZONEINFO}:/usr/share/zoneinfo:/etc/zoneinfo"
     )
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "adapter-config.json"
+        path.write_text(json.dumps(config))
+        completed = subprocess.run(
+            [
+                str(adapter_program()),
+                "plan",
+                "--config",
+                str(path),
+                "--channel",
+                str(channel),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    if completed.returncode != 0:
+        raise PlanError(completed.stderr.strip())
+    planned: dict[str, Any] = json.loads(completed.stdout)
+    if existing_tzpath is None:
+        planned["environment"].pop("BETAKE_TZPATH", None)
+    else:
+        planned["environment"]["BETAKE_TZPATH"] = existing_tzpath
+    return planned
+
+
+def launch_variables(plan: Mapping[str, Any]) -> dict[str, str]:
+    environment = dict(plan["environment"])
     for name in (CHANNEL_ENV, WINDOW_ENV):
-        del environment[name]
+        environment.pop(name, None)
     return environment
 
 
-def launch_arguments(executable: Path, profile: Path, mode: Mode) -> list[str]:
+def launch_arguments(planned: Sequence[str], mode: Mode) -> list[str]:
+    executable, *rest = (
+        argument for argument in planned if argument != HEADLESS_ARGUMENT
+    )
     return [
-        str(executable),
-        *(("-headless",) if mode is Mode.HEADLESS else ()),
-        "-no-remote",
-        "-profile",
-        str(profile),
-        *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
+        executable,
+        *((HEADLESS_ARGUMENT,) if mode is Mode.HEADLESS else ()),
+        *rest,
     ]
 
 
-def prepare_install(app: Path, config: FirefoxDriverConfig) -> Path:
-    from tests.live_engines import app_copy_home_for
+def install_of(executable: Path) -> Path:
+    return executable.parents[len(EXECUTABLE_IN_APP.parts) - 1]
 
-    policies = plan_launch(config, config.profile_dir / "inert-channel").policies
-    copy_home = app_copy_home_for(app)
-    return prepare_launch_install(
-        app,
-        launch_install(config.browser_home),
-        policies,
-        config.platform,
-        None if copy_home is None else app_copy(copy_home),
+
+def owner_writable(tree: Path) -> None:
+    for directory, _, _ in os.walk(tree):
+        Path(directory).chmod(OWNER_ONLY_DIRECTORY)
+
+
+def removed(tree: Path) -> None:
+    if tree.exists():
+        owner_writable(tree)
+        shutil.rmtree(tree)
+
+
+def cloned(source: Path, target: Path) -> None:
+    clone = subprocess.run(
+        [*CLONE_COMMAND, str(source), str(target)], capture_output=True, check=False
     )
+    if clone.returncode != 0:
+        removed(target)
+        shutil.copytree(source, target, symlinks=True)
+    owner_writable(target)
+
+
+def app_identity(app: Path) -> str:
+    executable = (app / EXECUTABLE_IN_APP).stat()
+    return json.dumps(
+        [
+            str(app.resolve()),
+            executable.st_ino,
+            executable.st_size,
+            executable.st_mtime_ns,
+        ]
+    )
+
+
+def install_source(app: Path) -> Path:
+    copy_home = app_copy_home_for(app)
+    if copy_home is None:
+        return app
+    copy, record = copy_home / APP_COPY, copy_home / APP_COPY_SOURCE
+    identity = app_identity(app)
+    if not (copy.is_dir() and record.is_file() and record.read_text() == identity):
+        removed(copy)
+        cloned(app, copy)
+        record.write_text(identity)
+    return copy
+
+
+def prepare_install(
+    app: Path, executable: Path, policies: Mapping[str, object]
+) -> Path:
+    install = install_of(executable)
+    install.parent.mkdir(parents=True, exist_ok=True)
+    removed(install)
+    cloned(install_source(app), install)
+    distribution = install / DISTRIBUTION_IN_APP
+    distribution.mkdir(parents=True, exist_ok=True)
+    (distribution / POLICIES_FILE).write_text(
+        json.dumps(policies, indent=2, sort_keys=True) + "\n"
+    )
+    return executable
+
+
+def experiment_archive(destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(EXPERIMENT_DIR.iterdir()):
+            if path.suffix in EXPERIMENT_SUFFIXES:
+                info = zipfile.ZipInfo(path.name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(info, path.read_bytes())
 
 
 def prepare_profile(profile: Path, prefs: Mapping[str, object]) -> None:
     profile.mkdir()
     write_probe_xpi(profile / "extensions" / f"{PROBE_ID}.xpi")
-    experiment_path(profile).write_bytes(experiment_archive())
+    experiment_archive(profile / "extensions" / EXPERIMENT_XPI)
     (profile / "user.js").write_text(
         "".join(f"{pref_line(name, value)}\n" for name, value in prefs.items())
     )
@@ -482,31 +593,29 @@ def without_origin(value: object, origin: str) -> Any:
 def run_once(
     app: Path,
     mode: Mode,
-    identity: MachineIdentity,
+    identity: Identity,
     label: str,
     limit: float = RUN_LIMIT_SECONDS,
 ) -> dict[str, Any]:
     scratch = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX))
     try:
         with FixtureServer() as server:
-            config = driver_config(
-                app,
-                scratch,
-                read_release(app),
-                identity,
-                probe_config(server.base_url, mode, identity),
+            config = adapter_config(
+                app, scratch, identity, probe_config(server.base_url, mode, identity)
             )
-            profile = config.profile_dir
-            environment = launch_variables(config)
-            (config.browser_home / "tmp").mkdir(parents=True)
-            prepare_profile(profile, launch_prefs(config))
-            executable = prepare_install(app, config)
+            launch = launch_plan(config)
+            profile = Path(str(config["profile_dir"]))
+            environment = launch_variables(launch)
+            Path(environment["TMPDIR"]).mkdir(parents=True)
+            prepare_profile(profile, launch["prefs"])
+            arguments = launch_arguments(launch["arguments"], mode)
+            prepare_install(app, Path(arguments[0]), launch["policies"])
             log_path = scratch / "browser.log"
             asleep_before = read_displays_asleep()
             started = time.monotonic()
             with log_path.open("wb") as log:
                 process = subprocess.Popen(
-                    launch_arguments(executable, profile, mode),
+                    arguments,
                     env=environment,
                     stdin=subprocess.DEVNULL,
                     stdout=log,
@@ -782,6 +891,31 @@ def noise_floor(
     ]
 
 
+def main_display(profile: Mapping[str, Any]) -> dict[str, object] | None:
+    for adapter in profile.get("SPDisplaysDataType", ()):
+        for display in adapter.get("spdisplays_ndrvs", ()):
+            if display.get("spdisplays_main") != MAIN_DISPLAY:
+                continue
+            pixels = DISPLAY_SIZE.search(str(display.get("_spdisplays_pixels", "")))
+            resolution = str(display.get("_spdisplays_resolution", ""))
+            points = DISPLAY_SIZE.search(resolution)
+            rate = DISPLAY_RATE.search(resolution)
+            if pixels is None or points is None:
+                return None
+            return {
+                "pixels": [int(pixels[1]), int(pixels[2])],
+                "points": [int(points[1]), int(points[2])],
+                "pixelRatio": round(int(pixels[1]) / int(points[1])),
+                "refreshHz": None if rate is None else float(rate[1]),
+            }
+    return None
+
+
+def zone_name(target: str) -> str | None:
+    _, marker, zone = target.partition(ZONE_MARKER)
+    return zone if marker and zone else None
+
+
 def machine_values() -> dict[str, object]:
     try:
         display = main_display(json.loads(output(*DISPLAYS_COMMAND) or "{}"))
@@ -806,26 +940,23 @@ def _within(identity: int, measured: object) -> bool | None:
 
 
 def identity_checks(
-    identity: MachineIdentity,
+    identity: Identity,
     windowed: Mapping[str, object],
     machine: Mapping[str, Any],
 ) -> list[IdentityCheck]:
-    area = identity.available
+    screen, area = identity["screen"], identity["available"]
     display: Mapping[str, object] = machine.get("display") or {}
-    graphics = (
-        None
-        if identity.graphics is None
-        else [identity.graphics.vendor, identity.graphics.renderer]
-    )
+    reported = identity.get("graphics")
+    graphics = None if reported is None else [reported["vendor"], reported["renderer"]]
     exact: list[tuple[str, object, object]] = [
         (
             "screen",
-            [identity.screen.width, identity.screen.height],
+            [screen["width"], screen["height"]],
             [windowed.get("window.screen.width"), windowed.get("window.screen.height")],
         ),
         (
             "available screen",
-            [area.left, area.top, area.width, area.height],
+            [area["left"], area["top"], area["width"], area["height"]],
             [
                 windowed.get("window.screen.availLeft"),
                 windowed.get("window.screen.availTop"),
@@ -833,13 +964,13 @@ def identity_checks(
                 windowed.get("window.screen.availHeight"),
             ],
         ),
-        ("pixel ratio", identity.pixel_ratio, display.get("pixelRatio")),
+        ("pixel ratio", identity["pixel_ratio"], display.get("pixelRatio")),
         (
             "colour depth",
-            identity.colour_depth,
+            identity["colour_depth"],
             windowed.get("window.screen.colorDepth"),
         ),
-        ("HDR", identity.hdr, windowed.get(f"window.media.{HDR_QUERY}")),
+        ("HDR", identity["hdr"], windowed.get(f"window.media.{HDR_QUERY}")),
         (
             "graphics",
             graphics,
@@ -850,10 +981,10 @@ def identity_checks(
         ),
         (
             "logical cores",
-            identity.logical_cores,
+            identity["logical_cores"],
             windowed.get("detect.navigator.hardwareConcurrency"),
         ),
-        ("time zone", identity.time_zone, machine.get("timeZone")),
+        ("time zone", identity["time_zone"], machine.get("timeZone")),
     ]
     checks = [
         IdentityCheck(name, ours, theirs, _agrees(ours, theirs))
@@ -862,22 +993,23 @@ def identity_checks(
     page_rate = windowed.get("window.frames.refreshRate")
     display_rate = display.get("refreshHz")
     missing = windowed.get("window.fonts.missing")
+    refresh_rate: int = identity["refresh_rate"]
     checks += [
         IdentityCheck(
             "refresh rate",
-            identity.refresh_rate,
+            refresh_rate,
             page_rate,
-            _within(identity.refresh_rate, page_rate),
+            _within(refresh_rate, page_rate),
         ),
         IdentityCheck(
             "display refresh rate",
-            identity.refresh_rate,
+            refresh_rate,
             display_rate,
-            _within(identity.refresh_rate, display_rate),
+            _within(refresh_rate, display_rate),
         ),
         IdentityCheck(
             "fonts missing on this machine",
-            len(identity.fonts),
+            len(identity["fonts"]),
             missing,
             not missing if isinstance(missing, list) else None,
         ),
@@ -897,7 +1029,7 @@ def consistency(record: Mapping[str, Any]) -> dict[str, list[str]]:
 
 def summary(
     records: Sequence[Mapping[str, Any]],
-    identity: MachineIdentity,
+    identity: Identity,
     machine: Mapping[str, Any],
 ) -> dict[str, Any]:
     headless_records = [r for r in records if r["mode"] == Mode.HEADLESS]
@@ -987,12 +1119,23 @@ def append_run(out: Path, record: Mapping[str, object]) -> None:
         runs.write(json.dumps(record, sort_keys=True) + "\n")
 
 
+def source_repository() -> Path | None:
+    return next(
+        (
+            parent
+            for parent in Path(__file__).resolve().parents
+            if (parent / ".git").exists()
+        ),
+        None,
+    )
+
+
 def checked_out(value: str) -> Path:
     path = Path(value).resolve()
     repository = source_repository()
     if (
         repository is not None
-        and inside_repository(path, repository)
+        and path.is_relative_to(repository)
         and not path.is_relative_to((repository / SCRATCH_TREE).resolve())
     ):
         raise argparse.ArgumentTypeError(
@@ -1005,16 +1148,39 @@ def checked_out(value: str) -> Path:
 def browser_app(value: str) -> Path:
     try:
         return find_app(Path(value).resolve())
-    except ProtocolError as error:
+    except BenchmarkError as error:
         raise argparse.ArgumentTypeError(str(error)) from error
 
 
-def identity_from(arguments: argparse.Namespace) -> MachineIdentity:
+def owner_only(path: Path) -> bool:
+    status = path.lstat()
+    return (
+        not stat.S_ISLNK(status.st_mode)
+        and status.st_uid == os.getuid()
+        and not status.st_mode & GROUP_OR_OTHER_ACCESS
+    )
+
+
+def load_identity(path: Path) -> dict[str, Any]:
+    try:
+        safe = owner_only(path.parent) and owner_only(path)
+        record = json.loads(path.read_text(encoding="utf-8")) if safe else None
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        record = None
+    if not isinstance(record, dict):
+        raise SystemExit(
+            f"{path} is not an identity record that only you can read, in a"
+            " directory only you can open"
+        )
+    return record
+
+
+def identity_from(arguments: argparse.Namespace) -> Identity:
     if arguments.synthetic_identity:
         from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
         return SYNTHETIC_IDENTITY
-    return load_machine_identity(arguments.identity)
+    return load_identity(arguments.identity)
 
 
 def _interrupt(signum: int, frame: FrameType | None) -> None:
@@ -1042,7 +1208,7 @@ def say(message: str) -> None:
     )
 
 
-def session(arguments: argparse.Namespace, identity: MachineIdentity) -> None:
+def session(arguments: argparse.Namespace, identity: Identity) -> None:
     out: Path = arguments.out
     out.mkdir(parents=True, exist_ok=True)
     if not arguments.headless_only and read_displays_asleep():
@@ -1071,7 +1237,7 @@ def session(arguments: argparse.Namespace, identity: MachineIdentity) -> None:
             say("the window is closed")
 
 
-def write_summary(out: Path, identity: MachineIdentity) -> None:
+def write_summary(out: Path, identity: Identity) -> None:
     result = summary(read_runs(out), identity, machine_values())
     (out / SUMMARY_FILE).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(render(result))

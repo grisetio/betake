@@ -22,7 +22,7 @@ Measure a change by the turns and output an agent spends to finish its task.
 | `src/betake/` | Browser assets that the Rust crates embed: the handoff viewer, Readability, and the Firefox experiment | |
 | `src/betake/firefox_experiment/` | Privileged extension that drives the patched Firefox | [AGENTS.md](src/betake/firefox_experiment/AGENTS.md) |
 | `boundary/` | Boundary cases that judge any betake binary from outside, their runner and fake broker, and the scripted fake adapter that stands in for an engine | [AGENTS.md](boundary/AGENTS.md) |
-| `ci/` | Check steps that `devenv test` and the Linux pull request check run, `ci/done`, which tells an agent whether its change is done, and `ci/live`, which runs the live gate | |
+| `ci/` | Check steps that `devenv test` and the Linux pull request check run, `ci/done`, which runs `betake-done` to tell an agent whether its change is done, and `ci/live`, which runs the live gate | |
 | `tests/` | Browser-free suites, live browser suite, support modules | [AGENTS.md](tests/AGENTS.md) |
 | `engine/` | Firefox patch series and build, Playwright bundle rebuild | [AGENTS.md](engine/AGENTS.md) |
 | `crates/` | Rust workspace of the CLI, the broker, the browser adapters, the build-only engine tooling, and the components they share | |
@@ -37,10 +37,10 @@ Measure a change by the turns and output an agent spends to finish its task.
 ## Authority
 
 - Runtime code and executable contract tests define shipped behavior.
-- `docs/decisions/` holds accepted product and safety direction, but only what code and tests cannot: the reason for a choice, a rejected alternative, an accepted risk, an outside constraint, or a direction not yet built. Give each entry its date, and who decided when known. Pin shipped behavior with a test instead, and delete an entry, or the part of it, once code or a test carries it. `tests/test_instruction_claims.py` checks their code spans, links and dates.
+- `docs/decisions/` holds accepted product and safety direction, but only what code and tests cannot: the reason for a choice, a rejected alternative, an accepted risk, an outside constraint, or a direction not yet built. Give each entry its date, and who decided when known. Pin shipped behavior with a test instead, and delete an entry, or the part of it, once code or a test carries it. `crates/betake-done/tests/claims.rs` checks their code spans, links and dates.
 - Reports under `docs/research/` contain dated evidence and recommendations, not requirements.
 - Keep prose for intent, constraints, rationale, and evidence unavailable from code. Do not duplicate command syntax, constants, or shipped behavior in documentation.
-- Every code span and link in an `AGENTS.md` is a claim that `tests/test_instruction_claims.py` checks. Name a path, command, variable, or identifier only in that form.
+- Every code span and link in an `AGENTS.md` is a claim that `crates/betake-done/tests/claims.rs` checks. Name a path, command, variable, or identifier only in that form.
 
 ## Code
 
@@ -71,7 +71,7 @@ Run commands from the repository root, in this order.
 1. Take the task from its open issue, as Issues describes.
 2. Work on a branch or worktree started from the remote main branch.
 3. Keep scratch files under `.work/<task>/` and remove them when the task ends.
-4. Make the change with focused browser-free tests, run by module: `devenv shell -- uv run python -m unittest tests.test_done`. Run the Rust tests with `devenv shell -- cargo nextest run --locked`. Run other Python project commands with `devenv shell -- uv run <command>`.
+4. Make the change with focused browser-free tests, run by Python module or by crate: `devenv shell -- uv run python -m unittest tests.test_unit_runner` or `devenv shell -- cargo nextest run --locked -p betake-done`. Run every Rust test with `devenv shell -- cargo nextest run --locked`. Run other Python project commands with `devenv shell -- uv run <command>`.
 5. Run `devenv shell -- ci/done` until it passes. Each problem it reports names the command to run next. After changing project or Devenv metadata, also run `devenv test`.
 6. Observation, ref, find, bounds, or browser-driver changes also need the live gate, `ci/live`, on each engine they reach. `ci/done` names its command for those changes but cannot run it or tell whether it ran. Keep public-target checks explicit and opt-in.
 7. Open a pull request. It merges once its required `tier1` check passes.

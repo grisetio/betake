@@ -20,7 +20,7 @@ from tests.unit_runner import (
 class UnitRunnerTests(unittest.TestCase):
     def test_unit_modules_excludes_live_modules_and_finds_unit_suites(self) -> None:
         modules = unit_modules()
-        self.assertIn("tests.test_done", modules)
+        self.assertIn("tests.test_ci_live", modules)
         self.assertIn("tests.test_engine_declarations", modules)
         self.assertFalse(
             any(module.startswith("tests.test_live_") for module in modules)

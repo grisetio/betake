@@ -9,7 +9,7 @@ import unittest
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from tests.done import REPOSITORY_ROOT
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 TIER1 = REPOSITORY_ROOT / "ci" / "tier1"
 SKILL_PATH = REPOSITORY_ROOT / "boundary" / "cli" / "skill.md"

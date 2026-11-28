@@ -6,4 +6,8 @@ if ! command -v typecheck >/dev/null; then
   exit 2
 fi
 cd "$(dirname "$0")/.."
-exec python -m tests.done
+if [ -z "${BETAKE_DONE_BIN-}" ]; then
+  cargo build --quiet --locked --bin betake-done
+  BETAKE_DONE_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake-done"
+fi
+exec "$BETAKE_DONE_BIN"

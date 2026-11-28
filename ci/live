@@ -17,7 +17,11 @@ fi
 if [ -z "${BETAKE_FIREFOX_ADAPTER_BIN-}" ]; then
   export BETAKE_FIREFOX_ADAPTER_BIN="$target/betake-firefox-adapter"
 fi
+if [ -z "${BETAKE_LIVE_BIN-}" ]; then
+  bins+=(--bin betake-live)
+  BETAKE_LIVE_BIN="$target/betake-live"
+fi
 if [ "${#bins[@]}" -gt 0 ]; then
   cargo build --quiet --locked "${bins[@]}"
 fi
-exec python -m tests.live "$@"
+exec "$BETAKE_LIVE_BIN" "$@"

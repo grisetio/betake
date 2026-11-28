@@ -10,11 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, cast
 
-from boundary.cli.broker import REQUEST_ID, FakeBroker
-from boundary.cli.cases import Step
-from boundary.cli.run import SEARCH_PATH
-from boundary.frames import decode_payload
-from boundary.frames import encode as encode_frame
+from tests.fake_broker import REQUEST_ID, SEARCH_PATH, FakeBroker, decode_payload
+from tests.fake_broker import encode as encode_frame
 from tests.hang_guard import HANG_GUARD_SECONDS
 
 CLI_ENV: Final = "BETAKE_BIN"
@@ -212,11 +209,7 @@ def _run_against_fake_broker(
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory(prefix="betake-sent-") as scratch:
         socket_path = Path(scratch) / "broker.sock"
-        steps = (
-            Step(receive=None, send=(_WELCOME,), chunks=(), hang=False),
-            Step(receive=None, send=tuple(replies), chunks=(), hang=False),
-        )
-        with FakeBroker(socket_path, (steps,), timeout) as broker:
+        with FakeBroker(socket_path, ((_WELCOME,), replies), timeout) as broker:
             completed = subprocess.run(
                 [project_cli(), *arguments],
                 env={

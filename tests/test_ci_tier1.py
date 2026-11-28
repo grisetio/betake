@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -8,12 +9,11 @@ import unittest
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from boundary.cli.cases import SKILL_PATH
-from boundary.cli.run import binary
-from boundary.cli.skill_hash import _hello_hash, file_hash, mismatch
 from tests.done import REPOSITORY_ROOT
 
 TIER1 = REPOSITORY_ROOT / "ci" / "tier1"
+SKILL_PATH = REPOSITORY_ROOT / "boundary" / "cli" / "skill.md"
+SKILL_HASH_HEX = 16
 TAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper"
 WORKSPACE_BINARY = "betake-fixture"
 METADATA = json.dumps(
@@ -27,6 +27,35 @@ MISMATCH = (
     f"            got:    {GOT}\n"
     "error: Cannot build '/nix/store/p-betake-tailnet-0.1.0.drv'.\n"
 )
+
+
+def built(variable: str, binary: str) -> Path:
+    named = os.environ.get(variable)
+    if not named:
+        raise RuntimeError(
+            f"{variable} is unset; run devenv shell -- ci/tier1 unit, which builds "
+            f"{binary} with cargo, or set {variable} to a {binary} binary"
+        )
+    return Path(named).absolute()
+
+
+def file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:SKILL_HASH_HEX]
+
+
+def skill_hash(executable: Path, skill: Path) -> tuple[int, str]:
+    completed = subprocess.run(
+        [
+            built("BETAKE_BOUNDARY_BIN", "betake-boundary"),
+            "skill-hash",
+            executable,
+            skill,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return completed.returncode, completed.stderr
 
 
 def write_program(directory: Path, name: str, script: str) -> None:
@@ -109,7 +138,7 @@ esac
 
     def linked_outputs(self) -> tuple[Path, Path, Path]:
         out = self.package_output()
-        (out / "bin" / "betake").symlink_to(binary())
+        (out / "bin" / "betake").symlink_to(built("BETAKE_BIN", "betake"))
         out_link = self.directory / "result"
         out_link.symlink_to(out)
         skill_link = self.directory / "result-skill"
@@ -323,30 +352,25 @@ esac
 
 class SkillHashTests(unittest.TestCase):
     def test_the_hello_of_betake_carries_the_hash_of_its_skill(self) -> None:
-        self.assertIsNone(mismatch(binary(), SKILL_PATH))
+        self.assertEqual((0, ""), skill_hash(built("BETAKE_BIN", "betake"), SKILL_PATH))
 
     def test_a_skill_file_from_another_build_is_named(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             other = Path(directory) / "SKILL.md"
             other.write_bytes(SKILL_PATH.read_bytes() + b"\n")
-            executable = binary()
+            executable = built("BETAKE_BIN", "betake")
             self.assertEqual(
                 (
-                    f"package: {executable} sends skill_hash {file_hash(SKILL_PATH)} "
-                    f"in its hello, and {other} hashes to {file_hash(other)}; build "
-                    "both from the one render_skill in crates/betake-cli"
+                    1,
+                    (
+                        f"package: {executable} sends skill_hash "
+                        f"{file_hash(SKILL_PATH)} in its hello, and {other} hashes "
+                        f"to {file_hash(other)}; build both from the one "
+                        "render_skill in crates/betake-cli\n"
+                    ),
                 ),
-                mismatch(executable, other),
+                skill_hash(executable, other),
             )
-
-    def test_a_non_hello_first_frame_is_rejected(self) -> None:
-        expected = file_hash(SKILL_PATH)
-        for frame in (
-            {"type": "other", "skill_hash": expected},
-            {"skill_hash": expected},
-        ):
-            with self.subTest(frame=frame):
-                self.assertIsNone(_hello_hash([[json.dumps(frame).encode()]]))
 
 
 BINARY_VARIABLES = (

@@ -94,6 +94,7 @@ from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 RUST_TEST = re.compile(r"crates/[\w-]+/(?:[\w-]+/)*[\w-]+\.rs")
+BOUNDARY_CASE = re.compile(r"boundary/(?:cli|broker)/cases/[\w-]+")
 REPOSITORY_ROOT = TESTS_DIR.parent
 LIVE_ENVIRONMENT = (
     LIVE_SUITE_ENV,
@@ -176,6 +177,8 @@ class LiveClassificationTests(unittest.TestCase):
                 cover = declaration.covered_by
                 if RUST_TEST.fullmatch(cover) is not None:
                     self.assertTrue((REPOSITORY_ROOT / cover).is_file(), cover)
+                elif BOUNDARY_CASE.fullmatch(cover) is not None:
+                    self.assertTrue((REPOSITORY_ROOT / cover).is_dir(), cover)
                 elif ISSUE_REFERENCE.fullmatch(cover) is None:
                     self.assertTrue(loader.loadTestsFromName(cover).countTestCases())
 

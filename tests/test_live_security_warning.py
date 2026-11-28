@@ -29,7 +29,7 @@ def firefox_version(text: str) -> str:
 @parallel_live
 @engine_specific(
     Engine.FIREFOX_PATCHED,
-    covered_by="boundary.broker.test_cases.BrokerCases.test_security_update_warns_when_tolerance_is_spent",
+    covered_by="boundary/broker/cases/security-update-warns-when-tolerance-is-spent",
 )
 class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
     def running_version(self) -> str:

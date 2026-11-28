@@ -184,4 +184,41 @@ mod ci_live {
             fake.calls()
         );
     }
+    #[test]
+    fn a_named_broker_without_its_adapter_builds_only_the_adapter_and_the_gate() {
+        let fake = FakeTools::new();
+        let status = fake
+            .command()
+            .env("BETAKE_BIN", "/bin/betake")
+            .env("BETAKE_BROKER_BIN", "/bin/broker")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let debug = fake.debug.display();
+        assert_eq!(
+            vec![
+                "cargo build --quiet --locked --bin betake-firefox-adapter --bin betake-live"
+                    .to_owned(),
+                format!("betake-live /bin/betake /bin/broker {debug}/betake-firefox-adapter "),
+            ],
+            fake.calls()
+        );
+    }
+
+    #[test]
+    fn the_gate_status_is_the_status_of_ci_live() {
+        let fake = FakeTools::new();
+        let live = fake.directory.resolved().join("failing-live");
+        write_program(&live, "exit 3");
+        let status = fake
+            .command()
+            .env("BETAKE_BIN", "/bin/betake")
+            .env("BETAKE_BROKER_BIN", "/bin/broker")
+            .env("BETAKE_FIREFOX_ADAPTER_BIN", "/bin/adapter")
+            .env("BETAKE_LIVE_BIN", &live)
+            .status()
+            .unwrap();
+        assert_eq!(Some(3), status.code());
+        assert!(fake.calls().is_empty());
+    }
 }

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
-from benchmark.efficiency.usage import ProcessRecord, descendants, process_records
+from tests.process_table import ProcessRecord, descendants, process_records
 
 LOAD_SETTLE_SECONDS: Final = 5.0
 MEMORY_AFTER_SECONDS: Final = 10.0

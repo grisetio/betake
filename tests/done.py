@@ -66,6 +66,12 @@ LISTED_PATHS = 3
 Runner = Callable[[Sequence[str]], tuple[int, str]]
 
 
+BINARY_VARIABLES = (
+    ("BETAKE_BIN", "betake"),
+    ("BETAKE_BROKER_BIN", "betake-broker"),
+    ("BETAKE_FIREFOX_ADAPTER_BIN", "betake-firefox-adapter"),
+)
+
 UNITTEST_FAILURE = re.compile(r"^(?:FAIL|ERROR): (\S+) \(([^)\s]+)\)", re.MULTILINE)
 FAILED_IMPORT = "unittest.loader._FailedTest"
 UNIT_COMMAND = ("ci/tier1", "unit")
@@ -428,6 +434,23 @@ def step_environment(
     return env
 
 
+def binary_build(
+    environ: Mapping[str, str], root: Path = REPOSITORY_ROOT
+) -> tuple[tuple[str, ...] | None, dict[str, str]]:
+    missing = [
+        (variable, name)
+        for variable, name in BINARY_VARIABLES
+        if not environ.get(variable)
+    ]
+    if not missing:
+        return None, {}
+    target = Path(environ.get("CARGO_TARGET_DIR") or root / "target") / "debug"
+    command: tuple[str, ...] = ("cargo", "build", "--quiet", "--locked")
+    for _, name in missing:
+        command += ("--bin", name)
+    return command, {variable: str(target / name) for variable, name in missing}
+
+
 def run_quietly(command: Sequence[str]) -> tuple[int, str]:
     completed = subprocess.run(
         command,
@@ -446,11 +469,17 @@ def check(
     runner: Runner,
     *,
     max_workers: int | None = None,
+    build: tuple[str, ...] | None = None,
 ) -> tuple[int, list[str]]:
     worktree = read()
     for problems in (runtime_problems(worktree), scratch_problems(worktree)):
         if problems:
             return 1, problems
+    if build is not None:
+        status, output = runner(build)
+        if status != 0:
+            step = Step("build", build)
+            return 1, [*output.rstrip().splitlines(), step.failure(output)]
     steps_by_name = {step.name: step for step in STEPS}
     outcomes: dict[str, tuple[int, str]] = {}
     failed = threading.Event()
@@ -494,7 +523,9 @@ def check(
 
 
 def main() -> int:
-    status, lines = check(read_worktree, run_quietly)
+    build, built = binary_build(os.environ)
+    os.environ.update(built)
+    status, lines = check(read_worktree, run_quietly, build=build)
     print("\n".join(lines), file=sys.stdout if status == 0 else sys.stderr)
     return status
 

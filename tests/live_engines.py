@@ -15,7 +15,6 @@ from pathlib import Path, PurePath
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Protocol, cast
 
-from benchmark.efficiency.usage import ProcessRecord, process_records
 from tests.firefox_app import EXECUTABLE_IN_APP, find_app
 from tests.firefox_launch import (
     PROXY_PORT_PREFS,
@@ -29,6 +28,7 @@ from tests.firefox_launch import (
 from tests.live_adapter import LiveAdapter
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.outside_requests import outside_requests
+from tests.process_table import ProcessRecord, process_records
 
 __all__ = ["PROXY_PORT_PREFS", "QUIET_SERVICE_PREFS", "release_tree_acls"]
 

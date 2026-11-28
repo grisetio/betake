@@ -7,9 +7,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from benchmark.checks import Evidence, judge_all
-from benchmark.server import FixtureServer
-from benchmark.studio_fixtures import (
+from tests.fixture_site import KNOWN_TASKS, Evidence, FixtureServer, judge_all
+from tests.live_engines import engine_neutral, parallel_live
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
+from tests.studio_pages import (
     COVER_NAME,
     COVER_PATH,
     GALLERY_PATH,
@@ -19,12 +23,6 @@ from benchmark.studio_fixtures import (
     PROJECT_TITLE,
     RENAME_PATH,
     TARGET_PROJECT_TITLE,
-)
-from benchmark.tasks import KNOWN_TASKS
-from tests.live_engines import engine_neutral, parallel_live
-from tests.live_support import (
-    LiveHarness,
-    snapshot_ref,
 )
 
 RECEIPT = re.compile(r"REF-[0-9A-F]{6}")

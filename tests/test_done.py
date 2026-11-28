@@ -13,6 +13,7 @@ from pathlib import Path
 
 from tests.done import (
     BASE_REF,
+    BINARY_VARIABLES,
     DONE_COMMAND,
     LIVE_COMMAND,
     LIVE_GATE_PATHS,
@@ -22,6 +23,7 @@ from tests.done import (
     STEP_LANES,
     STEPS,
     Worktree,
+    binary_build,
     check,
     live_gate_paths,
     read_worktree,
@@ -209,6 +211,70 @@ class CheckTests(unittest.TestCase):
         self.assertFalse(ran_rust_test.is_set())
         self.assertEqual("clippy error", lines[0])
         self.assertIn("rust-lint failed", lines[-1])
+
+    def test_the_build_runs_once_before_every_step(self) -> None:
+        runner = FakeRunner()
+        build = ("cargo", "build", "--quiet", "--locked", "--bin", "betake")
+        status, _ = check(clean, runner, max_workers=len(STEP_LANES), build=build)
+        self.assertEqual(0, status)
+        self.assertEqual(build, runner.ran[0])
+        self.assertEqual(1, runner.ran.count(build))
+        self.assertEqual(len(STEPS) + 1, len(runner.ran))
+
+    def test_a_failing_build_stops_before_any_step_and_names_it(self) -> None:
+        build = ("cargo", "build", "--quiet", "--locked", "--bin", "betake")
+        runner = FakeRunner(shlex.join(build), "error[E0308]: mismatched types\n")
+        status, lines = check(clean, runner, build=build)
+        self.assertEqual(1, status)
+        self.assertEqual(
+            [
+                "error[E0308]: mismatched types",
+                f"build failed; rerun it alone with devenv shell -- {shlex.join(build)}, then {DONE_COMMAND}",
+            ],
+            lines,
+        )
+        self.assertEqual([build], runner.ran)
+
+    def test_git_problems_stop_before_the_build(self) -> None:
+        runner = FakeRunner()
+        worktree = Worktree(frozenset({"a.db"}))
+        check(lambda: worktree, runner, build=("cargo", "build"))
+        self.assertEqual([], runner.ran)
+
+    def test_the_build_names_only_the_unset_binaries_and_where_they_land(
+        self,
+    ) -> None:
+        self.assertEqual(
+            (
+                (
+                    "cargo",
+                    "build",
+                    "--quiet",
+                    "--locked",
+                    "--bin",
+                    "betake-broker",
+                    "--bin",
+                    "betake-firefox-adapter",
+                ),
+                {
+                    "BETAKE_BROKER_BIN": "/cargo/debug/betake-broker",
+                    "BETAKE_FIREFOX_ADAPTER_BIN": "/cargo/debug/betake-firefox-adapter",
+                },
+            ),
+            binary_build(
+                {
+                    "BETAKE_BIN": "/bin/betake",
+                    "BETAKE_BROKER_BIN": "",
+                    "CARGO_TARGET_DIR": "/cargo",
+                }
+            ),
+        )
+        self.assertEqual(
+            "/repo/target/debug/betake",
+            binary_build({}, Path("/repo"))[1]["BETAKE_BIN"],
+        )
+        every = {name: f"/bin/{name}" for name, _ in BINARY_VARIABLES}
+        self.assertEqual((None, {}), binary_build(every))
 
     def test_a_stale_lock_names_the_command_that_updates_it(self) -> None:
         status, lines = check(clean, FakeRunner("uv lock --check", "stale\n"))

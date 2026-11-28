@@ -4,8 +4,8 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 
-from benchmark.binaries import CLI_ENV
 from tests.addon_support import CONSENT_O_MATIC_PATH_ENV, UBLOCK_PATH_ENV
+from tests.broker_client import CLI_ENV
 from tests.firefox_build_support import MOZILLA_APP_ENV
 from tests.live_adapter import ADAPTER_BIN_ENV
 from tests.live_engines import (

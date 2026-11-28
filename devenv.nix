@@ -67,6 +67,7 @@ in
   };
 
   env.RUSTC_WRAPPER = lib.getExe pkgs.sccache;
+  env.CARGO_INCREMENTAL = "0";
 
   env.BETAKE_TZPATH = "${pkgs.tzdata}/share/zoneinfo";
 

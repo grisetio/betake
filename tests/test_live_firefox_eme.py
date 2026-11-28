@@ -35,7 +35,6 @@ from tests.firefox_eme import (
     openh264_download_ended,
     saved_prefs,
 )
-from tests.firefox_lines import PATCH_GATES
 from tests.firefox_live_support import (
     AdapterConfig,
     FirefoxCase,
@@ -66,6 +65,15 @@ OPENH264_PLUGIN_ID: Final = "gmp-gmpopenh264"
 OPENH264_VERSION_PREF: Final = f"media.{OPENH264_PLUGIN_ID}.version"
 IDLE_FETCH_SECONDS: Final = 30.0
 IDLE_WAIT_SECONDS: Final = 150.0
+PATCH_GATES: Final = {
+    "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
+    "MOZ_HEADLESS_DRAG": "1",
+    "MOZ_HEADLESS_REFRESH_RATE": "60",
+    "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
+    "MOZ_HEADLESS_CLICK_COUNT": "500",
+    "MOZ_HEADLESS_FRAME_CAPTURE": "1",
+    "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+}
 
 
 def profile_of(config: AdapterConfig) -> Path:

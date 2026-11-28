@@ -349,5 +349,75 @@ class SkillHashTests(unittest.TestCase):
                 self.assertIsNone(_hello_hash([[json.dumps(frame).encode()]]))
 
 
+BINARY_VARIABLES = (
+    "BETAKE_BIN",
+    "BETAKE_BROKER_BIN",
+    "BETAKE_FIREFOX_ADAPTER_BIN",
+)
+
+
+class BinaryBuildTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.programs = self.directory / "programs"
+        self.programs.mkdir()
+        self.calls = self.directory / "calls"
+        self.target = self.directory / "target"
+        write_program(self.programs, "cargo", f'echo "cargo $*" >> {self.calls}\n')
+        write_program(
+            self.programs,
+            "python",
+            'printf "python %s %s %s\\n" "$BETAKE_BIN" "$BETAKE_BROKER_BIN" '
+            f'"$BETAKE_FIREFOX_ADAPTER_BIN" >> {self.calls}\n',
+        )
+
+    def run_unit(self, env: Mapping[str, str]) -> list[str]:
+        inherited = {
+            name: value
+            for name, value in os.environ.items()
+            if name not in BINARY_VARIABLES
+        }
+        subprocess.run(
+            ["bash", str(TIER1), "unit"],
+            cwd=REPOSITORY_ROOT,
+            env={
+                **inherited,
+                "PATH": f"{self.programs}{os.pathsep}{os.environ['PATH']}",
+                "CARGO_TARGET_DIR": str(self.target),
+                **env,
+            },
+            check=True,
+        )
+        return self.calls.read_text().splitlines()
+
+    def test_one_cargo_build_makes_every_unset_binary(self) -> None:
+        debug = self.target / "debug"
+        self.assertEqual(
+            [
+                (
+                    "cargo build --quiet --locked --bin betake-broker "
+                    "--bin betake-firefox-adapter"
+                ),
+                (
+                    f"python /bin/betake {debug}/betake-broker "
+                    f"{debug}/betake-firefox-adapter"
+                ),
+            ],
+            self.run_unit({"BETAKE_BIN": "/bin/betake"}),
+        )
+
+    def test_no_cargo_build_runs_when_every_binary_is_named(self) -> None:
+        named = {name: f"/bin/{name}" for name in BINARY_VARIABLES}
+        self.assertEqual(
+            [
+                (
+                    "python /bin/BETAKE_BIN /bin/BETAKE_BROKER_BIN "
+                    "/bin/BETAKE_FIREFOX_ADAPTER_BIN"
+                )
+            ],
+            self.run_unit(named),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

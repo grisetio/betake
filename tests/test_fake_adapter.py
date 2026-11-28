@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from boundary.adapter_client import (
+from tests.adapter_codec import (
     AdapterCodec,
     AdapterFrameDecoder,
     Cancel,

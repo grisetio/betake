@@ -1,9 +1,0 @@
-{"received": {"type": "hello", "protocol": {"name": "betake-adapter", "major": 1, "minors": [0]}}, "attachments_hex": []}
-{"received": {"type": "request", "request_id": 1, "operation": "create_tab", "deadline_ms": 30000, "arguments": {"url": "https://example.test/", "tab_id": null, "jar": null}}, "attachments_hex": []}
-{"received": {"type": "request", "request_id": 2, "operation": "capture_view", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1", "target": null, "marks": [], "media": [], "region": null}}, "attachments_hex": []}
-{"received": {"type": "request", "request_id": 3, "operation": "upload", "deadline_ms": 500, "arguments": {"tab_id": "tab-1", "file": {"name": "note.txt", "content": 0}, "target": "e1"}}, "attachments_hex": ["68656c6c6f"]}
-{"received": {"type": "request", "request_id": 4, "operation": "wait_for_text", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1", "text": "never", "timeout_ms": 60000}}, "attachments_hex": []}
-{"received": {"type": "cancel", "request_id": 4}, "attachments_hex": []}
-{"received": {"type": "request", "request_id": 5, "operation": "stream_frames_open", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1"}}, "attachments_hex": []}
-{"received": {"type": "request", "request_id": 6, "operation": "sync", "deadline_ms": 30000, "arguments": {}}, "attachments_hex": []}
-{"received": {"type": "request", "request_id": 7, "operation": "stream_close", "deadline_ms": 30000, "arguments": {"stream": 5}}, "attachments_hex": []}

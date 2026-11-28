@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use crate::registry::{
     CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec, shown,
 };
@@ -35,7 +33,7 @@ fn check(ctx: &mut CaseContext<'_>, name: &str) -> CaseOutcome {
     ]
     .into_iter()
     .collect();
-    ctx.search_engines = Some(BTreeMap::from([(name.to_owned(), fields)]));
+    ctx.search_engines = Some([(name.to_owned(), fields)].into_iter().collect());
     let result = ctx.with_broker(true, |ctx| {
         let session = ctx.session_name("agent");
         ctx.session_result(

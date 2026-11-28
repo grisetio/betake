@@ -3,7 +3,7 @@
 ## Firefox patches
 
 - `engine/firefox/series` orders the patches in `engine/firefox/patches/`, and `engine/firefox/REVISION` pins the release they apply to.
-- [The product direction](../docs/decisions.md) sets what a patch must be. Give each patch a behavior test in `tests/test_firefox_patched_build.py` and record its source in `UPSTREAM.md`.
+- [The product direction](../docs/decisions.md) sets what a patch must be. Give each patch a behavior in `crates/betake-live/src/suites/slice6a_firefox_build/behaviour.rs`, which `crates/betake-live/tests/firefox_build.rs` requires of every patch in the series, and record its source in `UPSTREAM.md`.
 - `engine/firefox/check-patches` applies each patch alone, each ordered pair, and the whole series in both orders to the pinned release.
 - The build-only crate `crates/betake-engine` holds the patch, release-line, bundle and pin tooling, and `devenv shell -- cargo nextest run --locked -p betake-engine` covers it without a build or the network.
 - `engine/firefox/check-patches` and `engine/firefox/build.sh` run `betake-engine` through cargo, or the binary `BETAKE_ENGINE_BIN` names.

@@ -6,15 +6,15 @@ use betake_adapter_protocol::{TabId, ops};
 use serde_json::{Value, json};
 
 use super::slice4_helpers::{
-    adapter_error, at, clipboard_config, clipboard_text, code_of, deadline, forward_input, kind_of,
-    opened_tab, pasted_text, point, pointer_tap, pump_for, raised, text,
+    CLIPBOARD_READ_PREF, adapter_error, at, clipboard_text, code_of, deadline, forward_input,
+    kind_of, opened_tab, pasted_text, point, pointer_tap, pump_for, raised, text,
 };
 use crate::adapter::CALL_GUARD;
 use crate::clock;
-use crate::firefox_case::{DEFAULT_PROBE, Driver, FixtureServer, adapter_for};
+use crate::firefox_case::{DEFAULT_PROBE, Driver, FixtureServer};
 use crate::registry::{
-    CaseContext, CaseError, CaseOutcome, Engine, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
-    Platform, PlatformScope,
+    CaseContext, CaseError, CaseOutcome, Engine, EngineScope, HarnessConfig, Lane, LiveCaseSpec,
+    LiveSuiteSpec, Platform, PlatformScope, PrefValue,
 };
 use crate::run::run_captured;
 
@@ -221,7 +221,11 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     needs: "osascript",
 })
 .clipboard()
-.shared_driver();
+.shared_driver()
+.harness(HarnessConfig {
+    firefox_prefs: &[(CLIPBOARD_READ_PREF, PrefValue::Bool(true))],
+    ..HarnessConfig::DEFAULT
+});
 
 fn key_press(key: &str, pressed: bool) -> ForwardedInput {
     ForwardedInput::KeyPress(types::KeyPress {
@@ -339,8 +343,7 @@ impl Paste {
             DEFAULT_PROBE,
             &[(PASTE_PAGE, page.as_str()), (OTHER_PAGE, page.as_str())],
         )?;
-        let config = clipboard_config(ctx, Value::Null)?;
-        let driver = ctx.started(Some(adapter_for(config)?))?;
+        let driver = ctx.started(None)?;
         let mut paste = Self {
             server,
             driver,

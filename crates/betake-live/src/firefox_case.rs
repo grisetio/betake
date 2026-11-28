@@ -13,7 +13,8 @@ use serde_json::{Map, Value};
 use crate::adapter::{LiveAdapter, LiveAdapterError};
 use crate::clock;
 use crate::engine::{
-    BrowsingSettings, EngineError, Environ, adapter_config_path, find_app, read_release,
+    BrowsingSettings, EngineError, Environ, LiveEngine, Prefs, adapter_config_path, find_app,
+    read_release,
 };
 use crate::fixtures::{HttpServer, Response};
 use crate::gate::MOZILLA_APP_ENV;
@@ -389,16 +390,27 @@ pub fn adapter_for(config: Value) -> CaseOutcome<LiveAdapter> {
     )?)
 }
 
+pub fn run_config(
+    engine: &LiveEngine,
+    prefs: &Prefs,
+    base: &Path,
+    run: u32,
+    changes: Value,
+) -> CaseOutcome<Value> {
+    let root = base.join(format!("run-{run}"));
+    let settings = BrowsingSettings {
+        ignore_https_errors: false,
+        disable_addons: true,
+        idle_stop_seconds: 0.0,
+        firefox_prefs: prefs.clone(),
+        ..BrowsingSettings::new(root.join("profile"), root.join("profile-authority.json"))
+    };
+    changed_config(engine.adapter_config(&settings)?, changes)
+}
+
 impl LiveHarness {
     fn config_under(&self, base: &Path, run: u32, changes: Value) -> CaseOutcome<Value> {
-        let root = base.join(format!("run-{run}"));
-        let settings = BrowsingSettings {
-            ignore_https_errors: false,
-            disable_addons: true,
-            idle_stop_seconds: 0.0,
-            ..BrowsingSettings::new(root.join("profile"), root.join("profile-authority.json"))
-        };
-        changed_config(self.engine.adapter_config(&settings)?, changes)
+        run_config(&self.engine, &self.firefox_prefs, base, run, changes)
     }
 
     pub fn config(&mut self) -> CaseOutcome<Value> {
@@ -656,5 +668,43 @@ mod tests {
             config_changes(json!([1])),
             Err(CaseError::Error(_))
         ));
+    }
+    #[test]
+    fn a_run_config_carries_the_suite_prefs_and_lets_changes_override_them() {
+        let root = crate::tempdir::TempDir::new("betake-live-test-", None).unwrap();
+        let browser = root.resolved().join("browser");
+        let executable = browser.join(crate::engine::executable_in_app());
+        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        std::fs::write(&executable, "").unwrap();
+        let engine = crate::engine::LiveEngine {
+            name: crate::registry::Engine::FirefoxPatched,
+            browser_dir: browser,
+        };
+        let prefs = crate::engine::Prefs::of(&[
+            ("suite.kept", crate::registry::PrefValue::Bool(true)),
+            ("suite.changed", crate::registry::PrefValue::from(1_u16)),
+        ]);
+        let base = root.resolved().join("runs");
+        let config = super::run_config(
+            &engine,
+            &prefs,
+            &base,
+            2,
+            json!({"firefox_prefs": {"suite.changed": 5, "caller.added": "x"}}),
+        )
+        .unwrap();
+        let firefox_prefs = &config["firefox_prefs"];
+        assert_eq!(
+            (json!(true), json!(5), json!("x")),
+            (
+                firefox_prefs["suite.kept"].clone(),
+                firefox_prefs["suite.changed"].clone(),
+                firefox_prefs["caller.added"].clone()
+            )
+        );
+        assert_eq!(
+            json!(base.join("run-2").join("profile").display().to_string()),
+            config["profile_dir"]
+        );
     }
 }

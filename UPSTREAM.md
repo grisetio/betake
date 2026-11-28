@@ -20,7 +20,7 @@ with its license, source repository, pinned version, and local changes.
   runs unmodified in production: its stored-preference defaults reject every
   non-essential category, and the browser rejects the onboarding tab it
   requests at first start.
-- Local changes (test-time copy only, `tests/addon_support.py`):
+- Local changes (test-time copy only, `crates/betake-live/src/suites/slice5_helpers.rs`):
   - The upstream rule-list URL is replaced with a loopback URL.
   - A probe script is prepended to `service.js` to report background starts,
     the rejected onboarding tab, and tab and window counts.
@@ -94,7 +94,8 @@ with its license, source repository, pinned version, and local changes.
 
 - Source repository: https://github.com/yaml/pyyaml
 - License: MIT, copied at `licenses/pyyaml-MIT.txt`
-- Pinned version: 6.0.3, the version `uv.lock` installs
+- Pinned version: 6.0.3, the version `uv.lock` installed at tag
+  `pre-python-tooling-removal`
 - Adapted: `crates/betake-security-watch/src/yaml.rs` ports the implicit
   resolver patterns and `SafeConstructor` of `lib/yaml/resolver.py` and
   `lib/yaml/constructor.py`: merge-key flattening, `=` value keys, the
@@ -291,7 +292,8 @@ with its license, source repository, pinned version, and local changes.
 - Pinned version: `FIREFOX_159_0_RELEASE`
   (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`),
   `netwerk/protocol/http/http2_huffman_table.txt`
-- Copied as data into `tests/network_fingerprint.py`: the 257 Huffman codes
+- Copied as data into
+  `crates/betake-live/src/suites/slice6a_network_fingerprint/hpack.rs`: the 257 Huffman codes
   as `HUFFMAN_CODES`, rewritten as `code:length` hexadecimal pairs in symbol
   order, and the 61 RFC 7541 static-table entries as `STATIC_TABLE`. The
   decoder and encoder around them are local; no Firefox code is copied.
@@ -544,7 +546,8 @@ with its license, source repository, pinned version, and local changes.
 
 - Source repository: https://github.com/python-pillow/Pillow
 - License: MIT-CMU, copied at `licenses/pillow-MIT-CMU.txt`
-- Pinned version: 13.0.0, the release `pyproject.toml` pins
+- Pinned version: 13.0.0, the release `pyproject.toml` pinned at tag
+  `pre-python-tooling-removal`
 - Adapted into `crates/betake-image/src/resample.rs`: separable horizontal and
   vertical resampling (`ResampleFilter::Bilinear`, `ResampleFilter::Bicubic`,
   `ResampleFilter::Lanczos`) with 22-bit fixed-point coefficients from

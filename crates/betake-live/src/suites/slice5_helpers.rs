@@ -52,7 +52,7 @@ pub fn repository() -> PathBuf {
 }
 
 pub fn firefox_fixtures() -> PathBuf {
-    repository().join("tests").join("firefox_fixtures")
+    repository().join("fixtures").join("firefox_fixtures")
 }
 
 pub fn os_error(error: impl std::fmt::Display) -> CaseError {

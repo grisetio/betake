@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if ! command -v typecheck >/dev/null; then
+if ! command -v cargo-nextest >/dev/null; then
   echo "ci/done needs the dev shell; run devenv shell -- ci/done" >&2
   exit 2
 fi

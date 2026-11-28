@@ -23,19 +23,19 @@ use crate::registry::{
 const PERSON_FILES: &[(&str, &[u8])] = &[
     (
         "background.js",
-        include_bytes!("../../../../tests/firefox_person/background.js"),
+        include_bytes!("../../../../fixtures/firefox_person/background.js"),
     ),
     (
         "manifest.json",
-        include_bytes!("../../../../tests/firefox_person/manifest.json"),
+        include_bytes!("../../../../fixtures/firefox_person/manifest.json"),
     ),
     (
         "parent.js",
-        include_bytes!("../../../../tests/firefox_person/parent.js"),
+        include_bytes!("../../../../fixtures/firefox_person/parent.js"),
     ),
     (
         "schema.json",
-        include_bytes!("../../../../tests/firefox_person/schema.json"),
+        include_bytes!("../../../../fixtures/firefox_person/schema.json"),
     ),
 ];
 const PERSON_ID: &str = "person@betake.invalid";

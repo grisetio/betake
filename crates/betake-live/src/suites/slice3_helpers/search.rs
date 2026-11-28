@@ -1,26 +1,4 @@
-use super::python_json_string;
-use crate::broker::write_private_file;
 use crate::registry::{CaseContext, CaseOutcome};
-
-pub fn write_ordered_search_engines(
-    ctx: &mut CaseContext<'_>,
-    engines: &[(&str, String, String)],
-) -> CaseOutcome {
-    let records: Vec<String> = engines
-        .iter()
-        .map(|(name, host, url_template)| {
-            format!(
-                "{}: {{\"host\": {}, \"url_template\": {}}}",
-                python_json_string(name),
-                python_json_string(host),
-                python_json_string(url_template)
-            )
-        })
-        .collect();
-    let path = ctx.root.join("launch").join("search-engines.json");
-    write_private_file(&path, format!("{{{}}}", records.join(", ")).as_bytes())?;
-    Ok(())
-}
 
 pub fn ordered_search_broker<T>(
     ctx: &mut CaseContext<'_>,
@@ -41,9 +19,6 @@ pub fn ordered_search_broker<T>(
         .collect();
     ctx.search_engines = Some(records);
     ctx.broker(true)?;
-    if !ctx.running_broker()?.running() {
-        write_ordered_search_engines(ctx, engines)?;
-    }
     ctx.start_broker()?;
     let result = body(ctx);
     let kept = ctx.running_broker()?.kept;

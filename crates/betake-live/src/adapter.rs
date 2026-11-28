@@ -76,7 +76,7 @@ pub fn adapter_program(environ: &crate::engine::Environ) -> Result<PathBuf, Live
         return Ok(broker.with_file_name(ADAPTER_NAME));
     }
     Err(LiveAdapterError::Gone(format!(
-        "{ADAPTER_BIN_ENV} is unset; run devenv shell -- ci/tier1 unit or devenv shell -- ci/live, which build {ADAPTER_NAME} with cargo, or set {ADAPTER_BIN_ENV} to a {ADAPTER_NAME} binary"
+        "{ADAPTER_BIN_ENV} is unset; run devenv shell -- ci/live, which builds {ADAPTER_NAME} with cargo, or set {ADAPTER_BIN_ENV} to a {ADAPTER_NAME} binary"
     )))
 }
 

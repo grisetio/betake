@@ -12,10 +12,6 @@ impl Table {
             .find(|(name, _)| name == key)
             .map(|(_, value)| value.as_str())
     }
-
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.keys.iter().map(|(name, _)| name.as_str())
-    }
 }
 
 fn unquoted(text: &str) -> String {
@@ -109,7 +105,11 @@ mod tests {
         assert_eq!(Some("demo-cli"), found[2].get("name"));
         assert_eq!(
             vec!["viewer", "quoted"],
-            found[3].names().collect::<Vec<_>>()
+            found[3]
+                .keys
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
         );
     }
 }

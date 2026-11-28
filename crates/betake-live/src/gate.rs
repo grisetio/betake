@@ -167,8 +167,9 @@ pub fn gate_suites(
 pub fn discover_live_classes(
     all: &[&'static LiveSuiteSpec],
     pattern: &str,
+    classes: Option<&[String]>,
 ) -> Vec<&'static LiveSuiteSpec> {
-    let mut plans = gate_suites(all, pattern, None);
+    let mut plans = gate_suites(all, pattern, classes);
     plans.sort_by_key(|plan| (!plan.clipboard, plan.class_id()));
     plans
 }
@@ -344,6 +345,7 @@ pub struct GateRun<'a> {
     pub environ: Environ,
     pub platform: Platform,
     pub workers: Option<usize>,
+    pub classes: Option<Vec<String>>,
 }
 
 pub fn gate_engine(gate: &GateRun<'_>, engine: &str) -> EngineResult {
@@ -352,7 +354,7 @@ pub fn gate_engine(gate: &GateRun<'_>, engine: &str) -> EngineResult {
         || default_live_workers(gate.platform, &gate.environ),
         |workers| workers.max(1),
     );
-    let plans = discover_live_classes(gate.all, &gate.pattern);
+    let plans = discover_live_classes(gate.all, &gate.pattern, gate.classes.as_deref());
     let expected_tests: Vec<String> = plans.iter().flat_map(|plan| plan.test_ids()).collect();
     let lanes = split_lanes(&plans, requested);
     let scratch = match TempDir::new(
@@ -468,9 +470,10 @@ pub fn gate_engine(gate: &GateRun<'_>, engine: &str) -> EngineResult {
 pub fn declared_quarantines(
     all: &[&'static LiveSuiteSpec],
     pattern: &str,
+    classes: Option<&[String]>,
 ) -> BTreeMap<u32, Vec<String>> {
     let mut declared: BTreeMap<u32, Vec<String>> = BTreeMap::new();
-    for suite in gate_suites(all, pattern, None) {
+    for suite in gate_suites(all, pattern, classes) {
         for case in suite.ordered_cases() {
             for quarantine in case.quarantines {
                 declared
@@ -586,15 +589,20 @@ pub fn parse_arguments(
                 options.workers = Some(text.parse().map_err(|_| UsageError::Workers(text))?);
             }
             "--classes" => {
-                let mut classes: Vec<String> = inline.into_iter().collect();
+                let mut tokens: Vec<String> = inline.into_iter().collect();
                 while let Some(next) = arguments.get(index).filter(|next| !next.starts_with('-')) {
-                    classes.push(next.clone());
+                    tokens.push(next.clone());
                     index += 1;
                 }
-                if classes.is_empty() {
+                let classes: Vec<String> = tokens
+                    .iter()
+                    .flat_map(|token| token.split(','))
+                    .map(str::to_owned)
+                    .collect();
+                if classes.is_empty() || classes.iter().any(String::is_empty) {
                     return Err(UsageError::NoValue("--classes"));
                 }
-                options.classes = Some(classes);
+                options.classes.get_or_insert_with(Vec::new).extend(classes);
             }
             "--list" => options.list = true,
             other if other.starts_with('-') => return Err(UsageError::Unrecognized(other.into())),
@@ -610,8 +618,9 @@ pub fn parse_arguments(
 pub fn quarantine_check(
     all: &[&'static LiveSuiteSpec],
     pattern: &str,
+    classes: Option<&[String]>,
 ) -> (BTreeMap<u32, Vec<String>>, QuarantineCheck) {
-    let declared = declared_quarantines(all, pattern);
+    let declared = declared_quarantines(all, pattern, classes);
     let check = QuarantineCheck::check(&declared, read_issue_state);
     (declared, check)
 }
@@ -755,7 +764,7 @@ mod tests {
 
     #[test]
     fn parallel_suites_queue_heaviest_first_and_serial_suites_stay_serial() {
-        let plans = discover_live_classes(ALL, "test_live_*.py");
+        let plans = discover_live_classes(ALL, "test_live_*.py", None);
         let Lanes {
             serial,
             parallel,
@@ -909,13 +918,75 @@ mod tests {
 
     #[test]
     fn quarantines_are_declared_per_issue_in_suite_order() {
-        let declared = super::declared_quarantines(ALL, "test_live_*.py");
+        let declared = super::declared_quarantines(ALL, "test_live_*.py", None);
         assert_eq!(
             vec![(
                 812,
                 vec!["tests.test_live_many.ManyTests.test_a".to_owned()]
             )],
             declared.into_iter().collect::<Vec<_>>()
+        );
+    }
+    #[test]
+    fn top_level_classes_narrow_the_gate_to_those_suites() {
+        let temporary = std::env::temp_dir().display().to_string();
+        let gate = super::GateRun {
+            all: ALL,
+            program: std::path::PathBuf::from("/nonexistent/betake-live"),
+            pattern: "test_live_*.py".into(),
+            environ: environ(&[("TMPDIR", &temporary)]),
+            platform: Platform::Linux,
+            workers: Some(2),
+            classes: Some(vec!["tests.test_live_many.ManyTests".to_owned()]),
+        };
+        let result = super::gate_engine(&gate, "firefox-patched");
+        assert_eq!(MANY.test_ids(), result.expected_tests);
+        assert_eq!(1, result.workers);
+    }
+    #[test]
+    fn classes_split_on_commas_and_accumulate_across_flags() {
+        let options = parse_arguments(arguments(&[
+            "--classes",
+            "a.B,c.D",
+            "e.F",
+            "--pattern",
+            "x",
+            "--classes=g.H",
+        ]))
+        .unwrap();
+        assert_eq!(
+            Some(["a.B", "c.D", "e.F", "g.H"].map(str::to_owned).to_vec()),
+            options.classes
+        );
+    }
+
+    #[test]
+    fn an_empty_class_is_refused() {
+        for given in [
+            &["--classes="][..],
+            &["--classes", ""],
+            &["--classes", "a,,b"],
+            &["--classes", "a,"],
+            &["--classes"],
+        ] {
+            assert_eq!(
+                Err(super::UsageError::NoValue("--classes")),
+                parse_arguments(arguments(given)),
+                "{given:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn quarantines_follow_the_classes_the_gate_runs() {
+        let light = ["tests.test_live_light.LightTests".to_owned()];
+        assert!(super::declared_quarantines(ALL, "test_live_*.py", Some(&light)).is_empty());
+        let many = ["tests.test_live_many.ManyTests".to_owned()];
+        assert_eq!(
+            vec![812],
+            super::declared_quarantines(ALL, "test_live_*.py", Some(&many))
+                .into_keys()
+                .collect::<Vec<_>>()
         );
     }
 }

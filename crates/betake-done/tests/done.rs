@@ -248,23 +248,23 @@ mod done_suite {
 
         #[test]
         fn a_failing_step_shows_its_output_and_stops() {
-            let runner = FakeRunner::failing("typecheck", "tests/live.py:3:1 - error: bad\n");
+            let runner = FakeRunner::failing("ci/tier1 rust-test", "test crates/a.rs failed\n");
             let (status, lines) = run(&clean(&[]), &runner, Some(1), None);
             assert_eq!(1, status);
             assert_eq!(
                 vec![
-                    "tests/live.py:3:1 - error: bad".to_owned(),
+                    "test crates/a.rs failed".to_owned(),
                     format!(
-                        "typecheck failed; rerun it alone with devenv shell -- typecheck, then {DONE_COMMAND}"
+                        "rust-test failed; rerun it alone with devenv shell -- ci/tier1 rust-test, then {DONE_COMMAND}"
                     ),
                 ],
                 lines
             );
             assert_eq!(
                 vec![
-                    words(&["ci/tier1", "lint"]),
-                    words(&["uv", "lock", "--check"]),
-                    words(&["typecheck"])
+                    words(&["ci/tier1", "go"]),
+                    words(&["ci/tier1", "rust-lint"]),
+                    words(&["ci/tier1", "rust-test"])
                 ],
                 runner.ran()
             );
@@ -318,9 +318,9 @@ mod done_suite {
                         meeting.wait();
                         runner.run(command)
                     }
-                    "ci/tier1 unit" => {
+                    "ci/tier1 boundary" => {
                         meeting.wait();
-                        (1, "unit error\n".to_owned())
+                        (1, "boundary error\n".to_owned())
                     }
                     _ => runner.run(command),
                 }
@@ -397,8 +397,6 @@ mod done_suite {
                         "--bin",
                         "betake-broker",
                         "--bin",
-                        "betake-firefox-adapter",
-                        "--bin",
                         "betake-boundary",
                         "--bin",
                         "betake-fake-adapter",
@@ -407,10 +405,6 @@ mod done_suite {
                         (
                             "BETAKE_BROKER_BIN".to_owned(),
                             "/cargo/debug/betake-broker".to_owned()
-                        ),
-                        (
-                            "BETAKE_FIREFOX_ADAPTER_BIN".to_owned(),
-                            "/cargo/debug/betake-firefox-adapter".to_owned()
                         ),
                         (
                             "BETAKE_BOUNDARY_BIN".to_owned(),
@@ -439,17 +433,19 @@ mod done_suite {
         }
 
         #[test]
-        fn a_stale_lock_names_the_command_that_updates_it() {
+        fn a_rust_lint_failure_names_the_command_that_formats() {
             let (status, lines) = run(
                 &clean(&[]),
-                &FakeRunner::failing("uv lock --check", "stale\n"),
+                &FakeRunner::failing("ci/tier1 rust-lint", "Diff in crates/a.rs\n"),
                 None,
                 None,
             );
             assert_eq!(
                 (
                     1,
-                    format!("lock failed; run devenv shell -- uv lock, then {DONE_COMMAND}")
+                    format!(
+                        "rust-lint failed; devenv shell -- cargo fmt fixes the format lines; fix the rest, then {DONE_COMMAND}"
+                    )
                 ),
                 (status, lines.last().unwrap().clone())
             );
@@ -466,7 +462,7 @@ mod done_suite {
         #[test]
         fn passing_with_browser_changes_names_the_live_gate_it_cannot_verify() {
             let (status, lines) = run(
-                &clean(&["tests/live_support.py"]),
+                &clean(&["crates/betake-live/src/harness.rs"]),
                 &FakeRunner::passing(),
                 None,
                 None,
@@ -485,7 +481,7 @@ mod done_suite {
                 "flake.nix",
                 "devenv.lock",
                 "boundary/frames.py",
-                "tests/test_ci_live.py",
+                "ci/live",
             ];
             let (status, lines) = run(&clean(&changed), &FakeRunner::passing(), None, None);
             assert_eq!(0, status);
@@ -567,44 +563,6 @@ mod done_suite {
 
     mod steps {
         use super::*;
-
-        #[test]
-        fn a_unit_failure_names_the_modules_to_rerun() {
-            let output = "FAIL: test_one (test_alpha.AlphaTests.test_one)\n\
-                      ERROR: test_two (test_alpha.AlphaTests.test_two)\n\
-                      FAIL: test_three (tests.test_unit_runner.T.test_three)\n\
-                      ERROR: setUpClass (test_gamma.GammaTests)\n\
-                      ERROR: test_beta (unittest.loader._FailedTest.test_beta)\n";
-            let (_, lines) = run(
-                &clean(&[]),
-                &FakeRunner::failing("ci/tier1 unit", output),
-                None,
-                None,
-            );
-            assert_eq!(
-                &format!(
-                    "unit failed; rerun them with devenv shell -- uv run python -m unittest \
-                 tests.test_alpha tests.test_unit_runner tests.test_gamma tests.test_beta, then {DONE_COMMAND}"
-                ),
-                lines.last().unwrap()
-            );
-        }
-
-        #[test]
-        fn a_unit_failure_without_a_test_module_reruns_the_suite() {
-            let (_, lines) = run(
-                &clean(&[]),
-                &FakeRunner::failing("ci/tier1 unit", "Traceback\n"),
-                None,
-                None,
-            );
-            assert_eq!(
-                &format!(
-                    "unit failed; rerun it alone with devenv shell -- ci/tier1 unit, then {DONE_COMMAND}"
-                ),
-                lines.last().unwrap()
-            );
-        }
 
         #[test]
         fn the_steps_are_the_checks_devenv_test_runs() {

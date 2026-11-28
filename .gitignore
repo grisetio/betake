@@ -14,10 +14,6 @@ devenv.local.yaml
 # Rust
 target/
 
-# Python
-.venv/
-__pycache__/
-
 # SQLite and journal runtime data
 *.db
 *.sqlite

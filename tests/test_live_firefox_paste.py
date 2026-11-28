@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, cast
 
-from betake.deadlines import Deadline, DeadlineExpired, EventLoopClock, engine_deadline
-from betake.driver import DriverPoint, KeyPress, KeyStroke, PastedText, PointerTap
-from betake.firefox_input import Plan, key_named
-from betake.protocol.errors import INVALID_TARGET, ProtocolError
+from boundary.adapter_client import Cancel
 from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.live_adapter import CODEC, AdapterError, LiveAdapter, request_arguments
 from tests.live_engines import (
     Engine,
     Platform,
@@ -18,13 +17,15 @@ from tests.live_engines import (
     platform_specific,
     serial_live,
 )
-from tests.test_live_firefox_input import (
-    PASTEBOARD_PROBE,
-    at,
-    pasteboard_change_count,
-    unmarked,
-)
+from tests.test_live_firefox_input import ClipboardReadable, at, clipboard_text
 
+PASTEBOARD_PROBE: Final = (
+    "osascript",
+    "-l",
+    "JavaScript",
+    "-e",
+    "ObjC.import('AppKit'); $.NSPasteboard.generalPasteboard.changeCount",
+)
 BUSY_MS: Final = 4000
 SLOW_MS: Final = 1000
 PAGE: Final = """<!doctype html><meta charset="utf-8"><title>paste</title>
@@ -84,7 +85,55 @@ addEventListener("keydown", event => {
 });
 addEventListener("load", () => post({page: location.pathname, kind: "loaded"}));
 </script>""".replace("BUSY_MS", str(BUSY_MS)).replace("SLOW_MS", str(SLOW_MS))
-BLANK: Final = DriverPoint(600, 500)
+type Point = dict[str, float]
+
+
+def point(x: float, y: float) -> Point:
+    return {"x": x, "y": y}
+
+
+def tap(place: Point) -> dict[str, object]:
+    return {"kind": "pointer_tap", "point": place, "button": "left", "clicks": 1}
+
+
+def key_press(key: str, *, pressed: bool) -> dict[str, object]:
+    return {"kind": "key_press", "key": key, "pressed": pressed}
+
+
+def key_stroke(key: str) -> dict[str, object]:
+    return {"kind": "key_stroke", "key": key, "count": 1}
+
+
+def pasted_text(text: str, *, chord: bool = False) -> dict[str, object]:
+    return {"kind": "pasted_text", "text": text, "chord": chord}
+
+
+def pasteboard_change_count() -> int:
+    probe = subprocess.run(
+        PASTEBOARD_PROBE,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return int(probe.stdout)
+
+
+async def cancelled_forward(
+    driver: LiveAdapter, tab: str, event: dict[str, object], after: float
+) -> AdapterError:
+    request_id, result = driver._send(
+        "forward_input", request_arguments("forward_input", (tab, event), {})
+    )
+    await asyncio.sleep(after)
+    driver._write(CODEC.encode(Cancel(request_id)))
+    try:
+        await result
+    except AdapterError as error:
+        return error
+    raise AssertionError("the cancelled forward finished")
+
+
+BLANK: Final = point(600, 500)
 TYPING_LENGTHS: Final = (20, 200)
 WAIT_SECONDS: Final = 15.0
 POLL_SECONDS: Final = 0.02
@@ -94,32 +143,35 @@ PASTED_WITHIN_SECONDS: Final = 0.5
 @dataclass(frozen=True)
 class Field:
     name: str
-    point: DriverPoint
+    point: Point
     text: str
     value: str
 
 
 FIELDS: Final = (
-    Field("text", DriverPoint(170, 40), "one-time 4821", "one-time 4821"),
-    Field("password", DriverPoint(170, 100), "c0rrect\thorse é", "c0rrect\thorse é"),
+    Field("text", point(170, 40), "one-time 4821", "one-time 4821"),
+    Field("password", point(170, 100), "c0rrect\thorse é", "c0rrect\thorse é"),
     Field(
         "area",
-        DriverPoint(170, 180),
+        point(170, 180),
         "first line\nsecond\tline\nthird",
         "first line\nsecond\tline\nthird",
     ),
-    Field("editable", DriverPoint(170, 260), "pasted words", "pasted words"),
+    Field("editable", point(170, 260), "pasted words", "pasted words"),
 )
 KEY_EVENTS: Final = frozenset({"keydown", "keypress", "keyup"})
 CHORD_EVENTS: Final = frozenset({*KEY_EVENTS, "paste", "beforeinput", "input"})
 PASTE_PAGE: Final = "/paste"
 OTHER_PAGE: Final = "/other"
-KEYLESS: Final = DriverPoint(170, 380)
-BUSY: Final = DriverPoint(170, 440)
-SLOW: Final = DriverPoint(170, 500)
+KEYLESS: Final = point(170, 380)
+BUSY: Final = point(170, 440)
+SLOW: Final = point(170, 500)
 WEDGED_BUDGET_MS: Final = 2800
 CANCEL_AFTER_SECONDS: Final = 0.5
 CROSSINGS: Final = 3
+INVALID_TARGET: Final = "invalid_target"
+DEADLINE_EXPIRED: Final = "deadline_expired"
+CANCELLED: Final = "cancelled"
 
 
 def chord_sequence(seen: list[dict[str, object]]) -> list[tuple[object, ...]]:
@@ -158,7 +210,7 @@ def command_v(text: str) -> list[tuple[object, ...]]:
     covered_by="tests.test_firefox_handoff.ForwardedInputTests",
 )
 @platform_specific(Platform.DARWIN, needs=PASTEBOARD_PROBE[0])
-class FirefoxPasteTests(FirefoxCase):
+class FirefoxPasteTests(ClipboardReadable, FirefoxCase):
     shared_driver = True
 
     async def asyncSetUp(self) -> None:
@@ -216,22 +268,11 @@ class FirefoxPasteTests(FirefoxCase):
     async def clipboard(self) -> object:
         if self.other is None:
             self.other = await self.loaded(OTHER_PAGE)
-        start = self.reported(OTHER_PAGE)
-        await self.driver.forward_input(self.other, PointerTap(FIELDS[0].point))
-        plan = Plan(self.driver._input.rng)
-        plan.chord((key_named("Meta"), key_named("v")))
-        await self.driver._send(self.other, plan, (0,))
-        seen = await self.until(
-            lambda seen: any(r["kind"] == "keyup" for r in seen),
-            start,
-            OTHER_PAGE,
-        )
-        (paste,) = [r for r in seen if r["kind"] == "paste"]
-        return paste["pasted"]
+        return await clipboard_text(self.driver, self.other)
 
-    async def focused(self, point: DriverPoint, name: str) -> int:
+    async def focused(self, point: Point, name: str) -> int:
         start = self.reported()
-        await self.driver.forward_input(self.tab, PointerTap(point))
+        await self.driver.forward_input(self.tab, tap(point))
         await self.until(
             lambda seen: any(r["kind"] == "mousedown" for r in seen), start
         )
@@ -248,7 +289,7 @@ class FirefoxPasteTests(FirefoxCase):
             with self.subTest(field=field.name):
                 start = await self.focused(field.point, field.name)
                 begun = time.monotonic()
-                await self.driver.forward_input(self.tab, PastedText(field.text))
+                await self.driver.forward_input(self.tab, pasted_text(field.text))
                 took = time.monotonic() - begun
                 seen = await self.until(
                     lambda seen: any(r["kind"] == "input" for r in seen), start
@@ -273,8 +314,8 @@ class FirefoxPasteTests(FirefoxCase):
                 self.assertEqual(field.value, entered["value"])
 
     async def test_a_paste_the_page_cancels_inserts_nothing(self) -> None:
-        start = await self.focused(DriverPoint(170, 320), "refused")
-        await self.driver.forward_input(self.tab, PastedText("refused text"))
+        start = await self.focused(point(170, 320), "refused")
+        await self.driver.forward_input(self.tab, pasted_text("refused text"))
         await self.until(lambda seen: any(r["kind"] == "paste" for r in seen), start)
         await asyncio.sleep(0.3)
         seen = self.seen(start)
@@ -287,8 +328,8 @@ class FirefoxPasteTests(FirefoxCase):
         self,
     ) -> None:
         start = await self.focused(BLANK, "body")
-        with self.assertRaises(ProtocolError) as raised:
-            await self.driver.forward_input(self.tab, PastedText("nowhere"))
+        with self.assertRaises(AdapterError) as raised:
+            await self.driver.forward_input(self.tab, pasted_text("nowhere"))
         self.assertEqual(INVALID_TARGET, raised.exception.code)
         self.assertNotIn("nowhere", str(raised.exception))
         await asyncio.sleep(0.5)
@@ -299,9 +340,9 @@ class FirefoxPasteTests(FirefoxCase):
     ) -> None:
         start = await self.focused(FIELDS[0].point, FIELDS[0].name)
         for event in (
-            KeyPress("Meta", pressed=True),
-            PastedText("4821"),
-            KeyPress("Meta", pressed=False),
+            key_press("Meta", pressed=True),
+            pasted_text("4821"),
+            key_press("Meta", pressed=False),
         ):
             await self.driver.forward_input(self.tab, event)
         seen = await self.until(
@@ -324,9 +365,9 @@ class FirefoxPasteTests(FirefoxCase):
     async def test_a_tap_a_paste_and_enter_act_in_that_order(self) -> None:
         start = self.reported()
         for event in (
-            PointerTap(FIELDS[0].point),
-            PastedText("4821"),
-            KeyStroke("Enter"),
+            tap(FIELDS[0].point),
+            pasted_text("4821"),
+            key_stroke("Enter"),
         ):
             await self.driver.forward_input(self.tab, event)
         seen = await self.until(
@@ -345,9 +386,9 @@ class FirefoxPasteTests(FirefoxCase):
 
     async def chord_paste(self, modifier: str, text: str) -> None:
         for event in (
-            KeyPress(modifier, pressed=True),
-            PastedText(text, chord=True),
-            KeyPress(modifier, pressed=False),
+            key_press(modifier, pressed=True),
+            pasted_text(text, chord=True),
+            key_press(modifier, pressed=False),
         ):
             await self.driver.forward_input(self.tab, event)
 
@@ -378,7 +419,6 @@ class FirefoxPasteTests(FirefoxCase):
             self.tab,
             FIELDS[0].text,
             target=await at(self.driver, self.tab, "#text"),
-            mark_visible_input=unmarked,
         )
         filled = chord_sequence(await self.keyups(4, start))
         self.assertEqual(
@@ -432,12 +472,12 @@ class FirefoxPasteTests(FirefoxCase):
         self,
     ) -> None:
         start = await self.focused(BLANK, "body")
-        await self.driver.forward_input(self.tab, KeyPress("Meta", pressed=True))
-        with self.assertRaises(ProtocolError) as raised:
+        await self.driver.forward_input(self.tab, key_press("Meta", pressed=True))
+        with self.assertRaises(AdapterError) as raised:
             await self.driver.forward_input(
-                self.tab, PastedText("nowhere 4821", chord=True)
+                self.tab, pasted_text("nowhere 4821", chord=True)
             )
-        await self.driver.forward_input(self.tab, KeyPress("Meta", pressed=False))
+        await self.driver.forward_input(self.tab, key_press("Meta", pressed=False))
         self.assertEqual(INVALID_TARGET, raised.exception.code)
         self.assertNotIn("nowhere", str(raised.exception))
         await self.keyups(2, start)
@@ -461,13 +501,13 @@ class FirefoxPasteTests(FirefoxCase):
         self,
     ) -> None:
         start = await self.focused(BUSY, "busy")
-        with (
-            engine_deadline(Deadline(EventLoopClock(), WEDGED_BUDGET_MS)),
-            self.assertRaises(DeadlineExpired),
-        ):
+        with self.assertRaises(AdapterError) as raised:
             await self.driver.forward_input(
-                self.tab, PastedText("held 4821", chord=True)
+                self.tab,
+                pasted_text("held 4821", chord=True),
+                deadline_ms=WEDGED_BUDGET_MS,
             )
+        self.assertEqual(DEADLINE_EXPIRED, raised.exception.kind)
         self.assertEqual("", await self.clipboard())
         seen = await self.until(
             lambda seen: any(r["kind"] == "paste" for r in seen), start
@@ -481,15 +521,13 @@ class FirefoxPasteTests(FirefoxCase):
         self,
     ) -> None:
         start = await self.focused(SLOW, "slow")
-        forward = asyncio.create_task(
-            self.driver.forward_input(
-                self.tab, PastedText("cancelled 4821", chord=True)
-            )
+        cancelled = await cancelled_forward(
+            self.driver,
+            self.tab,
+            pasted_text("cancelled 4821", chord=True),
+            CANCEL_AFTER_SECONDS,
         )
-        await asyncio.sleep(CANCEL_AFTER_SECONDS)
-        forward.cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await forward
+        self.assertEqual(CANCELLED, cancelled.kind)
         self.assertEqual("", await self.clipboard())
         self.assertEqual(
             command_v("cancelled 4821"), chord_sequence(await self.keyups(2, start))
@@ -505,13 +543,12 @@ class FirefoxPasteTests(FirefoxCase):
         for crossing in range(CROSSINGS):
             await asyncio.gather(
                 self.driver.forward_input(
-                    self.tab, PastedText(f"viewer {crossing}", chord=True)
+                    self.tab, pasted_text(f"viewer {crossing}", chord=True)
                 ),
                 self.driver.fill(
                     self.other,
                     f"fill {crossing}",
                     target=fill_target,
-                    mark_visible_input=unmarked,
                 ),
             )
         await asyncio.sleep(0.3)

@@ -31,6 +31,7 @@ mod slice2_helpers;
 mod slice2_records;
 pub mod slice6a_firefox_build;
 pub mod slice6a_firefox_launch;
+pub mod slice6a_network_fingerprint;
 mod smoke;
 mod swapped_input;
 mod swapped_input_refusals;

@@ -12,6 +12,44 @@ let
   buildOnlyBinaries = lib.filter (name: name != "") (
     lib.splitString "\n" (lib.readFile ./build-only-binaries)
   );
+  crateBinaries =
+    directory:
+    let
+      manifest = lib.importTOML (directory + "/Cargo.toml");
+      package = manifest.package.name;
+      declared = map (bin: {
+        inherit (bin) name;
+        path = bin.path or (if bin.name == package then "src/main.rs" else "src/bin/${bin.name}.rs");
+      }) (manifest.bin or [ ]);
+      binDirectory = directory + "/src/bin";
+      inferred =
+        lib.optional (builtins.pathExists (directory + "/src/main.rs")) {
+          name = package;
+          path = "src/main.rs";
+        }
+        ++ lib.optionals (builtins.pathExists binDirectory) (
+          lib.mapAttrsToList
+            (file: _: {
+              name = lib.removeSuffix ".rs" file;
+              path = "src/bin/${file}";
+            })
+            (
+              lib.filterAttrs (file: kind: kind == "regular" && lib.hasSuffix ".rs" file) (
+                builtins.readDir binDirectory
+              )
+            )
+        );
+      declaredPaths = map (bin: bin.path) declared;
+    in
+    map (bin: bin.name) (declared ++ lib.filter (bin: !lib.elem bin.path declaredPaths) inferred);
+  workspaceBinaries = lib.concatMap (name: crateBinaries (../crates + "/${name}")) (
+    lib.attrNames (
+      lib.filterAttrs (
+        name: kind: kind == "directory" && builtins.pathExists (../crates + "/${name}/Cargo.toml")
+      ) (builtins.readDir ../crates)
+    )
+  );
+  shippedBinaries = lib.subtractLists buildOnlyBinaries workspaceBinaries;
   linkage =
     if host.isDarwin then
       {
@@ -59,6 +97,7 @@ rustPlatform.buildRustPackage {
   };
 
   cargoLock.lockFile = ../Cargo.lock;
+  cargoBuildFlags = map (name: "--bin=${name}") (shippedBinaries ++ [ "betake-skill" ]);
 
   env =
     lib.optionalAttrs host.isDarwin {
@@ -78,7 +117,7 @@ rustPlatform.buildRustPackage {
   postInstall = ''
     mkdir -p "$skill"
     "$out"/bin/betake-skill > "$skill"/SKILL.md
-    rm ${lib.concatMapStringsSep " " (name: ''"$out"/bin/${name}'') buildOnlyBinaries}
+    rm "$out"/bin/betake-skill
   '';
 
   doInstallCheck = true;

@@ -184,11 +184,7 @@ for package in json.load(sys.stdin)["packages"]:
     BETAKE_BIN="$out/bin/betake" "$BASH" "$0" boundary || status=$?
   fi
   if [ -x "$out/bin/betake-broker" ]; then
-    selected=()
-    while IFS= read -r case; do
-      selected+=(-k "*.BrokerCases.test_${case//-/_}")
-    done <boundary/broker/rust-cases
-    BETAKE_BROKER_BIN="$out/bin/betake-broker" "$BASH" "$0" broker-boundary "${selected[@]}" || status=$?
+    BETAKE_BROKER_BIN="$out/bin/betake-broker" "$BASH" "$0" broker-boundary || status=$?
   fi
   exit "$status"
   ;;

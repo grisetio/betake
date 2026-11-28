@@ -340,6 +340,22 @@ class FirefoxExperimentNavigationTests(unittest.TestCase):
                         },
                     ],
                 },
+                {
+                    "name": "direct_download_completes_without_commit",
+                    "initialUrl": "about:newtab",
+                    "expectedUrl": "http://127.0.0.1:52793/report.csv",
+                    "steps": [
+                        {
+                            "event": "onBeforeNavigate",
+                            "url": "http://127.0.0.1:52793/report.csv",
+                        },
+                        {
+                            "event": "onCompleted",
+                            "url": "http://127.0.0.1:52793/report.csv",
+                            "currentUrl": "about:newtab",
+                        },
+                    ],
+                },
             ]
         )
 
@@ -381,6 +397,9 @@ class FirefoxExperimentNavigationTests(unittest.TestCase):
                 "errorClass": "navigation_failed",
                 "extra": {"status": "NS_ERROR_CONNECTION_REFUSED"},
             },
+        )
+        self.assertEqual(
+            by_name["direct_download_completes_without_commit"]["resolvedAt"], 2
         )
 
 

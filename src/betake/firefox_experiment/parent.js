@@ -549,7 +549,6 @@ async function openNewTabPage(tabs, win, browser, timeoutMs) {
 function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
   return new Promise((resolve, reject) => {
     let started = false;
-    let committed = false;
     let committedUrl = null;
     let settled = false;
     let retargeted = false;
@@ -611,26 +610,19 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
         return;
       }
       started = true;
-      committed = true;
       committedUrl = details.url;
     };
     const onDocument = details => {
-      if (!ours(details)) {
+      if (!ours(details) || !started) {
         return;
       }
       if (isErrorPage(details.url)) {
-        if (!started && !committed) {
-          return;
-        }
         const status = errorPageStatus(details.url);
         lazy.clearTimeout(errorPageTimer);
         errorPageTimer = lazy.setTimeout(
           () => finish(reject, new DriverError("navigation_failed", { status })),
           ERROR_PAGE_GRACE_MS
         );
-        return;
-      }
-      if (!committed) {
         return;
       }
       if (isStaleBlank(details) || (isStalePrior(details) && committedUrl !== priorUrl)) {

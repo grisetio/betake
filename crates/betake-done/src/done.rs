@@ -54,10 +54,12 @@ const UNPACKAGED_PATHS: [&str; 2] = [
     "tailnet/AGENTS.md",
 ];
 const LISTED_PATHS: usize = 3;
-pub const BINARY_VARIABLES: [(&str, &str); 3] = [
+pub const BINARY_VARIABLES: [(&str, &str); 5] = [
     ("BETAKE_BIN", "betake"),
     ("BETAKE_BROKER_BIN", "betake-broker"),
     ("BETAKE_FIREFOX_ADAPTER_BIN", "betake-firefox-adapter"),
+    ("BETAKE_BOUNDARY_BIN", "betake-boundary"),
+    ("BETAKE_FAKE_ADAPTER_BIN", "betake-fake-adapter"),
 ];
 const FAILED_IMPORT: &str = "unittest.loader._FailedTest";
 const UNIT_COMMAND: &[&str] = &["ci/tier1", "unit"];
@@ -91,7 +93,7 @@ pub const STEPS: [Step; 9] = [
     Step {
         name: "lint",
         command: &["ci/tier1", "lint"],
-        remedy: "devenv shell -- ruff format tests engine boundary fixes the format lines; fix the rest",
+        remedy: "devenv shell -- ruff format tests fixes the format lines; fix the rest",
     },
     Step {
         name: "lock",

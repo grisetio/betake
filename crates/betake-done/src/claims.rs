@@ -25,8 +25,8 @@ const OWN_FILES: [&str; 2] = [
 ];
 const EXTERNAL_TOOLS: [&str; 1] = ["gh"];
 const CARGO_LOCK: &str = "Cargo.lock";
-const CARGO_SUBCOMMANDS: [&str; 9] = [
-    "build", "check", "clippy", "deny", "fmt", "machete", "nextest", "test", "tree",
+const CARGO_SUBCOMMANDS: [&str; 10] = [
+    "build", "check", "clippy", "deny", "fmt", "machete", "nextest", "run", "test", "tree",
 ];
 const CARGO_PACKAGE_OPTIONS: [&str; 2] = ["-p", "--package"];
 const EXECUTABLE_MODE: &str = "100755";

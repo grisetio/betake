@@ -57,7 +57,7 @@ mod claims_suite {
         }
     }
 
-    const ACCEPTED_SPANS: [&str; 40] = [
+    const ACCEPTED_SPANS: [&str; 41] = [
         "pkg/tool.py",
         "pkg/",
         "crates/demo/src/lib.rs",
@@ -66,6 +66,7 @@ mod claims_suite {
         "devenv shell -- cargo nextest run --locked",
         "devenv shell -- cargo clippy --all-targets -p demo -- -D warnings",
         "devenv shell -- cargo test --package demo",
+        "devenv shell -- cargo run --locked -p demo -- --help",
         "tests/test_*.py",
         ".work/<task>/",
         "AGENTS.md",

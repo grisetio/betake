@@ -398,6 +398,10 @@ mod done_suite {
                         "betake-broker",
                         "--bin",
                         "betake-firefox-adapter",
+                        "--bin",
+                        "betake-boundary",
+                        "--bin",
+                        "betake-fake-adapter",
                     ])),
                     BTreeMap::from([
                         (
@@ -407,6 +411,14 @@ mod done_suite {
                         (
                             "BETAKE_FIREFOX_ADAPTER_BIN".to_owned(),
                             "/cargo/debug/betake-firefox-adapter".to_owned()
+                        ),
+                        (
+                            "BETAKE_BOUNDARY_BIN".to_owned(),
+                            "/cargo/debug/betake-boundary".to_owned()
+                        ),
+                        (
+                            "BETAKE_FAKE_ADAPTER_BIN".to_owned(),
+                            "/cargo/debug/betake-fake-adapter".to_owned()
                         ),
                     ])
                 ),

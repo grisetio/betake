@@ -107,7 +107,9 @@ fn outside(
     ctx.with_broker(true, |ctx| {
         let session = ctx.session_name("agent");
         let index = ctx.pages.index_url();
-        let base = index.rsplit_once('/').map_or(index.as_str(), |(base, _)| base);
+        let base = index
+            .rsplit_once('/')
+            .map_or(index.as_str(), |(base, _)| base);
         let url = format!("{base}/outside.html");
         let mut arguments = vec!["tab", "new"];
         arguments.extend(private);
@@ -161,7 +163,10 @@ fn nothing_outside_the_browser<T>(
     body: impl FnOnce(&mut CaseContext<'_>) -> CaseOutcome<T>,
 ) -> CaseOutcome<T> {
     let browser = browser_processes()?;
-    ctx.assert_true(!browser.is_empty(), "the browser runs under the test process")?;
+    ctx.assert_true(
+        !browser.is_empty(),
+        "the browser runs under the test process",
+    )?;
     let applications = application_processes()?;
     let before: BTreeSet<i64> = on_screen_windows()?
         .into_iter()
@@ -194,18 +199,13 @@ fn nothing_outside_the_browser<T>(
     if let Some(failure) = watched.failure {
         return Err(failure);
     }
-    ctx.assert_eq(
-        json!([[], {}]),
-        json!([watched.appeared, watched.started]),
-    )?;
+    ctx.assert_eq(json!([[], {}]), json!([watched.appeared, watched.started]))?;
     Ok(value)
 }
 
 fn reference(ctx: &CaseContext<'_>, outside: &Outside, needle: &str) -> CaseOutcome<String> {
-    let snapshot = ctx.session_result(
-        &outside.session,
-        &["snapshot", "-i", "--tab", &outside.tab],
-    )?;
+    let snapshot =
+        ctx.session_result(&outside.session, &["snapshot", "-i", "--tab", &outside.tab])?;
     let content = snapshot["content"].as_str().unwrap_or_default();
     Ok(format!("@{}", snapshot_ref(content, needle)?))
 }
@@ -257,7 +257,10 @@ fn a_mailto_link_opens_no_application_and_the_report_says_so(
             &clicked["external_apps"],
         )?;
         ctx.assert_no_key("navigated", &clicked)?;
-        ctx.assert_eq(listed, ctx.session_result(&outside.session, &["tab", "list"])?)?;
+        ctx.assert_eq(
+            listed,
+            ctx.session_result(&outside.session, &["tab", "list"])?,
+        )?;
         ctx.assert_contains("events: none", &page_text(ctx, outside)?)?;
         assert_page_usable(ctx, outside)?;
         assert_plain_click_reports(
@@ -306,7 +309,13 @@ fn print_returns_reports_and_leaves_the_tab_usable(ctx: &mut CaseContext<'_>) ->
         ctx.assert_eq("cancelled", &clicked["print"])?;
         ctx.session_result(
             &outside.session,
-            &["wait", "--text", "print returned after", "--tab", &outside.tab],
+            &[
+                "wait",
+                "--text",
+                "print returned after",
+                "--tab",
+                &outside.tab,
+            ],
         )?;
         let text = page_text(ctx, outside)?;
         ctx.assert_contains("events: beforeprint afterprint print-returned", &text)?;
@@ -393,7 +402,13 @@ fn no_page_trigger_puts_a_window_on_screen_or_starts_an_application(
 
         ctx.session_result(
             &outside.session,
-            &["wait", "--text", "print returned after", "--tab", &outside.tab],
+            &[
+                "wait",
+                "--text",
+                "print returned after",
+                "--tab",
+                &outside.tab,
+            ],
         )?;
         ctx.assert_contains(
             "events: beforeunload beforeprint afterprint print-returned\n",

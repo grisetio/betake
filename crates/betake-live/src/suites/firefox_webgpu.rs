@@ -64,7 +64,9 @@ fn gpu_process(ctx: &CaseContext<'_>, browser_pid: i32) -> CaseOutcome<i32> {
         }
         clock::pause(GPU_PROCESS_POLL);
     }
-    Err(CaseError::Failed("the browser started no GPU process".into()))
+    Err(CaseError::Failed(
+        "the browser started no GPU process".into(),
+    ))
 }
 
 fn the_gpu_process_runs_sandboxed(ctx: &mut CaseContext<'_>) -> CaseOutcome {

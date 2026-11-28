@@ -1,7 +1,9 @@
 use serde_json::{Value, json};
 
 use crate::firefox_case::FixtureServer;
-use crate::registry::{CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec};
+use crate::registry::{
+    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
+};
 use crate::suites::slice5_helpers::{Browse as _, python_dumps};
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(

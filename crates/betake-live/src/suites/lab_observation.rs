@@ -7,7 +7,9 @@ use betake_adapter_protocol::types::{
 use serde_json::Value;
 
 use crate::fixtures::{HttpServer, Request, Response};
-use crate::registry::{CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec};
+use crate::registry::{
+    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
+};
 use crate::suites::slice5_helpers::{Browse as _, json_error, os_error, repository};
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(

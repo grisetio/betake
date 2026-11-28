@@ -62,7 +62,10 @@ fn driven_browsers_show_the_fonts_mozillas_build_shows(ctx: &mut CaseContext<'_>
     let stock = stock_report(ctx)?;
     let mut driver = ctx.started(None)?;
     let driven = [
-        ("main", driven_report(&mut driver, FONTS_PAGE, FONTS_REPORT, None)?),
+        (
+            "main",
+            driven_report(&mut driver, FONTS_PAGE, FONTS_REPORT, None)?,
+        ),
         (
             "private",
             driven_report(&mut driver, FONTS_PAGE, FONTS_REPORT, Some(PRIVATE_JAR))?,
@@ -77,7 +80,9 @@ fn driven_browsers_show_the_fonts_mozillas_build_shows(ctx: &mut CaseContext<'_>
         .collect();
     ctx.assert_eq(Value::Object(shown), &stock)?;
     for (browser, report) in driven {
-        ctx.subtest(&format!("browser={browser}"), |ctx| ctx.assert_eq(&stock, &report));
+        ctx.subtest(&format!("browser={browser}"), |ctx| {
+            ctx.assert_eq(&stock, &report)
+        });
     }
     Ok(())
 }

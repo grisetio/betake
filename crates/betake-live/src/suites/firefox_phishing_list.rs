@@ -32,7 +32,10 @@ const LISTS_REPORT: &str = "/addon/lists";
 const LOOPBACK_PAGE: &str = "/page";
 
 fn lists_report(path: &str) -> CaseOutcome<BTreeMap<String, Value>> {
-    let query = path.split_once('?').map(|(_, query)| query).unwrap_or_default();
+    let query = path
+        .split_once('?')
+        .map(|(_, query)| query)
+        .unwrap_or_default();
     let mut report = BTreeMap::new();
     for (name, value) in parse_qs(query) {
         if report.contains_key(&name) {

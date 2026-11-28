@@ -59,7 +59,9 @@ fn experiment_path(profile_dir: &Path) -> PathBuf {
 fn tab_dropped(adapter: &mut LiveAdapter, tab_id: &TabId) -> CaseOutcome<bool> {
     match adapter.get_title(tab_id) {
         Ok(_) => Ok(false),
-        Err(error) if is_adapter_error(&error) => Ok(error_code(&error) == Some(ErrorCode::NotFound)),
+        Err(error) if is_adapter_error(&error) => {
+            Ok(error_code(&error) == Some(ErrorCode::NotFound))
+        }
         Err(error) => Err(error.into()),
     }
 }
@@ -76,7 +78,13 @@ fn stable_prefs(profile: &Path) -> CaseOutcome<Vec<String>> {
 fn extension_names(profile: &Path) -> CaseOutcome<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(profile.join("extensions")).map_err(os_error)? {
-        names.push(entry.map_err(os_error)?.file_name().to_string_lossy().into_owned());
+        names.push(
+            entry
+                .map_err(os_error)?
+                .file_name()
+                .to_string_lossy()
+                .into_owned(),
+        );
     }
     names.sort();
     Ok(names)

@@ -43,12 +43,17 @@ fn answer(request: &Request) -> Option<Response> {
         return None;
     }
     if request.target == "/redirect" {
-        return Some(Response::new(302, "text/plain", Vec::new()).with_header("Location", "/cookies"));
+        return Some(
+            Response::new(302, "text/plain", Vec::new()).with_header("Location", "/cookies"),
+        );
     }
     let blocked = request.target == "/blocked";
     let body = page(if blocked { "Access denied" } else { "Cookies" });
-    let mut response =
-        Response::new(if blocked { 403 } else { 200 }, "text/html; charset=utf-8", body);
+    let mut response = Response::new(
+        if blocked { 403 } else { 200 },
+        "text/html; charset=utf-8",
+        body,
+    );
     if request.target == "/cookies" {
         for cookie in SET_COOKIES {
             response = response.with_header("Set-Cookie", cookie);
@@ -85,7 +90,9 @@ fn only_protection_cookie_names_and_the_abck_state_leave_the_parent(
 ) -> CaseOutcome {
     let mut driver = ctx.started(None)?;
     let server = SignalServer::start()?;
-    let tab = driver.create_tab(Some(&server.url("/cookies")), None)?.tab_id;
+    let tab = driver
+        .create_tab(Some(&server.url("/cookies")), None)?
+        .tab_id;
     let signals = driver.read_current_page_signals(&tab)?;
     ctx.assert_eq(
         json!([["_abck", "datadome"], "valid"]),
@@ -97,7 +104,9 @@ fn only_protection_cookie_names_and_the_abck_state_leave_the_parent(
 fn each_document_load_reports_its_final_status(ctx: &mut CaseContext<'_>) -> CaseOutcome {
     let mut driver = ctx.started(None)?;
     let server = SignalServer::start()?;
-    let tab = driver.create_tab(Some(&server.url("/blocked")), None)?.tab_id;
+    let tab = driver
+        .create_tab(Some(&server.url("/blocked")), None)?
+        .tab_id;
     let loads = driver.take_page_loads(&tab);
     let [blocked] = loads.as_slice() else {
         return Err(CaseError::error(

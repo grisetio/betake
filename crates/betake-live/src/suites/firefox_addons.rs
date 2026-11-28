@@ -8,7 +8,9 @@ use crate::fixtures::parse_qs;
 use crate::registry::{
     CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
 };
-use crate::suites::slice5_helpers::{AddonCase, Browse as _, FIXTURE_PATH, NON_ESSENTIAL_CATEGORIES};
+use crate::suites::slice5_helpers::{
+    AddonCase, Browse as _, FIXTURE_PATH, NON_ESSENTIAL_CATEGORIES,
+};
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     "tests.test_live_firefox_addons",
@@ -82,13 +84,17 @@ fn only<T: Clone>(items: &[T], what: &str) -> CaseOutcome<T> {
 
 fn windows(ctx: &CaseContext<'_>, case: &AddonCase) -> CaseOutcome<i64> {
     ctx.assert_true(
-        case.server.wait_for_count("/addon/census", 1, CENSUS_TIMEOUT),
+        case.server
+            .wait_for_count("/addon/census", 1, CENSUS_TIMEOUT),
         "the add-on reported no census",
     )?;
     clock::pause(CENSUS_SETTLE);
     let census = case.server.requests("/addon/census");
     let last = census.last().cloned().unwrap_or_default();
-    let query = last.split_once('?').map(|(_, query)| query).unwrap_or_default();
+    let query = last
+        .split_once('?')
+        .map(|(_, query)| query)
+        .unwrap_or_default();
     let counted: Vec<String> = parse_qs(query)
         .into_iter()
         .filter(|(name, _)| name == "windows")
@@ -111,7 +117,10 @@ fn banner_is_rejected_and_recorded_without_agent_action(ctx: &mut CaseContext<'_
         .create_tab(Some(&case.server.url(FIXTURE_PATH)), None)?
         .tab_id;
     ctx.assert_true(answered(&case), "the banner was not answered")?;
-    assert_is(false, &driver.run_page_script(&tab, BANNER_STATE_EXPRESSION)?)?;
+    assert_is(
+        false,
+        &driver.run_page_script(&tab, BANNER_STATE_EXPRESSION)?,
+    )?;
     let presented = only(&case.server.consents("presented"), "presented consent")?;
     ctx.assert_eq(categories(true), &presented["categories"])?;
     let saved = only(&case.server.consents("saved"), "saved consent")?;
@@ -132,8 +141,14 @@ fn no_addon_tab_or_window_after_launch_and_fixture(ctx: &mut CaseContext<'_>) ->
         case.server.requests("/addon/consent-onboarding"),
     )?;
     let before = windows(ctx, &case)?;
-    ctx.assert_eq(Vec::<String>::new(), case.server.requests("/addon/tab-created"))?;
-    ctx.assert_eq(Vec::<String>::new(), case.server.requests("/addon/window-created"))?;
+    ctx.assert_eq(
+        Vec::<String>::new(),
+        case.server.requests("/addon/tab-created"),
+    )?;
+    ctx.assert_eq(
+        Vec::<String>::new(),
+        case.server.requests("/addon/window-created"),
+    )?;
 
     driver.create_tab(Some(&case.server.url(FIXTURE_PATH)), None)?;
     ctx.assert_true(answered(&case), "False is not true")?;
@@ -163,7 +178,10 @@ fn disabled_addons_start_neither_addon_and_leave_the_banner(
         .create_tab(Some(&case.server.url(FIXTURE_PATH)), None)?
         .tab_id;
     clock::pause(DISABLED_OBSERVATION);
-    assert_is(true, &driver.run_page_script(&tab, BANNER_STATE_EXPRESSION)?)?;
+    assert_is(
+        true,
+        &driver.run_page_script(&tab, BANNER_STATE_EXPRESSION)?,
+    )?;
     ctx.assert_eq(Vec::<String>::new(), case.server.requests("/addon/"))?;
     ctx.assert_eq(Vec::<Value>::new(), case.server.consents("saved"))?;
     ctx.assert_eq(1, case.server.consents("presented").len())
@@ -193,7 +211,13 @@ fn each_addon_starts_once_per_browser_process_across_page_lifecycle(
         let tab = driver.create_tab(None, None)?.tab_id;
         opened.push(tab.clone());
         if index % 2 == 1 {
-            navigate(ctx, &case, &mut driver, &tab, &format!("/navigation/{}", index / 2))?;
+            navigate(
+                ctx,
+                &case,
+                &mut driver,
+                &tab,
+                &format!("/navigation/{}", index / 2),
+            )?;
         }
     }
     let Some((last, earlier)) = opened.split_last() else {

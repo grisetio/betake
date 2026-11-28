@@ -103,9 +103,7 @@ fn config_path(config: &Value, field: &str) -> PathBuf {
         .unwrap_or_default()
 }
 
-fn a_content_crash_changes_nothing_outside_betakes_state(
-    ctx: &mut CaseContext<'_>,
-) -> CaseOutcome {
+fn a_content_crash_changes_nothing_outside_betakes_state(ctx: &mut CaseContext<'_>) -> CaseOutcome {
     let config = ctx.config()?;
     let home = browser_home(&config_path(&config, "profile_dir"));
     let app = find_app(&config_path(&config, "browser_dir"))?;

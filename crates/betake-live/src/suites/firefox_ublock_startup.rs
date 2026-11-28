@@ -10,8 +10,8 @@ use crate::registry::{
     shown,
 };
 use crate::suites::slice5_helpers::{
-    Browse as _, PATCHED_FIREFOX_ISSUE, PHISHING_LIST, is_adapter_error, offline_ublock,
-    os_error, ublock_source,
+    Browse as _, PATCHED_FIREFOX_ISSUE, PHISHING_LIST, is_adapter_error, offline_ublock, os_error,
+    ublock_source,
 };
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(

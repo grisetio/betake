@@ -6,6 +6,8 @@ mod actions;
 mod capture;
 mod choices;
 mod date_input;
+mod dialogs_uploads;
+mod downloads;
 mod find_misses;
 mod firefox_addon_lifecycle;
 mod firefox_addons;
@@ -28,27 +30,41 @@ mod frame_changes;
 mod juggler_probe;
 mod kept_refs;
 mod lab_observation;
+mod late_downloads;
 mod late_reads;
+mod look;
 mod loopback_only;
 mod machine_identity;
 mod modals;
+mod native_windows;
 mod navigating_settle;
 mod observations;
 mod page_data;
+mod pdf_viewer;
 mod pointer;
 mod pointer_region;
+mod popup_loads;
+mod popup_windows;
+mod private_pdf_viewer;
+mod private_tabs;
+mod public_search;
 mod quiet_reads;
 mod read_refs;
 mod real_input;
 mod recovery;
 mod repeated_names;
+mod save;
 mod scroll;
 mod scroll_cut_off;
 mod scroll_wheel_distance;
+mod search_fetch;
+mod security_warning;
+mod sessions;
 mod shown_documents;
 mod slice1_helpers;
 mod slice2_helpers;
 mod slice2_records;
+mod slice3_helpers;
 mod slice5_helpers;
 pub mod slice6a_firefox_build;
 pub mod slice6a_firefox_launch;
@@ -56,7 +72,9 @@ pub mod slice6a_network_fingerprint;
 mod smoke;
 mod swapped_input;
 mod swapped_input_refusals;
+mod tab_list;
 mod titles;
+mod unready_targets;
 mod wait_text;
 mod wheel_points;
 
@@ -70,6 +88,8 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &capture::SUITE,
     &choices::SUITE,
     &date_input::SUITE,
+    &dialogs_uploads::SUITE,
+    &downloads::SUITE,
     &find_misses::SUITE,
     &firefox_addon_lifecycle::SUITE,
     &firefox_addons::SUITE,
@@ -92,28 +112,43 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &juggler_probe::SUITE,
     &kept_refs::SUITE,
     &lab_observation::SUITE,
+    &late_downloads::SUITE,
     &late_reads::SUITE,
+    &look::SUITE,
     &loopback_only::SUITE,
     &machine_identity::SUITE,
     &modals::SUITE,
+    &native_windows::SUITE,
     &navigating_settle::SUITE,
     &navigating_settle::CACHED_HISTORY_SUITE,
     &observations::SUITE,
     &page_data::SUITE,
+    &pdf_viewer::SUITE,
     &pointer::SUITE,
     &pointer_region::SUITE,
+    &popup_loads::SUITE,
+    &popup_windows::SUITE,
+    &private_pdf_viewer::SUITE,
+    &private_tabs::SUITE,
+    &public_search::SUITE,
     &quiet_reads::SUITE,
     &read_refs::SUITE,
     &real_input::SUITE,
     &recovery::SUITE,
     &repeated_names::SUITE,
+    &save::SUITE,
     &scroll::SUITE,
     &scroll_cut_off::SUITE,
     &scroll_wheel_distance::SUITE,
+    &search_fetch::SUITE,
+    &security_warning::SUITE,
+    &sessions::SUITE,
     &shown_documents::SUITE,
     &shown_documents::PRIVATE_SUITE,
     &swapped_input::SUITE,
     &swapped_input_refusals::SUITE,
+    &tab_list::SUITE,
+    &unready_targets::SUITE,
     &wait_text::SUITE,
     &wheel_points::SUITE,
 ];

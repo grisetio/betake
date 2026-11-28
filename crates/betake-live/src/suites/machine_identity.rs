@@ -22,14 +22,20 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
         reason: "measures machine identity timing and display properties",
     },
     &[
-        LiveCaseSpec::new(ASLEEP_TEST, frames_keep_the_claimed_rate_with_the_display_asleep)
-            .alternative_to(AWAKE_TEST),
-        LiveCaseSpec::new(AWAKE_TEST, frames_keep_the_claimed_rate_with_the_display_awake)
-            .alternative_to(ASLEEP_TEST)
-            .quarantined(&[Quarantine {
-                issue: 557,
-                platforms: &[Platform::Darwin],
-            }]),
+        LiveCaseSpec::new(
+            ASLEEP_TEST,
+            frames_keep_the_claimed_rate_with_the_display_asleep,
+        )
+        .alternative_to(AWAKE_TEST),
+        LiveCaseSpec::new(
+            AWAKE_TEST,
+            frames_keep_the_claimed_rate_with_the_display_awake,
+        )
+        .alternative_to(ASLEEP_TEST)
+        .quarantined(&[Quarantine {
+            issue: 557,
+            platforms: &[Platform::Darwin],
+        }]),
         LiveCaseSpec::new(
             "test_moves_sent_faster_than_frames_reach_the_page_once_a_frame",
             moves_sent_faster_than_frames_reach_the_page_once_a_frame,

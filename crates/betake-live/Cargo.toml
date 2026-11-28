@@ -8,9 +8,11 @@ publish.workspace = true
 [dependencies]
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
 betake-image = { path = "../betake-image" }
+flate2 = "1.1"
 nix = { version = "0.30", default-features = false, features = ["user"] }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 rustix = { workspace = true, features = ["process"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { workspace = true }
 serde_json.workspace = true
 sha2.workspace = true

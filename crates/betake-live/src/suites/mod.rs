@@ -29,6 +29,7 @@ mod shown_documents;
 mod slice1_helpers;
 mod slice2_helpers;
 mod slice2_records;
+pub mod slice6a_firefox_launch;
 mod smoke;
 mod swapped_input;
 mod swapped_input_refusals;

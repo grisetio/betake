@@ -325,9 +325,11 @@ version = "0.1.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-image",
+ "flate2",
  "nix 0.30.1",
  "rusqlite",
  "rustix",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",

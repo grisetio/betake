@@ -1,6 +1,13 @@
-use std::io;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::{self, Write as _};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -8,6 +15,7 @@ use serde_json::Value;
 use crate::broker::{client_environment, project_cli};
 use crate::clock;
 use crate::engine::process_environ;
+use crate::fixtures::{LOOPBACK, Request, Response, read_request};
 use crate::harness::PROCESS_TIMEOUT;
 use crate::registry::{CaseContext, CaseError, CaseOutcome, shown};
 use crate::run::run_captured;
@@ -648,6 +656,10 @@ pub fn file_failure(path: &Path, error: &io::Error) -> CaseError {
     CaseError::error(kind, format!("{}: {error}", path.display()))
 }
 
+pub fn read_bytes(path: &Path) -> CaseOutcome<Vec<u8>> {
+    std::fs::read(path).map_err(|error| file_failure(path, &error))
+}
+
 pub fn read_text(path: &Path) -> CaseOutcome<String> {
     std::fs::read_to_string(path).map_err(|error| file_failure(path, &error))
 }
@@ -784,6 +796,16 @@ pub trait MoreChecks {
             message,
         ))
     }
+
+    fn assert_in_message(&self, needle: &str, haystack: &str, message: &str) -> CaseOutcome {
+        if haystack.contains(needle) {
+            return Ok(());
+        }
+        Err(with_message(
+            format!("{} not found in {}", shown(&needle), shown(&haystack)),
+            message,
+        ))
+    }
 }
 
 impl MoreChecks for CaseContext<'_> {}
@@ -823,9 +845,404 @@ pub fn session_call(socket_path: &Path, session: &str, arguments: &[&str]) -> Ca
     Ok(payload["result"].clone())
 }
 
+#[derive(Debug, Default)]
+pub struct Signal {
+    set: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Signal {
+    pub fn set(&self) {
+        *self.set.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        self.changed.notify_all();
+    }
+
+    pub fn clear(&self) {
+        *self.set.lock().unwrap_or_else(PoisonError::into_inner) = false;
+    }
+
+    pub fn wait(&self, timeout: Duration) -> bool {
+        let deadline = clock::now() + timeout;
+        let mut set = self.set.lock().unwrap_or_else(PoisonError::into_inner);
+        while !*set {
+            let now = clock::now();
+            if now >= deadline {
+                return false;
+            }
+            set = self
+                .changed
+                .wait_timeout(set, deadline - now)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        true
+    }
+}
+
+pub const PAPER_PATH: &str = "/papers/tidewater.pdf";
+pub const ATTACHED_PATH: &str = "/papers/tidewater-attached.pdf";
+pub const REVISED_PATH: &str = "/notes/revised.txt";
+pub const NOTES_PATH: &str = "/notes/";
+pub const NOTES: &[u8] = b"<!doctype html><title>Field notes</title>";
+pub const REDIRECT_PATH: &str = "/doi/tidewater";
+pub const LANDING_PATH: &str = "/abs/tidewater";
+pub const PAPER_NAME: &str = "tidewater.pdf";
+pub const CSRF_TOKEN: &str = "csrf-sentinel-6f1c";
+pub const PAPER_AUTHORS: [&str; 2] = ["Mara Lindqvist", "Jonas Ekholm"];
+pub const PLATES_PATH: &str = "/papers/plates.pdf";
+pub const ATLAS_PATH: &str = "/papers/atlas.pdf";
+pub const CORRUPT_PATH: &str = "/papers/corrupt.pdf";
+pub const ATLAS_NAME: &str = "atlas.pdf";
+pub const PLATE_TEXTS: [&str; 3] = [
+    "Atlas of estuary channels",
+    "Plate two shows the northern delta",
+    "Plate three closes the survey",
+];
+const ATLAS_PADDING: usize = 3 * 1024 * 1024;
+const ATLAS_CHUNK: usize = 128 * 1024;
+const ATLAS_CHUNK_PAUSE: Duration = Duration::from_millis(100);
+const CORRUPT: &[u8] = b"%PDF-1.4\nnot valid pdf data\n";
+const SITE_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const SITE_CLOSE_JOIN: Duration = Duration::from_secs(5);
+
+pub fn pdf_document(texts: &[&str], padding: usize) -> Vec<u8> {
+    let font = 3 + 2 * texts.len();
+    let pages: Vec<usize> = (0..texts.len()).map(|index| 3 + 2 * index).collect();
+    let kids: Vec<String> = pages.iter().map(|page| format!("{page} 0 R")).collect();
+    let mut objects: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            texts.len()
+        )
+        .into_bytes(),
+    ];
+    for (page, text) in pages.iter().zip(texts) {
+        let stream = format!("BT /F1 18 Tf 20 70 Td ({text}) Tj ET");
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents {} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >>",
+                page + 1
+            )
+            .into_bytes(),
+        );
+        objects.push(
+            format!(
+                "<< /Length {} >>\nstream\n{stream}\nendstream",
+                stream.len()
+            )
+            .into_bytes(),
+        );
+    }
+    objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec());
+    if padding > 0 {
+        let mut padded = format!("<< /Length {padding} >>\nstream\n").into_bytes();
+        padded.extend(std::iter::repeat_n(b'0', padding));
+        padded.extend_from_slice(b"\nendstream");
+        objects.push(padded);
+    }
+    let mut document = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (number, body) in objects.iter().enumerate() {
+        offsets.push(document.len());
+        document.extend_from_slice(format!("{} 0 obj\n", number + 1).as_bytes());
+        document.extend_from_slice(body);
+        document.extend_from_slice(b"\nendobj\n");
+    }
+    let table = document.len();
+    let mut tail = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for offset in offsets {
+        let _ = writeln!(tail, "{offset:010} 00000 n ");
+    }
+    let _ = write!(
+        tail,
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n",
+        objects.len() + 1
+    );
+    document.extend_from_slice(tail.as_bytes());
+    document
+}
+
+pub static PAPER: LazyLock<Vec<u8>> =
+    LazyLock::new(|| pdf_document(&["Tidewater sediment survey"], 0));
+pub static PLATES: LazyLock<Vec<u8>> = LazyLock::new(|| pdf_document(&PLATE_TEXTS, 0));
+pub static ATLAS: LazyLock<Vec<u8>> = LazyLock::new(|| pdf_document(&PLATE_TEXTS, ATLAS_PADDING));
+
+pub fn revision(number: u32) -> Vec<u8> {
+    format!("Tidewater field notes, revision {number}\n").into_bytes()
+}
+
+pub fn landing_page(base_url: &str) -> String {
+    let authors: String = PAPER_AUTHORS
+        .iter()
+        .map(|author| format!("<meta name=\"citation_author\" content=\"{author}\">"))
+        .collect();
+    format!(
+        "<!doctype html><html><head><title>Tidewater sediment survey</title>\
+         <meta charset=\"utf-8\">\
+         <meta name=\"citation_title\" content=\"Tidewater sediment survey\">\
+         {authors}\
+         <meta name=\"citation_pdf_url\" content=\"{base_url}{PAPER_PATH}\">\
+         <meta name=\"csrf-token\" content=\"{CSRF_TOKEN}\">\
+         <meta property=\"og:type\" content=\"article\">\
+         </head><body><h1>Tidewater sediment survey</h1>\
+         <a href=\"{PAPER_PATH}\">Full text (PDF)</a></body></html>"
+    )
+}
+
+#[derive(Debug, Default)]
+struct PaperRecord {
+    served: BTreeMap<String, u32>,
+    ranges: Vec<String>,
+}
+
+#[derive(Debug)]
+struct PaperState {
+    base_url: String,
+    record: Mutex<PaperRecord>,
+}
+
+fn byte_range(asked: &str) -> Option<(usize, Option<usize>)> {
+    let (first, last) = asked.strip_prefix("bytes=")?.split_once('-')?;
+    let digits = |part: &str| part.chars().all(|digit| digit.is_ascii_digit());
+    if first.is_empty() || !digits(first) || !digits(last) {
+        return None;
+    }
+    Some((first.parse().ok()?, last.parse().ok()))
+}
+
+fn stored_response(kind: &str, body: &[u8], disposition: Option<&str>, stored: bool) -> Response {
+    let mut response = Response::bytes(kind, body.to_vec());
+    if !stored {
+        response = response.with_header("Cache-Control", "no-store");
+    }
+    if let Some(disposition) = disposition {
+        response = response.with_header("Content-Disposition", disposition);
+    }
+    response
+}
+
+impl PaperState {
+    fn count(&self, path: &str) -> u32 {
+        let mut record = self.record.lock().unwrap_or_else(PoisonError::into_inner);
+        let served = record.served.entry(path.to_owned()).or_default();
+        *served += 1;
+        *served
+    }
+
+    fn serve(&self, connection: &mut TcpStream) -> io::Result<()> {
+        connection.set_read_timeout(Some(SITE_READ_TIMEOUT))?;
+        let Some(request) = read_request(connection)? else {
+            return Ok(());
+        };
+        if request.method != "GET" {
+            return connection.write_all(&Response::status(501).encode(false));
+        }
+        let path = request.path.clone();
+        let count = self.count(&path);
+        let response = match path.as_str() {
+            REDIRECT_PATH => {
+                return connection.write_all(
+                    format!("HTTP/1.0 302 Found\r\nLocation: {PAPER_PATH}?from=doi\r\n\r\n")
+                        .as_bytes(),
+                );
+            }
+            PAPER_PATH | ATTACHED_PATH => {
+                let disposition = if path == ATTACHED_PATH {
+                    "attachment"
+                } else {
+                    "inline"
+                };
+                stored_response(
+                    "application/pdf",
+                    &PAPER,
+                    Some(&format!("{disposition}; filename=\"{PAPER_NAME}\"")),
+                    false,
+                )
+            }
+            PLATES_PATH => stored_response("application/pdf", &PLATES, None, false),
+            CORRUPT_PATH => stored_response("application/pdf", CORRUPT, None, false),
+            ATLAS_PATH => return self.ranged(&request, connection, &ATLAS),
+            REVISED_PATH => stored_response("text/plain", &revision(count), None, true),
+            NOTES_PATH => stored_response("text/html; charset=utf-8", NOTES, None, true),
+            LANDING_PATH => stored_response(
+                "text/html; charset=utf-8",
+                landing_page(&self.base_url).as_bytes(),
+                None,
+                false,
+            ),
+            _ => Response {
+                status: 404,
+                headers: Vec::new(),
+                body: Vec::new(),
+            },
+        };
+        connection.write_all(&response.encode(false))
+    }
+
+    fn ranged(&self, request: &Request, connection: &mut TcpStream, body: &[u8]) -> io::Result<()> {
+        let asked = request.header("Range").map(str::to_owned);
+        let Some((asked, (first, last))) =
+            asked.and_then(|asked| byte_range(&asked).map(|range| (asked, range)))
+        else {
+            connection.write_all(
+                format!(
+                    "HTTP/1.0 200 OK\r\nContent-Type: application/pdf\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                )
+                .as_bytes(),
+            )?;
+            for chunk in body.chunks(ATLAS_CHUNK) {
+                connection.write_all(chunk)?;
+                connection.flush()?;
+                clock::pause(ATLAS_CHUNK_PAUSE);
+            }
+            return Ok(());
+        };
+        self.record
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ranges
+            .push(asked);
+        let end = body.len().saturating_sub(1);
+        let last = last.unwrap_or(end).min(end);
+        let part = body.get(first..=last).unwrap_or_default();
+        connection.write_all(
+            format!(
+                "HTTP/1.0 206 Partial Content\r\nContent-Type: application/pdf\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {first}-{last}/{}\r\nContent-Length: {}\r\n\r\n",
+                body.len(),
+                part.len()
+            )
+            .as_bytes(),
+        )?;
+        connection.write_all(part)
+    }
+}
+
+#[derive(Debug)]
+pub struct PaperSite {
+    address: SocketAddr,
+    state: Arc<PaperState>,
+    stopped: Arc<AtomicBool>,
+    accept: Option<JoinHandle<()>>,
+}
+
+impl PaperSite {
+    pub fn start() -> CaseOutcome<Self> {
+        let listener = TcpListener::bind((LOOPBACK, 0))
+            .and_then(|listener| listener.local_addr().map(|address| (listener, address)));
+        let (listener, address) = listener.map_err(|error| {
+            CaseError::error("OSError", format!("the paper site did not start: {error}"))
+        })?;
+        let state = Arc::new(PaperState {
+            base_url: format!("http://{LOOPBACK}:{}", address.port()),
+            record: Mutex::default(),
+        });
+        let stopped = Arc::new(AtomicBool::new(false));
+        let accept = {
+            let state = Arc::clone(&state);
+            let stopped = Arc::clone(&stopped);
+            thread::spawn(move || {
+                for connection in listener.incoming() {
+                    if stopped.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let Ok(mut connection) = connection else {
+                        continue;
+                    };
+                    let state = Arc::clone(&state);
+                    thread::spawn(move || {
+                        let _ = state.serve(&mut connection);
+                    });
+                }
+            })
+        };
+        Ok(Self {
+            address,
+            state,
+            stopped,
+            accept: Some(accept),
+        })
+    }
+
+    pub fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.state.base_url)
+    }
+
+    pub fn served(&self) -> BTreeMap<String, u32> {
+        self.state
+            .record
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .served
+            .clone()
+    }
+
+    pub fn served_of(&self, path: &str) -> u32 {
+        self.served().get(path).copied().unwrap_or(0)
+    }
+
+    pub fn ranges(&self) -> Vec<String> {
+        self.state
+            .record
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ranges
+            .clone()
+    }
+
+    pub fn close(&mut self) {
+        if self.stopped.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let _ = TcpStream::connect_timeout(&self.address, SITE_CLOSE_JOIN);
+        if let Some(accept) = self.accept.take() {
+            let _ = accept.join();
+        }
+    }
+}
+
+impl Drop for PaperSite {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Regex, escape, marker_ref};
+    use std::io::Read as _;
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    use super::{
+        ATLAS, LANDING_PATH, PAPER, PAPER_PATH, PaperSite, REDIRECT_PATH, REVISED_PATH, Regex,
+        escape, marker_ref, revision,
+    };
+    use crate::fixtures::LOOPBACK;
+
+    fn get(port: u16, target: &str, headers: &str) -> (String, Vec<u8>) {
+        use std::io::Write as _;
+        let mut connection = TcpStream::connect((LOOPBACK, port)).unwrap();
+        connection
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        write!(
+            connection,
+            "GET {target} HTTP/1.1\r\nHost: x\r\n{headers}\r\n"
+        )
+        .unwrap();
+        let mut raw = Vec::new();
+        connection.read_to_end(&mut raw).unwrap();
+        let split = raw
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .unwrap();
+        (
+            String::from_utf8_lossy(&raw[..split]).into_owned(),
+            raw[split + 4..].to_vec(),
+        )
+    }
 
     #[test]
     fn patterns_search_like_python() {
@@ -890,5 +1307,32 @@ mod tests {
             marker_ref("Plain (x) [@e5 link]", "Plain (x)").unwrap()
         );
         assert_eq!(r"Bar\ \(4×1\)", escape("Bar (4×1)"));
+    }
+
+    #[test]
+    fn the_paper_site_serves_counts_and_ranges() {
+        let mut site = PaperSite::start().unwrap();
+        let port = site.address.port();
+        let (head, body) = get(port, PAPER_PATH, "");
+        assert!(
+            head.contains("Content-Disposition: inline; filename=\"tidewater.pdf\""),
+            "{head}"
+        );
+        assert_eq!(PAPER.as_slice(), body.as_slice());
+        let (head, _) = get(port, REDIRECT_PATH, "");
+        assert!(
+            head.contains("Location: /papers/tidewater.pdf?from=doi"),
+            "{head}"
+        );
+        assert_eq!(revision(1), get(port, REVISED_PATH, "").1);
+        assert_eq!(revision(2), get(port, REVISED_PATH, "").1);
+        let (head, part) = get(port, "/papers/atlas.pdf", "Range: bytes=0-9\r\n");
+        assert!(head.starts_with("HTTP/1.0 206"), "{head}");
+        assert_eq!(&ATLAS[..10], part.as_slice());
+        let (_, landing) = get(port, LANDING_PATH, "");
+        assert!(String::from_utf8_lossy(&landing).contains("citation_pdf_url"));
+        assert_eq!(2, site.served_of(REVISED_PATH));
+        assert_eq!(vec!["bytes=0-9".to_owned()], site.ranges());
+        site.close();
     }
 }

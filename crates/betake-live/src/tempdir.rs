@@ -182,10 +182,14 @@ mod tests {
             Ok(std::fs::canonicalize("/tmp").unwrap()),
             harness_temporary_dir(&environ, &[PathBuf::from("/nonexistent-home")])
         );
-        let named: Environ = [("TMPDIR".to_owned(), "/private".to_owned())]
-            .into_iter()
-            .collect();
-        assert_eq!(PathBuf::from("/private"), default_base(&named));
+        let existing = TempDir::new("named-tmpdir", Some(std::path::Path::new("/tmp"))).unwrap();
+        let named: Environ = [(
+            "TMPDIR".to_owned(),
+            existing.path().to_string_lossy().into_owned(),
+        )]
+        .into_iter()
+        .collect();
+        assert_eq!(existing.path(), default_base(&named));
     }
 
     #[test]

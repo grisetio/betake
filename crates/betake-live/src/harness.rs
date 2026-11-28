@@ -277,6 +277,12 @@ impl LiveHarness {
             }
             return Ok(());
         }
+        if let Some(mut broker) = self.current_broker.take()
+            && !broker.kept
+            && broker.running()
+        {
+            let _ = broker.stop();
+        }
         copy_kept_logs(
             self.kept_output_dir.as_deref(),
             &[
@@ -285,12 +291,6 @@ impl LiveHarness {
             ],
             &self.test_id,
         );
-        if let Some(mut broker) = self.current_broker.take()
-            && !broker.kept
-            && broker.running()
-        {
-            let _ = broker.stop();
-        }
         let left = self.assert_no_browser_left();
         if let Some(temporary) = self.temporary.as_mut() {
             temporary.cleanup();

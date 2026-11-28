@@ -304,6 +304,7 @@ impl LiveAdapter {
                 .send(ops::Stop {}, None)
                 .and_then(|ticket| self.await_ticket(ticket, timeout));
             if let Err(LiveAdapterError::Timeout(_)) = stopped {
+                let _ = self.close_within(Duration::ZERO);
                 return false;
             }
         }
@@ -979,6 +980,7 @@ mod tests {
                         adapter.answer(incoming.responder, Ok(())).unwrap();
                     }
                     FromBroker::Call(Received::GetUrl(incoming)) => held = Some(incoming.responder),
+                    FromBroker::Call(Received::Stop(_)) => {}
                     FromBroker::Cancel(_) => {
                         if let Some(responder) = held.take() {
                             adapter
@@ -1186,6 +1188,38 @@ mod tests {
         drop(adapter);
         assert!(clock::seconds_since(started) < 2.0);
         assert_eq!("closed\n", std::fs::read_to_string(&marker).unwrap());
+    }
+
+    #[test]
+    fn stop_within_closes_a_timed_out_adapter_immediately() {
+        let directory = crate::tempdir::TempDir::new("adapter-stop-timeout", None).unwrap();
+        let (broker_reads, adapter_writes) = std::io::pipe().unwrap();
+        let (adapter_reads, broker_writes) = std::io::pipe().unwrap();
+        let fake = thread::spawn(move || serve(adapter_reads, adapter_writes));
+        let child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("sleep 30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut adapter = LiveAdapter::new(
+            json!({}),
+            directory.path().join("adapter.json"),
+            Some(PathBuf::from("/bin/sh")),
+            None,
+        )
+        .unwrap();
+        adapter.connect(broker_reads, broker_writes).unwrap();
+        adapter.process = Some(child);
+        let started = clock::now();
+        assert!(!adapter.stop_within(Duration::from_millis(100)));
+        assert!(!adapter.running());
+        assert!(adapter.link.is_none());
+        assert!(adapter.welcome.is_none());
+        drop(adapter);
+        fake.join().unwrap();
+        assert!(clock::seconds_since(started) < 2.0);
     }
 
     #[test]

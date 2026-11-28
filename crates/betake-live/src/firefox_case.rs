@@ -443,24 +443,27 @@ impl LiveHarness {
                 "the shared driver is already lent to this test",
             ));
         }
-        let adapter = match shared.driver.take() {
-            Some(adapter) => adapter,
+        let mut driver = match shared.driver.take() {
+            Some(adapter) => Driver {
+                adapter,
+                home: None,
+            },
             None => {
                 shared.runs += 1;
                 let root = shared.ensure_root()?;
-                let mut adapter =
-                    adapter_for(self.config_under(&root, shared.runs, Value::Null)?)?;
-                adapter.start()?;
-                adapter
+                let mut driver = Driver {
+                    adapter: adapter_for(self.config_under(&root, shared.runs, Value::Null)?)?,
+                    home: None,
+                };
+                driver.start()?;
+                driver
             }
         };
         shared.lent = true;
         shared.used = true;
         drop(shared);
-        Ok(Driver {
-            adapter,
-            home: Some(slot),
-        })
+        driver.home = Some(slot);
+        Ok(driver)
     }
 
     pub(crate) fn reset_shared_driver(&mut self) {

@@ -73,7 +73,8 @@ fn main() -> ExitCode {
             println!("{line}");
         }
     }
-    let (declared, quarantines) = quarantine_check(ALL, &options.pattern);
+    let (declared, quarantines) =
+        quarantine_check(ALL, &options.pattern, options.classes.as_deref());
     for line in quarantines.lines() {
         println!("{line}");
     }

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from typing import Any, Final
 
-from benchmark.engine.builds import PATCH_MANIFEST_IN_APP, find_app
+from tests.firefox_app import PATCH_MANIFEST_IN_APP, find_app
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     FixtureServer,

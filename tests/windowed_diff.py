@@ -27,10 +27,10 @@ from typing import Any, Final
 
 from benchmark.efficiency.metrics import MIB
 from benchmark.efficiency.usage import MacUsageReader
-from benchmark.engine.builds import (
+from tests.firefox_app import (
     EXECUTABLE_IN_APP,
     RESOURCES_IN_APP,
-    BenchmarkError,
+    AppError,
     find_app,
 )
 from tests.firefox_build_support import (
@@ -1148,7 +1148,7 @@ def checked_out(value: str) -> Path:
 def browser_app(value: str) -> Path:
     try:
         return find_app(Path(value).resolve())
-    except BenchmarkError as error:
+    except AppError as error:
         raise argparse.ArgumentTypeError(str(error)) from error
 
 

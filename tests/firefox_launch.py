@@ -19,9 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Final, Protocol, Self
 
-from benchmark.efficiency.usage import process_records
-
-REPOSITORY: Final = Path(__file__).resolve().parents[2]
+REPOSITORY: Final = Path(__file__).resolve().parents[1]
 PROBE_DIR: Final = REPOSITORY / "tests" / "firefox_probe"
 FIXTURE_DIR: Final = REPOSITORY / "tests" / "firefox_fixtures"
 PROBE_ID: Final = "firefox-probe@betake.invalid"
@@ -325,10 +323,6 @@ def kill_launched_under[Record: LaunchedProcess](
         with contextlib.suppress(ProcessLookupError):
             os.kill(record.pid, signal.SIGKILL)
     return tuple(found.values())
-
-
-def kill_browsers_launched_under(root: Path) -> None:
-    kill_launched_under(root, process_records())
 
 
 @dataclass(frozen=True)

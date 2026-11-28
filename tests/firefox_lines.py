@@ -22,7 +22,12 @@ from benchmark.efficiency.usage import (
     cpu_percent,
     process_records,
 )
-from benchmark.engine.host import (
+from tests.firefox_build_support import (
+    LAUNCH_TIMEOUT_SECONDS,
+    RunningBrowser,
+    run_browser,
+)
+from tests.firefox_host import (
     IDLE_WINDOW_SECONDS,
     LOAD_SETTLE_SECONDS,
     MEMORY_AFTER_SECONDS,
@@ -34,15 +39,10 @@ from benchmark.engine.host import (
     conditions,
     interleaved,
 )
-from benchmark.engine.report_paths import (
+from tests.report_paths import (
     stable_differences,
     unstable_paths,
     value_at,
-)
-from tests.firefox_build_support import (
-    LAUNCH_TIMEOUT_SECONDS,
-    RunningBrowser,
-    run_browser,
 )
 
 TOU_ACCEPTANCE = ("termsofuse.acceptedVersion", "termsofuse.acceptedDate")

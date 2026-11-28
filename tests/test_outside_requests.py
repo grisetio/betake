@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from typing import cast
 
-from benchmark.engine.builds import APPLICATION_INI_IN_APP, EXECUTABLE_IN_APP
+from tests.firefox_app import APPLICATION_INI_IN_APP, EXECUTABLE_IN_APP
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.live_engines import (

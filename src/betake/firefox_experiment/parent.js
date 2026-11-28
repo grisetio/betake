@@ -607,7 +607,7 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
       if (!ours(details) || (!started && !expected(details))) {
         return;
       }
-      if (isStaleBlank(details) || (!started && isStalePrior(details))) {
+      if (isStaleBlank(details)) {
         return;
       }
       started = true;
@@ -615,19 +615,25 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
       committedUrl = details.url;
     };
     const onDocument = details => {
-      if (!ours(details) || !committed) {
-        return;
-      }
-      if (isStaleBlank(details) || (isStalePrior(details) && committedUrl !== priorUrl)) {
+      if (!ours(details)) {
         return;
       }
       if (isErrorPage(details.url)) {
+        if (!started && !committed) {
+          return;
+        }
         const status = errorPageStatus(details.url);
         lazy.clearTimeout(errorPageTimer);
         errorPageTimer = lazy.setTimeout(
           () => finish(reject, new DriverError("navigation_failed", { status })),
           ERROR_PAGE_GRACE_MS
         );
+        return;
+      }
+      if (!committed) {
+        return;
+      }
+      if (isStaleBlank(details) || (isStalePrior(details) && committedUrl !== priorUrl)) {
         return;
       }
       const current = browser.currentURI?.spec ?? null;

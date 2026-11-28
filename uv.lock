@@ -31,6 +31,7 @@ viewer = [
 [package.dev-dependencies]
 dev = [
     { name = "basedpyright" },
+    { name = "nodejs-wheel-binaries" },
     { name = "ruff" },
 ]
 
@@ -45,6 +46,7 @@ provides-extras = ["viewer"]
 [package.metadata.requires-dev]
 dev = [
     { name = "basedpyright", specifier = "==1.39.8" },
+    { name = "nodejs-wheel-binaries", specifier = "==24.19.0" },
     { name = "ruff", specifier = "==0.16.3" },
 ]
 

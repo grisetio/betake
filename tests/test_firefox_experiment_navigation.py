@@ -326,6 +326,20 @@ class FirefoxExperimentNavigationTests(unittest.TestCase):
                         {"event": "download"},
                     ],
                 },
+                {
+                    "name": "pre_commit_neterror_document_rejects",
+                    "initialUrl": "about:newtab",
+                    "expectedUrl": target,
+                    "timeoutMs": 3000,
+                    "steps": [
+                        {"event": "onBeforeNavigate", "url": target},
+                        {
+                            "event": "onDOMContentLoaded",
+                            "url": "about:neterror?e=connectionFailure&u=http%3A//127.0.0.1/",
+                            "currentUrl": "about:neterror?e=connectionFailure&u=http%3A//127.0.0.1/",
+                        },
+                    ],
+                },
             ]
         )
 
@@ -359,6 +373,14 @@ class FirefoxExperimentNavigationTests(unittest.TestCase):
         )
         self.assertEqual(
             by_name["pre_commit_download_retarget_resolves"]["resolvedAt"], 3
+        )
+        self.assertEqual(
+            by_name["pre_commit_neterror_document_rejects"]["rejected"],
+            {
+                "step": 2,
+                "errorClass": "navigation_failed",
+                "extra": {"status": "NS_ERROR_CONNECTION_REFUSED"},
+            },
         )
 
 

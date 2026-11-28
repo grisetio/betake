@@ -95,7 +95,7 @@ pub fn percent_decode(text: &str, plus_is_space: bool) -> String {
 
 pub fn parse_qs(query: &str) -> Vec<(String, String)> {
     query
-        .split(['&', ';'])
+        .split('&')
         .filter(|pair| !pair.is_empty())
         .filter_map(|pair| {
             let (key, value) = pair.split_once('=')?;
@@ -126,6 +126,10 @@ pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+}
+
+pub fn carries_body(status: u16) -> bool {
+    status >= 200 && status != 204 && status != 304
 }
 
 pub fn reason_phrase(status: u16) -> &'static str {
@@ -199,6 +203,13 @@ impl Response {
     }
 
     pub fn status(status: u16) -> Self {
+        if !carries_body(status) {
+            return Self {
+                status,
+                headers: vec![("Connection".into(), "close".into())],
+                body: Vec::new(),
+            };
+        }
         let (message, explanation) = error_explanation(status);
         let body = format!(
             "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: {status}</p>\n        <p>Message: {message}.</p>\n        <p>Error code explanation: {status} - {explanation}.</p>\n    </body>\n</html>\n"
@@ -232,16 +243,17 @@ impl Response {
         for (name, value) in &self.headers {
             let _ = write!(head, "{name}: {value}\r\n");
         }
-        if !self
-            .headers
-            .iter()
-            .any(|(name, _)| name.eq_ignore_ascii_case("Content-Length"))
+        if carries_body(self.status)
+            && !self
+                .headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("Content-Length"))
         {
             let _ = write!(head, "Content-Length: {}\r\n", self.body.len());
         }
         head.push_str("\r\n");
         let mut out = head.into_bytes();
-        if !head_only {
+        if !head_only && carries_body(self.status) {
             out.extend_from_slice(&self.body);
         }
         out
@@ -1155,6 +1167,24 @@ mod tests {
     }
 
     #[test]
+    fn no_content_and_not_modified_answers_carry_no_length_or_body() {
+        assert_eq!(
+            b"HTTP/1.0 204 No Content\r\nConnection: close\r\n\r\n".to_vec(),
+            Response::status(204).encode(false)
+        );
+        assert_eq!(
+            b"HTTP/1.0 304 Not Modified\r\nContent-Type: text/html\r\n\r\n".to_vec(),
+            Response::new(304, "text/html", "stale").encode(false)
+        );
+        let found = Response::new(200, "text/plain", "ok").encode(false);
+        assert!(
+            String::from_utf8(found)
+                .unwrap()
+                .contains("Content-Length: 2\r\n")
+        );
+    }
+
+    #[test]
     fn queries_and_quoting_follow_python_urllib() {
         assert_eq!(
             vec![
@@ -1162,6 +1192,10 @@ mod tests {
                 ("b".to_owned(), "é".to_owned())
             ],
             parse_qs("a=1+2&empty=&b=%C3%A9&novalue")
+        );
+        assert_eq!(
+            vec![("a".to_owned(), "1;b=2".to_owned())],
+            parse_qs("a=1;b=2")
         );
         assert_eq!("a%20b/c%3F", quote("a b/c?", "/"));
         assert_eq!("a%2Fb", quote("a/b", ""));

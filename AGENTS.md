@@ -25,7 +25,7 @@ Measure a change by the turns and output an agent spends to finish its task.
 | `ci/` | Check steps that `devenv test` and the Linux pull request check run, `ci/done`, which tells an agent whether its change is done, and `ci/live`, which runs the live gate | |
 | `tests/` | Browser-free suites, live browser suite, support modules | [AGENTS.md](tests/AGENTS.md) |
 | `engine/` | Firefox patch series and build, Playwright bundle rebuild | [AGENTS.md](engine/AGENTS.md) |
-| `crates/` | Rust workspace of the CLI, the broker, the browser adapters, and the components they share | |
+| `crates/` | Rust workspace of the CLI, the broker, the browser adapters, the build-only engine tooling, and the components they share | |
 | `flake.nix`, `nix/` | Nix packages of the Rust workspace and the Go helper, built with the nixpkgs that `devenv.lock` pins; `nix/tailnet.nix` builds the helper with the tags in `nix/tailnet-tags.nix`, which `devenv.nix` also sets; `nix/package.nix` lists the files a build reads, the crates and the data they embed, and `nix/check-linkage` fails the build of a binary that links a library outside `nix/dynamic-libraries.nix` or, on Linux, names a program interpreter other than its loader | |
 | `tailnet/` | Go helper that serves the handoff view on the tailnet | [AGENTS.md](tailnet/AGENTS.md) |
 | `schema/` | Adapter protocol schema, the driver seam as data that the Python and Rust codecs share | |

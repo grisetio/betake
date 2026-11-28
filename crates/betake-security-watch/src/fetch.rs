@@ -248,14 +248,17 @@ pub struct PublicFetch {
     wire: Wire,
 }
 
-fn agent(environment: &Environment, proxy: Option<Proxy>, wire: &Wire) -> Agent {
-    let tls = TlsConfig::builder()
+pub fn tls_config(environment: &Environment) -> TlsConfig {
+    TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .root_certs(RootCerts::new_with_certs(&root_certificates(environment)))
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .build();
+        .build()
+}
+
+fn agent(environment: &Environment, proxy: Option<Proxy>, wire: &Wire) -> Agent {
     Agent::with_parts(
-        config(tls, proxy),
+        config(tls_config(environment), proxy),
         DefaultConnector::new().chain(wire.clone()),
         DefaultResolver::default(),
     )

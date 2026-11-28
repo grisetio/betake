@@ -1,2 +1,6 @@
 #!/bin/sh
-exec python3 "$(dirname "$0")/patchset.py" check "$@"
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -n "${BETAKE_ENGINE_BIN-}" ]; then
+  exec "$BETAKE_ENGINE_BIN" firefox check --engine-dir "$here" "$@"
+fi
+exec cargo run --quiet --locked --manifest-path "$here/../../Cargo.toml" --bin betake-engine -- firefox check --engine-dir "$here" "$@"

@@ -91,6 +91,14 @@ impl Date {
         Self::from_days(self.days().checked_add(days)?)
     }
 
+    pub fn days_since(self, earlier: Self) -> i64 {
+        self.days() - earlier.days()
+    }
+
+    pub fn weekday(self) -> i64 {
+        (self.days() - days_from_civil(1970, 1, 1) + 3).rem_euclid(7)
+    }
+
     pub fn midnight_utc(self) -> Instant {
         Instant {
             local: self.days() * MICROS_PER_DAY,
@@ -574,6 +582,16 @@ mod tests {
             Some(ParsedInstant::Aware(parsed)) => parsed.instant(),
             other => panic!("{text}: {other:?}"),
         }
+    }
+
+    #[test]
+    fn dates_count_days_and_weekdays_like_python() {
+        let monday = Date::new(2026, 6, 15).unwrap();
+        let sunday = Date::new(2026, 6, 21).unwrap();
+        assert_eq!(0, monday.weekday());
+        assert_eq!(6, sunday.weekday());
+        assert_eq!(6, sunday.days_since(monday));
+        assert_eq!(-6, monday.days_since(sunday));
     }
 
     #[test]

@@ -1,17 +1,14 @@
 from __future__ import annotations
 
 import functools
-import importlib.util
 import json
 import os
 import plistlib
 import statistics
 import subprocess
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 from tests.firefox_host import (
@@ -71,17 +68,36 @@ EARLY_FRAMES_GATE = "MOZ_HEADLESS_VSYNC_EARLY"
 DISPLAY_EARLY_FRAMES_GATE = "0.13,0.4,0.9"
 HID_SYSTEM_COMMAND = (IOREG, "-a", "-r", "-c", "IOHIDSystem", "-d", "1")
 NANOSECONDS_PER_SECOND = 1_000_000_000
+ENGINE_BIN_ENV = "BETAKE_ENGINE_BIN"
+PATCH_MANIFEST = "betake-patches.json"
+MACOS_BUNDLE_SUFFIX = ".app"
 
 
-def load_patchset() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "betake_engine_patchset", ENGINE_DIR / "patchset.py"
+def manifest_path(app: Path) -> Path:
+    if app.suffix == MACOS_BUNDLE_SUFFIX:
+        return app / "Contents" / "Resources" / PATCH_MANIFEST
+    return app / PATCH_MANIFEST
+
+
+def read_manifest(app: Path) -> dict[str, Any]:
+    return json.loads(manifest_path(app).read_text())
+
+
+def series_manifest() -> dict[str, Any]:
+    engine = os.environ.get(ENGINE_BIN_ENV)
+    command = (
+        [engine]
+        if engine
+        else ["cargo", "run", "--quiet", "--locked", "--bin", "betake-engine", "--"]
     )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    result = subprocess.run(
+        [*command, "firefox", "series-manifest"],
+        cwd=REPOSITORY,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(result.stdout)
 
 
 def app_from_environment(name: str) -> Path | None:
@@ -608,7 +624,7 @@ class SerialRun:
 
 
 def carries_patch(app: Path, number: str) -> bool:
-    manifest = load_patchset().manifest_path(app)
+    manifest = manifest_path(app)
     if not manifest.is_file():
         return False
     patches = json.loads(manifest.read_text())["patches"]

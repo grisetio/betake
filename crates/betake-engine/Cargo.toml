@@ -1,0 +1,19 @@
+[package]
+name = "betake-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+betake-security-watch = { path = "../betake-security-watch" }
+flate2 = "1.1"
+regex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+ureq = { version = "3.5.2", default-features = false, features = ["rustls-no-provider"] }
+
+[lints]
+workspace = true

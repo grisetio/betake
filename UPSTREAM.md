@@ -40,14 +40,14 @@ with its license, source repository, pinned version, and local changes.
 - Local changes:
   - `engine/playwright/patches` exports `ariaNodeElement` from
     `injected/ariaSnapshot.ts`; every other source file is unchanged.
-  - `engine/playwright/rebuild.py` regenerates the file byte for byte from the
+  - `betake-engine playwright rebuild` regenerates the file byte for byte from the
     pinned commit, `engine/playwright/entry.ts` and the esbuild release pinned
     by hash in `engine/playwright/ESBUILD`, then strips comments and bundler
     annotations and writes a provenance header. It resolves `@isomorphic/*`
     through a paths-only tsconfig, because Playwright's own `strict` and
     `useDefineForClassFields` options change the output.
-    `tests/test_playwright_bundle.py` holds the opt-in check that rebuilds and
-    compares.
+    `crates/betake-engine/src/playwright.rs` holds the opt-in check that
+    rebuilds and compares.
 
 ## microsoft/playwright cookie URL filter
 

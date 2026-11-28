@@ -115,7 +115,7 @@ STEPS = (
     Step(
         "lint",
         ("ci/tier1", "lint"),
-        "devenv shell -- ruff format tests engine boundary fixes the format lines; fix the rest",
+        "devenv shell -- ruff format tests boundary fixes the format lines; fix the rest",
     ),
     Step("lock", ("uv", "lock", "--check"), "run devenv shell -- uv lock"),
     Step("typecheck", ("typecheck",)),

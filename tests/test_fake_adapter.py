@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import subprocess
 import sys
@@ -9,25 +8,23 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from betake.adapter import (
+from boundary.adapter_client import (
     AdapterCodec,
     AdapterFrameDecoder,
-    AdapterUnexpectedError,
     Cancel,
-    ElementTarget,
     Event,
     Hello,
     Request,
     Result,
     Welcome,
+    load_schema,
 )
-from betake.adapter.schema import load_schema
-from betake.driver import PAGE_ORIGIN, DriverBox, DriverPageLoad, DriverTab, DriverView
 
 FAKE_ADAPTER = Path(__file__).resolve().parents[1] / "boundary" / "fake_adapter.py"
 CODEC = AdapterCodec()
 MAJOR = load_schema().major
 PNG = bytes.fromhex("89504e470d0a1a0a")
+ORIGIN = {"x": 0.0, "y": 0.0}
 SCRIPT: dict[str, Any] = {
     "welcome": {
         "engine": {"name": "fake", "version": "1"},
@@ -122,7 +119,7 @@ class FakeAdapterTests(unittest.TestCase):
                 {
                     "tab_id": "tab-1",
                     "target": None,
-                    "marks": [ElementTarget("e1")],
+                    "marks": ["e1"],
                     "media": [],
                     "region": None,
                 },
@@ -146,36 +143,41 @@ class FakeAdapterTests(unittest.TestCase):
                     "page_loaded",
                     {
                         "tab_id": "tab-1",
-                        "load": DriverPageLoad("https://example.test/", 200),
+                        "load": {"url": "https://example.test/", "status": 200},
                     },
                 ),
                 Result(
                     1,
                     "create_tab",
-                    DriverTab("tab-1", "https://example.test/", "Example"),
+                    {
+                        "tab_id": "tab-1",
+                        "url": "https://example.test/",
+                        "title": "Example",
+                    },
                 ),
                 Result(
                     2,
                     "capture_view",
-                    DriverView(
-                        PNG,
-                        1,
-                        1,
-                        (DriverBox(0.0, 0.0, 1.0, 1.0),),
-                        (),
-                        PAGE_ORIGIN,
-                        PAGE_ORIGIN,
-                        (),
-                    ),
+                    {
+                        "png": PNG,
+                        "width": 1,
+                        "height": 1,
+                        "marks": ({"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0},),
+                        "clickables": (),
+                        "origin": ORIGIN,
+                        "scroll": ORIGIN,
+                        "media": (),
+                    },
                 ),
                 Result(4, "get_title"),
             ],
         )
         unscripted, cancelled = received[5], received[6]
         assert isinstance(unscripted, Result) and isinstance(cancelled, Result)
-        self.assertIsInstance(unscripted.error, AdapterUnexpectedError)
+        assert unscripted.error is not None and cancelled.error is not None
+        self.assertEqual("unexpected", unscripted.error["kind"])
         self.assertEqual(
-            (cancelled.request_id, type(cancelled.error)), (3, asyncio.CancelledError)
+            (cancelled.request_id, cancelled.error["kind"]), (3, "cancelled")
         )
         self.assertEqual(len(received), 7)
         self.assertEqual(
@@ -208,7 +210,7 @@ class FakeAdapterTests(unittest.TestCase):
             9,
             "click",
             500,
-            {"tab_id": "tab-1", "target": ElementTarget("e4"), "point": None},
+            {"tab_id": "tab-1", "target": "e4", "point": None},
         )
         finished, record = run(script, Hello((0,), MAJOR), click)
 
@@ -243,9 +245,9 @@ class FakeAdapterTests(unittest.TestCase):
         )
         self.assertEqual(finished.returncode, 0, finished.stderr)
         cancelled = received[1]
-        assert isinstance(cancelled, Result)
+        assert isinstance(cancelled, Result) and cancelled.error is not None
         self.assertEqual(
-            (cancelled.request_id, type(cancelled.error)), (2, asyncio.CancelledError)
+            (cancelled.request_id, cancelled.error["kind"]), (2, "cancelled")
         )
         self.assertEqual(
             received[2:],

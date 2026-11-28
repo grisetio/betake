@@ -7,7 +7,6 @@ from typing import Final
 
 BOUNDARY: Final = Path(__file__).resolve().parent
 FORBIDDEN: Final = "betake"
-ALLOWED: Final = {Path("boundary/adapter_client.py"): frozenset({"betake.adapter"})}
 
 
 def imported_modules(tree: ast.AST) -> list[str]:
@@ -38,13 +37,11 @@ class IsolationTests(unittest.TestCase):
             for relative in [path.relative_to(BOUNDARY.parent)]
             for module in imported_modules(ast.parse(path.read_text(encoding="utf-8")))
             if module.split(".", 1)[0] == FORBIDDEN
-            and module not in ALLOWED.get(relative, frozenset())
         ]
         self.assertEqual(
             [],
             offenders,
-            "boundary cases judge any betake binary, so they must not import betake; "
-            "only the adapter client uses the adapter codec",
+            "boundary cases judge any betake binary, so they must not import betake",
         )
 
 

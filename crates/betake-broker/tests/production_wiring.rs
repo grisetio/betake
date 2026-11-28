@@ -271,6 +271,30 @@ mod wiring {
     }
 
     #[test]
+    fn a_socket_path_holding_an_ordinary_file_is_refused_in_one_line() {
+        let root = Root::new();
+        root.place_browser();
+        DirBuilder::new()
+            .mode(0o700)
+            .create(root.path("run"))
+            .unwrap();
+        fs::write(root.path("run/broker.sock"), "not a socket").unwrap();
+        assert_eq!(
+            (
+                1,
+                "betake-broker: BETAKE_SOCKET_PATH must hold a path where the broker can create \
+                 its socket: <root>/run/broker.sock\n"
+                    .to_owned()
+            ),
+            root.refusal(&[], &[])
+        );
+        assert_eq!(
+            "not a socket",
+            fs::read_to_string(root.path("run/broker.sock")).unwrap()
+        );
+    }
+
+    #[test]
     fn a_data_directory_that_is_a_file_is_refused_in_one_line() {
         let root = Root::new();
         root.place_browser();

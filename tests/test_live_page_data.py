@@ -8,16 +8,14 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, Self, cast
 
-from benchmark.checks import Evidence, judge_all
-from benchmark.server import FixtureServer
-from benchmark.tasks import KNOWN_TASKS
-from benchmark.visual_fixtures import (
+from tests.configurator_page import (
     CONFIGURATOR_DATA_PATH,
     CONFIGURATOR_PATH,
     DEFAULT_PAINT,
     DEFAULT_TRIM,
     configuration_total,
 )
+from tests.fixture_site import KNOWN_TASKS, Evidence, FixtureServer, judge_all
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 from tests.paper_site import (

@@ -5,7 +5,6 @@ import ctypes
 import unittest
 from typing import Final
 
-from benchmark.efficiency.usage import process_records
 from tests.firefox_build_support import LAUNCH_TIMEOUT_SECONDS, FixtureServer
 from tests.firefox_live_support import FirefoxCase
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, WEBGPU_PAGE, WEBGPU_REPORT
@@ -16,6 +15,7 @@ from tests.live_engines import (
     quarantined,
     serial_live,
 )
+from tests.process_table import process_records
 
 GPU_PROCESS_TYPE: Final = "gpu"
 GPU_PROCESS_WAIT_SECONDS: Final = 10.0

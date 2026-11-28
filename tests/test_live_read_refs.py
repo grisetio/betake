@@ -4,10 +4,10 @@ import re
 import unittest
 from typing import cast
 
-from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
-from benchmark.studio_fixtures import png_image
+from tests.format_bar_page import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
+from tests.studio_pages import png_image
 
 READ_REF_LIMIT = 100
 

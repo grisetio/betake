@@ -8,13 +8,12 @@ import time
 import unittest
 from typing import cast
 
-from benchmark.efficiency.usage import ProcessRecord
 from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
-from tests.process_table import process_snapshot
+from tests.process_table import ProcessRecord, process_snapshot
 
 
 def refused_loopback_url() -> str:

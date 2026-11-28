@@ -11,21 +11,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Self, cast
 
-from benchmark.checks import Evidence, judge_all
-from benchmark.media_fixtures import (
-    LARGEST_PRESS_PHOTO,
-    PRESS_PATH,
-    PRESS_PHOTOS,
-    SWATCH_PATH,
-)
-from benchmark.server import FixtureServer
-from benchmark.studio_fixtures import png_image
-from benchmark.tasks import KNOWN_TASKS
+from tests.fixture_site import KNOWN_TASKS, Evidence, FixtureServer, judge_all
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
+from tests.media_pages import (
+    LARGEST_PRESS_PHOTO,
+    PRESS_PATH,
+    PRESS_PHOTOS,
+    SWATCH_PATH,
+)
+from tests.studio_pages import png_image
 
 HERO = png_image(30, 20, (220, 40, 40))
 POSTER = png_image(32, 18, (20, 40, 220))

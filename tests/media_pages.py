@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from benchmark.studio_fixtures import png_image
+from tests.studio_pages import png_image
 
 PRESS_PATH = "/press"
 SWATCH_PATH = "/swatch"

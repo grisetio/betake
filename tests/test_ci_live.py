@@ -5,8 +5,8 @@ import shutil
 import subprocess
 import unittest
 
-from benchmark.binaries import CLI_ENV
 from tests.addon_support import CONSENT_O_MATIC_PATH_ENV, UBLOCK_PATH_ENV
+from tests.broker_client import CLI_ENV
 from tests.done import REPOSITORY_ROOT
 from tests.firefox_build_support import MOZILLA_APP_ENV
 from tests.live import CALLER_VARIABLES, gate_arguments, gate_environment

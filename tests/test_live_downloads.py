@@ -11,18 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-from benchmark.checks import Evidence, judge_all
-from benchmark.server import FixtureServer
-from benchmark.studio_fixtures import (
-    INVOICE,
-    INVOICE_NAME,
-    INVOICE_PATH,
-    STATEMENT,
-    STATEMENT_NAME,
-    STATEMENT_PATH,
-    STATEMENTS_PATH,
-)
-from benchmark.tasks import KNOWN_TASKS
+from tests.fixture_site import KNOWN_TASKS, Evidence, FixtureServer, judge_all
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
@@ -34,6 +23,15 @@ from tests.paper_site import (
     PAPER,
     PAPER_NAME,
     PaperSite,
+)
+from tests.studio_pages import (
+    INVOICE,
+    INVOICE_NAME,
+    INVOICE_PATH,
+    STATEMENT,
+    STATEMENT_NAME,
+    STATEMENT_PATH,
+    STATEMENTS_PATH,
 )
 
 DOWNLOAD_MAX_BYTES = 25 * 1024 * 1024

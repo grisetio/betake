@@ -9,7 +9,6 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any, Final, cast
 
-from benchmark.efficiency.usage import ProcessRecord, descendants
 from tests.adapter_codec import (
     AdapterCodec,
     AdapterFrameDecoder,
@@ -23,7 +22,7 @@ from tests.adapter_codec import (
     Violation,
     Welcome,
 )
-from tests.process_table import process_snapshot
+from tests.process_table import ProcessRecord, descendants, process_snapshot
 
 ADAPTER_BIN_ENV: Final = "BETAKE_FIREFOX_ADAPTER_BIN"
 BROKER_BIN_ENV: Final = "BETAKE_BROKER_BIN"

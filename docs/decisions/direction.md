@@ -50,12 +50,13 @@ The core moves to Rust one component at a time, behind behaviour tests at the CL
 
 The rewrite started on 2026-11-20 (user, #552) and finished on 2026-11-28 (#719): the CLI, the broker and the adapters are Rust, and the Python package is at tag `pre-python-removal`. New features are built in Rust.
 
+The remaining Python tooling goes too (2026-11-28, user): the boundary runners, the CI steps, the engine tools, the live suite and the efficiency benchmark move to Rust, and the boundary cases stay data that the Rust runners read. The engine and view benchmarks are not ported; they are at tag `pre-python-tooling-removal`.
+
 These stay in another language:
 
 - The Firefox extension and the viewer's JavaScript, because they run inside the browser.
 - The Go tailnet helper, because tsnet and pion are Go-only.
 - The build scripts in `engine/`.
-- The Python test suites, boundary cases and benchmarks, because they judge the Rust binaries from outside and so stay an independent check.
 
 Rejected:
 

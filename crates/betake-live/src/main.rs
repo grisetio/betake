@@ -61,6 +61,7 @@ fn main() -> ExitCode {
         environ: gate_environment(&environ),
         platform,
         workers: options.workers,
+        classes: options.classes.clone(),
     };
     let results: Vec<_> = options
         .engines

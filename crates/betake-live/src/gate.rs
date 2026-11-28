@@ -167,8 +167,9 @@ pub fn gate_suites(
 pub fn discover_live_classes(
     all: &[&'static LiveSuiteSpec],
     pattern: &str,
+    classes: Option<&[String]>,
 ) -> Vec<&'static LiveSuiteSpec> {
-    let mut plans = gate_suites(all, pattern, None);
+    let mut plans = gate_suites(all, pattern, classes);
     plans.sort_by_key(|plan| (!plan.clipboard, plan.class_id()));
     plans
 }
@@ -344,6 +345,7 @@ pub struct GateRun<'a> {
     pub environ: Environ,
     pub platform: Platform,
     pub workers: Option<usize>,
+    pub classes: Option<Vec<String>>,
 }
 
 pub fn gate_engine(gate: &GateRun<'_>, engine: &str) -> EngineResult {
@@ -352,7 +354,7 @@ pub fn gate_engine(gate: &GateRun<'_>, engine: &str) -> EngineResult {
         || default_live_workers(gate.platform, &gate.environ),
         |workers| workers.max(1),
     );
-    let plans = discover_live_classes(gate.all, &gate.pattern);
+    let plans = discover_live_classes(gate.all, &gate.pattern, gate.classes.as_deref());
     let expected_tests: Vec<String> = plans.iter().flat_map(|plan| plan.test_ids()).collect();
     let lanes = split_lanes(&plans, requested);
     let scratch = match TempDir::new(
@@ -755,7 +757,7 @@ mod tests {
 
     #[test]
     fn parallel_suites_queue_heaviest_first_and_serial_suites_stay_serial() {
-        let plans = discover_live_classes(ALL, "test_live_*.py");
+        let plans = discover_live_classes(ALL, "test_live_*.py", None);
         let Lanes {
             serial,
             parallel,
@@ -917,5 +919,21 @@ mod tests {
             )],
             declared.into_iter().collect::<Vec<_>>()
         );
+    }
+    #[test]
+    fn top_level_classes_narrow_the_gate_to_those_suites() {
+        let temporary = std::env::temp_dir().display().to_string();
+        let gate = super::GateRun {
+            all: ALL,
+            program: std::path::PathBuf::from("/nonexistent/betake-live"),
+            pattern: "test_live_*.py".into(),
+            environ: environ(&[("TMPDIR", &temporary)]),
+            platform: Platform::Linux,
+            workers: Some(2),
+            classes: Some(vec!["tests.test_live_many.ManyTests".to_owned()]),
+        };
+        let result = super::gate_engine(&gate, "firefox-patched");
+        assert_eq!(MANY.test_ids(), result.expected_tests);
+        assert_eq!(1, result.workers);
     }
 }

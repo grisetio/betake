@@ -1,4 +1,16 @@
+pub mod adapter;
+pub mod broker;
 pub mod clock;
+pub mod engine;
+pub mod fixtures;
+pub mod gate;
+pub mod harness;
 pub mod outside_requests;
+pub mod pages;
 pub mod process_table;
+pub mod registry;
+pub mod report;
 pub mod run;
+pub mod runner;
+pub mod suites;
+pub mod tempdir;

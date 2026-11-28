@@ -6,7 +6,6 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "pillow==13.0.0",
-    "pyyaml==6.0.3",
 ]
 
 [project.optional-dependencies]
@@ -30,7 +29,7 @@ required-version = "~=0.16.3"
 extend-select = ["FIX001", "FIX002"]
 
 [tool.basedpyright]
-include = ["tests", "engine", "boundary"]
+include = ["tests", "boundary"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 reportIgnoreCommentWithoutRule = "error"

@@ -873,7 +873,7 @@ fn a_process_that_exits_is_lost_while_another_still_holds_its_output() {
 }
 
 const NOISE: &str =
-    "until grep -qs check_health \"$1\"; do sleep 0.001; done; while :; do cat \"$2\"; done";
+    "until grep -qs check_health \"$1\"; do sleep 0.001; done; while cat \"$2\"; do :; done";
 const NOISE_EVENT: &[u8] = br#"{"type":"event","event":"page_closed","data":{"tab_id":"tab-1"}}"#;
 
 #[test]
@@ -893,11 +893,12 @@ fn a_process_that_exits_is_lost_while_another_keeps_writing_to_its_output() {
     let mut arguments = vec![
         "-c".into(),
         PathBuf::from(format!(
-            "sh -c '{NOISE}' sh {} {} 2>/dev/null & echo $! > \"$0\"; \"$@\"; sleep 0.5",
-            fake.directory.join("record.jsonl").display(),
-            noise.display(),
+            "holder=$1; record=$2; noise=$3; shift 3; sh -c '{NOISE}' sh \"$record\" \"$noise\" 2>/dev/null & echo $! > \"$holder\"; \"$@\"; sleep 0.5"
         )),
+        "sh".into(),
         holder.clone(),
+        fake.directory.join("record.jsonl"),
+        noise,
     ];
     arguments.extend(fake.arguments());
     let command = AdapterCommand::new("sh", arguments);

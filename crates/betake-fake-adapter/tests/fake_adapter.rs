@@ -294,7 +294,7 @@ fn tour_expected(expected: &str) -> Vec<String> {
 
 #[test]
 fn the_checked_in_tour_replays_byte_for_byte() {
-    let tour = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boundary/adapter_sessions/tour");
+    let tour = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/tour");
     let read = |name: &str| fs::read_to_string(tour.join(name)).unwrap();
     let sent = read("sent.jsonl");
     let script = read("fake.json").replacen(r#""welcome": {"#, r#""welcome": {"major": 1,"#, 1);

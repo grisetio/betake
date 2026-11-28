@@ -69,8 +69,14 @@ pub fn patched_app(harness: &LiveHarness) -> Result<PathBuf, EngineError> {
 }
 
 #[derive(Default)]
+struct Received {
+    reports: Vec<Value>,
+    reported: bool,
+}
+
+#[derive(Default)]
 struct Reports {
-    received: Mutex<Vec<Value>>,
+    received: Mutex<Received>,
     arrived: Condvar,
 }
 
@@ -94,11 +100,13 @@ impl FixtureServer {
                     let Ok(report) = serde_json::from_slice::<Value>(&request.body) else {
                         return Some(Response::status(400));
                     };
-                    recorded
+                    let mut received = recorded
                         .received
                         .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(report);
+                        .unwrap_or_else(PoisonError::into_inner);
+                    received.reports.push(report);
+                    received.reported = true;
+                    drop(received);
                     recorded.arrived.notify_all();
                     return Some(Response {
                         status: 204,
@@ -131,7 +139,16 @@ impl FixtureServer {
             .received
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .reports
             .clone()
+    }
+
+    pub fn clear_reported(&self) {
+        self.reports
+            .received
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .reported = false;
     }
 
     pub fn report(&self) -> CaseOutcome<Value> {
@@ -142,7 +159,9 @@ impl FixtureServer {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         loop {
-            if let Some(last) = received.last() {
+            if received.reported
+                && let Some(last) = received.reports.last()
+            {
                 return Ok(last.clone());
             }
             let left = deadline.saturating_duration_since(clock::now());
@@ -605,6 +624,12 @@ mod tests {
         );
         assert_eq!(Ok(json!({"width": 3})), server.report());
         assert_eq!(vec![json!({"width": 3})], server.reports());
+        server.clear_reported();
+        exchange(
+            port,
+            "POST /report HTTP/1.0\r\nContent-Length: 12\r\n\r\n{\"width\": 4}",
+        );
+        assert_eq!(Ok(json!({"width": 4})), server.report());
         server.close();
     }
 

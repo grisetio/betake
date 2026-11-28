@@ -17,7 +17,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 betake-machine = { path = "../betake-machine" }
-betake-profile-guard = { path = "../betake-profile-guard" }
 serde_json.workspace = true
 
 [lints]

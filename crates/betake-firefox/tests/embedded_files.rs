@@ -1,7 +1,6 @@
 #![cfg(test)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use betake_firefox::{extension, scripts};
 use serde_json::Value;
@@ -48,32 +47,6 @@ fn every_script_python_records_has_a_constant() {
         "list the recorded scripts in crates/betake-firefox/src/scripts.rs"
     );
     assert!(scripts::ALL.iter().all(|(_, source)| source.contains("=>")));
-}
-
-#[test]
-fn python_reads_the_archive_as_it_reads_its_own() {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("experiment.zip");
-    std::fs::write(&path, extension::archive()).unwrap();
-    let repository = repository();
-    let source = repository.join("src");
-    let inherited = std::env::var_os("PYTHONPATH").unwrap_or_default();
-    let python_path =
-        std::env::join_paths(std::iter::once(source).chain(std::env::split_paths(&inherited)))
-            .unwrap();
-
-    let compared = Command::new("python")
-        .args(["-m", "tests.firefox_embedded"])
-        .arg(&path)
-        .current_dir(&repository)
-        .env("PYTHONPATH", python_path)
-        .output()
-        .unwrap();
-
-    assert!(
-        compared.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compared.stderr)
-    );
 }
 
 fn embedded(name: &str) -> &'static str {

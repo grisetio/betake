@@ -17,7 +17,6 @@ fn python(arguments: &[&str]) -> Child {
     Command::new(python)
         .args(arguments)
         .current_dir(&root)
-        .env("PYTHONPATH", root.join("src"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

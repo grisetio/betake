@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use crate::broker::{
     BrokerError, BrokerProcess, CHECK_BROWSER_OPERATION, END_SESSION_OPERATION, HANG_GUARD,
     START_BROWSER_ENV, browser_events, client_environment, isolated_environment, project_cli,
-    tell_harness, write_private_json,
+    tell_clock, tell_harness, write_private_json,
 };
 use crate::clock;
 use crate::engine::{
@@ -271,8 +271,13 @@ impl LiveHarness {
             ],
             &self.test_id,
         );
+        if let Some(mut broker) = self.current_broker.take()
+            && !broker.kept
+            && broker.running()
+        {
+            let _ = broker.stop();
+        }
         let left = self.assert_no_browser_left();
-        drop(self.current_broker.take());
         if let Some(temporary) = self.temporary.as_mut() {
             temporary.cleanup();
         }
@@ -405,6 +410,15 @@ impl LiveHarness {
             &self.socket_path(),
             operation,
             session,
+            arguments,
+            HANG_GUARD,
+        )?)
+    }
+
+    pub fn tell_clock(&self, operation: &str, arguments: Map<String, Value>) -> CaseOutcome<Value> {
+        Ok(tell_clock(
+            &self.socket_path(),
+            operation,
             arguments,
             HANG_GUARD,
         )?)

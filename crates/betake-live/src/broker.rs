@@ -24,6 +24,7 @@ pub const BROKER_STOP: Duration = Duration::from_secs(60);
 pub const BROKER_LOG_TAIL_BYTES: usize = 4000;
 pub const END_SESSION_OPERATION: &str = "harness.end_session";
 pub const CHECK_BROWSER_OPERATION: &str = "harness.check_browser";
+pub const JOURNAL_BUSY: Duration = Duration::from_secs(5);
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +43,8 @@ pub enum BrokerError {
     Rejected(String),
     #[error("broker refused the harness role: {0}")]
     HarnessRefused(String),
+    #[error("broker refused the clock role: {0}")]
+    ClockRefused(String),
     #[error("{0}")]
     Exit(String),
     #[error("the journal cannot be read: {0}")]
@@ -61,6 +64,7 @@ impl BrokerError {
             | Self::Payload(_)
             | Self::Rejected(_)
             | Self::HarnessRefused(_)
+            | Self::ClockRefused(_)
             | Self::Journal(_)
             | Self::File { .. } => false,
         }
@@ -156,6 +160,34 @@ pub fn connect_command(
     Ok(connection)
 }
 
+fn tell_role(
+    socket_path: &Path,
+    role: &str,
+    session: Option<&str>,
+    request: (&str, &str, Map<String, Value>),
+    timeout: Duration,
+    refused: fn(String) -> BrokerError,
+) -> Result<Value, BrokerError> {
+    let (request_id, operation, arguments) = request;
+    let mut connection = connect(socket_path, timeout)?;
+    connection.write_all(&encode_frame(&hello(role, session))?)?;
+    let welcome = receive_message(&mut connection)?;
+    if welcome.get("type").and_then(Value::as_str) != Some("welcome") {
+        return Err(refused(welcome.to_string()));
+    }
+    connection.write_all(&encode_frame(&json!({
+        "type": "request",
+        "request_id": request_id,
+        "operation": operation,
+        "arguments": Value::Object(arguments),
+    }))?)?;
+    let answer = receive_message(&mut connection)?;
+    if answer.get("status").and_then(Value::as_str) != Some("succeeded") {
+        return Err(refused(answer.to_string()));
+    }
+    Ok(result_of(&answer))
+}
+
 pub fn tell_harness(
     socket_path: &Path,
     operation: &str,
@@ -163,23 +195,30 @@ pub fn tell_harness(
     arguments: Map<String, Value>,
     timeout: Duration,
 ) -> Result<Value, BrokerError> {
-    let mut connection = connect(socket_path, timeout)?;
-    connection.write_all(&encode_frame(&hello("harness", session))?)?;
-    let welcome = receive_message(&mut connection)?;
-    if welcome.get("type").and_then(Value::as_str) != Some("welcome") {
-        return Err(BrokerError::HarnessRefused(welcome.to_string()));
-    }
-    connection.write_all(&encode_frame(&json!({
-        "type": "request",
-        "request_id": "harness",
-        "operation": operation,
-        "arguments": Value::Object(arguments),
-    }))?)?;
-    let answer = receive_message(&mut connection)?;
-    if answer.get("status").and_then(Value::as_str) != Some("succeeded") {
-        return Err(BrokerError::HarnessRefused(answer.to_string()));
-    }
-    Ok(result_of(&answer))
+    tell_role(
+        socket_path,
+        "harness",
+        session,
+        ("harness", operation, arguments),
+        timeout,
+        BrokerError::HarnessRefused,
+    )
+}
+
+pub fn tell_clock(
+    socket_path: &Path,
+    operation: &str,
+    arguments: Map<String, Value>,
+    timeout: Duration,
+) -> Result<Value, BrokerError> {
+    tell_role(
+        socket_path,
+        "clock",
+        None,
+        ("clock", operation, arguments),
+        timeout,
+        BrokerError::ClockRefused,
+    )
 }
 
 pub fn send_command_request(
@@ -337,6 +376,7 @@ pub fn browser_events(journal_path: &Path, after: i64) -> Result<Vec<BrowserEven
         journal_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
+    journal.busy_timeout(JOURNAL_BUSY)?;
     let mut statement = journal.prepare(
         "SELECT sequence, state_to, browser_generation, error_code, diagnostic_stage, sanitized_cause FROM journal_events \
          WHERE state_domain = 'browser' AND workspace_id IS NULL \
@@ -559,10 +599,7 @@ impl BrokerProcess {
 
 impl Drop for BrokerProcess {
     fn drop(&mut self) {
-        if let Some(mut process) = self.process.take() {
-            let _ = process.kill();
-            let _ = process.wait();
-        }
+        self.terminate();
     }
 }
 
@@ -587,8 +624,8 @@ mod tests {
     use serde_json::{Map, Value, json};
 
     use super::{
-        BrokerError, connect_command, encode_frame, isolated_environment, receive_message,
-        tell_harness, write_private_json,
+        BrokerError, BrowserEvent, browser_events, connect_command, encode_frame,
+        isolated_environment, receive_message, tell_clock, tell_harness, write_private_json,
     };
     use crate::engine::Environ;
     use crate::tempdir::TempDir;
@@ -618,13 +655,11 @@ mod tests {
                 json!({"type": "result", "status": "succeeded", "result": {"healthy": true}}),
             ],
         );
-        let mut arguments = Map::new();
-        arguments.insert("milliseconds".into(), json!(5));
         let result = tell_harness(
             &socket,
-            "harness.advance_clock",
+            "harness.check_browser",
             Some("live-1-agent"),
-            arguments,
+            Map::new(),
             Duration::from_secs(10),
         )
         .unwrap();
@@ -635,8 +670,80 @@ mod tests {
             received[0]
         );
         assert_eq!(
-            json!({"type": "request", "request_id": "harness", "operation": "harness.advance_clock", "arguments": {"milliseconds": 5}}),
+            json!({"type": "request", "request_id": "harness", "operation": "harness.check_browser", "arguments": {}}),
             received[1]
+        );
+    }
+
+    #[test]
+    fn the_clock_role_advances_the_controllable_clock() {
+        let root = TempDir::new("betake-live-test-", None).unwrap();
+        let socket = root.path().join("b.sock");
+        let server = serve(
+            UnixListener::bind(&socket).unwrap(),
+            vec![
+                json!({"type": "welcome"}),
+                json!({"type": "result", "status": "succeeded", "result": {"monotonic_us": 5000}}),
+            ],
+        );
+        let mut arguments = Map::new();
+        arguments.insert("us".into(), json!(5000));
+        let result =
+            tell_clock(&socket, "clock.advance", arguments, Duration::from_secs(10)).unwrap();
+        assert_eq!(json!({"monotonic_us": 5000}), result);
+        let received = server.join().unwrap();
+        assert_eq!(
+            json!({"type": "hello", "protocol": {"major": 1, "minors": [0]}, "role": "clock"}),
+            received[0]
+        );
+        assert_eq!(
+            json!({"type": "request", "request_id": "clock", "operation": "clock.advance", "arguments": {"us": 5000}}),
+            received[1]
+        );
+    }
+
+    #[test]
+    fn a_refused_clock_connection_names_the_answer() {
+        let root = TempDir::new("betake-live-test-", None).unwrap();
+        let socket = root.path().join("b.sock");
+        let server = serve(
+            UnixListener::bind(&socket).unwrap(),
+            vec![json!({"type": "refused", "reason": "clock_role_refused"})],
+        );
+        let error =
+            tell_clock(&socket, "clock.read", Map::new(), Duration::from_secs(10)).unwrap_err();
+        assert!(matches!(error, BrokerError::ClockRefused(_)), "{error}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn browser_events_wait_out_a_writer_holding_the_journal() {
+        let root = TempDir::new("betake-live-test-", None).unwrap();
+        let journal = root.path().join("journal.sqlite3");
+        let writer = rusqlite::Connection::open(&journal).unwrap();
+        writer
+            .execute_batch(
+                "CREATE TABLE journal_events (sequence INTEGER, state_domain TEXT, workspace_id TEXT, \
+                 state_to TEXT, browser_generation INTEGER, error_code TEXT, diagnostic_stage TEXT, \
+                 sanitized_cause TEXT); \
+                 INSERT INTO journal_events VALUES (1, 'browser', NULL, 'running', 2, NULL, NULL, NULL); \
+                 BEGIN EXCLUSIVE;",
+            )
+            .unwrap();
+        let released = std::thread::spawn(move || {
+            crate::clock::pause(Duration::from_millis(300));
+            writer.execute_batch("COMMIT;").unwrap();
+        });
+        let events = browser_events(&journal, 0).unwrap();
+        released.join().unwrap();
+        assert_eq!(
+            vec![BrowserEvent {
+                sequence: 1,
+                state: "running".into(),
+                generation: 2,
+                cause: None,
+            }],
+            events
         );
     }
 

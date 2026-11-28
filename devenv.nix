@@ -31,6 +31,8 @@ in
   packages = [
     pkgs._7zz
     pkgs.curl
+    pkgs.jq
+    pkgs.nodejs
     pkgs.openssl
     pkgs.cargo-nextest
     pkgs.cargo-deny

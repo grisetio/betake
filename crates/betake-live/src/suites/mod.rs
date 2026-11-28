@@ -7,6 +7,7 @@ mod capture;
 mod choices;
 mod date_input;
 mod find_misses;
+mod firefox_network_fingerprint;
 mod frame_changes;
 mod kept_refs;
 mod late_reads;
@@ -50,6 +51,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &choices::SUITE,
     &date_input::SUITE,
     &find_misses::SUITE,
+    &firefox_network_fingerprint::SUITE,
     &frame_changes::SUITE,
     &kept_refs::SUITE,
     &late_reads::SUITE,

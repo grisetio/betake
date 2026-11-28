@@ -16,22 +16,9 @@ rust_binaries() {
   fi
 }
 
-step=${1:?usage: ci/tier1 lint|typecheck|unit|boundary|broker-boundary|go|rust-lint|rust-test|package|advisories [arguments]}
+step=${1:?usage: ci/tier1 boundary|broker-boundary|go|rust-lint|rust-test|package|advisories [arguments]}
 shift
 case "$step" in
-lint)
-  status=0
-  ruff format --check --output-format concise tests || status=$?
-  ruff check --output-format concise tests || status=$?
-  exit "$status"
-  ;;
-typecheck)
-  basedpyright --pythonpath "$(command -v python)" "$@"
-  ;;
-unit)
-  rust_binaries BETAKE_BIN betake BETAKE_BROKER_BIN betake-broker BETAKE_FIREFOX_ADAPTER_BIN betake-firefox-adapter BETAKE_BOUNDARY_BIN betake-boundary
-  python -m tests.unit_runner "$@"
-  ;;
 boundary)
   rust_binaries BETAKE_BIN betake BETAKE_BOUNDARY_BIN betake-boundary
   "$BETAKE_BOUNDARY_BIN" cli "$@"
@@ -79,9 +66,7 @@ package)
   else
     outputs=$(
       nix_build --json '.#default^out,skill' |
-        python -c 'import json, sys
-outputs = json.load(sys.stdin)[0]["outputs"]
-print(outputs["out"], outputs["skill"])'
+        jq -r '.[0].outputs | "\(.out) \(.skill)"'
     )
     read -r out skill <<<"$outputs"
     log="$scratch/log"
@@ -120,11 +105,7 @@ print(outputs["out"], outputs["skill"])'
   done
   binaries=$(
     cargo metadata --locked --no-deps --format-version 1 |
-      python -c 'import json, sys
-for package in json.load(sys.stdin)["packages"]:
-    for target in package["targets"]:
-        if "bin" in target["kind"]:
-            print(target["name"])'
+      jq -r '.packages[].targets[] | select(.kind | index("bin")) | .name'
   )
   status=0
   for binary in $binaries; do

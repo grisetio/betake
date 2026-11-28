@@ -16,7 +16,7 @@ pub const SCRATCH_DIRECTORY: &str = ".work/";
 pub const DONE_COMMAND: &str = "devenv shell -- ci/done";
 pub const LIVE_COMMAND: &str = "devenv shell -- ci/live";
 pub const REQUIRED_CHECK: &str = "tier1";
-pub const LIVE_GATE_PATHS: [&str; 18] = [
+pub const LIVE_GATE_PATHS: [&str; 17] = [
     "crates/betake-cdp/*",
     "crates/betake-chrome-adapter/*",
     "crates/betake-firefox/*",
@@ -33,8 +33,7 @@ pub const LIVE_GATE_PATHS: [&str; 18] = [
     "engine/firefox/patches/*",
     "engine/firefox/series",
     "engine/playwright/*",
-    "tests/live_*.py",
-    "tests/test_live_*.py",
+    "crates/betake-live/*",
 ];
 pub const PACKAGE_COMMAND: [&str; 2] = ["ci/tier1", "package"];
 pub const PACKAGE_PATHS: [&str; 10] = [
@@ -54,15 +53,12 @@ const UNPACKAGED_PATHS: [&str; 2] = [
     "tailnet/AGENTS.md",
 ];
 const LISTED_PATHS: usize = 3;
-pub const BINARY_VARIABLES: [(&str, &str); 5] = [
+pub const BINARY_VARIABLES: [(&str, &str); 4] = [
     ("BETAKE_BIN", "betake"),
     ("BETAKE_BROKER_BIN", "betake-broker"),
-    ("BETAKE_FIREFOX_ADAPTER_BIN", "betake-firefox-adapter"),
     ("BETAKE_BOUNDARY_BIN", "betake-boundary"),
     ("BETAKE_FAKE_ADAPTER_BIN", "betake-fake-adapter"),
 ];
-const FAILED_IMPORT: &str = "unittest.loader._FailedTest";
-const UNIT_COMMAND: &[&str] = &["ci/tier1", "unit"];
 const RUST_TEST_COMMAND: &[&str] = &["ci/tier1", "rust-test"];
 const BOUNDARY_COMMANDS: [&[&str]; 2] =
     [&["ci/tier1", "boundary"], &["ci/tier1", "broker-boundary"]];
@@ -89,22 +85,7 @@ pub struct Step {
     remedy: &'static str,
 }
 
-pub const STEPS: [Step; 9] = [
-    Step {
-        name: "lint",
-        command: &["ci/tier1", "lint"],
-        remedy: "devenv shell -- ruff format tests fixes the format lines; fix the rest",
-    },
-    Step {
-        name: "lock",
-        command: &["uv", "lock", "--check"],
-        remedy: "run devenv shell -- uv lock",
-    },
-    Step {
-        name: "typecheck",
-        command: &["typecheck"],
-        remedy: "",
-    },
+pub const STEPS: [Step; 5] = [
     Step {
         name: "go",
         command: &["ci/tier1", "go"],
@@ -121,11 +102,6 @@ pub const STEPS: [Step; 9] = [
         remedy: "",
     },
     Step {
-        name: "unit",
-        command: UNIT_COMMAND,
-        remedy: "",
-    },
-    Step {
         name: "boundary",
         command: &["ci/tier1", "boundary"],
         remedy: "",
@@ -137,13 +113,9 @@ pub const STEPS: [Step; 9] = [
     },
 ];
 
-pub const STEP_LANES: [&[&str]; 8] = [
-    &["lint"],
-    &["lock"],
-    &["typecheck"],
+pub const STEP_LANES: [&[&str]; 4] = [
     &["go"],
     &["rust-lint", "rust-test"],
-    &["unit"],
     &["boundary"],
     &["broker-boundary"],
 ];
@@ -159,64 +131,9 @@ fn rerun<S: AsRef<str>>(command: &[S]) -> String {
     )
 }
 
-fn unittest_failure(line: &str) -> Option<(&str, &str)> {
-    let rest = line
-        .strip_prefix("FAIL: ")
-        .or_else(|| line.strip_prefix("ERROR: "))?;
-    let test_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let (test, rest) = rest.split_at(test_end);
-    let rest = rest.strip_prefix(" (")?;
-    let where_end = rest
-        .find(|character: char| character == ')' || character.is_whitespace())
-        .unwrap_or(rest.len());
-    let (place, rest) = rest.split_at(where_end);
-    (!test.is_empty() && !place.is_empty() && rest.starts_with(')')).then_some((test, place))
-}
-
-pub fn failing_modules(output: &str) -> Vec<String> {
-    let mut modules: Vec<String> = Vec::new();
-    for (test, place) in output.split('\n').filter_map(unittest_failure) {
-        let module = if place.starts_with(FAILED_IMPORT) {
-            test
-        } else {
-            let place = place.strip_prefix("tests.").unwrap_or(place);
-            place.split('.').next().unwrap_or(place)
-        };
-        let module = format!("tests.{module}");
-        if !modules.contains(&module) {
-            modules.push(module);
-        }
-    }
-    modules
-}
-
-fn next_step<S: AsRef<str>>(command: &[S], output: &str) -> String {
-    let is_unit = command
-        .iter()
-        .map(AsRef::as_ref)
-        .eq(UNIT_COMMAND.iter().copied());
-    if !is_unit {
-        return rerun(command);
-    }
-    let modules = failing_modules(output);
-    let every_suite = modules.iter().all(|module| {
-        module
-            .strip_prefix("tests.")
-            .unwrap_or(module)
-            .starts_with("test_")
-    });
-    if modules.is_empty() || !every_suite {
-        return rerun(command);
-    }
-    format!(
-        "rerun them with devenv shell -- uv run python -m unittest {}",
-        modules.join(" ")
-    )
-}
-
-fn failure<S: AsRef<str>>(name: &str, command: &[S], remedy: &str, output: &str) -> String {
+fn failure<S: AsRef<str>>(name: &str, command: &[S], remedy: &str) -> String {
     let remedy = if remedy.is_empty() {
-        next_step(command, output)
+        rerun(command)
     } else {
         remedy.to_owned()
     };
@@ -233,7 +150,7 @@ fn failure_lines<S: AsRef<str>>(
         .into_iter()
         .map(str::to_owned)
         .collect();
-    lines.push(failure(name, command, remedy, output));
+    lines.push(failure(name, command, remedy));
     lines
 }
 
@@ -699,9 +616,7 @@ pub fn step_environment(
             .map(String::as_str)
             .eq(expected.iter().copied())
     };
-    let variable = if is(UNIT_COMMAND) {
-        Some("BETAKE_UNIT_WORKERS")
-    } else if is(RUST_TEST_COMMAND) {
+    let variable = if is(RUST_TEST_COMMAND) {
         Some("NEXTEST_TEST_THREADS")
     } else if BOUNDARY_COMMANDS.iter().any(|boundary| is(boundary)) {
         Some("BETAKE_BOUNDARY_WORKERS")

@@ -19,11 +19,11 @@ const REGULAR_FILE_MODE: u32 = 0o100_644;
 const UTF8_NAMES: u16 = 0x0800;
 
 pub fn probe_dir() -> PathBuf {
-    repository().join("tests").join("firefox_probe")
+    repository().join("fixtures").join("firefox_probe")
 }
 
 pub fn fixture_dir() -> PathBuf {
-    repository().join("tests").join("firefox_fixtures")
+    repository().join("fixtures").join("firefox_fixtures")
 }
 
 struct Entry {

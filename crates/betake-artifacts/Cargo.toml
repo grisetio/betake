@@ -9,8 +9,5 @@ publish.workspace = true
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
 thiserror.workspace = true
 
-[dev-dependencies]
-serde_json.workspace = true
-
 [lints]
 workspace = true

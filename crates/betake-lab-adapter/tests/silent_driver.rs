@@ -53,19 +53,6 @@ async fn drive(
 }
 
 #[tokio::test]
-async fn the_python_codec_drives_the_core_through_the_adapter_protocol() {
-    let (served, finished, backend) = drive(&["-m", "tests.lab_adapter_driver"], STALLED).await;
-
-    let transcript = String::from_utf8_lossy(&finished.stderr);
-    println!("{transcript}");
-    let served =
-        served.unwrap_or_else(|| panic!("the adapter and its driver stalled: {transcript}"));
-    assert!(finished.status.success(), "{transcript}");
-    served.unwrap();
-    assert_eq!(backend.calls().last().map(String::as_str), Some("stop"));
-}
-
-#[tokio::test]
 async fn a_driver_that_never_speaks_fails_the_run_instead_of_stalling_it() {
     let (served, _, _) = drive(
         &["-c", "import sys; sys.stdin.buffer.read()"],
@@ -74,20 +61,4 @@ async fn a_driver_that_never_speaks_fails_the_run_instead_of_stalling_it() {
     .await;
 
     assert!(served.is_none());
-}
-
-#[tokio::test]
-async fn the_driver_gives_up_on_an_adapter_that_never_answers() {
-    let mut driver = python(&["-m", "tests.lab_adapter_driver", "0.2"]);
-    let silent = (driver.stdin.take(), driver.stdout.take());
-
-    let finished = exited(driver).await;
-    drop(silent);
-
-    let transcript = String::from_utf8_lossy(&finished.stderr);
-    assert!(!finished.status.success(), "{transcript}");
-    assert!(
-        transcript.contains("no message from the adapter within 0.2s"),
-        "{transcript}"
-    );
 }

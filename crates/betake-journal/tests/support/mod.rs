@@ -1,8 +1,6 @@
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use betake_journal::{
@@ -755,48 +753,4 @@ pub fn differences(name: &str, expected: &[Json], actual: &[Json], steps: &[Json
         ));
     }
     found
-}
-
-pub struct Python {
-    child: std::process::Child,
-    output: BufReader<std::process::ChildStdout>,
-}
-
-impl Python {
-    pub fn start() -> Python {
-        let root = repository();
-        let mut child = Command::new("python")
-            .args(["-m", "tests.journal_scripts"])
-            .current_dir(&root)
-            .env("PYTHONPATH", root.join("src"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("the cross-continuation test runs the Python journal through python on PATH");
-        let output = BufReader::new(child.stdout.take().unwrap());
-        Python { child, output }
-    }
-
-    pub fn run(
-        &mut self,
-        fixture: &std::path::Path,
-        root: &std::path::Path,
-        start: usize,
-        stop: usize,
-    ) -> Vec<Json> {
-        let request = json!({"fixture": fixture, "root": root, "start": start, "stop": stop});
-        let input = self.child.stdin.as_mut().unwrap();
-        writeln!(input, "{request}").unwrap();
-        input.flush().unwrap();
-        let mut line = String::new();
-        self.output.read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap()
-    }
-}
-
-impl Drop for Python {
-    fn drop(&mut self) {
-        drop(self.child.stdin.take());
-        let _ = self.child.wait();
-    }
 }

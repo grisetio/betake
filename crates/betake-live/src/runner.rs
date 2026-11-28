@@ -380,7 +380,7 @@ pub fn reported_binary(environ: &Environ) -> String {
     environ
         .get(crate::engine::BROKER_BIN_ENV)
         .cloned()
-        .unwrap_or_else(|| "python".into())
+        .unwrap_or_else(|| "unset".into())
 }
 
 #[cfg(test)]

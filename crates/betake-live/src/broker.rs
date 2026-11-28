@@ -271,7 +271,7 @@ pub fn project_cli(environ: &Environ) -> Result<PathBuf, BrokerError> {
         environ,
         CLI_ENV,
         format!(
-            "{CLI_ENV} is unset; run devenv shell -- ci/tier1 unit, which builds betake with cargo, or set {CLI_ENV} to a betake binary"
+            "{CLI_ENV} is unset; build betake with devenv shell -- cargo build --locked --bin betake and set {CLI_ENV} to target/debug/betake"
         ),
     )?;
     if !executable.is_file() {
@@ -460,13 +460,17 @@ impl BrokerProcess {
     }
 
     pub fn start(&mut self) -> Result<(), BrokerError> {
+        self.start_from(&process_environ())
+    }
+
+    pub fn start_from(&mut self, caller: &Environ) -> Result<(), BrokerError> {
         if self.process.is_some() {
             return Ok(());
         }
         let after = browser_events(&self.journal_path, 0)?
             .last()
             .map_or(0, |event| event.sequence);
-        let program = broker_bin(&process_environ())?;
+        let program = broker_bin(caller)?;
         self.program = Some(program.clone());
         let log = OpenOptions::new()
             .create(true)
@@ -623,11 +627,14 @@ mod tests {
 
     use serde_json::{Map, Value, json};
 
+    use rustix::process::{Pid, test_kill_process};
+
     use super::{
-        BrokerError, BrowserEvent, browser_events, connect_command, encode_frame,
-        isolated_environment, receive_message, tell_clock, tell_harness, write_private_json,
+        BrokerError, BrokerProcess, BrowserEvent, START_BROWSER_ENV, browser_events,
+        connect_command, encode_frame, isolated_environment, receive_message, tell_clock,
+        tell_harness, write_private_json,
     };
-    use crate::engine::Environ;
+    use crate::engine::{BROKER_BIN_ENV, Environ};
     use crate::tempdir::TempDir;
 
     fn serve(listener: UnixListener, replies: Vec<Value>) -> std::thread::JoinHandle<Vec<Value>> {
@@ -789,5 +796,134 @@ mod tests {
         let isolated = isolated_environment(&environ);
         assert_eq!(2, isolated.len());
         assert!(!isolated.contains_key("BETAKE_SESSION"));
+    }
+    const FAKE_BROKER: &str = "#!/bin/sh\n\
+        if [ -n \"${FAKE_JOURNAL_SOURCE-}\" ]; then cp \"$FAKE_JOURNAL_SOURCE\" \"$FAKE_JOURNAL\"; fi\n\
+        trap 'kill $! 2>/dev/null; exit 0' TERM\n\
+        sleep 600 &\n\
+        echo $$ > \"$FAKE_PID\"\n\
+        wait\n";
+
+    struct FakeBroker {
+        root: TempDir,
+        binary: std::path::PathBuf,
+        pid_path: std::path::PathBuf,
+        socket_path: std::path::PathBuf,
+    }
+
+    impl FakeBroker {
+        fn new() -> Self {
+            let root = TempDir::new("betake-live-test-", None).unwrap();
+            let binary = root.resolved().join("betake-broker");
+            std::fs::write(&binary, FAKE_BROKER).unwrap();
+            std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let pid_path = root.resolved().join("broker.pid");
+            let socket_path = root.resolved().join("broker.sock");
+            Self {
+                root,
+                binary,
+                pid_path,
+                socket_path,
+            }
+        }
+
+        fn process(&self, environ: &[(&str, String)]) -> BrokerProcess {
+            let mut broker_environ: Environ = [
+                ("PATH", std::env::var("PATH").unwrap_or_default()),
+                ("FAKE_PID", self.pid_path.display().to_string()),
+            ]
+            .into_iter()
+            .chain(environ.iter().cloned())
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect();
+            broker_environ.insert(
+                "BETAKE_SOCKET_PATH".into(),
+                self.socket_path.display().to_string(),
+            );
+            BrokerProcess::new(
+                self.socket_path.clone(),
+                self.root.resolved().join("broker.log"),
+                self.root.resolved().join("journal.sqlite3"),
+                broker_environ,
+                false,
+            )
+        }
+
+        fn listen_once_started(&self) -> std::thread::JoinHandle<UnixListener> {
+            let pid_path = self.pid_path.clone();
+            let socket_path = self.socket_path.clone();
+            std::thread::spawn(move || {
+                while !pid_path.is_file() {
+                    crate::clock::pause(Duration::from_millis(10));
+                }
+                UnixListener::bind(socket_path).unwrap()
+            })
+        }
+
+        fn pid(&self) -> i32 {
+            std::fs::read_to_string(&self.pid_path)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap()
+        }
+    }
+
+    fn relative_to_current_dir(path: &std::path::Path) -> std::path::PathBuf {
+        let current = std::env::current_dir().unwrap();
+        let mut relative = std::path::PathBuf::new();
+        for _ in current.components().skip(1) {
+            relative.push("..");
+        }
+        relative.join(path.strip_prefix("/").unwrap())
+    }
+
+    #[test]
+    fn a_relative_broker_path_runs_that_file_not_one_on_the_path() {
+        let fake = FakeBroker::new();
+        let relative = relative_to_current_dir(&fake.binary);
+        assert!(relative.is_relative());
+        let caller: Environ = [(BROKER_BIN_ENV.to_owned(), relative.display().to_string())]
+            .into_iter()
+            .collect();
+        let listening = fake.listen_once_started();
+        let mut broker = fake.process(&[(START_BROWSER_ENV, "0".into())]);
+        broker.start_from(&caller).unwrap();
+        let _listener = listening.join().unwrap();
+        assert!(broker.running());
+        assert!(fake.pid_path.is_file());
+        broker.stop().unwrap();
+    }
+
+    #[test]
+    fn a_readiness_failure_stops_the_broker_it_started() {
+        let fake = FakeBroker::new();
+        let source = fake.root.resolved().join("unrelated.sqlite3");
+        rusqlite::Connection::open(&source)
+            .unwrap()
+            .execute_batch("CREATE TABLE unrelated (value)")
+            .unwrap();
+        let caller: Environ = [(BROKER_BIN_ENV.to_owned(), fake.binary.display().to_string())]
+            .into_iter()
+            .collect();
+        let listening = fake.listen_once_started();
+        let mut broker = fake.process(&[
+            (START_BROWSER_ENV, "1".into()),
+            ("FAKE_JOURNAL_SOURCE", source.display().to_string()),
+            (
+                "FAKE_JOURNAL",
+                fake.root
+                    .resolved()
+                    .join("journal.sqlite3")
+                    .display()
+                    .to_string(),
+            ),
+        ]);
+        let error = broker.start_from(&caller).unwrap_err();
+        let _listener = listening.join().unwrap();
+        assert!(error.to_string().contains("journal_events"), "{error}");
+        assert!(!broker.running());
+        let pid = Pid::from_raw(fake.pid()).unwrap();
+        assert_eq!(Err(rustix::io::Errno::SRCH), test_kill_process(pid));
     }
 }

@@ -179,7 +179,6 @@ mod tests {
     use tokio::task::LocalSet;
 
     use super::{MACHINE_IDENTITY_SET_UP, NO_MEASURED_IDENTITY};
-    use crate::adapter_client::AdapterCommand;
     use crate::broker::{Admitted, Broker, BrowserSetup, HandoffViewSetup, Submitted};
     use crate::clock::Clock;
     use crate::engine::Launcher;
@@ -222,13 +221,7 @@ mod tests {
         )
         .expect("journal");
         let launcher = Launcher {
-            command: AdapterCommand::new(
-                std::env::var_os("PYTHON").map_or_else(|| "python3".into(), PathBuf::from),
-                [
-                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boundary/broker/adapter.py"),
-                    directory.clone(),
-                ],
-            ),
+            command: crate::fake_adapter::launches(&directory),
             config: None,
         };
         let setup = BrowserSetup {

@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 use tokio::runtime::Builder;
 use tokio::task::LocalSet;
 
-use crate::adapter_client::AdapterCommand;
 use crate::broker::{Admitted, Broker, BrowserSetup, Submitted};
 use crate::clock::Clock;
 use crate::engine::Launcher;
@@ -58,13 +57,7 @@ impl Scripted {
 
     fn launcher(&self) -> Launcher {
         Launcher {
-            command: AdapterCommand::new(
-                std::env::var_os("PYTHON").map_or_else(|| "python3".into(), PathBuf::from),
-                [
-                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boundary/broker/adapter.py"),
-                    self.directory.clone(),
-                ],
-            ),
+            command: crate::fake_adapter::launches(&self.directory),
             config: None,
         }
     }

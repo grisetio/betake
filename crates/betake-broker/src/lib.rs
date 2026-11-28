@@ -10,6 +10,8 @@ mod dialogs;
 mod downloads;
 mod engine;
 mod failure;
+#[cfg(test)]
+mod fake_adapter;
 mod handoff;
 mod harness;
 mod identity;

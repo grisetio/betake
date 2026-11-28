@@ -3,11 +3,10 @@ use serde_json::Value;
 
 use super::slice6a_network_fingerprint::addons::FirefoxAddonCase;
 use super::slice6a_network_fingerprint::differences_json;
-use super::slice6a_network_fingerprint::tls::Record;
 use super::slice6a_network_fingerprint::server::{
-    PAGE, ensure_private_directory, fingerprint_server, settle, sorted_resources,
-    undriven_capture,
+    PAGE, ensure_private_directory, fingerprint_server, settle, sorted_resources, undriven_capture,
 };
+use super::slice6a_network_fingerprint::tls::Record;
 use crate::engine::process_environ;
 use crate::firefox_case::{NEEDS_MOZILLA_BUILD, mozilla_app, patched_app};
 use crate::registry::{
@@ -36,7 +35,10 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
 fn driven_capture(ctx: &mut CaseContext<'_>, addons: &FirefoxAddonCase) -> CaseOutcome<Record> {
     let server = fingerprint_server()?;
     let config = addons.addon_config(ctx, false)?;
-    let profile = config["profile_dir"].as_str().unwrap_or_default().to_owned();
+    let profile = config["profile_dir"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     ensure_private_directory(profile.as_ref())?;
     server.trust_in(profile.as_ref())?;
     let mut driver = addons.launched(ctx, config)?;
@@ -54,7 +56,10 @@ fn driven_capture(ctx: &mut CaseContext<'_>, addons: &FirefoxAddonCase) -> CaseO
 
 fn assert_complete(ctx: &CaseContext<'_>, record: &Value) -> CaseOutcome {
     ctx.assert_eq(sorted_resources(), &record["served"])?;
-    let connections = record["connections"].as_array().cloned().unwrap_or_default();
+    let connections = record["connections"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     ctx.assert_true(!connections.is_empty(), "")?;
     for connection in &connections {
         ctx.assert_eq("h2", &connection["alpn"])?;
@@ -77,7 +82,10 @@ fn the_patched_build_shows_mozillas_network_fingerprint(ctx: &mut CaseContext<'_
     assert_complete(ctx, &reference)?;
     for (run, record) in [("undriven", &undriven), ("driven", &driven)] {
         ctx.subtest(&format!("run='{run}'"), |ctx| {
-            ctx.assert_eq(Value::Array(Vec::new()), differences_json(&reference, record))
+            ctx.assert_eq(
+                Value::Array(Vec::new()),
+                differences_json(&reference, record),
+            )
         });
     }
     Ok(())

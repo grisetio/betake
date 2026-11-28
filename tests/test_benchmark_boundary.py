@@ -44,6 +44,7 @@ PARSED_TYPES = frozenset({"move", "down", "up", "moves"})
 WRITE_VARIABLE = "BETAKE_WRITE_ENGINE_LAUNCH"
 EME_PREF = "media.eme.enabled"
 GPU_PROCESS_PREF = "layers.gpu-process.allow-headless"
+LINUX_FRAME_RATE_PREF = "layout.frame_rate"
 IDENTITY_VARIABLES = ("TZ", "BETAKE_FIREFOX_WINDOW")
 CLOCK_PREFS = frozenset({"termsofuse.acceptedDate"})
 PATCH_GATE_PREFIX = "MOZ_HEADLESS_"
@@ -200,6 +201,14 @@ def launch_identity_from_the_driver() -> dict[str, object]:
     prefs = cast("dict[str, object]", planned["prefs"])
     unchanged = cast("dict[str, object]", plain["prefs"])
     environment = cast("dict[str, str]", planned["environment"])
+    ignored = CLOCK_PREFS
+    if sys.platform != "darwin":
+        if prefs.get(LINUX_FRAME_RATE_PREF) != builds.REFRESH_RATE:
+            raise AssertionError(
+                f"expected {LINUX_FRAME_RATE_PREF}={builds.REFRESH_RATE}, "
+                f"got {prefs.get(LINUX_FRAME_RATE_PREF)!r}"
+            )
+        ignored = CLOCK_PREFS | {LINUX_FRAME_RATE_PREF}
     return {
         "variables": {
             name: value
@@ -210,7 +219,7 @@ def launch_identity_from_the_driver() -> dict[str, object]:
             **{
                 name: value
                 for name, value in prefs.items()
-                if unchanged.get(name) != value and name not in CLOCK_PREFS
+                if unchanged.get(name) != value and name not in ignored
             },
             EME_PREF: prefs[EME_PREF],
             GPU_PROCESS_PREF: prefs[GPU_PROCESS_PREF],

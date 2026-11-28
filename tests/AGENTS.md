@@ -16,4 +16,3 @@
 - A case that reaches a public site stays behind its own variable, such as `BETAKE_PUBLIC_SEARCH`.
 - `tests/test_tailnet_phone_viewer.py` drives the handoff view in Chromium as a phone. It skips unless `BETAKE_CHROME_PHONE` is 1 and Playwright is installed: `devenv shell -- uv run --extra viewer python -m unittest tests.test_tailnet_phone_viewer`.
 - `tests/test_firefox_patched_build.py` runs against the app that `BETAKE_FIREFOX_PATCHED_APP` names and skips without it.
-- `tests/fates.tsv` records the fate of each module that imported the Python package `betake` in the Rust rewrite (#552), and every entry is done. `tests/test_fates.py` checks the table, and `devenv shell -- uv run python -m tests.fates` prints its receipt. The package itself is at tag `pre-python-removal`.

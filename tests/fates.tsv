@@ -500,8 +500,8 @@ tests.test_security_warning_broker.OtherBuildTests	security-watch	rust-unit	open
 tests.test_security_warning_broker.PromotionTests	security-watch	broker-boundary	open	
 tests.test_security_warning_broker.SecurityStatusTests	security-watch	broker-boundary	open	
 tests.test_security_warning_broker.WarningBrowsingTests	security-watch	broker-boundary	open	
-tests.test_security_watch	security-watch	rust-unit	open	
-tests.test_security_watch_vectors	security-watch	dropped	open	records what the Python watch does in fixtures/security-watch/vectors.json, which the Rust security watch replays; goes with betake.security_watch, and the file stays as the record
+tests.test_security_watch	security-watch	rust-unit	done	deleted with betake.security_watch in #716; crates/betake-security-watch is the security watch
+tests.test_security_watch_vectors	security-watch	dropped	done	recorded what the Python watch does in fixtures/security-watch/vectors.json, which the Rust security watch replays; deleted with betake.security_watch in #716, and the file stays as the record
 tests.test_semantic_find	broker-core	broker-boundary	open	
 tests.test_session_reclaim	broker-core	broker-boundary	open	
 tests.test_sessions	broker-core	broker-boundary	open	

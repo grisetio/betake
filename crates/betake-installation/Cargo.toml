@@ -21,7 +21,6 @@ betake-journal = { path = "../betake-journal" }
 betake-machine = { path = "../betake-machine" }
 betake-private-fs = { path = "../betake-private-fs" }
 betake-profile-guard = { path = "../betake-profile-guard" }
-betake-security-watch = { path = "../betake-security-watch" }
 serde_json.workspace = true
 
 [lints]

@@ -117,7 +117,8 @@ with its license, source repository, pinned version, and local changes.
   HTML5 entity table and invalid character reference tables of
   `Lib/html/__init__.py` and `Lib/html/entities.py`, and Unicode
   whitespace, word, decimal and case-folding ranges as this interpreter
-  reports them; `tests/test_security_watch_vectors.py` generates it.
+  reports them; the Python vector suite at tag `pre-python-removal`
+  generated it.
 - Adapted: `crates/betake-security-watch/src/pydate.rs` follows
   `datetime.fromisoformat` in `Modules/_datetimemodule.c`;
   `src/pynum.rs` follows `int()`, `float()`, float `repr` and `round`; and
@@ -146,16 +147,17 @@ with its license, source repository, pinned version, and local changes.
 - Local changes: only the behaviour the security watch reaches is ported;
   macOS proxy settings come from `scutil --proxy` instead of the
   SystemConfiguration framework; a redirect away from HTTPS is refused with
-  its status, as `fetch_public` in `src/betake/security_watch.py` refuses
-  it; ureq receives no response bytes until the head is read whole, and
-  every final head reaches ureq as a bare `200` with no headers, so ureq
-  hands over each body, even that of a `204`, for the framing http.client
-  reads, `100 Continue` heads are removed before ureq reads them, and an
+  its status, as `fetch_public` of the Python security watch at tag
+  `pre-python-removal` refused it; ureq receives no response bytes until
+  the head is read whole, and every final head reaches ureq as a bare
+  `200` with no headers, so ureq hands over each body, even that of a
+  `204`, for the framing http.client reads, `100 Continue` heads are
+  removed before ureq reads them, and an
   interim status or a head http.client refuses ends the request through a
   transport error; a reset or aborted connection fails the read as the
   socket error does in Python, where ureq would end the body; a redirect
   body is drained and discarded instead of read into memory; a Python
-  exception that `fetch_public` catches as `OSError` or `ValueError`, such
+  exception that `fetch_public` caught as `OSError` or `ValueError`, such
   as the `ValueError` for a negative read length, becomes a refusal, and any
   other exception becomes a `Crash` value.
 

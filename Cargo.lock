@@ -227,7 +227,6 @@ dependencies = [
  "betake-private-fs",
  "betake-profile-guard",
  "betake-protocol",
- "betake-security-watch",
  "nix 0.30.1",
  "rustix",
  "serde_json",

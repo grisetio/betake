@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from benchmark.engine.builds import EXECUTABLE_IN_APP, RESOURCES_IN_APP
+from tests.firefox_app import EXECUTABLE_IN_APP, RESOURCES_IN_APP
 from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.windowed_diff import (

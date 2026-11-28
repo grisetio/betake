@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from typing import Final, cast
 
-from benchmark.engine.builds import find_app
+from tests.firefox_app import find_app
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_adapter import AdapterError, LiveAdapter
 from tests.live_engines import Platform, engine_neutral, quarantined, serial_live

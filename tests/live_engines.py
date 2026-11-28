@@ -16,14 +16,14 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Protocol, cast
 
 from benchmark.efficiency.usage import ProcessRecord, process_records
-from benchmark.engine.builds import EXECUTABLE_IN_APP, find_app
-from benchmark.engine.firefox_launch import (
+from tests.firefox_app import EXECUTABLE_IN_APP, find_app
+from tests.firefox_launch import (
     PROXY_PORT_PREFS,
     QUIET_SERVICE_PREFS,
     kill_launched_under,
     release_tree_acls,
 )
-from benchmark.engine.firefox_launch import (
+from tests.firefox_launch import (
     loopback_only_prefs as loopback_only_prefs_through,
 )
 from tests.live_adapter import LiveAdapter

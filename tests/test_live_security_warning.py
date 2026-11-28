@@ -6,7 +6,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
-from benchmark.engine.builds import find_app, read_release
+from tests.firefox_app import find_app, read_release
 from tests.live_engines import Engine, engine_specific, parallel_live
 from tests.live_support import LiveHarness, write_private_file
 

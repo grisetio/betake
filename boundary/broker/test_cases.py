@@ -45,7 +45,6 @@ from .run import (
 __unittest = True
 
 RECORD_COMMAND: Final = "devenv shell -- uv run python -m boundary.broker.record"
-RUST_CASES: Final = CASES_DIRECTORY.parent / "rust-cases"
 WORKERS: Final = 8
 
 
@@ -393,11 +392,6 @@ class AskedTests(unittest.TestCase):
 
 
 class CaseFileTests(unittest.TestCase):
-    def test_the_rust_broker_cases_name_cases_once_in_order(self) -> None:
-        listed = RUST_CASES.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(sorted(set(listed)), listed)
-        self.assertEqual([], sorted(set(listed) - set(case_names())))
-
     def test_every_case_file_is_in_canonical_form(self) -> None:
         drifted = [
             relative(path)

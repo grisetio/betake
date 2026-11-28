@@ -14,7 +14,13 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from benchmark.engine.firefox_launch import (
+from tests.firefox_host import (
+    DISPLAY_COPROCESSORS_COMMAND,
+    IOREG,
+    displays_asleep,
+    read_displays_asleep,
+)
+from tests.firefox_launch import (
     FIXTURE_DIR,
     LAUNCH_TIMEOUT_SECONDS,
     LOG_TAIL_CHARS,
@@ -31,13 +37,7 @@ from benchmark.engine.firefox_launch import (
     stop_process_group,
     write_probe_xpi,
 )
-from benchmark.engine.host import (
-    DISPLAY_COPROCESSORS_COMMAND,
-    IOREG,
-    displays_asleep,
-    read_displays_asleep,
-)
-from benchmark.engine.report_paths import TIMING_KEYS
+from tests.report_paths import TIMING_KEYS
 
 __all__ = [
     "DISPLAY_COPROCESSORS_COMMAND",

@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 from benchmark.efficiency.usage import ProcessRecord
-from benchmark.engine import host, report_paths
-from tests import firefox_lines
+from tests import firefox_host as host
+from tests import firefox_lines, report_paths
 
 
 def report(**overrides: object) -> dict[str, object]:

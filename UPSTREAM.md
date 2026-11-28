@@ -503,9 +503,10 @@ with its license, source repository, pinned version, and local changes.
 - Adapted into `crates/betake-page-data/src/text.rs`: `str` repr from
   `unicode_repr` in `Objects/unicodeobject.c`.
 - Generated: `crates/betake-page-data/src/unicode_tables.rs`, written by
-  `tests/page_data_unicode.py` from that interpreter's `str` predicates,
-  `str.casefold`, `_sre.unicode_iscased`, `_sre.unicode_tolower`,
-  `_PyUnicode_ToUppercase`, `re._casefix._EXTRA_CASES`, and the NFKC check in
+  `tests/page_data_unicode.py` at tag `pre-python-tooling-removal`, from that
+  interpreter's `str` predicates, `str.casefold`, `_sre.unicode_iscased`,
+  `_sre.unicode_tolower`, `_PyUnicode_ToUppercase`,
+  `re._casefix._EXTRA_CASES`, and the NFKC check in
   `urllib.parse._checknetloc`.
 - Local changes:
   - `re` supports only the truth of a search under `re.IGNORECASE`, with no

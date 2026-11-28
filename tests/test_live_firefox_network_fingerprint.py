@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from typing import Final, cast
 
-from benchmark.engine.builds import find_app
+from tests.firefox_app import find_app
 from tests.firefox_live_support import (
     FirefoxAddonCase,
     mozilla_app,

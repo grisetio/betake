@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from typing import Final
 
-from benchmark.engine.builds import find_app
+from tests.firefox_app import find_app
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     FixtureServer,

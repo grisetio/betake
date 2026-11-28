@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Final, cast
 from unittest import mock
 
-from benchmark.engine.builds import (
+from tests.firefox_app import (
     APPLICATION_INI_IN_APP,
     EXECUTABLE_IN_APP,
     PATCH_MANIFEST_IN_APP,

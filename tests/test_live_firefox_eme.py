@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from typing import Any, Final, cast
 
-from benchmark.engine.builds import find_app
+from tests.firefox_app import find_app
 from tests.firefox_build_support import (
     IOREG,
     LAUNCH_TIMEOUT_SECONDS,

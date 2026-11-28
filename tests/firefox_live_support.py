@@ -13,7 +13,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar, Final, Self, cast
 
-from benchmark.engine.builds import read_release
 from tests.addon_support import (
     CONSENT_O_MATIC_PATH_ENV,
     UBLOCK_PATH_ENV,
@@ -21,6 +20,7 @@ from tests.addon_support import (
     instrumented_consent_addon,
     instrumented_ublock,
 )
+from tests.firefox_app import read_release
 from tests.firefox_build_support import MOZILLA_APP_ENV, app_from_environment
 from tests.live_adapter import AdapterError, LiveAdapter
 from tests.live_engines import (

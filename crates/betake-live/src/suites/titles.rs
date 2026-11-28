@@ -12,10 +12,13 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     )],
 );
 
-fn every_navigation_returns_the_title_its_document_loaded_with(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+fn every_navigation_returns_the_title_its_document_loaded_with(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
     ctx.with_broker(true, |ctx| {
         let session = ctx.session_name("agent");
-        let created = ctx.session_result(&session, &["tab", "new", &ctx.pages.title_url("markup")])?;
+        let created =
+            ctx.session_result(&session, &["tab", "new", &ctx.pages.title_url("markup")])?;
         ctx.assert_eq(MARKUP_TITLE, &created["title"])?;
         for (name, title) in [
             ("untitled", ""),
@@ -28,9 +31,18 @@ fn every_navigation_returns_the_title_its_document_loaded_with(ctx: &mut CaseCon
                 ctx.assert_eq(title, &opened["title"])
             });
         }
-        ctx.assert_eq(DEFERRED_TITLE, &ctx.session_result(&session, &["back"])?["title"])?;
-        ctx.assert_eq(DEFERRED_TITLE, &ctx.session_result(&session, &["reload"])?["title"])?;
-        ctx.assert_eq(MARKUP_TITLE, &ctx.session_result(&session, &["forward"])?["title"])?;
+        ctx.assert_eq(
+            DEFERRED_TITLE,
+            &ctx.session_result(&session, &["back"])?["title"],
+        )?;
+        ctx.assert_eq(
+            DEFERRED_TITLE,
+            &ctx.session_result(&session, &["reload"])?["title"],
+        )?;
+        ctx.assert_eq(
+            MARKUP_TITLE,
+            &ctx.session_result(&session, &["forward"])?["title"],
+        )?;
         ctx.stop_broker()
     })
 }

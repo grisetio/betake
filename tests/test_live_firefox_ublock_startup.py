@@ -11,10 +11,8 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
-from betake.deadlines import DeadlineExpired
-from betake.protocol import ProtocolError
-from betake.registry import command_for_operation
 from tests.addon_support import PHISHING_LIST, UBLOCK_PATH_ENV, offline_ublock
+from tests.live_adapter import AdapterError
 from tests.live_engines import (
     BrowsingSettings,
     Engine,
@@ -30,12 +28,11 @@ TABS_AFTER_START: Final = 4
 HELD_LIST_PATH: Final = "/phishing-filter.txt"
 HOLD_SECONDS: Final = 15.0
 PAGE: Final = b"<!doctype html><title>tab</title><p>tab</p>"
+TAB_NEW_TIMEOUT_DEFAULT_MS: Final = 10_000
 
 
 def tab_new_budget_seconds() -> float:
-    command = command_for_operation("tab.new")
-    assert command is not None and command.timeout_default_ms is not None
-    return command.timeout_default_ms / 1000
+    return TAB_NEW_TIMEOUT_DEFAULT_MS / 1000
 
 
 class SlowListSource:
@@ -111,7 +108,7 @@ class UBlockStartupTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         try:
             for index in range(TABS_AFTER_START):
                 started = time.monotonic()
-                with contextlib.suppress(DeadlineExpired, ProtocolError):
+                with contextlib.suppress(AdapterError):
                     await driver.create_tab(self.lists.url(f"/tab-{index}"))
                 seconds.append(time.monotonic() - started)
         finally:

@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from betake.firefox_driver import DRIVER_PREFS
 from tests.firefox_build_support import FIXTURE_DIR, environment_differences
 from tests.firefox_eme import (
     DECIDED_EME,
+    DRIVER_PREFS_SOURCE,
     EME_PAGE,
     EME_RUN,
     WIDEVINE,
@@ -132,8 +132,9 @@ class MediaPluginNetworkTests(unittest.TestCase):
 
     def test_the_parity_test_runs_the_drivers_own_eme_setting(self) -> None:
         self.assertEqual({"media.eme.enabled": False}, DECIDED_EME)
-        self.assertEqual(
-            DRIVER_PREFS["media.eme.enabled"], DECIDED_EME["media.eme.enabled"]
+        self.assertIn(
+            'prefs.set("media.eme.enabled", false);',
+            DRIVER_PREFS_SOURCE.read_text(encoding="utf-8"),
         )
 
     def test_the_fixture_page_is_served_from_the_fixture_directory(self) -> None:

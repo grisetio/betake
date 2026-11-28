@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import parse_qs, urlsplit
 
-from betake.ublock_policy import PHISHING_FILTER_LIST
 from tests.addon_support import (
     PHISHING_LIST_PATH,
     UBLOCK_PATH_ENV,
@@ -26,6 +25,7 @@ from tests.live_engines import (
 )
 
 PATCHED_FIREFOX_ISSUE: Final = "#289"
+PHISHING_FILTER_LIST: Final = "curben-phishing"
 STARTUP_TIMEOUT = 240.0
 LISTS_REPORT = "/addon/lists"
 LOOPBACK_PAGE = "/page"

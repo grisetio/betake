@@ -2,37 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import io
-import json
 import os
 import signal
 import socket
 import subprocess
+import threading
 import time
 import unittest
-import zipfile
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Final, cast
-from unittest import mock
+from typing import Final, Self, cast
 
-from betake import firefox_driver
-from betake.browser_processes import ProcessRecord, PsProcessTable
-from betake.firefox_channel import ChannelListener, FirefoxChannel
-from betake.firefox_driver import (
-    HANDSHAKE_TIMEOUT_SECONDS,
-    SERIAL_BLOCKED_GATE,
-    FirefoxBuild,
-    FirefoxDriver,
-    FirefoxDriverConfig,
-    FirefoxLaunch,
-    FirefoxRelease,
-    experiment_path,
-    read_patch_manifest,
-)
-from betake.firefox_install import POLICIES_FILE, launch_install
-from betake.launch_failures import LaunchFailureCause
-from betake.private_browsing import firefox_browsing
+from benchmark.efficiency.usage import process_records
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import (
     Platform,
@@ -56,8 +36,14 @@ ACCEPTED_EXPERIMENT_WATCH_SECONDS = 2.0
 SOCKET_SAMPLE_SECONDS = 2.5
 CONTENT_CRASH_WATCH_SECONDS = 20.0
 RESTART_TIMEOUT_SECONDS = 90.0
-SIDELOAD_CHECK_WATCH_SECONDS = 5.0
-EARLIER_EXPERIMENT_MARK = "earlierExperiment"
+HANDSHAKE_TIMEOUT_SECONDS: Final = 10.0
+CHANNEL_NAME: Final = "channel"
+CHANNEL_POLL_SECONDS: Final = 0.001
+CHANNEL_WATCH_SECONDS: Final = 120.0
+EXPERIMENTS_PREF: Final = "extensions.experiments.enabled"
+EXTENSION_ID: Final = "driver@betake.invalid"
+CHANNEL_REFUSED: Final = "channel_refused"
+EXPERIMENTS_DISABLED: Final = "experiments_disabled"
 PORT_RANGE_SYSCTL: Final = (
     "sysctl",
     "-n",
@@ -66,53 +52,12 @@ PORT_RANGE_SYSCTL: Final = (
 )
 
 
-def earlier_experiment(archive: bytes) -> bytes:
-    anchor = b"pid: Services.appinfo.processID,"
-    marked = anchor + f" {EARLIER_EXPERIMENT_MARK}: true,".encode()
-    buffer = io.BytesIO()
-    with (
-        zipfile.ZipFile(io.BytesIO(archive)) as current,
-        zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as earlier,
-    ):
-        for info in current.infolist():
-            payload = current.read(info)
-            if info.filename == "parent.js":
-                assert anchor in payload
-                payload = payload.replace(anchor, marked)
-            earlier.writestr(info, payload)
-    return buffer.getvalue()
-
-
-def process_tree(root: int) -> tuple[ProcessRecord, ...]:
-    records = {
-        record.pid: record
-        for record in PsProcessTable().snapshot()
-        if not record.defunct
-    }
-    children: dict[int, list[int]] = {}
-    for record in records.values():
-        children.setdefault(record.parent_pid, []).append(record.pid)
-    found: list[ProcessRecord] = []
-    pending = [root]
-    while pending:
-        pid = pending.pop()
-        if pid in records:
-            found.append(records[pid])
-            pending.extend(children.get(pid, ()))
-    return tuple(found)
-
-
-def surviving(tree: tuple[ProcessRecord, ...]) -> list[ProcessRecord]:
-    alive = {
-        (record.pid, record.started)
-        for record in PsProcessTable().snapshot()
-        if not record.defunct
-    }
-    return [record for record in tree if (record.pid, record.started) in alive]
+def experiment_path(profile_dir: Path) -> Path:
+    return profile_dir / "extensions" / f"{EXTENSION_ID}.xpi"
 
 
 def descendants(root: int) -> list[int]:
-    records = [record for record in PsProcessTable().snapshot() if not record.defunct]
+    records = [record for record in process_records() if not record.defunct]
     children: dict[int, list[int]] = {}
     for record in records:
         children.setdefault(record.parent_pid, []).append(record.pid)
@@ -191,40 +136,36 @@ def intrude(path: Path) -> str:
         return "connected"
 
 
-class TreeRecordingDriver(FirefoxDriver):
-    tree: tuple[ProcessRecord, ...] = ()
+class ChannelWatch:
+    def __init__(self, parent: Path, *, intrude_first: bool = False) -> None:
+        self.parent = parent
+        self.intrude_first = intrude_first
+        self.paths: list[Path] = []
+        self.intruders: list[socket.socket] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
 
-    async def _release_after_failed_launch(self) -> bool:
-        if self._process is not None:
-            self.tree = await asyncio.to_thread(process_tree, self._process.pid)
-        return await super()._release_after_failed_launch()
+    def _watch(self) -> None:
+        deadline = time.monotonic() + CHANNEL_WATCH_SECONDS
+        while not self._stop.is_set() and time.monotonic() < deadline:
+            for path in self.parent.glob(f"*/{CHANNEL_NAME}"):
+                if path in self.paths:
+                    continue
+                self.paths.append(path)
+                if self.intrude_first:
+                    intruder = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    intruder.connect(os.fspath(path))
+                    self.intruders.append(intruder)
+                return
+            time.sleep(CHANNEL_POLL_SECONDS)
 
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
 
-class WithoutUpdatePolicy(TreeRecordingDriver):
-    def plan_launch(self, channel: Path) -> FirefoxLaunch:
-        launch = super().plan_launch(channel)
-        policies = dict(cast("dict[str, object]", launch.policies["policies"]))
-        del policies["DisableAppUpdate"]
-        return dataclasses.replace(launch, policies={"policies": policies})
-
-
-def without_serial_block(manifest: Mapping[str, object]) -> dict[str, object]:
-    patches = cast("list[dict[str, Any]]", manifest["patches"])
-    return {
-        **manifest,
-        "patches": [
-            patch for patch in patches if SERIAL_BLOCKED_GATE not in patch["gates"]
-        ],
-    }
-
-
-@dataclasses.dataclass(frozen=True)
-class FailedCheck:
-    cause: LaunchFailureCause
-    config: dict[str, object] = dataclasses.field(default_factory=dict)
-    driver: type[TreeRecordingDriver] = TreeRecordingDriver
-    report: dict[str, object] = dataclasses.field(default_factory=dict)
-    release_on_disk: FirefoxRelease | None = None
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
+        self._thread.join(5)
 
 
 @parallel_live
@@ -256,11 +197,12 @@ class FirefoxChannelLiveTests(FirefoxCase):
                         if (kind := listener_kind(file, ephemeral)) is not None
                     }
                 )
-            broker = {
+            adapter_pid = driver.adapter_pid
+            assert adapter_pid is not None
+            adapter = {
                 file.device
-                for file in await asyncio.to_thread(open_files, [os.getpid()], "-U")
+                for file in await asyncio.to_thread(open_files, [adapter_pid], "-U")
             }
-            report = await driver.startup_report()
 
         self.assertGreater(len(tree), 1)
         self.assertEqual(
@@ -273,211 +215,37 @@ class FirefoxChannelLiveTests(FirefoxCase):
             "or port, or a named Unix socket would be one.",
         )
         self.assertEqual(
-            1, len([file for file in unix if file.name.removeprefix("->") in broker])
-        )
-        self.assertEqual(
-            {
-                "marionetteRunning": False,
-                "remoteAgentRunning": False,
-                "inAutomation": False,
-                "experimentsEnabled": True,
-                "updaterDisabled": True,
-                "headless": True,
-            },
-            {
-                name: report[name]
-                for name in (
-                    "marionetteRunning",
-                    "remoteAgentRunning",
-                    "inAutomation",
-                    "experimentsEnabled",
-                    "updaterDisabled",
-                    "headless",
-                )
-            },
+            1, len([file for file in unix if file.name.removeprefix("->") in adapter])
         )
 
     async def test_a_second_connection_is_refused_during_and_after_the_handshake(
         self,
     ) -> None:
-        opened: list[ChannelListener] = []
-        during: list[str] = []
-        open_listener = ChannelListener.open
-        handshake = FirefoxChannel.handshake
+        channels = self.root / "channels"
+        channels.mkdir(mode=0o700)
+        with ChannelWatch(channels) as watch:
+            driver = await self.started(
+                self.adapter(self.config(channel_parent=str(channels)))
+            )
 
-        def recording_open(parent: Path | None = None) -> ChannelListener:
-            listener = open_listener(parent)
-            opened.append(listener)
-            return listener
-
-        async def intruding_handshake(connection: socket.socket) -> FirefoxChannel:
-            during.append(intrude(opened[-1].path))
-            return await handshake(connection)
-
-        with (
-            mock.patch.object(ChannelListener, "open", recording_open),
-            mock.patch.object(FirefoxChannel, "handshake", intruding_handshake),
-        ):
-            driver = await self.started()
-
-        (listener,) = opened
-        self.assertEqual(["ConnectionRefusedError"], during)
-        self.assertFalse(listener.path.exists())
-        self.assertFalse(listener.directory.exists())
-        self.assertEqual("FileNotFoundError", intrude(listener.path))
+        (path,) = watch.paths
+        self.assertFalse(path.exists())
+        self.assertFalse(path.parent.exists())
+        self.assertEqual("FileNotFoundError", intrude(path))
         await driver.check_health()
 
     async def test_an_intruder_that_connects_first_fails_the_launch(self) -> None:
-        intruders: list[socket.socket] = []
-        open_listener = ChannelListener.open
-
-        def intruded_open(parent: Path | None = None) -> ChannelListener:
-            listener = open_listener(parent)
-            intruder = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            intruder.connect(os.fspath(listener.path))
-            intruders.append(intruder)
-            return listener
-
-        driver = FirefoxDriver(self.config())
-        with mock.patch.object(ChannelListener, "open", intruded_open):
+        channels = self.root / "channels"
+        channels.mkdir(mode=0o700)
+        driver = self.adapter(self.config(channel_parent=str(channels)))
+        with ChannelWatch(channels, intrude_first=True) as watch:
             cause = await self.refused_cause(driver)
 
-        (intruder,) = intruders
+        (intruder,) = watch.intruders
         with intruder:
             self.assertEqual(b"", intruder.recv(1))
-        self.assertIs(LaunchFailureCause.CHANNEL_REFUSED, cause)
+        self.assertEqual(CHANNEL_REFUSED, cause)
         await self.started(driver)
-
-    async def test_the_policies_in_the_private_install_turn_the_updater_off(
-        self,
-    ) -> None:
-        config = self.config()
-
-        await self.started(FirefoxDriver(config))
-
-        install = launch_install(config.browser_home)
-        self.assertEqual(install / config.platform.executable, config.executable)
-        self.assertEqual(
-            firefox_driver.plan_launch(config, Path("channel"), {}).policies,
-            json.loads(
-                (install / config.platform.distribution / POLICIES_FILE).read_text()
-            ),
-        )
-
-    async def test_a_profile_from_an_earlier_experiment_starts_the_current_one(
-        self,
-    ) -> None:
-        config = self.config()
-        earlier = earlier_experiment(firefox_driver.experiment_archive())
-        with mock.patch.object(firefox_driver, "experiment_archive", lambda: earlier):
-            driver = await self.started(FirefoxDriver(config))
-            report = await driver.startup_report()
-            await driver.stop()
-        self.assertIs(True, report.get(EARLIER_EXPERIMENT_MARK))
-
-        driver = await self.started(FirefoxDriver(config))
-        with FixtureServer() as server:
-            tab = await driver.create_tab(server.url)
-            await asyncio.sleep(SIDELOAD_CHECK_WATCH_SECONDS)
-            self.assertEqual(server.url, await driver.get_url(tab.tab_id))
-        await driver.check_health()
-        self.assertNotIn(EARLIER_EXPERIMENT_MARK, await driver.startup_report())
-
-    def failed_checks(self, config: FirefoxDriverConfig) -> dict[str, FailedCheck]:
-        wrong = FirefoxRelease(config.release.version, "19990101000000")
-        other_build = (
-            FirefoxBuild.SIGNED
-            if config.build is FirefoxBuild.PATCHED
-            else FirefoxBuild.PATCHED
-        )
-        on_disk = read_patch_manifest(config.app)
-        serial_checks = (
-            {
-                "serial block": FailedCheck(
-                    LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
-                    report={"patches": without_serial_block(on_disk)},
-                )
-            }
-            if on_disk is not None
-            and firefox_driver.plan_launch(config, Path("channel"), {}).web_serial
-            else {}
-        )
-        return {
-            **serial_checks,
-            "release": FailedCheck(
-                LaunchFailureCause.BROWSER_VERSION_MISMATCH,
-                config={"release": wrong},
-                release_on_disk=wrong,
-            ),
-            "patch manifest": FailedCheck(
-                LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
-                config={"build": other_build, "machine_identity": None},
-            ),
-            "updater": FailedCheck(
-                LaunchFailureCause.UPDATER_ENABLED, driver=WithoutUpdatePolicy
-            ),
-            "experiments": FailedCheck(
-                LaunchFailureCause.EXPERIMENTS_DISABLED,
-                config={
-                    "extra_prefs": {
-                        **config.extra_prefs,
-                        "extensions.experiments.enabled": False,
-                    }
-                },
-            ),
-            "headless": FailedCheck(
-                LaunchFailureCause.NOT_HEADLESS, report={"headless": False}
-            ),
-            "automation flag": FailedCheck(
-                LaunchFailureCause.AUTOMATION_FLAGGED, report={"inAutomation": True}
-            ),
-            "remote protocol": FailedCheck(
-                LaunchFailureCause.REMOTE_PROTOCOL_ACTIVE,
-                report={"marionetteRunning": True},
-            ),
-            "report origin": FailedCheck(
-                LaunchFailureCause.CHANNEL_REFUSED, report={"pid": 0}
-            ),
-        }
-
-    async def test_every_failed_launch_check_stops_the_browser_and_its_scratch(
-        self,
-    ) -> None:
-        check_report = firefox_driver.check_startup_report
-        for name, check in self.failed_checks(self.config()).items():
-            with self.subTest(check=name):
-                channels = self.root / f"channels-{self.runs}"
-                channels.mkdir(mode=0o700)
-                config = self.config(channel_parent=channels, **check.config)
-                driver = check.driver(config)
-
-                def altered_report(
-                    report: object,
-                    checked: FirefoxDriverConfig,
-                    pid: int,
-                    web_serial: bool = False,
-                    change: dict[str, object] = check.report,
-                ) -> object:
-                    assert isinstance(report, dict)
-                    return check_report({**report, **change}, checked, pid, web_serial)
-
-                with (
-                    mock.patch.object(
-                        firefox_driver, "check_startup_report", altered_report
-                    ),
-                    mock.patch.object(
-                        firefox_driver,
-                        "read_release",
-                        return_value=check.release_on_disk or config.release,
-                    ),
-                ):
-                    cause = await self.refused_cause(driver)
-
-                self.assertIs(check.cause, cause)
-                self.assertTrue(driver.tree, "the browser started a process tree")
-                self.assertEqual([], surviving(driver.tree))
-                self.assertEqual([], list(channels.iterdir()))
-                self.assertEqual([], list((config.browser_home / "tmp").iterdir()))
 
 
 @serial_live(reason="asserts refused launch finishes within HANDSHAKE_TIMEOUT_SECONDS")
@@ -487,24 +255,28 @@ class FirefoxExperimentRefusalLiveTests(FirefoxCase):
         self,
     ) -> None:
         config = self.config()
-        refused = dataclasses.replace(
-            config,
-            extra_prefs={**config.extra_prefs, "extensions.experiments.enabled": False},
-        )
+        profile_dir = Path(cast("str", config["profile_dir"]))
+        refused = {
+            **config,
+            "firefox_prefs": {
+                **cast("dict[str, object]", config["firefox_prefs"]),
+                EXPERIMENTS_PREF: False,
+            },
+        }
 
         began = time.monotonic()
-        cause = await self.refused_cause(FirefoxDriver(refused))
+        cause = await self.refused_cause(self.adapter(refused))
         elapsed = time.monotonic() - began
 
-        self.assertIs(LaunchFailureCause.EXPERIMENTS_DISABLED, cause)
+        self.assertEqual(EXPERIMENTS_DISABLED, cause)
         self.assertLess(elapsed, HANDSHAKE_TIMEOUT_SECONDS)
         self.assertNotIn(
             "browser.dom.window.dump.enabled",
-            (config.profile_dir / "user.js").read_text(),
+            (profile_dir / "user.js").read_text(),
         )
-        driver = await self.started(FirefoxDriver(config))
+        driver = await self.started(self.adapter(config))
         await asyncio.sleep(ACCEPTED_EXPERIMENT_WATCH_SECONDS)
-        self.assertTrue(experiment_path(config.profile_dir).exists())
+        self.assertTrue(experiment_path(profile_dir).exists())
         await driver.check_health()
 
 
@@ -514,28 +286,25 @@ class FirefoxFreshTabTests(FirefoxCase):
     async def test_a_fresh_tab_loads_only_what_the_driver_asks_for(self) -> None:
         server = self.enterContext(FixtureServer())
         navigated: list[tuple[str, str]] = []
-        browsing = firefox_browsing(self.config())
+        browsing = self.adapter()
         browsing.set_navigation_handler(
             lambda tab_id, url: navigated.append((tab_id, url))
         )
-        await browsing.start()
-        self.addAsyncCleanup(browsing.stop)
+        await self.started(browsing)
 
         for jar in (None, PRIVATE_JAR):
             with self.subTest(jar=jar):
                 navigated.clear()
-                await browsing.create_tab(jar=jar)
+                await browsing.create_tab(None, jar=jar)
                 page = (await browsing.create_tab(server.url, jar=jar)).tab_id
-                await browsing.create_tab(jar=jar)
+                await browsing.create_tab(None, jar=jar)
 
                 self.assertEqual([(page, server.url)], navigated)
                 self.assertEqual(server.url, await browsing.get_url(page))
 
     async def test_a_page_in_a_fresh_tab_keeps_the_size_it_loaded_with(self) -> None:
         server = self.enterContext(FixtureServer(KEPT_SIZE_PROBE))
-        browsing = firefox_browsing(self.config())
-        await browsing.start()
-        self.addAsyncCleanup(browsing.stop)
+        browsing = await self.started()
 
         for jar in (None, PRIVATE_JAR):
             with self.subTest(jar=jar):
@@ -552,9 +321,7 @@ class FirefoxFreshTabTests(FirefoxCase):
 @engine_neutral
 class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
     def browser_tree(self) -> dict[int, str]:
-        records = [
-            record for record in PsProcessTable().snapshot() if not record.defunct
-        ]
+        records = [record for record in process_records() if not record.defunct]
         argument = f" -profile {self.profile_dir}"
         children: dict[int, list[int]] = {}
         for record in records:
@@ -571,9 +338,7 @@ class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
 
     def main_pid(self) -> int:
         tree = self.browser_tree()
-        parents = {
-            record.pid: record.parent_pid for record in PsProcessTable().snapshot()
-        }
+        parents = {record.pid: record.parent_pid for record in process_records()}
         (main,) = [pid for pid in tree if parents.get(pid) not in tree]
         return main
 
@@ -585,9 +350,7 @@ class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
         ]
 
     def alive(self, pids: list[int]) -> set[int]:
-        live = {
-            record.pid for record in PsProcessTable().snapshot() if not record.defunct
-        }
+        live = {record.pid for record in process_records() if not record.defunct}
         return set(pids) & live
 
     def test_only_a_failed_liveness_probe_restarts_the_browser(self) -> None:

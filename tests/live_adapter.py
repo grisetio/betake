@@ -403,12 +403,14 @@ class LiveAdapter:
             return ()
         snapshot = process_records()
         below = descendants(snapshot, pid)
-        return tuple(
+        browsing = [
             record
             for record in snapshot
             if record.pid in below
             and any(token == "-profile" for token in record.command.split())
-        )
+        ]
+        launched = {record.pid for record in browsing}
+        return tuple(record for record in browsing if record.parent_pid not in launched)
 
     def browser_pid_for(self, profile_dir: Path) -> int | None:
         wanted = {str(profile_dir), os.path.realpath(profile_dir)}

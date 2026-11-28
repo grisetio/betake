@@ -436,7 +436,8 @@ with its license, source repository, pinned version, and local changes.
   `_PyUnicode_ToLowerFull` in `Objects/unicodeobject.c`, and string escaping
   from `py_encode_basestring` in `Lib/json/encoder.py`.
 - Generated: `crates/betake-core/src/python/tables.rs`, written by
-  `tests/test_wording_vectors.py` from that interpreter's `str.isspace`,
+  `tests/test_wording_vectors.py` at tag
+  `pre-python-removal`, from that interpreter's `str.isspace`,
   `str.lower`, `str.islower`, `str.isupper`, `str.isprintable`,
   `str.isdecimal`, `unicodedata.category`, `unicodedata.decimal` and NFKD
   `unicodedata.normalize`, and from the default `types_map`, `common_types`,
@@ -461,7 +462,8 @@ with its license, source repository, pinned version, and local changes.
   entry of `mimetypes.knownfiles` in the Devenv interpreter
 - Generated: the `MIME_EXTENSIONS` table in
   `crates/betake-core/src/python/tables.rs`, written by
-  `tests/test_wording_vectors.py` as the first extension
+  `tests/test_wording_vectors.py` at tag
+  `pre-python-removal`, as the first extension
   `mimetypes.guess_extension` returns for each lower-case media type, from
   that file together with the `Lib/mimetypes.py` defaults.
 
@@ -478,7 +480,8 @@ with its license, source repository, pinned version, and local changes.
   characters. It keeps the autojunk rule and drops junk callbacks, the cached
   tables and the opcode methods, since only the ratio is used.
 - Generated: `crates/betake-observation/src/unicode_tables.rs`, written by
-  `tests/test_observation_vectors.py` from that interpreter's `str.isalnum`,
+  `tests/test_observation_vectors.py` at tag
+  `pre-python-removal`, from that interpreter's `str.isalnum`,
   `str.casefold`, `_sre.unicode_tolower` and `re._casefix._EXTRA_CASES`.
   `crates/betake-observation/src/python.rs` matches characters under
   `re.IGNORECASE` the way `Modules/_sre/sre_lib.h` does for literals.
@@ -597,7 +600,8 @@ with its license, source repository, pinned version, and local changes.
   Every betake host and CI runner is aarch64: oracle on Linux and the Apple
   Silicon Mac. On an x86-64 host that dispatches to x86-simd-sort, the Python
   `ink_weight` can seed other clusters than the Rust port, and the tied-colour
-  vector in `tests/test_image_vectors.py` can differ (#788).
+  vector that `tests/test_image_vectors.py` recorded, at tag
+  `pre-python-removal`, can differ (#788).
 - Local changes: indices and the partition stack are Rust values instead of
   pointers.
 
@@ -635,8 +639,8 @@ with its license, source repository, pinned version, and local changes.
   `8437e5262f13305f94087abe699b4fe2be1d1de8`
 - Copied unchanged: the bundled `public_suffix_list.dat` as
   `crates/betake-classifier/data/public_suffix_list.dat`.
-  `tests/test_classifier_vectors.py` fails when the copy differs from the
-  bundled file.
+  `tests/test_classifier_vectors.py`, at tag `pre-python-removal`, checked
+  that the copy matched the bundled file.
 - Adapted: `PublicSuffixList._parse`, `_preparedomain`, `_countpublic` and
   `privatesuffix` from `publicsuffixlist/__init__.py` as
   `crates/betake-classifier/src/suffixes.rs`, with unknown suffixes accepted
@@ -678,8 +682,8 @@ with its license, source repository, pinned version, and local changes.
 - License: Unicode License v3, copied at `licenses/unicode-Unicode-3.0.txt`, and
   PSF-2.0 for `Lib/stringprep.py`
 - Derived: `crates/betake-classifier/data/python-unicode.txt`, which
-  `tests/test_classifier_vectors.py` writes from the running interpreter and
-  fails on when stale. It records lowercase mappings, case-ignorable and cased
+  `tests/test_classifier_vectors.py`, at tag `pre-python-removal`, wrote from
+  the running interpreter. It records lowercase mappings, case-ignorable and cased
   code points, compatibility decompositions, combining classes, primary
   compositions, the Unicode 3.2 assigned set and decomposition changes, the
   nameprep mapping, prohibited and bidirectional tables, Python's decimal,

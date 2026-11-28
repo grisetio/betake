@@ -1,0 +1,172 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use crate::clock;
+use crate::engine::BrowsingSettings;
+use crate::fixtures::{HttpServer, Request, Response};
+use crate::registry::{
+    CaseContext, CaseError, CaseOutcome, Engine, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
+    shown,
+};
+use crate::suites::slice5_helpers::{
+    Browse as _, PATCHED_FIREFOX_ISSUE, PHISHING_LIST, is_adapter_error, offline_ublock,
+    os_error, ublock_source,
+};
+
+pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
+    "tests.test_live_firefox_ublock_startup",
+    "UBlockStartupTests",
+    EngineScope::Specific {
+        engines: &[Engine::FirefoxPatched],
+        covered_by: PATCHED_FIREFOX_ISSUE,
+    },
+    Lane::Serial {
+        reason: "asserts tab-open latency bounds immediately after startup",
+    },
+    &[
+        LiveCaseSpec::new(
+            "test_tabs_opened_right_after_start_load_while_the_list_source_stalls",
+            tabs_opened_right_after_start_load_while_the_list_source_stalls,
+        ),
+        LiveCaseSpec::new(
+            "test_uBO_holds_early_tabs_while_it_fetches_an_unshipped_list",
+            ubo_holds_early_tabs_while_it_fetches_an_unshipped_list,
+        ),
+    ],
+);
+
+const LAUNCHES: usize = 5;
+const TABS_AFTER_START: usize = 4;
+const HELD_LIST_PATH: &str = "/phishing-filter.txt";
+const HOLD: Duration = Duration::from_secs(15);
+const PAGE: &str = "<!doctype html><title>tab</title><p>tab</p>";
+const TAB_NEW_TIMEOUT_DEFAULT_MS: f64 = 10_000.0;
+
+fn tab_new_budget_seconds() -> f64 {
+    TAB_NEW_TIMEOUT_DEFAULT_MS / 1000.0
+}
+
+fn slow_list_source(request: &Request) -> Option<Response> {
+    if request.method != "GET" {
+        return None;
+    }
+    if request.target.split('?').next() == Some(HELD_LIST_PATH) {
+        clock::pause(HOLD);
+        return Some(Response::new(503, "text/plain", Vec::new()));
+    }
+    Some(Response::new(200, "text/html; charset=utf-8", PAGE))
+}
+
+struct Startup {
+    lists: HttpServer,
+    ublock: PathBuf,
+    phishing_list: PathBuf,
+    launches: usize,
+}
+
+impl Startup {
+    fn new(ctx: &CaseContext<'_>) -> CaseOutcome<Self> {
+        let source = ublock_source()?;
+        let lists = HttpServer::start(slow_list_source, None).map_err(os_error)?;
+        let ublock = offline_ublock(
+            &source,
+            &ctx.root.join("ublock"),
+            &format!("{}{HELD_LIST_PATH}", lists.base_url()),
+        )?;
+        let phishing_list = ctx.root.join("phishing-filter.txt");
+        fs::write(&phishing_list, PHISHING_LIST).map_err(os_error)?;
+        Ok(Self {
+            lists,
+            ublock,
+            phishing_list,
+            launches: 0,
+        })
+    }
+
+    fn opening_seconds(
+        &mut self,
+        ctx: &mut CaseContext<'_>,
+        phishing_list: Option<PathBuf>,
+    ) -> CaseOutcome<Vec<f64>> {
+        self.launches += 1;
+        let root = ctx.root.clone();
+        let settings = BrowsingSettings {
+            disable_addons: false,
+            idle_stop_seconds: 0.0,
+            addon_paths: vec![self.ublock.clone()],
+            phishing_list,
+            ..BrowsingSettings::new(
+                root.join(format!("profile-{}", self.launches)),
+                root.join(format!("authority-{}.json", self.launches)),
+            )
+        };
+        let adapter = ctx.engine.browsing(&settings)?;
+        let mut driver = ctx.started(Some(adapter))?;
+        let mut seconds = Vec::new();
+        let opened = (|| -> CaseOutcome {
+            for index in 0..TABS_AFTER_START {
+                let started = clock::now();
+                match driver.create_tab(
+                    Some(&format!("{}/tab-{index}", self.lists.base_url())),
+                    None,
+                ) {
+                    Ok(_) => {}
+                    Err(error) if is_adapter_error(&error) => {}
+                    Err(error) => return Err(error.into()),
+                }
+                seconds.push(clock::now().duration_since(started).as_secs_f64());
+            }
+            Ok(())
+        })();
+        let stopped = driver.stop();
+        opened?;
+        stopped?;
+        Ok(seconds)
+    }
+}
+
+impl Drop for Startup {
+    fn drop(&mut self) {
+        self.lists.close();
+    }
+}
+
+fn largest(seconds: &[f64]) -> f64 {
+    seconds.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+}
+
+fn tabs_opened_right_after_start_load_while_the_list_source_stalls(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    let mut startup = Startup::new(ctx)?;
+    let budget = tab_new_budget_seconds();
+    for _ in 0..LAUNCHES {
+        let phishing_list = Some(startup.phishing_list.clone());
+        let seconds = startup.opening_seconds(ctx, phishing_list)?;
+        if largest(&seconds) >= budget {
+            return Err(CaseError::Failed(format!(
+                "{} not less than {budget:.1} : {}",
+                largest(&seconds),
+                shown(&seconds)
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn ubo_holds_early_tabs_while_it_fetches_an_unshipped_list(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    let mut startup = Startup::new(ctx)?;
+    let seconds = startup.opening_seconds(ctx, None)?;
+    let later = largest(seconds.get(1..).unwrap_or_default());
+    if later <= tab_new_budget_seconds() {
+        return Err(CaseError::Failed(format!(
+            "{later} not greater than {:.1} : {}",
+            tab_new_budget_seconds(),
+            shown(&seconds)
+        )));
+    }
+    Ok(())
+}

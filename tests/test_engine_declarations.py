@@ -21,7 +21,12 @@ from benchmark.engine.builds import (
     EXECUTABLE_IN_APP,
     PATCH_MANIFEST_IN_APP,
 )
-from tests.live_adapter import ADAPTER_BIN_ENV, BROKER_BIN_ENV, adapter_program
+from tests.live_adapter import (
+    ADAPTER_BIN_ENV,
+    BROKER_BIN_ENV,
+    AdapterGone,
+    adapter_program,
+)
 from tests.live_engines import (
     APP_COPY_HOME_ENV,
     BROWSER_DIR_ENVS,
@@ -274,16 +279,29 @@ class LiveAdapterConfigTests(unittest.TestCase):
             self.assertIsNone(signed["machine_identity"])
 
     def test_the_adapter_binary_is_named_or_found_beside_the_broker(self) -> None:
-        self.assertEqual(
-            Path("/bin/adapter"),
-            adapter_program(
-                {ADAPTER_BIN_ENV: "/bin/adapter", BROKER_BIN_ENV: "/other/broker"}
-            ),
-        )
+        with tempfile.TemporaryDirectory() as scratch:
+            named = Path(scratch) / "adapter"
+            named.touch()
+            self.assertEqual(
+                named,
+                adapter_program(
+                    {ADAPTER_BIN_ENV: str(named), BROKER_BIN_ENV: "/other/broker"}
+                ),
+            )
         self.assertEqual(
             Path("/target/debug/betake-firefox-adapter"),
             adapter_program({BROKER_BIN_ENV: "/target/debug/betake-broker"}),
         )
+
+    def test_a_named_adapter_that_is_no_file_or_no_adapter_says_what_to_run(
+        self,
+    ) -> None:
+        with self.assertRaisesRegex(
+            AdapterGone, f"^{ADAPTER_BIN_ENV} names no file: /nowhere/adapter$"
+        ):
+            adapter_program({ADAPTER_BIN_ENV: "/nowhere/adapter"})
+        with self.assertRaisesRegex(AdapterGone, "ci/tier1 unit or .*ci/live"):
+            adapter_program({})
 
 
 class BrowserOutputTests(unittest.TestCase):

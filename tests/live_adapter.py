@@ -109,13 +109,17 @@ class AdapterGone(RuntimeError):
 def adapter_program(environ: Mapping[str, str] = os.environ) -> Path:
     named = environ.get(ADAPTER_BIN_ENV)
     if named:
-        return Path(named)
+        executable = Path(named).absolute()
+        if not executable.is_file():
+            raise AdapterGone(f"{ADAPTER_BIN_ENV} names no file: {executable}")
+        return executable
     broker = environ.get(BROKER_BIN_ENV)
     if broker:
-        return Path(broker).with_name(ADAPTER_NAME)
+        return Path(broker).absolute().with_name(ADAPTER_NAME)
     raise AdapterGone(
-        f"set {ADAPTER_BIN_ENV} to a {ADAPTER_NAME} binary, or run the live suite "
-        "with ci/live, which builds it"
+        f"{ADAPTER_BIN_ENV} is unset; run devenv shell -- ci/tier1 unit or "
+        f"devenv shell -- ci/live, which build {ADAPTER_NAME} with cargo, "
+        f"or set {ADAPTER_BIN_ENV} to a {ADAPTER_NAME} binary"
     )
 
 

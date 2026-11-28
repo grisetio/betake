@@ -29,6 +29,8 @@ CARGO_SUBCOMMANDS = frozenset(
 CARGO_PACKAGE_OPTIONS = frozenset({"-p", "--package"})
 EXECUTABLE_MODE = "100755"
 DEFAULT_DISCOVER_PATTERN = "test*.py"
+UNIT_STEP = ("ci/tier1", "unit")
+UNIT_DIRECTORY = "tests"
 
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
 SPAN = re.compile(r"`([^`\n]+)`")
@@ -399,6 +401,8 @@ def command_problem(words: Sequence[str], repository: Repository) -> str | None:
     ):
         return None
     if head in repository.executables:
+        if (head, *rest[:1]) == UNIT_STEP and len(rest) > 1:
+            return discover_problem(["-s", UNIT_DIRECTORY, *rest[1:]], repository)
         return argument_problem(rest, repository)
     return f"{head} is no command this repository defines"
 

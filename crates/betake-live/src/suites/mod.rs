@@ -1,1 +1,4 @@
-crate::live_suites! {}
+crate::live_suites! {
+    smoke,
+    titles,
+}

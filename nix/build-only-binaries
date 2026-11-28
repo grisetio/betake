@@ -3,6 +3,7 @@ betake-done
 betake-engine
 betake-fake-adapter
 betake-fake-browser
+betake-live
 betake-profile-holder
 betake-sandbox-probe
 betake-scripted-chrome

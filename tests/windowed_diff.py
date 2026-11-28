@@ -390,10 +390,22 @@ def adapter_config(
     }
 
 
+ZONEINFO: Final = (
+    Path(__file__).resolve().parent.parent / "fixtures" / "machine" / "zoneinfo"
+)
+
+
 def launch_plan(
     config: Mapping[str, object], environ: Mapping[str, str] = os.environ
 ) -> dict[str, Any]:
     channel = Path(str(config["profile_dir"])) / INERT_CHANNEL
+    env = dict(environ)
+    existing_tzpath = env.get("BETAKE_TZPATH")
+    env["BETAKE_TZPATH"] = (
+        f"{existing_tzpath}:{ZONEINFO}"
+        if existing_tzpath
+        else f"{ZONEINFO}:/usr/share/zoneinfo:/etc/zoneinfo"
+    )
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "adapter-config.json"
         path.write_text(json.dumps(config))
@@ -406,14 +418,19 @@ def launch_plan(
                 "--channel",
                 str(channel),
             ],
-            env=dict(environ),
+            env=env,
             capture_output=True,
             text=True,
             check=False,
         )
     if completed.returncode != 0:
         raise PlanError(completed.stderr.strip())
-    return json.loads(completed.stdout)
+    planned: dict[str, Any] = json.loads(completed.stdout)
+    if existing_tzpath is None:
+        planned["environment"].pop("BETAKE_TZPATH", None)
+    else:
+        planned["environment"]["BETAKE_TZPATH"] = existing_tzpath
+    return planned
 
 
 def launch_variables(plan: Mapping[str, Any]) -> dict[str, str]:

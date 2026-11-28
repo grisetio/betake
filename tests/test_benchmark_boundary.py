@@ -30,6 +30,7 @@ from tests.test_benchmark_engine import StreamView
 from tests.test_presented_device import report
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+ZONEINFO = REPOSITORY / "fixtures" / "machine" / "zoneinfo"
 LEFT_BUTTON = "left"
 BENCHMARK = REPOSITORY / "benchmark"
 PACKAGE = "betake"
@@ -182,6 +183,7 @@ def adapter_plan(root: Path, identity: object) -> dict[str, Any]:
             "--channel",
             str(root / "channel"),
         ],
+        env={**os.environ, "BETAKE_TZPATH": str(ZONEINFO)},
         capture_output=True,
         text=True,
         check=True,

@@ -29,6 +29,7 @@ LIVE_GATE_PATHS = (
     "crates/betake-firefox/*",
     "crates/betake-firefox-adapter/*",
     "crates/betake-image/*",
+    "crates/betake-lab-adapter/*",
     "crates/betake-observation/*",
     "crates/betake-page/*",
     "crates/betake-page-data/*",

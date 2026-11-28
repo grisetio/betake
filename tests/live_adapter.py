@@ -37,6 +37,7 @@ KEEP_CROP: Final = {"kind": "keep"}
 ARGUMENT_DEFAULTS: Final[Mapping[str, Mapping[str, object]]] = {
     "stream_encoded_open": {"stills": True, "profile": "constrained-baseline"},
     "stream_control": {"crop": KEEP_CROP, "keyframe": False},
+    "run_page_script": {"argument": None},
 }
 STREAM_OPENERS: Final[Mapping[str, str]] = {
     "stream_tab": "stream_frames_open",

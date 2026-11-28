@@ -44,11 +44,8 @@ SCALED: Final = (320, 192)
 H264: Final = "h264"
 PNG: Final = "png"
 INVALID_TARGET: Final = "invalid_target"
-REFUSAL_TESTS: Final = (
-    "tests.test_encoded_stream.EncodedStreamTests."
-    "test_a_build_without_the_compositor_cannot_encode"
-)
-STREAM_TESTS: Final = "tests.test_encoded_stream.EncodedStreamTests"
+REFUSAL_TESTS: Final = "crates/betake-firefox-adapter/src/handoff/tests.rs"
+STREAM_TESTS: Final = "crates/betake-firefox-adapter/tests/handoff.rs"
 
 
 def units(messages: list[Any]) -> list[Any]:

@@ -21,7 +21,7 @@ class ViewerArea(NamedTuple):
     height: float
 
 
-WINDOW_TESTS: Final = "tests.test_firefox_handoff.WindowTests"
+WINDOW_TESTS: Final = "crates/betake-firefox-adapter/src/handoff/tests.rs"
 WINDOW_STEP: Final = 40
 MIN_WINDOW_WIDTH: Final = 600
 MIN_WINDOW_HEIGHT: Final = 600

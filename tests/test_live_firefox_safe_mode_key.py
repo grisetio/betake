@@ -19,7 +19,7 @@ from tests.live_engines import (
 )
 
 OPTION_HELD_SOURCE: Final = Path(__file__).parent / "firefox_fixtures" / "option-held.c"
-LAUNCH_PLAN_TESTS: Final = "tests.test_firefox_launch.LaunchPlanTests"
+LAUNCH_PLAN_TESTS: Final = "crates/betake-firefox/tests/launch_vectors.rs"
 INSERT_LIBRARIES: Final = "DYLD_INSERT_LIBRARIES"
 
 

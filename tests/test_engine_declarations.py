@@ -88,6 +88,8 @@ from tests.live_gate import (
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
+RUST_TEST = re.compile(r"crates/[\w-]+/(?:[\w-]+/)*[\w-]+\.rs")
+REPOSITORY_ROOT = TESTS_DIR.parent
 LIVE_ENVIRONMENT = (
     LIVE_SUITE_ENV,
     ENGINE_ENV,
@@ -166,12 +168,11 @@ class LiveClassificationTests(unittest.TestCase):
             with self.subTest(case=case.__qualname__):
                 self.assertTrue(declaration.engines)
                 self.assertLess(declaration.engines, frozenset(Engine))
-                if ISSUE_REFERENCE.fullmatch(declaration.covered_by) is None:
-                    self.assertTrue(
-                        loader.loadTestsFromName(
-                            declaration.covered_by
-                        ).countTestCases()
-                    )
+                cover = declaration.covered_by
+                if RUST_TEST.fullmatch(cover) is not None:
+                    self.assertTrue((REPOSITORY_ROOT / cover).is_file(), cover)
+                elif ISSUE_REFERENCE.fullmatch(cover) is None:
+                    self.assertTrue(loader.loadTestsFromName(cover).countTestCases())
 
     def test_live_modules_read_no_engine_environment_themselves(self) -> None:
         for path in sorted(TESTS_DIR.glob(LIVE_PATTERN)):

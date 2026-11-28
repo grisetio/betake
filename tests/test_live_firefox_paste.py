@@ -207,7 +207,7 @@ def command_v(text: str) -> list[tuple[object, ...]]:
 @serial_live("probes system pasteboard changeCount")
 @engine_specific(
     Engine.FIREFOX_PATCHED,
-    covered_by="tests.test_firefox_handoff.ForwardedInputTests",
+    covered_by="crates/betake-firefox-adapter/src/handoff/tests.rs",
 )
 @platform_specific(Platform.DARWIN, needs=PASTEBOARD_PROBE[0])
 class FirefoxPasteTests(ClipboardReadable, FirefoxCase):

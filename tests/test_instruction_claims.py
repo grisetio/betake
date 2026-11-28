@@ -65,6 +65,7 @@ ACCEPTED_SPANS = (
     "devenv shell -- cargo nextest run --locked",
     "devenv shell -- cargo clippy --all-targets -p demo -- -D warnings",
     "devenv shell -- cargo test --package demo",
+    "devenv shell -- cargo run --locked -p demo -- --help",
     "tests/test_*.py",
     ".work/<task>/",
     "AGENTS.md",

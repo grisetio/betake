@@ -24,7 +24,18 @@ OWN_FILES = frozenset(
 EXTERNAL_TOOLS = frozenset({"gh"})
 CARGO_LOCK = "Cargo.lock"
 CARGO_SUBCOMMANDS = frozenset(
-    {"build", "check", "clippy", "deny", "fmt", "machete", "nextest", "test", "tree"}
+    {
+        "build",
+        "check",
+        "clippy",
+        "deny",
+        "fmt",
+        "machete",
+        "nextest",
+        "run",
+        "test",
+        "tree",
+    }
 )
 CARGO_PACKAGE_OPTIONS = frozenset({"-p", "--package"})
 EXECUTABLE_MODE = "100755"

@@ -86,3 +86,11 @@ fn every_api_loaded_at_startup_answers_the_startup_event() {
     }
     assert!(started > 0);
 }
+
+#[test]
+fn parent_navigation_gates_document_events_on_commit() {
+    let parent = embedded("parent.js");
+    assert!(parent.contains("listen(\"onBeforeNavigate\", onBeforeNavigate)"));
+    assert!(parent.contains("listen(\"onCommitted\", onCommitted)"));
+    assert!(parent.contains("if (!ours(details) || !committed)"));
+}

@@ -255,10 +255,16 @@ class CheckTests(unittest.TestCase):
                     "betake-broker",
                     "--bin",
                     "betake-firefox-adapter",
+                    "--bin",
+                    "betake-boundary",
+                    "--bin",
+                    "betake-fake-adapter",
                 ),
                 {
                     "BETAKE_BROKER_BIN": "/cargo/debug/betake-broker",
                     "BETAKE_FIREFOX_ADAPTER_BIN": "/cargo/debug/betake-firefox-adapter",
+                    "BETAKE_BOUNDARY_BIN": "/cargo/debug/betake-boundary",
+                    "BETAKE_FAKE_ADAPTER_BIN": "/cargo/debug/betake-fake-adapter",
                 },
             ),
             binary_build(

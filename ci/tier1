@@ -21,24 +21,30 @@ shift
 case "$step" in
 lint)
   status=0
-  ruff format --check --output-format concise tests boundary || status=$?
-  ruff check --output-format concise tests boundary || status=$?
+  ruff format --check --output-format concise tests || status=$?
+  ruff check --output-format concise tests || status=$?
   exit "$status"
   ;;
 typecheck)
   basedpyright --pythonpath "$(command -v python)" "$@"
   ;;
 unit)
-  rust_binaries BETAKE_BIN betake BETAKE_BROKER_BIN betake-broker BETAKE_FIREFOX_ADAPTER_BIN betake-firefox-adapter
+  rust_binaries BETAKE_BIN betake BETAKE_BROKER_BIN betake-broker BETAKE_FIREFOX_ADAPTER_BIN betake-firefox-adapter BETAKE_BOUNDARY_BIN betake-boundary
   python -m tests.unit_runner "$@"
   ;;
 boundary)
-  rust_binaries BETAKE_BIN betake
-  python -m unittest -q -b boundary.cli.test_cases "$@"
+  rust_binaries BETAKE_BIN betake BETAKE_BOUNDARY_BIN betake-boundary
+  "$BETAKE_BOUNDARY_BIN" cli "$@"
   ;;
 broker-boundary)
-  rust_binaries BETAKE_BROKER_BIN betake-broker
-  python -m unittest discover -s boundary/broker -t . -q -b "$@"
+  if [ -z "${BETAKE_FAKE_ADAPTER_BIN-}" ] && [ -n "${BETAKE_BOUNDARY_BIN-}" ]; then
+    sibling="$(dirname "$BETAKE_BOUNDARY_BIN")/betake-fake-adapter"
+    if [ -x "$sibling" ]; then
+      export BETAKE_FAKE_ADAPTER_BIN="$sibling"
+    fi
+  fi
+  rust_binaries BETAKE_BROKER_BIN betake-broker BETAKE_FAKE_ADAPTER_BIN betake-fake-adapter BETAKE_BOUNDARY_BIN betake-boundary
+  "$BETAKE_BOUNDARY_BIN" broker "$@"
   ;;
 go)
   unformatted=$(gofmt -l tailnet)
@@ -169,7 +175,8 @@ for package in json.load(sys.stdin)["packages"]:
       status=1
     fi
     if [ -x "$out/bin/betake" ]; then
-      python -m boundary.cli.skill_hash "$out/bin/betake" "$skill/SKILL.md" || status=1
+      rust_binaries BETAKE_BOUNDARY_BIN betake-boundary
+      "$BETAKE_BOUNDARY_BIN" skill-hash "$out/bin/betake" "$skill/SKILL.md" || status=1
     fi
   fi
   if [ -x "$out/bin/betake" ]; then

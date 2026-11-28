@@ -5,7 +5,7 @@ A case judges any broker binary from outside: it starts the broker, speaks the c
 ## What the runner does
 
 1. Makes a temporary root holding `home/` and a stub browser app that nothing starts, then places the case's `place` entries.
-2. Starts the binary `BETAKE_BROKER_BIN` names with `--controllable-clock` when `launch.clock` is true, umask 022, the root as working directory and only this environment: `PATH=/usr/bin:/bin`, `HOME=<root>/home`, `BETAKE_DATA_DIR=<root>/data`, `BETAKE_RUNTIME_DIR=<root>/runtime`, `BETAKE_SOCKET_PATH=<root>/run/broker.sock`, `BETAKE_FIREFOX_PATCHED_BROWSER_DIR=<root>/browser`, and with `launch.adapter` also `BETAKE_ADAPTER_COMMAND`, which makes the broker start `boundary/fake_adapter.py` as its browser. Nothing is inherited, so no case reaches the user's broker, data or browser.
+2. Starts the binary `BETAKE_BROKER_BIN` names with `--controllable-clock` when `launch.clock` is true, umask 022, the root as working directory and only this environment: `PATH=/usr/bin:/bin`, `HOME=<root>/home`, `BETAKE_DATA_DIR=<root>/data`, `BETAKE_RUNTIME_DIR=<root>/runtime`, `BETAKE_SOCKET_PATH=<root>/run/broker.sock`, `BETAKE_FIREFOX_PATCHED_BROWSER_DIR=<root>/browser`, and with `launch.adapter` also `BETAKE_ADAPTER_COMMAND`, which makes the broker start `betake-fake-adapter` as its browser. Nothing is inherited, so no case reaches the user's broker, data or browser.
 3. Waits until the broker exits or closes a connection the runner opened and ended at once, which the broker does only once its startup, socket mode included, is complete, and fails if the broker sends anything on it instead; then runs the steps in order, sends SIGTERM to the broker's pid if it still runs, and deletes the root. The broker must exit 0 then, and a broker that exits before then fails, whatever its status, unless an `exit` step waited for that exit.
 
 Without a browser no operation holds a session's turn, so no case without `launch.adapter` makes two requests overlap. `boundary/broker/cases/session-order-and-separation/case.json` pins only the journal order of one session's requests and that sessions keep their request ids and rows apart; order under contention, sessions that do not wait for each other and the queue timeout wait for cases with the fake adapter.
@@ -30,7 +30,7 @@ Each step has one action:
 | `{"receive": "a", "frame": {...}}` | Reads the next frame on `a` and compares it. |
 | `{"closed": "a"}` | Expects the broker to close `a`. |
 | `{"hang_up": "a"}` | Closes `a` from the client side. Every connection ends with `closed` or `hang_up`. |
-| `{"journal": "events", "rows": [...]}` | Reads the journal with a fixed query from `boundary/broker/journal.py` and compares every row. A row lists its non-null columns. |
+| `{"journal": "events", "rows": [...]}` | Reads the journal with a fixed query from `crates/betake-boundary/src/broker/journal.rs` and compares every row. A row lists its non-null columns. |
 | `{"files": {...}}` | Compares the whole tree under `data/`, `runtime/`, `run/` and `home/`, path to `"kind mode"`, with ` placed` after an entry that is still the one `place` made, by device and inode. |
 | `{"adapter": [[...], ...]}` | Compares what each adapter process was asked, one list of messages per launch. It comes after an `exit` step, since an adapter has read everything only once the broker has stopped. |
 | `{"signal": "TERM"}` | Sends that signal to the broker. |
@@ -39,13 +39,13 @@ Each step has one action:
 
 ## Record it
 
-Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"exit": null}`, `{"output": null}`. Then run `devenv shell -- cargo build --locked --bin betake-broker` and `BETAKE_BROKER_BIN=target/debug/betake-broker devenv shell -- uv run python -m boundary.broker.record <case>`. It runs the case twice on that broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
+Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"exit": null}`, `{"output": null}`. Then run `devenv shell -- cargo build --locked --bin betake-broker --bin betake-fake-adapter` and `devenv shell -- cargo run --quiet --locked --bin betake-boundary -- broker-record --binary target/debug/betake-broker <case>`. It runs the case twice on that broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
 
 Review the diff. It is what every broker must reproduce. An expectation that looks wrong is a broker bug: report it, and keep the case pinning what the broker does.
 
 ## Browser cases
 
-`boundary/broker/cases/first-command-starts-the-browser/case.json` is the one to copy. Each entry of `launch.adapter` is a script in the form `tests/test_fake_adapter.py` shows: the first serves the first adapter process the broker starts, the second the next, and the last every later one. A request the script does not answer fails as `unexpected`, which names it in the recording.
+`boundary/broker/cases/first-command-starts-the-browser/case.json` is the one to copy. Each entry of `launch.adapter` is a script in the form `crates/betake-fake-adapter/tests/fake_adapter.rs` shows: the first serves the first adapter process the broker starts, the second the next, and the last every later one. A request the script does not answer fails as `unexpected`, which names it in the recording.
 
 In an `adapter` step, `sync` requests are left out, since they come from the clock and not from the behaviour; request ids are renumbered from 1 over what remains, with 0 in a `cancel` that names none of them; and a request repeated in a row is written once with `times`.
 

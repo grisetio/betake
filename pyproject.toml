@@ -30,7 +30,7 @@ required-version = "~=0.16.3"
 extend-select = ["FIX001", "FIX002"]
 
 [tool.basedpyright]
-include = ["tests", "boundary"]
+include = ["tests"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 reportIgnoreCommentWithoutRule = "error"

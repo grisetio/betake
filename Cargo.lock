@@ -53,6 +53,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-boundary"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "rusqlite",
+ "rustix",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "betake-broker"
 version = "0.1.0"
 dependencies = [

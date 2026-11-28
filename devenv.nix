@@ -76,7 +76,7 @@ in
   env.UV_PYTHON_DOWNLOADS = "never";
 
   scripts.lint.exec = ''
-    ruff check tests boundary "$@"
+    ruff check tests "$@"
   '';
 
   scripts.typecheck.exec = ''

@@ -58,13 +58,12 @@
             "status": "succeeded",
             "result": {
               "changed": true,
-              "replaced": true
+              "typed_into_replacement": true
             }
           }
         ]
       }
     ]
   ],
-  "exit": 1,
-  "issue": 728
+  "exit": 0
 }

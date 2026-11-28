@@ -797,12 +797,16 @@ mod tests {
         assert_eq!(2, isolated.len());
         assert!(!isolated.contains_key("BETAKE_SESSION"));
     }
+
     const FAKE_BROKER: &str = "#!/bin/sh\n\
         if [ -n \"${FAKE_JOURNAL_SOURCE-}\" ]; then cp \"$FAKE_JOURNAL_SOURCE\" \"$FAKE_JOURNAL\"; fi\n\
         trap 'kill $! 2>/dev/null; exit 0' TERM\n\
         sleep 600 &\n\
-        echo $$ > \"$FAKE_PID\"\n\
+        echo $$ > \"$FAKE_PID.tmp\"\n\
+        mv \"$FAKE_PID.tmp\" \"$FAKE_PID\"\n\
         wait\n";
+
+    const PID_WAIT: Duration = Duration::from_secs(20);
 
     struct FakeBroker {
         root: TempDir,
@@ -853,7 +857,13 @@ mod tests {
             let pid_path = self.pid_path.clone();
             let socket_path = self.socket_path.clone();
             std::thread::spawn(move || {
+                let deadline = crate::clock::now() + PID_WAIT;
                 while !pid_path.is_file() {
+                    assert!(
+                        crate::clock::now() < deadline,
+                        "the fake broker wrote no pid to {}",
+                        pid_path.display()
+                    );
                     crate::clock::pause(Duration::from_millis(10));
                 }
                 UnixListener::bind(socket_path).unwrap()

@@ -2,6 +2,7 @@ pub mod adapter;
 pub mod broker;
 pub mod clock;
 pub mod engine;
+pub mod firefox_case;
 pub mod fixtures;
 pub mod gate;
 pub mod harness;

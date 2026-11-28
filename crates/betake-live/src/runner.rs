@@ -327,6 +327,11 @@ pub fn run_suite(
     {
         run.fixture_error("tearDownClass", spec, error.to_string());
     }
+    if spec.shared_driver
+        && let Err(error) = suite.shared_driver.teardown(spec.class)
+    {
+        run.fixture_error("tearDownClass", spec, error.to_string());
+    }
     if let Err(error) = assert_no_outside_requests(recorder, spec.class) {
         run.fixture_error("tearDownClass", spec, format!("AssertionError: {error}"));
     }

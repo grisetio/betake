@@ -285,6 +285,7 @@ pub struct LiveSuiteSpec {
     pub clipboard: bool,
     pub weight: Option<f64>,
     pub shared_broker: bool,
+    pub shared_driver: bool,
     pub platforms: Option<PlatformScope>,
     pub harness: HarnessConfig,
     pub cases: &'static [LiveCaseSpec],
@@ -306,6 +307,7 @@ impl LiveSuiteSpec {
             clipboard: false,
             weight: None,
             shared_broker: false,
+            shared_driver: false,
             platforms: None,
             harness: HarnessConfig::DEFAULT,
             cases,
@@ -324,6 +326,11 @@ impl LiveSuiteSpec {
 
     pub const fn shared_broker(mut self) -> Self {
         self.shared_broker = true;
+        self
+    }
+
+    pub const fn shared_driver(mut self) -> Self {
+        self.shared_driver = true;
         self
     }
 

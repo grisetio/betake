@@ -15,6 +15,7 @@ use crate::engine::{
     RELEASE_LINE_ENV, browser_output_dir, launch_prefs, process_environ, shared_app_copy_for,
     synthetic_identity,
 };
+use crate::firefox_case::SharedDriverSlot;
 use crate::fixtures::{FixtureError, FixturePages};
 use crate::process_table::{ProcessTableError, kill_browsers_launched_under, release_tree_acls};
 use crate::registry::{
@@ -102,7 +103,7 @@ fn clear_shared_files(root: &Path, data_dir: &Path) {
     clear_directory_contents(&data_dir.join("downloads"));
 }
 
-fn left_commands(root: &Path) -> Result<Vec<String>, ProcessTableError> {
+pub(crate) fn left_commands(root: &Path) -> Result<Vec<String>, ProcessTableError> {
     Ok(kill_browsers_launched_under(root)?
         .into_iter()
         .map(|record| record.command)
@@ -112,6 +113,7 @@ fn left_commands(root: &Path) -> Result<Vec<String>, ProcessTableError> {
 pub struct SuiteState {
     pub spec: &'static LiveSuiteSpec,
     pub engine: LiveEngine,
+    pub shared_driver: SharedDriverSlot,
     shared_temporary: Option<TempDir>,
     shared_root: Option<PathBuf>,
     shared_process: Option<BrokerProcess>,
@@ -123,6 +125,7 @@ impl SuiteState {
         Self {
             spec,
             engine,
+            shared_driver: SharedDriverSlot::default(),
             shared_temporary: None,
             shared_root: None,
             shared_process: None,
@@ -192,6 +195,8 @@ pub struct LiveHarness {
     pub pages: FixturePages,
     pub firefox_prefs: Prefs,
     pub search_engines: Option<SearchEngineRecords>,
+    pub(crate) firefox_runs: u32,
+    pub(crate) shared_driver: Option<SharedDriverSlot>,
     test_id: String,
     shared: bool,
     shared_index: u32,
@@ -243,6 +248,8 @@ impl LiveHarness {
             pages,
             firefox_prefs: Prefs::of(spec.harness.firefox_prefs),
             search_engines: spec.harness.search_engines.map(search_engine_records),
+            firefox_runs: 0,
+            shared_driver: spec.shared_driver.then(|| suite.shared_driver.clone()),
             test_id: test_id.to_owned(),
             shared,
             shared_index,
@@ -254,6 +261,7 @@ impl LiveHarness {
 
     pub fn tear_down(mut self, suite: &mut SuiteState) -> CaseOutcome {
         self.pages.close();
+        self.reset_shared_driver();
         if self.shared {
             let healthy = match self.current_broker.take() {
                 Some(mut process) => {

@@ -34,11 +34,14 @@ fn random_name() -> String {
         .collect()
 }
 
-pub fn default_base(environ: &Environ) -> PathBuf {
+fn named_temporary(environ: &Environ) -> Option<&String> {
     environ
         .get("TMPDIR")
-        .filter(|value| !value.is_empty())
-        .map_or_else(|| PathBuf::from(SYSTEM_TEMPORARY_DIR), PathBuf::from)
+        .filter(|value| !value.is_empty() && Path::new(value).is_dir())
+}
+
+pub fn default_base(environ: &Environ) -> PathBuf {
+    named_temporary(environ).map_or_else(|| PathBuf::from(SYSTEM_TEMPORARY_DIR), PathBuf::from)
 }
 
 #[derive(Debug)]
@@ -110,10 +113,7 @@ pub fn account_homes(environ: &Environ) -> Vec<PathBuf> {
 
 pub fn harness_temporary_dir(environ: &Environ, homes: &[PathBuf]) -> Result<PathBuf, String> {
     let candidates = [
-        environ
-            .get("TMPDIR")
-            .filter(|value| !value.is_empty())
-            .cloned(),
+        named_temporary(environ).cloned(),
         Some(SYSTEM_TEMPORARY_DIR.to_owned()),
     ];
     for candidate in candidates.into_iter().flatten() {
@@ -151,7 +151,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::PathBuf;
 
-    use super::{TempDir, harness_temporary_dir};
+    use super::{TempDir, default_base, harness_temporary_dir};
     use crate::engine::Environ;
 
     #[test]
@@ -170,6 +170,22 @@ mod tests {
         );
         drop(directory);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_missing_tmpdir_falls_back_to_the_system_temporary_directory() {
+        let environ: Environ = [("TMPDIR".to_owned(), "/nonexistent/tmp".to_owned())]
+            .into_iter()
+            .collect();
+        assert_eq!(PathBuf::from("/tmp"), default_base(&environ));
+        assert_eq!(
+            Ok(std::fs::canonicalize("/tmp").unwrap()),
+            harness_temporary_dir(&environ, &[PathBuf::from("/nonexistent-home")])
+        );
+        let named: Environ = [("TMPDIR".to_owned(), "/private".to_owned())]
+            .into_iter()
+            .collect();
+        assert_eq!(PathBuf::from("/private"), default_base(&named));
     }
 
     #[test]

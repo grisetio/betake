@@ -87,6 +87,7 @@ fn main() -> ExitCode {
         .and_then(|text| write_staged(path, &text));
         if let Err(error) = written {
             eprintln!("betake-live: {error}");
+            return ExitCode::FAILURE;
         }
     }
     println!("{}", verdict(&results, &quarantines));

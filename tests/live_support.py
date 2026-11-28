@@ -1205,15 +1205,19 @@ def client_environment(socket_path: Path, session: str | None) -> dict[str, str]
     }
 
 
-def write_private_json(path: Path, record: object) -> Path:
+def write_private_file(path: Path, payload: bytes) -> Path:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.parent.chmod(0o700)
     staged = path.with_name(f".{path.name}.tmp")
     descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "wb") as file:
-        file.write(json.dumps(record).encode())
+        file.write(payload)
     staged.replace(path)
     return path
+
+
+def write_private_json(path: Path, record: object) -> Path:
+    return write_private_file(path, json.dumps(record).encode())
 
 
 def browser_events(journal_path: Path, after: int = 0) -> list[tuple[int, str, int]]:

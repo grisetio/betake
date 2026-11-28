@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from http.server import ThreadingHTTPServer
 from typing import cast
 
-from betake.driver import FIXED_OUT_OF_VIEW_DETAIL
 from tests.live_engines import (
     BrowsingSettings,
     Platform,
@@ -20,6 +19,10 @@ from tests.live_engines import (
 from tests.live_support import (
     LiveHarness,
     QuietHandler,
+)
+
+FIXED_OUT_OF_VIEW_DETAIL = (
+    "the ref is fixed outside the viewport, so no scroll can bring it into view"
 )
 
 LONG = (

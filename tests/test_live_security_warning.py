@@ -6,15 +6,9 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
-from betake.protected_fs import replace_private_file
-from tests.live_engines import (
-    FIREFOX_BUILDS,
-    Engine,
-    engine_specific,
-    firefox_config,
-    parallel_live,
-)
-from tests.live_support import LiveHarness
+from benchmark.engine.builds import find_app, read_release
+from tests.live_engines import Engine, engine_specific, parallel_live
+from tests.live_support import LiveHarness, write_private_file
 
 EXPLOITED_FLAW = "CVE-2026-0001"
 WATCH_STATE_NAME = "security-watch.json"
@@ -39,12 +33,7 @@ def firefox_version(text: str) -> str:
 )
 class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
     def running_version(self) -> str:
-        config = firefox_config(
-            FIREFOX_BUILDS[self.engine.name],
-            self.engine.browser_dir,
-            self.browsing_settings(),
-        )
-        return firefox_version(config.release.version)
+        return firefox_version(read_release(find_app(self.engine.browser_dir)).version)
 
     def write_state(self, *releases: dict[str, object]) -> None:
         state = {
@@ -55,7 +44,7 @@ class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
             "advisories_failed_at": None,
             "releases": list(releases),
         }
-        replace_private_file(
+        write_private_file(
             self.data_dir / WATCH_STATE_NAME,
             (json.dumps(state, indent=2, sort_keys=True) + "\n").encode("utf-8"),
         )

@@ -21,14 +21,13 @@ from benchmark.engine.builds import (
     EXECUTABLE_IN_APP,
     PATCH_MANIFEST_IN_APP,
 )
+from tests.live_adapter import ADAPTER_BIN_ENV, BROKER_BIN_ENV, adapter_program
 from tests.live_engines import (
     APP_COPY_HOME_ENV,
     BROWSER_DIR_ENVS,
     BROWSER_OUTPUT_ENV,
     DEFAULT_ENGINE,
-    ENGINE_DRIVERS,
     ENGINE_ENV,
-    FIREFOX_BUILDS,
     LIVE_ALTERNATIVES,
     LIVE_DISPLAY_AWAKE,
     LIVE_LANES,
@@ -48,13 +47,13 @@ from tests.live_engines import (
     PlatformSpecific,
     PublicTarget,
     SerialLane,
+    adapter_config,
     alternative_to,
     app_copy_home_dir,
     app_copy_home_for,
     browser_output_dir,
     declaration_of,
     display_awake_only,
-    firefox_config,
     lane_of,
     live_engine,
     live_modules,
@@ -65,12 +64,6 @@ from tests.live_engines import (
     quarantined,
     serial_live,
     skip_reason,
-)
-from tests.live_firefox_adapter import (
-    LIVE_ADAPTER_MODULE,
-    firefox_config_from,
-    live_adapter_command,
-    live_adapter_config,
 )
 from tests.live_gate import (
     EngineResult,
@@ -92,6 +85,7 @@ from tests.live_gate import (
     verdict,
     write_json_report,
 )
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 LIVE_ENVIRONMENT = (
@@ -201,7 +195,6 @@ class EngineSelectionTests(unittest.TestCase):
         self.assertEqual(DEFAULT_ENGINE, unset.name)
         self.assertEqual(unset, named)
         self.assertEqual(self.browser_dir, named.browser_dir)
-        self.assertIs(ENGINE_DRIVERS[Engine.FIREFOX_PATCHED], named.driver)
 
     def test_each_engine_reads_its_own_browser_directory(self) -> None:
         for engine, variable in BROWSER_DIR_ENVS.items():
@@ -230,27 +223,14 @@ class EngineSelectionTests(unittest.TestCase):
             ):
                 live_engine({ENGINE_ENV: name})
 
-    def test_every_engine_selects_its_registered_driver(self) -> None:
+    def test_every_engine_is_selected_by_its_name(self) -> None:
         for engine in Engine:
             environ = {
                 ENGINE_ENV: engine.value,
                 BROWSER_DIR_ENVS[engine]: str(self.browser_dir),
             }
             with self.subTest(engine=engine):
-                self.assertIs(ENGINE_DRIVERS[engine], live_engine(environ).driver)
-
-    def test_an_engine_without_a_driver_is_a_setup_error(self) -> None:
-        environ = {
-            ENGINE_ENV: Engine.FIREFOX_SIGNED.value,
-            BROWSER_DIR_ENVS[Engine.FIREFOX_SIGNED]: str(self.browser_dir),
-        }
-        drivers = {
-            engine: driver
-            for engine, driver in ENGINE_DRIVERS.items()
-            if engine is not Engine.FIREFOX_SIGNED
-        }
-        with self.assertRaisesRegex(LiveEngineSetupError, "no firefox-signed driver"):
-            live_engine(environ, drivers)
+                self.assertIs(engine, live_engine(environ).name)
 
 
 class LiveAdapterConfigTests(unittest.TestCase):
@@ -260,8 +240,8 @@ class LiveAdapterConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             settings = BrowsingSettings(
-                profile_dir=root / "profile",
-                profile_authority_path=root / "profile-authority.json",
+                profile_dir=root / "run" / "profile",
+                profile_authority_path=root / "run" / "profile-authority.json",
                 ignore_https_errors=False,
                 disable_addons=True,
                 idle_stop_seconds=7.5,
@@ -271,26 +251,38 @@ class LiveAdapterConfigTests(unittest.TestCase):
                 addon_paths=(root / "addon",),
                 phishing_list=root / "phishing.txt",
             )
-            config = firefox_config(
-                FIREFOX_BUILDS[Engine.FIREFOX_PATCHED],
-                make_patched_build(root),
-                settings,
+            browser_dir = make_patched_build(root)
+            fields = json.loads(
+                json.dumps(
+                    adapter_config(Engine.FIREFOX_PATCHED, browser_dir, settings, {})
+                )
             )
-            fields = json.loads(json.dumps(live_adapter_config(config, 7.5)))
 
-            self.assertEqual(firefox_config_from(fields), config)
-            self.assertEqual(fields["private_idle_stop_seconds"], 7.5)
             self.assertEqual(fields["engine"], "firefox-patched")
-            self.assertEqual(
-                live_adapter_command({}),
-                (sys.executable, "-m", LIVE_ADAPTER_MODULE),
-            )
-            self.assertEqual(
-                live_adapter_command(
-                    {"BETAKE_ADAPTER_COMMAND": '["/bin/betake-firefox-adapter"]'}
-                ),
-                ("/bin/betake-firefox-adapter",),
-            )
+            self.assertEqual(fields["browser_dir"], str(browser_dir))
+            self.assertEqual(fields["profile_dir"], str(root / "run" / "profile"))
+            self.assertEqual(fields["isolated_test_root"], str(root / "run"))
+            self.assertEqual(fields["private_idle_stop_seconds"], 7.5)
+            self.assertEqual(fields["addon_paths"], [str(root / "addon")])
+            self.assertEqual(fields["phishing_list"], str(root / "phishing.txt"))
+            self.assertEqual(fields["release_line"], "rapid")
+            self.assertFalse(fields["refuse_nonlocal_connections"])
+            self.assertEqual(3, fields["firefox_prefs"]["example.count"])
+            self.assertEqual(SYNTHETIC_IDENTITY, fields["machine_identity"])
+            signed = adapter_config(Engine.FIREFOX_SIGNED, browser_dir, settings, {})
+            self.assertIsNone(signed["machine_identity"])
+
+    def test_the_adapter_binary_is_named_or_found_beside_the_broker(self) -> None:
+        self.assertEqual(
+            Path("/bin/adapter"),
+            adapter_program(
+                {ADAPTER_BIN_ENV: "/bin/adapter", BROKER_BIN_ENV: "/other/broker"}
+            ),
+        )
+        self.assertEqual(
+            Path("/target/debug/betake-firefox-adapter"),
+            adapter_program({BROKER_BIN_ENV: "/target/debug/betake-broker"}),
+        )
 
 
 class BrowserOutputTests(unittest.TestCase):
@@ -1359,6 +1351,7 @@ class LaneDeclarationTests(unittest.TestCase):
             def __init__(self, config: object) -> None:
                 self.config = config
                 self._tabs: dict[str, str] = {}
+                self.tab_ids = self._tabs
                 created.append(self)
 
             async def start(self) -> None:
@@ -1385,10 +1378,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
             def _config_under(
                 self, base: Path, run: int, **changes: object
-            ) -> firefox_live_support.FirefoxDriverConfig:
-                return cast(
-                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
-                )
+            ) -> firefox_live_support.AdapterConfig:
+                return cast("firefox_live_support.AdapterConfig", (base, run, changes))
 
             async def test_1_opens_tab(self) -> None:
                 loops.append(id(asyncio.get_running_loop()))
@@ -1411,7 +1402,11 @@ class LaneDeclarationTests(unittest.TestCase):
         suite = unittest.TestLoader().loadTestsFromTestCase(SharedCase)
         result = unittest.TestResult()
         with (
-            mock.patch.object(firefox_live_support, "FirefoxDriver", FakeDriver),
+            mock.patch.object(
+                firefox_live_support.FirefoxCase,
+                "adapter",
+                lambda case, config=None: FakeDriver(config),
+            ),
             mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
             mock.patch.object(
                 firefox_live_support, "kill_browsers_launched_under", return_value=[]
@@ -1442,6 +1437,7 @@ class LaneDeclarationTests(unittest.TestCase):
             def __init__(self, config: object) -> None:
                 self.config = config
                 self._tabs: dict[str, str] = {}
+                self.tab_ids = self._tabs
 
             async def start(self) -> None:
                 return None
@@ -1459,6 +1455,7 @@ class LaneDeclarationTests(unittest.TestCase):
             def __init__(self, config: object) -> None:
                 self.config = config
                 self._tabs: dict[str, str] = {}
+                self.tab_ids = self._tabs
 
             async def start(self) -> None:
                 return None
@@ -1481,10 +1478,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
             def _config_under(
                 self, base: Path, run: int, **changes: object
-            ) -> firefox_live_support.FirefoxDriverConfig:
-                return cast(
-                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
-                )
+            ) -> firefox_live_support.AdapterConfig:
+                return cast("firefox_live_support.AdapterConfig", (base, run, changes))
 
             async def test_hits_stuck_stop(self) -> None:
                 await self.started()
@@ -1499,7 +1494,11 @@ class LaneDeclarationTests(unittest.TestCase):
             mock.patch.object(
                 firefox_live_support, "SHARED_DRIVER_RESET_TIMEOUT_SECONDS", 0.05
             ),
-            mock.patch.object(firefox_live_support, "FirefoxDriver", StuckStopDriver),
+            mock.patch.object(
+                firefox_live_support.FirefoxCase,
+                "adapter",
+                lambda case, config=None: StuckStopDriver(config),
+            ),
             mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
             mock.patch.object(
                 firefox_live_support,
@@ -1522,16 +1521,18 @@ class LaneDeclarationTests(unittest.TestCase):
 
             def _config_under(
                 self, base: Path, run: int, **changes: object
-            ) -> firefox_live_support.FirefoxDriverConfig:
-                return cast(
-                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
-                )
+            ) -> firefox_live_support.AdapterConfig:
+                return cast("firefox_live_support.AdapterConfig", (base, run, changes))
 
             async def test_runs_under_debug(self) -> None:
                 await self.started()
 
         with (
-            mock.patch.object(firefox_live_support, "FirefoxDriver", CleanDriver),
+            mock.patch.object(
+                firefox_live_support.FirefoxCase,
+                "adapter",
+                lambda case, config=None: CleanDriver(config),
+            ),
             mock.patch.object(
                 firefox_live_support, "kill_browsers_launched_under", return_value=[]
             ),
@@ -1554,6 +1555,7 @@ class LaneDeclarationTests(unittest.TestCase):
             def __init__(self, config: object) -> None:
                 self.config = config
                 self._tabs: dict[str, str] = {}
+                self.tab_ids = self._tabs
 
             async def start(self) -> None:
                 return None
@@ -1577,10 +1579,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
             def _config_under(
                 self, base: Path, run: int, **changes: object
-            ) -> firefox_live_support.FirefoxDriverConfig:
-                return cast(
-                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
-                )
+            ) -> firefox_live_support.AdapterConfig:
+                return cast("firefox_live_support.AdapterConfig", (base, run, changes))
 
             async def test_discard_and_teardown_bound_delay_cancel(self) -> None:
                 await self.started()
@@ -1597,7 +1597,11 @@ class LaneDeclarationTests(unittest.TestCase):
             mock.patch.object(
                 firefox_live_support, "SHARED_DRIVER_RESET_TIMEOUT_SECONDS", 0.02
             ),
-            mock.patch.object(firefox_live_support, "FirefoxDriver", DelayCancelDriver),
+            mock.patch.object(
+                firefox_live_support.FirefoxCase,
+                "adapter",
+                lambda case, config=None: DelayCancelDriver(config),
+            ),
             mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
             mock.patch.object(
                 firefox_live_support,
@@ -1629,10 +1633,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
             def _config_under(
                 self, base: Path, run: int, **changes: object
-            ) -> firefox_live_support.FirefoxDriverConfig:
-                return cast(
-                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
-                )
+            ) -> firefox_live_support.AdapterConfig:
+                return cast("firefox_live_support.AdapterConfig", (base, run, changes))
 
             async def test_fails_under_debug(self) -> None:
                 failing_roots.append(self.root)
@@ -1641,7 +1643,11 @@ class LaneDeclarationTests(unittest.TestCase):
                 raise RuntimeError("boom")
 
         with (
-            mock.patch.object(firefox_live_support, "FirefoxDriver", CleanDriver),
+            mock.patch.object(
+                firefox_live_support.FirefoxCase,
+                "adapter",
+                lambda case, config=None: CleanDriver(config),
+            ),
             mock.patch.object(
                 firefox_live_support, "kill_browsers_launched_under", return_value=[]
             ),
@@ -1665,10 +1671,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
             def _config_under(
                 self, base: Path, run: int, **changes: object
-            ) -> firefox_live_support.FirefoxDriverConfig:
-                return cast(
-                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
-                )
+            ) -> firefox_live_support.AdapterConfig:
+                return cast("firefox_live_support.AdapterConfig", (base, run, changes))
 
             async def test_fails_under_suite_debug(self) -> None:
                 suite_roots.append(self.root)
@@ -1677,7 +1681,11 @@ class LaneDeclarationTests(unittest.TestCase):
                 raise RuntimeError("suite-boom")
 
         with (
-            mock.patch.object(firefox_live_support, "FirefoxDriver", CleanDriver),
+            mock.patch.object(
+                firefox_live_support.FirefoxCase,
+                "adapter",
+                lambda case, config=None: CleanDriver(config),
+            ),
             mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
             mock.patch.object(
                 firefox_live_support, "kill_browsers_launched_under", return_value=[]

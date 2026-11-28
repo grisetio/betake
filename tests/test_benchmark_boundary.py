@@ -13,7 +13,7 @@ import tomllib
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from benchmark import binaries, handoff_viewer, isolation, trace
 from benchmark.engine import builds, device, live, stream
@@ -21,27 +21,16 @@ from benchmark.engine.firefox_launch import FixtureServer
 from benchmark.engine.scoring import BASELINE, CANDIDATE, REFERENCE, RESULTS_SCHEMA
 from benchmark.handoff_viewer import ScriptedViewer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
-from betake import firefox_driver
-from betake.adapter.firefox import RELEASE_LINE_ENV, RELEASE_TAG, ReleaseLine
-from betake.diagnostics import DiagnosticStage
-from betake.driver import (
-    DriverPoint,
-    PathPoint,
-    PointerButton,
-    PointerMove,
-    PointerPath,
-    PointerPress,
-)
-from betake.firefox_identity import firefox_presentation
-from betake.registry import HANDOFF_PERSON_ACTIVE_SECONDS
 from tests import live_engines, presented_device_case
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
+from tests.live_adapter import adapter_program
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.presented_device import MOVE_INTERVAL_SECONDS, MOVE_POINTS
 from tests.test_benchmark_engine import StreamView
 from tests.test_presented_device import report
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+LEFT_BUTTON = "left"
 BENCHMARK = REPOSITORY / "benchmark"
 PACKAGE = "betake"
 SUPPORT = "tests"
@@ -53,6 +42,20 @@ VIEWER_MESSAGES = REPOSITORY / "fixtures/core/handoff/messages.json"
 PARSED_TYPES = frozenset({"move", "down", "up", "moves"})
 WRITE_VARIABLE = "BETAKE_WRITE_ENGINE_LAUNCH"
 EME_PREF = "media.eme.enabled"
+GPU_PROCESS_PREF = "layers.gpu-process.allow-headless"
+IDENTITY_VARIABLES = ("TZ", "BETAKE_FIREFOX_WINDOW")
+CLOCK_PREFS = frozenset({"termsofuse.acceptedDate"})
+PATCH_GATE_PREFIX = "MOZ_HEADLESS_"
+CUSTODY = REPOSITORY / "crates/betake-core/src/handoff_machine/custody.rs"
+PROTOCOL_TYPES = REPOSITORY / "crates/betake-adapter-protocol/src/types.rs"
+RELEASE_LINE_SOURCE = REPOSITORY / "crates/betake-installation/src/environment.rs"
+RUST_PLATFORM = REPOSITORY / "crates/betake-firefox/src/preparation/platform.rs"
+RELEASE_SOURCE = REPOSITORY / "crates/betake-firefox/src/launch/release.rs"
+RELEASE_TAGS = {
+    "FIREFOX_159_0_RELEASE": builds.ReleaseLine.RAPID,
+    "FIREFOX_140_2_0esr_RELEASE": builds.ReleaseLine.ESR,
+    "FIREFOX_160_0b1_RELEASE": None,
+}
 TEST_SUPPORT = {
     "benchmark/engine/device.py": {"tests.presented_device"},
     "benchmark/engine/live.py": {"tests.live_gate", "tests.outside_requests"},
@@ -141,21 +144,74 @@ def importers_of(package: str) -> dict[str, set[str]]:
     return found
 
 
+def adapter_plan(root: Path, identity: object) -> dict[str, Any]:
+    app = root / "browser" / "Nightly.app"
+    (app / builds.EXECUTABLE_IN_APP).parent.mkdir(parents=True, exist_ok=True)
+    (app / builds.EXECUTABLE_IN_APP).write_text("")
+    (app / builds.APPLICATION_INI_IN_APP).parent.mkdir(parents=True, exist_ok=True)
+    (app / builds.APPLICATION_INI_IN_APP).write_text(
+        "[App]\nVersion=159.0\nBuildID=20261102114232\n"
+    )
+    (app / builds.PATCH_MANIFEST_IN_APP).write_text(
+        json.dumps({"format": 1, "tag": "FIREFOX_159_0_RELEASE", "patches": []})
+    )
+    config = root / "adapter.json"
+    config.write_text(
+        json.dumps(
+            {
+                "data_dir": str(root / "data"),
+                "runtime_dir": str(root / "runtime"),
+                "browser_dir": str(root / "browser"),
+                "addon_paths": [],
+                "disable_addons": True,
+                "phishing_list": None,
+                "engine": "firefox-patched",
+                "release_line": builds.ReleaseLine.RAPID.value,
+                "machine_identity": identity,
+                "profile_dir": str(root / "run" / "profile"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        [
+            str(adapter_program()),
+            "plan",
+            "--config",
+            str(config),
+            "--channel",
+            str(root / "channel"),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return json.loads(completed.stdout)
+
+
 def launch_identity_from_the_driver() -> dict[str, object]:
-    identity = dataclasses.replace(SYNTHETIC_IDENTITY, refresh_rate=builds.REFRESH_RATE)
-    presentation = firefox_presentation(identity)
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        plain = adapter_plan(root / "plain", None)
+        planned = adapter_plan(root / "identity", builds.identity_record())
+    prefs = cast("dict[str, object]", planned["prefs"])
+    unchanged = cast("dict[str, object]", plain["prefs"])
+    environment = cast("dict[str, str]", planned["environment"])
     return {
         "variables": {
-            **firefox_driver.PATCH_GATES,
-            **presentation.patch_gates,
-            **presentation.environment,
+            name: value
+            for name, value in environment.items()
+            if name.startswith(PATCH_GATE_PREFIX) or name in IDENTITY_VARIABLES
         },
         "prefs": {
-            **presentation.prefs,
-            EME_PREF: firefox_driver.DRIVER_PREFS[EME_PREF],
-            firefox_driver.GPU_PROCESS_PREF: firefox_driver.DRIVER_PREFS[
-                firefox_driver.GPU_PROCESS_PREF
-            ],
+            **{
+                name: value
+                for name, value in prefs.items()
+                if unchanged.get(name) != value and name not in CLOCK_PREFS
+            },
+            EME_PREF: prefs[EME_PREF],
+            GPU_PROCESS_PREF: prefs[GPU_PROCESS_PREF],
         },
     }
 
@@ -215,7 +271,7 @@ def viewer_input(message: dict[str, object]) -> dict[str, object]:
         return {
             "kind": "pointer_press",
             "point": point(message),
-            "button": message.get("button", PointerButton.LEFT.value),
+            "button": message.get("button", LEFT_BUTTON),
             "pressed": kind == "down",
             "clicks": message.get("clicks", 1),
         }
@@ -229,25 +285,27 @@ def viewer_input(message: dict[str, object]) -> dict[str, object]:
     }
 
 
-def forwarded(event: object) -> dict[str, object]:
-    if isinstance(event, PointerMove):
-        return {"kind": "pointer_move", "point": dataclasses.asdict(event.point)}
-    if isinstance(event, PointerPress):
-        return {
-            "kind": "pointer_press",
-            "point": dataclasses.asdict(event.point),
-            "button": event.button.value,
-            "pressed": event.pressed,
-            "clicks": event.clicks,
-        }
-    assert isinstance(event, PointerPath), event
+def driver_point(x: float, y: float) -> dict[str, float]:
+    return {"x": float(x), "y": float(y)}
+
+
+def pointer_move(at: dict[str, float]) -> dict[str, object]:
+    return {"kind": "pointer_move", "point": at}
+
+
+def pointer_press(at: dict[str, float], *, pressed: bool) -> dict[str, object]:
     return {
-        "kind": "pointer_path",
-        "points": [
-            {"point": dataclasses.asdict(entry.point), "at_ms": float(entry.at_ms)}
-            for entry in event.points
-        ],
+        "kind": "pointer_press",
+        "point": at,
+        "button": LEFT_BUTTON,
+        "pressed": pressed,
+        "clicks": 1,
     }
+
+
+def forwarded(event: object) -> dict[str, object]:
+    assert isinstance(event, dict), event
+    return cast("dict[str, object]", event)
 
 
 def parsed_vectors() -> list[tuple[dict[str, object], object]]:
@@ -484,15 +542,12 @@ class ParityTests(unittest.TestCase):
     ) -> None:
         viewer = SentMessages()
         stream.click_pad(cast("ScriptedViewer", viewer))
-        pad = DriverPoint(550, 400)
+        pad = driver_point(550, 400)
         self.assertEqual(
             [
-                forwarded(event)
-                for event in (
-                    PointerMove(pad),
-                    PointerPress(pad, PointerButton.LEFT, True),
-                    PointerPress(pad, PointerButton.LEFT, False),
-                )
+                pointer_move(pad),
+                pointer_press(pad, pressed=True),
+                pointer_press(pad, pressed=False),
             ],
             [viewer_input(message) for message in viewer.sent],
         )
@@ -504,16 +559,15 @@ class ParityTests(unittest.TestCase):
         sent = [viewer_input(message) for message in viewer.sent]
         self.assertEqual(
             [
-                forwarded(
-                    PointerPath(
-                        (
-                            PathPoint(
-                                DriverPoint(*at),
-                                index * (MOVE_INTERVAL_SECONDS * 1000),
-                            ),
-                        )
-                    )
-                )
+                {
+                    "kind": "pointer_path",
+                    "points": [
+                        {
+                            "point": driver_point(*at),
+                            "at_ms": float(index * (MOVE_INTERVAL_SECONDS * 1000)),
+                        }
+                    ],
+                }
                 for index, at in enumerate(MOVE_POINTS)
             ],
             sent[: len(MOVE_POINTS)],
@@ -521,7 +575,7 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(
             [forwarded(event) for event in identity_case_input()],
             [
-                *(forwarded(PointerMove(DriverPoint(*at))) for at in MOVE_POINTS),
+                *(pointer_move(driver_point(*at)) for at in MOVE_POINTS),
                 *sent[len(MOVE_POINTS) :],
             ],
         )
@@ -543,42 +597,26 @@ class ParityTests(unittest.TestCase):
     def test_a_refused_target_and_a_person_s_active_time_are_the_broker_s(
         self,
     ) -> None:
-        self.assertEqual(
-            {DiagnosticStage.TARGET_VALIDATION.value}, set(trace.REFUSAL_STAGES)
+        stages = re.findall(
+            r'TargetValidation = "([a-z_]+)"', PROTOCOL_TYPES.read_text("utf-8")
         )
-        self.assertEqual(
-            HANDOFF_PERSON_ACTIVE_SECONDS, handoff_viewer.PERSON_ACTIVE_SECONDS
+        active = re.findall(
+            r"const PERSON_ACTIVE_SECONDS: u16 = (\d+);", CUSTODY.read_text("utf-8")
         )
+        self.assertEqual(set(stages), set(trace.REFUSAL_STAGES))
+        self.assertEqual([handoff_viewer.PERSON_ACTIVE_SECONDS], [float(active[0])])
 
     def test_the_identities_are_the_ones_the_broker_reads(self) -> None:
         self.assertEqual(
-            json.dumps(SYNTHETIC_IDENTITY.record()),
+            json.dumps(SYNTHETIC_IDENTITY),
             json.dumps(SYNTHETIC_IDENTITY_RECORD),
         )
         self.assertEqual(
-            json.dumps(
-                dataclasses.replace(
-                    SYNTHETIC_IDENTITY, refresh_rate=builds.REFRESH_RATE
-                ).record()
-            ),
+            json.dumps({**SYNTHETIC_IDENTITY, "refresh_rate": builds.REFRESH_RATE}),
             json.dumps(builds.identity_record()),
         )
 
     def test_a_build_is_found_and_read_as_the_driver_does(self) -> None:
-        self.assertEqual(
-            (
-                firefox_driver.PLATFORM.executable,
-                firefox_driver.PLATFORM.pattern,
-                firefox_driver.APPLICATION_INI_IN_APP,
-                firefox_driver.PATCH_MANIFEST_IN_APP,
-            ),
-            (
-                builds.EXECUTABLE_IN_APP,
-                builds.APP_PATTERN,
-                builds.APPLICATION_INI_IN_APP,
-                builds.PATCH_MANIFEST_IN_APP,
-            ),
-        )
         with tempfile.TemporaryDirectory() as directory:
             browser_dir = Path(directory).resolve()
             app = browser_dir / "Nightly.app"
@@ -590,12 +628,13 @@ class ParityTests(unittest.TestCase):
             (app / builds.APPLICATION_INI_IN_APP).write_text(
                 "[App]\nVersion=159.0\nBuildID=20261102114232\n%not=interpolated\n"
             )
+            platform = RUST_PLATFORM.read_text("utf-8")
+            self.assertIn(f'"{builds.EXECUTABLE_IN_APP}"', platform)
+            self.assertIn(f'"{builds.APP_PATTERN}"', platform)
+            self.assertEqual(app, builds.find_app(browser_dir))
+            self.assertEqual(app, builds.find_app(app))
             self.assertEqual(
-                firefox_driver.find_app(browser_dir), builds.find_app(browser_dir)
-            )
-            self.assertEqual(firefox_driver.find_app(app), builds.find_app(app))
-            self.assertEqual(
-                dataclasses.astuple(firefox_driver.read_release(app)),
+                ("159.0", "20261102114232"),
                 dataclasses.astuple(builds.read_release(app)),
             )
             (browser_dir / "Other.app" / builds.EXECUTABLE_IN_APP).parent.mkdir(
@@ -608,17 +647,25 @@ class ParityTests(unittest.TestCase):
     def test_a_build_s_release_line_is_the_one_the_broker_checks_it_against(
         self,
     ) -> None:
+        release = RELEASE_SOURCE.read_text("utf-8")
+        for tag, line in RELEASE_TAGS.items():
+            with self.subTest(tag=tag):
+                self.assertIn(f'parse_tag("{tag}")', release)
+                match = builds.RELEASE_TAG.fullmatch(tag)
+                declared = None
+                if match is not None:
+                    declared = (
+                        builds.ReleaseLine.ESR
+                        if match["esr"]
+                        else builds.ReleaseLine.RAPID
+                    )
+                self.assertEqual(line, declared)
+        self.assertIn(
+            f'=> "{isolation.RELEASE_LINE_ENV}"', RELEASE_LINE_SOURCE.read_text("utf-8")
+        )
         self.assertEqual(
-            (
-                RELEASE_TAG.pattern,
-                RELEASE_LINE_ENV,
-                {line.name: line.value for line in ReleaseLine},
-            ),
-            (
-                builds.RELEASE_TAG.pattern,
-                isolation.RELEASE_LINE_ENV,
-                {line.name: line.value for line in builds.ReleaseLine},
-            ),
+            {"RAPID": "rapid", "ESR": "esr"},
+            {line.name: line.value for line in builds.ReleaseLine},
         )
 
     def test_undriven_launches_present_what_the_driver_presents(self) -> None:

@@ -3,9 +3,10 @@ from __future__ import annotations
 import unittest
 from typing import Final
 
-from betake.protocol.errors import BROWSER_PAGE
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
+
+BROWSER_PAGE = "browser_page"
 
 NEW_TAB_PAGE: Final = "about:newtab"
 PAGE_COMMANDS: Final = (

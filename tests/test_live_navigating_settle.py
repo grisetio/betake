@@ -4,14 +4,15 @@ import time
 import unittest
 from typing import Final, cast
 
-from betake.registry import CHANGE_REPORT_LIMITS
 from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
 
-REPLY_SECONDS: Final = CHANGE_REPORT_LIMITS.settle_ms / 1000
+CHANGE_REPORT_SETTLE_MS = 2000
+
+REPLY_SECONDS: Final = CHANGE_REPORT_SETTLE_MS / 1000
 SHOWN: Final = (
     '<p id="shown">loading</p><p id="globals">globals unchecked</p>'
     '<button type="button" id="check">Check globals</button>'
@@ -64,7 +65,7 @@ class NavigatingSettleCase(LiveHarness):
 
 
 @serial_live(
-    reason="asserts settle replies finish within CHANGE_REPORT_LIMITS.settle_ms"
+    reason="asserts settle replies finish within the change report settle time"
 )
 @engine_neutral
 class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
@@ -129,7 +130,7 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
 
 
 @serial_live(
-    reason="asserts settle replies finish within CHANGE_REPORT_LIMITS.settle_ms"
+    reason="asserts settle replies finish within the change report settle time"
 )
 @engine_neutral
 class FirefoxCachedHistoryTests(NavigatingSettleCase, unittest.TestCase):

@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Final, cast
 from urllib.parse import parse_qs, urlparse
 
-from betake.driver import LOADING_KEY
 from tests.handoff_viewer_support import wait_until
 from tests.live_engines import Platform, engine_neutral, quarantined, serial_live
 from tests.live_support import LiveHarness
+
+LOADING_KEY = "loading"
 
 LATE_DOWNLOADS_KEY: Final = "late_downloads"
 CONTENT: Final = b"when,amount\n2026-11-01,12\n"

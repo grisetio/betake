@@ -4,19 +4,17 @@ import socket
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
-from betake.firefox_driver import (
-    APPLICATION_INI_IN_APP,
-    EXECUTABLE_IN_APP,
-    FirefoxBuild,
-)
+from benchmark.engine.builds import APPLICATION_INI_IN_APP, EXECUTABLE_IN_APP
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.live_engines import (
     PROXY_PORT_PREFS,
     BrowsingSettings,
+    Engine,
+    adapter_config,
     assert_no_outside_requests,
-    firefox_config,
 )
 from tests.outside_requests import (
     LOOPBACK,
@@ -191,12 +189,12 @@ class LiveProfileTests(unittest.TestCase):
     def test_a_live_profile_proxies_everything_off_loopback_to_the_recorder(
         self,
     ) -> None:
-        for build in FirefoxBuild:
-            with self.subTest(build=build):
-                config = firefox_config(build, self.root / "browser", self.settings())
-                prefs = config.extra_prefs
+        for engine in Engine:
+            with self.subTest(engine=engine):
+                config = adapter_config(engine, self.root / "browser", self.settings())
+                prefs = cast("dict[str, object]", config["firefox_prefs"])
 
-                self.assertTrue(config.refuse_nonlocal_connections)
+                self.assertTrue(config["refuse_nonlocal_connections"])
                 self.assertEqual(1, prefs["network.proxy.type"])
                 for name in ("http", "ssl", "socks"):
                     self.assertEqual(LOOPBACK, prefs[f"network.proxy.{name}"])
@@ -208,18 +206,19 @@ class LiveProfileTests(unittest.TestCase):
                 self.assertLessEqual(SERVICE_PREFS_OFF.items(), prefs.items())
 
     def test_a_public_target_keeps_the_network_but_not_the_services(self) -> None:
-        config = firefox_config(
-            FirefoxBuild.SIGNED,
+        config = adapter_config(
+            Engine.FIREFOX_SIGNED,
             self.root / "browser",
             self.settings(outside_network=True),
         )
+        prefs = cast("dict[str, object]", config["firefox_prefs"])
 
-        self.assertFalse(config.refuse_nonlocal_connections)
+        self.assertFalse(config["refuse_nonlocal_connections"])
         self.assertEqual(
             [],
-            [name for name in config.extra_prefs if name.startswith("network.proxy.")],
+            [name for name in prefs if name.startswith("network.proxy.")],
         )
-        self.assertLessEqual(SERVICE_PREFS_OFF.items(), config.extra_prefs.items())
+        self.assertLessEqual(SERVICE_PREFS_OFF.items(), prefs.items())
 
     def test_the_patched_build_probes_keep_the_same_services_off(self) -> None:
         self.assertLessEqual(SERVICE_PREFS_OFF.items(), LOOPBACK_ONLY_PREFS.items())

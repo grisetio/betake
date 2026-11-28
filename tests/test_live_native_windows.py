@@ -9,13 +9,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Final, cast
 
-from betake.browser_processes import PsProcessTable
 from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
 from tests.macos_windows import OnScreenWindow, on_screen_windows
+from tests.process_table import process_snapshot
 
 OPEN_AND_SAVE_PANEL_OWNER: Final = "Open and Save Panel Service"
 WINDOW_POLL_SECONDS: Final = 0.05
@@ -55,7 +55,7 @@ NATIVE_PAGE: Final = (
 
 
 def browser_processes() -> frozenset[int]:
-    records = PsProcessTable().snapshot()
+    records = process_snapshot()
     tree = {os.getpid()}
     grew = True
     while grew:

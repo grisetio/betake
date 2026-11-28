@@ -4,13 +4,19 @@ import time
 import unittest
 from typing import cast
 
-from betake.driver import UNREADY_DETAILS, UNREADY_GUIDANCE
-from betake.registry import TARGET_READY_GRACE_MS
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
+
+NOT_ENABLED_DETAIL = "the ref is disabled"
+UNREADY_GUIDANCE = (
+    "it may still become ready: wait for the page to change, for example with "
+    "betake wait --text TEXT, or with betake wait @REF while it is hidden, then try "
+    "again"
+)
+TARGET_READY_GRACE_MS = 3000
 
 CLICK_TIMEOUT_SECONDS = 10.0
 LATE_ENABLE_MS = 1_500
@@ -61,7 +67,7 @@ class LiveUnreadyTargetTests(LiveHarness, unittest.TestCase):
             self.assertIn(f"Enregistrer [{save} disabled]", content)
             self.assertEqual("invalid_target", refused["code"])
             self.assertEqual(
-                f"{UNREADY_DETAILS['enabled']}; {UNREADY_GUIDANCE}", refused["detail"]
+                f"{NOT_ENABLED_DETAIL}; {UNREADY_GUIDANCE}", refused["detail"]
             )
             self.assertGreaterEqual(elapsed, TARGET_READY_GRACE_MS / 1000)
             self.assertLess(elapsed, CLICK_TIMEOUT_SECONDS)

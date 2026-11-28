@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Final, cast
 from urllib.parse import parse_qs, urlparse
 
-from betake.browser_processes import PsProcessTable
-from betake.registry import SEARCH_ENGINES
 from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import LiveHarness
+from tests.process_table import process_snapshot
+from tests.search_engines import SEARCH_ENGINES
 
 ENGINE_FIXTURES: Final = (
     Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
@@ -118,7 +118,7 @@ class JarSite:
 
 def browser_roots(launched: Callable[[str], bool]) -> dict[int, str]:
     own = os.getpid()
-    records = PsProcessTable().snapshot()
+    records = process_snapshot()
     children: dict[int, list[int]] = {}
     for record in records:
         children.setdefault(record.parent_pid, []).append(record.pid)
@@ -145,13 +145,13 @@ def browser_roots(launched: Callable[[str], bool]) -> dict[int, str]:
 
 def process_start(pid: int) -> str | None:
     return next(
-        (record.started for record in PsProcessTable().snapshot() if record.pid == pid),
+        (record.started for record in process_snapshot() if record.pid == pid),
         None,
     )
 
 
 def browser_tree(root: int) -> set[int]:
-    records = PsProcessTable().snapshot()
+    records = process_snapshot()
     tree = {root}
     grew = True
     while grew:

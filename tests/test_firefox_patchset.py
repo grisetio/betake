@@ -11,8 +11,6 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from betake.firefox_driver import PATCH_MANIFEST
-from betake.firefox_install import LINUX, MACOS
 from tests.firefox_build_support import (
     BEHAVIOURS,
     ENGINE_DIR,
@@ -34,6 +32,13 @@ def git(directory: Path, *arguments: str) -> str:
         text=True,
         check=True,
     ).stdout
+
+
+PATCH_MANIFEST = "betake-patches.json"
+MACOS_RESOURCES = "Contents/Resources"
+LINUX_RESOURCES = "."
+RUST_MANIFEST_SOURCE = "crates/betake-firefox/src/launch/platform.rs"
+RUST_RESOURCES_SOURCE = "crates/betake-firefox/src/preparation/platform.rs"
 
 
 class SyntheticSource:
@@ -332,14 +337,21 @@ class TreeManifestTests(unittest.TestCase):
         experiment = (
             REPOSITORY / "src" / "betake" / "firefox_experiment" / "parent.js"
         ).read_text()
+        adapter = (REPOSITORY / RUST_MANIFEST_SOURCE).read_text()
+        resources = (REPOSITORY / RUST_RESOURCES_SOURCE).read_text()
 
-        for platform, app in ((MACOS, Path("Nightly.app")), (LINUX, Path("firefox"))):
+        for resource, app in (
+            (MACOS_RESOURCES, Path("Nightly.app")),
+            (LINUX_RESOURCES, Path("firefox")),
+        ):
             with self.subTest(app=app):
                 self.assertEqual(
-                    app / platform.resources / PATCH_MANIFEST,
+                    app / resource / PATCH_MANIFEST,
                     patchset.manifest_path(app),
                 )
+        self.assertIn(f'"{MACOS_RESOURCES}"', resources)
         self.assertEqual(PATCH_MANIFEST, patchset.MANIFEST_NAME)
+        self.assertIn(f'PATCH_MANIFEST: &str = "{patchset.MANIFEST_NAME}"', adapter)
         self.assertIn(f'"{patchset.MANIFEST_NAME}"', experiment)
 
 

@@ -5,7 +5,7 @@ import ctypes
 import unittest
 from typing import Final
 
-from betake.browser_processes import PsProcessTable
+from benchmark.efficiency.usage import process_records
 from tests.firefox_build_support import LAUNCH_TIMEOUT_SECONDS, FixtureServer
 from tests.firefox_live_support import FirefoxCase
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, WEBGPU_PAGE, WEBGPU_REPORT
@@ -35,7 +35,7 @@ def sandbox_state(pid: int) -> int:
 def gpu_processes(browser_pid: int) -> list[int]:
     return [
         record.pid
-        for record in PsProcessTable().snapshot()
+        for record in process_records()
         if record.parent_pid == browser_pid
         and record.command.split()[-1] == GPU_PROCESS_TYPE
     ]

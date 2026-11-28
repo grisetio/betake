@@ -38,8 +38,6 @@ from benchmark.engine.host import (
     read_displays_asleep,
 )
 from benchmark.engine.report_paths import TIMING_KEYS
-from betake.firefox_driver import DRIVER_PREFS, GPU_PROCESS_PREF
-from betake.firefox_identity import DISPLAY_EARLY_FRAMES, EARLY_FRAMES_GATE
 
 __all__ = [
     "DISPLAY_COPROCESSORS_COMMAND",
@@ -67,9 +65,10 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 ENGINE_DIR = REPOSITORY / "engine" / "firefox"
 PATCHED_APP_ENV = "BETAKE_FIREFOX_PATCHED_APP"
 MOZILLA_APP_ENV = "BETAKE_FIREFOX_MOZILLA_APP"
-DRIVER_GPU_PROCESS: Mapping[str, object] = {
-    GPU_PROCESS_PREF: DRIVER_PREFS[GPU_PROCESS_PREF]
-}
+GPU_PROCESS_PREF = "layers.gpu-process.allow-headless"
+DRIVER_GPU_PROCESS: Mapping[str, object] = {GPU_PROCESS_PREF: True}
+EARLY_FRAMES_GATE = "MOZ_HEADLESS_VSYNC_EARLY"
+DISPLAY_EARLY_FRAMES_GATE = "0.13,0.4,0.9"
 HID_SYSTEM_COMMAND = (IOREG, "-a", "-r", "-c", "IOHIDSystem", "-d", "1")
 NANOSECONDS_PER_SECOND = 1_000_000_000
 
@@ -521,7 +520,7 @@ class Behaviour:
 
 CADENCE_BEHAVIOUR = Behaviour(
     "0004",
-    {**CADENCE_RATE_VARIABLES, EARLY_FRAMES_GATE: DISPLAY_EARLY_FRAMES.gate},
+    {**CADENCE_RATE_VARIABLES, EARLY_FRAMES_GATE: DISPLAY_EARLY_FRAMES_GATE},
     cadence_steps,
     cadence_problems,
     stock_follows_the_display=True,

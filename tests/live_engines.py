@@ -3,7 +3,6 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import importlib
-import json
 import os
 import sys
 import time
@@ -14,8 +13,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path, PurePath
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Protocol, cast
 
+from benchmark.efficiency.usage import ProcessRecord, process_records
+from benchmark.engine.builds import EXECUTABLE_IN_APP, find_app
 from benchmark.engine.firefox_launch import (
     PROXY_PORT_PREFS,
     QUIET_SERVICE_PREFS,
@@ -25,24 +26,9 @@ from benchmark.engine.firefox_launch import (
 from benchmark.engine.firefox_launch import (
     loopback_only_prefs as loopback_only_prefs_through,
 )
-from betake.adapter.process import ProcessLauncher
-from betake.adapter.proxy import AdapterProxy
-from betake.browser_processes import ProcessRecord, PsProcessTable
-from betake.firefox_driver import (
-    EXECUTABLE_IN_APP,
-    FirefoxBuild,
-    FirefoxDriverConfig,
-    find_app,
-    read_release,
-)
-from betake.firefox_install import LAUNCH_INSTALL_DIRECTORY
-from betake.private_browsing import firefox_browsing
-from tests.live_firefox_adapter import live_adapter_command, live_adapter_config
+from tests.live_adapter import LiveAdapter
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.outside_requests import outside_requests
-
-if TYPE_CHECKING:
-    from betake.driver import SemanticDriver
 
 __all__ = ["PROXY_PORT_PREFS", "QUIET_SERVICE_PREFS", "release_tree_acls"]
 
@@ -54,6 +40,11 @@ BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
 APP_COPY_HOME_ENV = "BETAKE_TEST_APP_COPY_HOME"
 BROKER_BIN_ENV = "BETAKE_BROKER_BIN"
 ADAPTER_COMMAND_ENV = "BETAKE_ADAPTER_COMMAND"
+RELEASE_LINE_ENV: Final = "BETAKE_FIREFOX_RELEASE_LINE"
+DEFAULT_RELEASE_LINE: Final = "rapid"
+LAUNCH_INSTALL_DIRECTORY: Final = "install"
+ADAPTER_DATA_NAME: Final = "adapter-data"
+ADAPTER_RUNTIME_NAME: Final = "adapter-runtime"
 
 
 class Engine(StrEnum):
@@ -86,14 +77,6 @@ class BrowsingSettings:
     phishing_list: Path | None = None
 
 
-type Browsing = Callable[[Path, BrowsingSettings], SemanticDriver]
-
-
-@dataclass(frozen=True)
-class EngineDriver:
-    browsing: Browsing
-
-
 def loopback_only_prefs() -> dict[str, object]:
     return loopback_only_prefs_through(outside_requests().port)
 
@@ -106,43 +89,44 @@ def launch_prefs(settings: BrowsingSettings) -> dict[str, object]:
     }
 
 
-def firefox_config(
-    build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
-) -> FirefoxDriverConfig:
-    app = find_app(browser_dir)
-    return FirefoxDriverConfig(
-        profile_dir=settings.profile_dir,
-        browser_dir=browser_dir,
-        build=build,
-        release=read_release(app),
-        profile_authority_path=settings.profile_authority_path,
-        extra_prefs=launch_prefs(settings),
-        refuse_nonlocal_connections=not settings.outside_network,
-        addon_paths=settings.addon_paths,
-        disable_addons=settings.disable_addons,
-        phishing_list=settings.phishing_list,
-        browser_output=settings.browser_output,
-        app_copy_home=app_copy_home_for(app),
-        machine_identity=(
-            SYNTHETIC_IDENTITY if build is FirefoxBuild.PATCHED else None
+def release_line(environ: Mapping[str, str] = os.environ) -> str:
+    return environ.get(RELEASE_LINE_ENV) or DEFAULT_RELEASE_LINE
+
+
+def adapter_config(
+    engine: Engine,
+    browser_dir: Path,
+    settings: BrowsingSettings,
+    environ: Mapping[str, str] = os.environ,
+) -> dict[str, object]:
+    scratch = settings.profile_dir.parent
+    app_copy = app_copy_home_for(find_app(browser_dir), environ=environ)
+    return {
+        "data_dir": str(scratch / ADAPTER_DATA_NAME),
+        "runtime_dir": str(scratch / ADAPTER_RUNTIME_NAME),
+        "isolated_test_root": str(scratch),
+        "browser_dir": str(browser_dir),
+        "addon_paths": [str(path) for path in settings.addon_paths],
+        "disable_addons": settings.disable_addons,
+        "phishing_list": _optional_path(settings.phishing_list),
+        "engine": engine.value,
+        "release_line": release_line(environ),
+        "expected_release": None,
+        "firefox_prefs": launch_prefs(settings),
+        "refuse_nonlocal_connections": not settings.outside_network,
+        "machine_identity": (
+            dict(SYNTHETIC_IDENTITY) if engine is Engine.FIREFOX_PATCHED else None
         ),
-    )
+        "browser_output": _optional_path(settings.browser_output),
+        "private_idle_stop_seconds": settings.idle_stop_seconds,
+        "firefox_app_copy_dir": _optional_path(app_copy),
+        "profile_dir": str(settings.profile_dir),
+        "profile_authority_path": str(settings.profile_authority_path),
+    }
 
 
-FIREFOX_BUILDS: Mapping[Engine, FirefoxBuild] = {
-    Engine.FIREFOX_PATCHED: FirefoxBuild.PATCHED,
-    Engine.FIREFOX_SIGNED: FirefoxBuild.SIGNED,
-}
-
-
-def _firefox_driver(engine: Engine) -> EngineDriver:
-    def browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
-        return firefox_browsing(
-            firefox_config(FIREFOX_BUILDS[engine], browser_dir, settings),
-            idle_stop_seconds=settings.idle_stop_seconds,
-        )
-
-    return EngineDriver(browsing)
+def _optional_path(path: Path | None) -> str | None:
+    return None if path is None else str(path)
 
 
 def adapter_config_path(settings: BrowsingSettings) -> Path:
@@ -150,45 +134,21 @@ def adapter_config_path(settings: BrowsingSettings) -> Path:
     return profile.with_name(f"{profile.name}-adapter.json")
 
 
-def _firefox_adapter_driver(engine: Engine) -> EngineDriver:
-    def browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
-        config = firefox_config(FIREFOX_BUILDS[engine], browser_dir, settings)
-        fields = live_adapter_config(config, settings.idle_stop_seconds)
-        path = adapter_config_path(settings)
-
-        def write_config() -> Path:
-            path.write_text(json.dumps(fields), encoding="utf-8")
-            return path
-
-        return AdapterProxy(ProcessLauncher(live_adapter_command(), write_config))
-
-    return EngineDriver(browsing)
-
-
-async def release_driver(driver: SemanticDriver) -> None:
-    if isinstance(driver, AdapterProxy):
-        await driver.aclose()
-
-
-ENGINE_DRIVERS: Mapping[Engine, EngineDriver] = {
-    Engine.FIREFOX_PATCHED: _firefox_adapter_driver(Engine.FIREFOX_PATCHED),
-    Engine.FIREFOX_SIGNED: _firefox_driver(Engine.FIREFOX_SIGNED),
-}
-
-
 @dataclass(frozen=True)
 class LiveEngine:
     name: Engine
     browser_dir: Path
-    driver: EngineDriver
 
     def launched(self, command: str) -> bool:
         program = PurePath(command.split(maxsplit=1)[0]).parts
         installed = (LAUNCH_INSTALL_DIRECTORY, *EXECUTABLE_IN_APP.parts)
         return program[-len(installed) :] == installed
 
-    def browsing(self, settings: BrowsingSettings) -> SemanticDriver:
-        return self.driver.browsing(self.browser_dir, settings)
+    def adapter_config(self, settings: BrowsingSettings) -> dict[str, object]:
+        return adapter_config(self.name, self.browser_dir, settings)
+
+    def browsing(self, settings: BrowsingSettings) -> LiveAdapter:
+        return LiveAdapter(self.adapter_config(settings), adapter_config_path(settings))
 
 
 def live_suite_enabled(environ: Mapping[str, str]) -> bool:
@@ -247,10 +207,7 @@ def shared_app_copy_for(browser_dir: Path) -> Path | None:
     return app_copy_home_for(find_app(browser_dir))
 
 
-def live_engine(
-    environ: Mapping[str, str] = os.environ,
-    drivers: Mapping[Engine, EngineDriver] = ENGINE_DRIVERS,
-) -> LiveEngine:
+def live_engine(environ: Mapping[str, str] = os.environ) -> LiveEngine:
     name = selected_engine_name(environ)
     engine = known_engine(name)
     if engine is None:
@@ -265,10 +222,7 @@ def live_engine(
     browser_dir = Path(value)
     if not browser_dir.is_dir():
         raise LiveEngineSetupError(f"{variable}={value} is not a directory")
-    driver = drivers.get(engine)
-    if driver is None:
-        raise LiveEngineSetupError(f"the live suite has no {engine} driver")
-    return LiveEngine(engine, browser_dir, driver)
+    return LiveEngine(engine, browser_dir)
 
 
 @dataclass(frozen=True)
@@ -316,7 +270,7 @@ class CaseOrMethodDecorator(Protocol):
 
 
 def kill_browsers_launched_under(root: Path) -> tuple[ProcessRecord, ...]:
-    return kill_launched_under(root, PsProcessTable().snapshot())
+    return kill_launched_under(root, process_records())
 
 
 def live_modules(pattern: str = LIVE_PATTERN) -> Iterator[ModuleType]:

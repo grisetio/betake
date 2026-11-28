@@ -25,8 +25,6 @@ from types import TracebackType
 from typing import ClassVar, Self, TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
-from betake.protected_fs import ensure_private_directory, replace_private_file
-from betake.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
 from tests.broker_client import (
     project_cli,
     tell_harness,
@@ -55,6 +53,7 @@ PROCESS_TIMEOUT = 180.0
 BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
 ISOLATED_TEST_ROOT_ENV = "BETAKE_ISOLATED_TEST_ROOT"
 RELEASE_LINE_ENV = "BETAKE_FIREFOX_RELEASE_LINE"
+PRIVATE_BROWSER_IDLE_STOP_SECONDS = 60
 END_SESSION_OPERATION = "harness.end_session"
 CHECK_BROWSER_OPERATION = "harness.check_browser"
 SYSTEM_TEMPORARY_DIR = Path("/tmp")
@@ -1207,8 +1206,13 @@ def client_environment(socket_path: Path, session: str | None) -> dict[str, str]
 
 
 def write_private_json(path: Path, record: object) -> Path:
-    ensure_private_directory(path.parent)
-    replace_private_file(path, json.dumps(record).encode())
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.chmod(0o700)
+    staged = path.with_name(f".{path.name}.tmp")
+    descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "wb") as file:
+        file.write(json.dumps(record).encode())
+    staged.replace(path)
     return path
 
 
@@ -1592,7 +1596,7 @@ class LiveHarness(LiveEngineCase):
                     "BETAKE_MACHINE_IDENTITY": str(
                         write_private_json(
                             self.root / "launch" / "machine-identity.json",
-                            SYNTHETIC_IDENTITY.record(),
+                            dict(SYNTHETIC_IDENTITY),
                         )
                     )
                 }

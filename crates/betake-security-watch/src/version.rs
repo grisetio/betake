@@ -102,6 +102,14 @@ impl FirefoxVersion {
         Ok(Self(parsed))
     }
 
+    pub fn major(&self) -> Option<u64> {
+        self.0.first().and_then(|number| number.0.parse().ok())
+    }
+
+    pub fn is_major_release(&self) -> bool {
+        self.0.len() == 1
+    }
+
     pub(crate) fn same_major(&self, other: &Self) -> bool {
         self.0.first() == other.0.first()
     }
@@ -150,6 +158,15 @@ mod tests {
         let newer = FirefoxVersion::parse("100").unwrap();
         assert!(older < newer);
         assert!(FirefoxVersion::parse("158").unwrap() < FirefoxVersion::parse("158.0.1").unwrap());
+    }
+
+    #[test]
+    fn versions_name_their_major() {
+        let major = FirefoxVersion::parse("152.0").unwrap();
+        let dot = FirefoxVersion::parse("152.0.1").unwrap();
+        assert_eq!(Some(152), major.major());
+        assert!(major.is_major_release());
+        assert!(!dot.is_major_release());
     }
 
     #[test]

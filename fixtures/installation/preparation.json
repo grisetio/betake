@@ -13142,8 +13142,8 @@
    },
    "outcome": {
     "error": {
-     "code": null,
-     "cause": "unclassified",
+     "code": "identity_incompatible",
+     "cause": "identity_incompatible",
      "text": "system_profiler did not answer, so betake cannot measure this machine; run betake machine identity again"
     }
    },

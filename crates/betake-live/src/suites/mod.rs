@@ -19,16 +19,22 @@ mod pointer;
 mod pointer_region;
 mod quiet_reads;
 mod read_refs;
+mod real_input;
 mod recovery;
 mod repeated_names;
+mod scroll;
+mod scroll_cut_off;
+mod scroll_wheel_distance;
 mod shown_documents;
 mod slice1_helpers;
 mod slice2_helpers;
+mod slice2_records;
 mod smoke;
 mod swapped_input;
 mod swapped_input_refusals;
 mod titles;
 mod wait_text;
+mod wheel_points;
 
 pub const ALL: &[&LiveSuiteSpec] = &[
     &smoke::SUITE,
@@ -54,11 +60,16 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &pointer_region::SUITE,
     &quiet_reads::SUITE,
     &read_refs::SUITE,
+    &real_input::SUITE,
     &recovery::SUITE,
     &repeated_names::SUITE,
+    &scroll::SUITE,
+    &scroll_cut_off::SUITE,
+    &scroll_wheel_distance::SUITE,
     &shown_documents::SUITE,
     &shown_documents::PRIVATE_SUITE,
     &swapped_input::SUITE,
     &swapped_input_refusals::SUITE,
     &wait_text::SUITE,
+    &wheel_points::SUITE,
 ];

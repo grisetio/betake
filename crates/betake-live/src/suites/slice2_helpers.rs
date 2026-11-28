@@ -81,6 +81,7 @@ fn with_message(standard: String, message: &str) -> String {
 pub trait Checks {
     fn assert_less(&self, left: f64, right: f64, message: &str) -> CaseOutcome;
     fn assert_greater(&self, left: f64, right: f64, message: &str) -> CaseOutcome;
+    fn assert_greater_equal(&self, left: f64, right: f64, message: &str) -> CaseOutcome;
     fn assert_almost(&self, expected: f64, actual: f64, delta: f64) -> CaseOutcome;
     fn assert_has_key(&self, key: &str, object: &Value) -> CaseOutcome;
     fn assert_is(&self, expected: bool, actual: &Value) -> CaseOutcome;
@@ -109,6 +110,16 @@ impl Checks for CaseContext<'_> {
         }
         self.fail(with_message(
             format!("{left} not greater than {right}"),
+            message,
+        ))
+    }
+
+    fn assert_greater_equal(&self, left: f64, right: f64, message: &str) -> CaseOutcome {
+        if left >= right {
+            return Ok(());
+        }
+        self.fail(with_message(
+            format!("{left} not greater than or equal to {right}"),
             message,
         ))
     }

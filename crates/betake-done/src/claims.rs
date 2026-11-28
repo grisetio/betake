@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,6 @@ use std::sync::LazyLock;
 use regex::Regex;
 use thiserror::Error;
 
-use crate::python_definitions::{Definition, Kind, module_definitions};
 use crate::toml_tables::tables;
 use crate::{glob, posix_path, shell};
 
@@ -30,9 +29,6 @@ const CARGO_SUBCOMMANDS: [&str; 10] = [
 ];
 const CARGO_PACKAGE_OPTIONS: [&str; 2] = ["-p", "--package"];
 const EXECUTABLE_MODE: &str = "100755";
-const DEFAULT_DISCOVER_PATTERN: &str = "test*.py";
-const UNIT_STEP: [&str; 2] = ["ci/tier1", "unit"];
-const UNIT_DIRECTORY: &str = "tests";
 const DEVENV_TEST: &str = "enterTest";
 
 #[expect(
@@ -73,8 +69,6 @@ pub enum ClaimsError {
     ListingFailed(String),
     #[error("{path} cannot be read: {source}")]
     Read { path: PathBuf, source: io::Error },
-    #[error("pyproject.toml has no [project] table")]
-    Project,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -84,13 +78,10 @@ pub struct Repository {
     pub ignored: BTreeSet<String>,
     pub devenv_scripts: BTreeSet<String>,
     pub devenv_test: bool,
-    pub console_scripts: BTreeSet<String>,
     pub cargo_binaries: BTreeSet<String>,
-    pub extras: BTreeSet<String>,
     pub crates: BTreeSet<String>,
     pub workspace_crates: BTreeSet<String>,
     pub code: String,
-    pub sources: BTreeMap<String, String>,
 }
 
 fn is_word_character(character: char) -> bool {
@@ -151,7 +142,6 @@ impl Repository {
     fn is_command(&self, word: &str) -> bool {
         EXTERNAL_TOOLS.contains(&word)
             || self.devenv_scripts.contains(word)
-            || self.console_scripts.contains(word)
             || self.cargo_binaries.contains(word)
             || self.executables.contains(word)
     }
@@ -214,14 +204,6 @@ fn cargo_binaries(
     Ok(names)
 }
 
-fn project_keys(pyproject: &str, header: &str) -> BTreeSet<String> {
-    tables(pyproject)
-        .iter()
-        .filter(|table| !table.repeated && table.header == header)
-        .flat_map(|table| table.names().map(str::to_owned).collect::<Vec<_>>())
-        .collect()
-}
-
 pub fn load_repository(root: &Path) -> Result<Repository, ClaimsError> {
     let listing = Command::new("git")
         .args(["ls-files", "-s", "-z"])
@@ -251,13 +233,6 @@ pub fn load_repository(root: &Path) -> Result<Repository, ClaimsError> {
         .map(|(name, _)| name.clone())
         .collect();
     let devenv = read(root, "devenv.nix")?;
-    let pyproject = read(root, "pyproject.toml")?;
-    if !tables(&pyproject)
-        .iter()
-        .any(|table| table.header == "project")
-    {
-        return Err(ClaimsError::Project);
-    }
     let packages = locked_packages(root)?;
     let mut code = Vec::new();
     for name in &tracked {
@@ -266,10 +241,6 @@ pub fn load_repository(root: &Path) -> Result<Repository, ClaimsError> {
         {
             code.push(read(root, name)?);
         }
-    }
-    let mut sources = BTreeMap::new();
-    for name in tracked.iter().filter(|name| name.ends_with(".py")) {
-        sources.insert(name.clone(), read(root, name)?);
     }
     Ok(Repository {
         ignored: read(root, ".gitignore")?
@@ -283,9 +254,7 @@ pub fn load_repository(root: &Path) -> Result<Repository, ClaimsError> {
             .map(|name| name.as_str().to_owned())
             .collect(),
         devenv_test: devenv.contains(DEVENV_TEST),
-        console_scripts: project_keys(&pyproject, "project.scripts"),
         cargo_binaries: cargo_binaries(root, &tracked)?,
-        extras: project_keys(&pyproject, "project.optional-dependencies"),
         crates: packages.iter().map(|(name, _)| name.clone()).collect(),
         workspace_crates: packages
             .iter()
@@ -293,7 +262,6 @@ pub fn load_repository(root: &Path) -> Result<Repository, ClaimsError> {
             .map(|(name, _)| name.clone())
             .collect(),
         code: code.join("\n"),
-        sources,
         tracked,
         executables,
     })
@@ -334,19 +302,6 @@ fn is_placeholder(word: &str) -> bool {
         .is_some_and(|inside| {
             !inside.is_empty() && inside.chars().all(|c| c.is_ascii_lowercase() || c == '-')
         })
-}
-
-fn is_identifier(word: &str) -> bool {
-    let mut characters = word.chars();
-    characters
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
-}
-
-fn is_test_name(word: &str) -> bool {
-    word.strip_prefix("tests.")
-        .is_some_and(|rest| rest.split('.').all(is_identifier))
 }
 
 fn assigned_variable(word: &str) -> Option<&str> {
@@ -407,9 +362,6 @@ fn word_problem(word: &str, repository: &Repository) -> Option<String> {
         }
         return (!repository.names(word)).then(|| format!("no code defines {word}"));
     }
-    if is_test_name(word) {
-        return unittest_name_problem(word, repository);
-    }
     if repository.crates.contains(word) {
         return None;
     }
@@ -431,114 +383,6 @@ fn argument_problem(words: &[String], repository: &Repository) -> Option<String>
     None
 }
 
-fn discover_problem(words: &[String], repository: &Repository) -> Option<String> {
-    let mut directory = ".";
-    let mut pattern = DEFAULT_DISCOVER_PATTERN;
-    let mut options = words.iter();
-    while let Some(option) = options.next() {
-        match option.as_str() {
-            "-s" => directory = options.next().map_or("", String::as_str),
-            "-p" => pattern = options.next().map_or("", String::as_str),
-            other => return Some(format!("unittest discover takes no {other} here")),
-        }
-    }
-    if !repository.holds(directory) {
-        return Some(format!("{directory} is not tracked"));
-    }
-    if !repository.matches(&posix_path::join(directory, pattern)) {
-        return Some(format!("{pattern} matches no tracked file in {directory}"));
-    }
-    None
-}
-
-fn unittest_name_problem(name: &str, repository: &Repository) -> Option<String> {
-    let parts: Vec<&str> = name.split('.').collect();
-    for length in (1..=parts.len()).rev() {
-        let module = format!("{}.py", parts.get(..length).unwrap_or_default().join("/"));
-        if repository.tracked.contains(&module) {
-            return member_problem(&module, parts.get(length..).unwrap_or_default(), repository);
-        }
-    }
-    Some(format!("{name} names no tracked test module"))
-}
-
-fn class_scope<'a>(
-    owner: &'a Definition,
-    classes: &HashMap<&str, &'a Definition>,
-) -> Vec<&'a Definition> {
-    let mut scope: Vec<&Definition> = owner.body.iter().collect();
-    for base in &owner.bases {
-        if let Some(inherited) = classes.get(base.as_str()) {
-            scope.extend(class_scope(inherited, classes));
-        }
-    }
-    scope
-}
-
-fn member_problem(module: &str, members: &[&str], repository: &Repository) -> Option<String> {
-    let body = module_definitions(repository.sources.get(module).map_or("", String::as_str));
-    let classes: HashMap<&str, &Definition> = body
-        .iter()
-        .filter(|definition| definition.kind == Kind::Class)
-        .map(|definition| (definition.name.as_str(), definition))
-        .collect();
-    let mut scope: Vec<&Definition> = body.iter().collect();
-    for (index, member) in members.iter().enumerate() {
-        if is_placeholder(member) {
-            return None;
-        }
-        let Some(definition) = scope.iter().find(|definition| definition.name == *member) else {
-            let named = members.get(..=index).unwrap_or_default().join(".");
-            return Some(format!("{module} defines no {named}"));
-        };
-        scope = match definition.kind {
-            Kind::Class => class_scope(definition, &classes),
-            Kind::Function => Vec::new(),
-        };
-    }
-    None
-}
-
-fn unittest_problem(words: &[String], repository: &Repository) -> Option<String> {
-    let Some(first) = words.first() else {
-        return Some("unittest needs a module or discover".to_owned());
-    };
-    if first == "discover" {
-        return discover_problem(words.get(1..).unwrap_or_default(), repository);
-    }
-    for word in words {
-        if is_placeholder(word) {
-            return None;
-        }
-        if word.starts_with('-') {
-            continue;
-        }
-        if let Some(problem) = unittest_name_problem(word, repository) {
-            return Some(problem);
-        }
-    }
-    None
-}
-
-fn module_problem(words: &[String], repository: &Repository) -> Option<String> {
-    let [option, module, rest @ ..] = words else {
-        return Some("python runs here only as python -m <module>".to_owned());
-    };
-    if option != "-m" {
-        return Some("python runs here only as python -m <module>".to_owned());
-    }
-    if module == "unittest" {
-        return unittest_problem(rest, repository);
-    }
-    let path = module.replace('.', "/");
-    if !repository.tracked.contains(&format!("{path}.py"))
-        && !repository.tracked.contains(&format!("{path}/__main__.py"))
-    {
-        return Some(format!("{module} is no tracked module"));
-    }
-    argument_problem(rest, repository)
-}
-
 fn first_words(words: &[String], count: usize) -> String {
     words
         .iter()
@@ -546,34 +390,6 @@ fn first_words(words: &[String], count: usize) -> String {
         .cloned()
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn uv_problem(words: &[String], repository: &Repository) -> Option<String> {
-    match words.first().map(String::as_str) {
-        Some("lock") => return None,
-        Some("run") => {}
-        _ => {
-            return Some(format!(
-                "uv {} is not a checked command",
-                first_words(words, 1)
-            ));
-        }
-    }
-    let mut rest = words.get(1..).unwrap_or_default();
-    while rest.first().is_some_and(|word| word == "--extra") {
-        match rest.get(1) {
-            Some(extra) if repository.extras.contains(extra) => {
-                rest = rest.get(2..).unwrap_or_default()
-            }
-            _ => {
-                return Some(format!(
-                    "pyproject.toml defines no extra {}",
-                    first_words(rest.get(1..).unwrap_or_default(), 1)
-                ));
-            }
-        }
-    }
-    command_problem(rest, repository)
 }
 
 fn devenv_problem(words: &[String], repository: &Repository) -> Option<String> {
@@ -648,30 +464,18 @@ fn command_problem(words: &[String], repository: &Repository) -> Option<String> 
     }
     match head.as_str() {
         "devenv" => return devenv_problem(rest, repository),
-        "uv" => return uv_problem(rest, repository),
-        "python" => return module_problem(rest, repository),
         "go" => return go_problem(rest, repository),
         "cargo" => return cargo_problem(rest, repository),
         "gofmt" => return paths_problem(rest, repository),
-        "ruff" => return paths_problem(rest.get(1..).unwrap_or_default(), repository),
         _ => {}
     }
     if EXTERNAL_TOOLS.contains(&head.as_str())
         || repository.devenv_scripts.contains(head)
-        || repository.console_scripts.contains(head)
         || repository.cargo_binaries.contains(head)
     {
         return None;
     }
     if repository.executables.contains(head) {
-        if head == UNIT_STEP[0]
-            && rest.first().is_some_and(|step| step == UNIT_STEP[1])
-            && rest.len() > 1
-        {
-            let mut options = vec!["-s".to_owned(), UNIT_DIRECTORY.to_owned()];
-            options.extend(rest.get(1..).unwrap_or_default().iter().cloned());
-            return discover_problem(&options, repository);
-        }
         return argument_problem(rest, repository);
     }
     Some(format!("{head} is no command this repository defines"))

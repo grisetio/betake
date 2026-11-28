@@ -42,7 +42,7 @@ func phoneFrame(t *testing.T) []byte {
 
 func TestServeTheFramesViewToAPhoneBrowser(t *testing.T) {
 	if os.Getenv("BETAKE_VIEW_PHONE") != "1" {
-		t.Skip("set BETAKE_VIEW_PHONE=1 to serve the view to tests/test_tailnet_phone_viewer.py")
+		t.Skip("set BETAKE_VIEW_PHONE=1 to serve the view to crates/betake-live/tests/tailnet_phone_viewer.rs")
 	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {

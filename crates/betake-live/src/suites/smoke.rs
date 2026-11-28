@@ -187,7 +187,10 @@ fn public_observations_on_the_live_browser(ctx: &mut CaseContext<'_>) -> CaseOut
             &interactive["content"],
         )?;
 
-        ctx.assert_eq(json!({}), ctx.session_result(&session, &["wait", "@e6", "--json"])?)?;
+        ctx.assert_eq(
+            json!({}),
+            ctx.session_result(&session, &["wait", "@e6", "--json"])?,
+        )?;
         let error = ctx.session_error(
             &session,
             &["wait", "@e6", "--state", "hidden", "--timeout", "100ms"],
@@ -333,7 +336,10 @@ fn public_observations_on_the_live_browser(ctx: &mut CaseContext<'_>) -> CaseOut
             &by_role["matches"],
         )?;
         let absent = ctx.session_error(&session, &["find", "text", "absent-text", "--json"])?;
-        ctx.assert_eq(json!({"code": "not_found", "detail": "no matches"}), &absent)?;
+        ctx.assert_eq(
+            json!({"code": "not_found", "detail": "no matches"}),
+            &absent,
+        )?;
         ctx.assert_eq(&before, &ctx.session_result(&session, &["read", "--json"])?)?;
 
         ctx.assert_not_contains(

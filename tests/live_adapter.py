@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import IO, Any, Final, cast
 
 from benchmark.efficiency.usage import ProcessRecord, descendants
-from boundary.adapter_client import (
+from tests.adapter_codec import (
     AdapterCodec,
     AdapterFrameDecoder,
     Event,

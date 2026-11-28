@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, cast
 
-from boundary.adapter_client import Cancel
+from tests.adapter_codec import Cancel
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_adapter import CODEC, AdapterError, LiveAdapter, request_arguments
 from tests.live_engines import (

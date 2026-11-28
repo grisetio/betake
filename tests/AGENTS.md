@@ -8,7 +8,7 @@
 - `devenv shell -- ci/live firefox-patched` runs the gate on the patched build. `--pattern` narrows it to the files a glob matches.
 - A live case reaches the broker the way an agent or operator does: through the CLI, the socket, and the files the broker writes. `LiveHarness` in `tests/live_support.py` spawns the broker binary that `BETAKE_BROKER_BIN` names.
 - Suites and live cases run the CLI that `BETAKE_BIN` names and the broker that `BETAKE_BROKER_BIN` names. `devenv shell -- ci/tier1 unit` and `devenv shell -- ci/live firefox-patched` build the Rust `betake`, `betake-broker`, and `betake-firefox-adapter` with cargo when they are unset.
-- Live Firefox cases that drive the adapter directly speak the adapter protocol through `LiveAdapter` in `tests/live_adapter.py`. It runs the binary `BETAKE_FIREFOX_ADAPTER_BIN` names, or the `betake-firefox-adapter` beside the broker `BETAKE_BROKER_BIN` names.
+- Live Firefox cases that drive the adapter directly speak the adapter protocol through `LiveAdapter` in `tests/live_adapter.py`. It runs the binary `BETAKE_FIREFOX_ADAPTER_BIN` names, or the `betake-firefox-adapter` beside the broker `BETAKE_BROKER_BIN` names. Its codec, in `tests/adapter_codec.py`, reads `schema/adapter.json`.
 - The gate reads each engine's browser from `BETAKE_FIREFOX_PATCHED_BROWSER_DIR` or `BETAKE_FIREFOX_SIGNED_BROWSER_DIR`.
 - The add-on cases read uBlock Origin from `BETAKE_UBLOCK_ORIGIN_PATH` and Consent-O-Matic from `BETAKE_CONSENT_O_MATIC_PATH`, one directory each.
 - The cases that compare against Mozilla's build read it from `BETAKE_FIREFOX_MOZILLA_APP`. On Apple silicon the dev shell sets it, unless already set, to the build `engine/firefox/MOZILLA_BUILD` pins.

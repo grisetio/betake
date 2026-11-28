@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any, Final, cast
 
-from benchmark.efficiency.usage import ProcessRecord, descendants, process_records
+from benchmark.efficiency.usage import ProcessRecord, descendants
 from boundary.adapter_client import (
     AdapterCodec,
     AdapterFrameDecoder,
@@ -23,6 +23,7 @@ from boundary.adapter_client import (
     Violation,
     Welcome,
 )
+from tests.process_table import process_snapshot
 
 ADAPTER_BIN_ENV: Final = "BETAKE_FIREFOX_ADAPTER_BIN"
 BROKER_BIN_ENV: Final = "BETAKE_BROKER_BIN"
@@ -392,7 +393,11 @@ class LiveAdapter:
                     data = records(event.data)
                     if event.name == name and matches(data):
                         return data
-                if not self.running and self._reader is None:
+                if (
+                    self._lost is not None
+                    or self._reader is None
+                    or self._reader.done()
+                ):
                     raise AdapterGone(f"the adapter ended before a {name} event")
                 self._arrived.clear()
                 await self._arrived.wait()
@@ -401,7 +406,7 @@ class LiveAdapter:
         pid = self.adapter_pid
         if pid is None:
             return ()
-        snapshot = process_records()
+        snapshot = [record for record in process_snapshot() if not record.defunct]
         below = descendants(snapshot, pid)
         browsing = [
             record

@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 from typing import Final, cast
 
-from benchmark.efficiency.usage import process_records
 from benchmark.engine.builds import find_app
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_adapter import AdapterError, LiveAdapter
@@ -18,6 +17,7 @@ from tests.outside_state_support import (
     update_directories,
     user_home,
 )
+from tests.process_table import process_snapshot
 
 CRASH_URL: Final = "about:crashcontent"
 CONTENT_PROCESS_FLAG: Final = "-isForBrowser"
@@ -32,7 +32,7 @@ def browser_home(profile_dir: Path) -> Path:
 
 
 def content_processes(browser_pid: int) -> frozenset[int]:
-    records = [record for record in process_records() if not record.defunct]
+    records = [record for record in process_snapshot() if not record.defunct]
     children: dict[int, list[int]] = {}
     for record in records:
         children.setdefault(record.parent_pid, []).append(record.pid)

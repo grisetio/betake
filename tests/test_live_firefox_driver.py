@@ -12,7 +12,6 @@ import unittest
 from pathlib import Path
 from typing import Final, Self, cast
 
-from benchmark.efficiency.usage import process_records
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import (
     Platform,
@@ -22,6 +21,7 @@ from tests.live_engines import (
     serial_live,
 )
 from tests.live_support import LiveHarness
+from tests.process_table import process_snapshot
 
 PRIVATE_JAR = "fresh-tab"
 KEPT_SIZE_PROBE = """async () => {
@@ -57,7 +57,7 @@ def experiment_path(profile_dir: Path) -> Path:
 
 
 def descendants(root: int) -> list[int]:
-    records = [record for record in process_records() if not record.defunct]
+    records = [record for record in process_snapshot() if not record.defunct]
     children: dict[int, list[int]] = {}
     for record in records:
         children.setdefault(record.parent_pid, []).append(record.pid)
@@ -321,7 +321,7 @@ class FirefoxFreshTabTests(FirefoxCase):
 @engine_neutral
 class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
     def browser_tree(self) -> dict[int, str]:
-        records = [record for record in process_records() if not record.defunct]
+        records = [record for record in process_snapshot() if not record.defunct]
         argument = f" -profile {self.profile_dir}"
         children: dict[int, list[int]] = {}
         for record in records:
@@ -338,7 +338,7 @@ class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
 
     def main_pid(self) -> int:
         tree = self.browser_tree()
-        parents = {record.pid: record.parent_pid for record in process_records()}
+        parents = {record.pid: record.parent_pid for record in process_snapshot()}
         (main,) = [pid for pid in tree if parents.get(pid) not in tree]
         return main
 
@@ -350,7 +350,7 @@ class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
         ]
 
     def alive(self, pids: list[int]) -> set[int]:
-        live = {record.pid for record in process_records() if not record.defunct}
+        live = {record.pid for record in process_snapshot() if not record.defunct}
         return set(pids) & live
 
     def test_only_a_failed_liveness_probe_restarts_the_browser(self) -> None:

@@ -1,6 +1,5 @@
 #![cfg(test)]
 
-use std::path::Path;
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
@@ -11,19 +10,15 @@ use tokio::time::timeout;
 
 const STALLED: Duration = Duration::from_secs(60);
 
-fn python(arguments: &[&str]) -> Child {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python".into());
-    Command::new(python)
-        .args(arguments)
-        .current_dir(&root)
-        .env("PYTHONDONTWRITEBYTECODE", "1")
+fn driver(script: &str) -> Child {
+    Command::new("sh")
+        .args(["-c", script])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .expect("the project's Python runs the driver; run this inside devenv shell")
+        .unwrap()
 }
 
 async fn exited(driver: Child) -> Output {
@@ -34,10 +29,10 @@ async fn exited(driver: Child) -> Output {
 }
 
 async fn drive(
-    arguments: &[&str],
+    script: &str,
     within: Duration,
 ) -> (Option<Result<(), ServeError>>, Output, FakeBackend) {
-    let mut driver = python(arguments);
+    let mut driver = driver(script);
     let backend = FakeBackend::default();
     let served = timeout(
         within,
@@ -53,11 +48,7 @@ async fn drive(
 
 #[tokio::test]
 async fn a_driver_that_never_speaks_fails_the_run_instead_of_stalling_it() {
-    let (served, _, _) = drive(
-        &["-c", "import sys; sys.stdin.buffer.read()"],
-        Duration::from_millis(200),
-    )
-    .await;
+    let (served, _, _) = drive("exec cat 3>&1 >/dev/null", Duration::from_millis(200)).await;
 
     assert!(served.is_none());
 }

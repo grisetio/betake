@@ -57,6 +57,15 @@ struct Fake {
     directory: PathBuf,
 }
 
+fn fake_adapter() -> PathBuf {
+    let path = Path::new(env!("CARGO_BIN_EXE_betake-broker")).with_file_name("betake-fake-adapter");
+    assert!(
+        path.is_file(),
+        "betake-fake-adapter is not built beside betake-broker; run the whole workspace's tests, or cargo build --locked --bins first"
+    );
+    path
+}
+
 impl Fake {
     fn new(name: &str, script: &Value) -> Self {
         let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -68,8 +77,7 @@ impl Fake {
 
     fn arguments(&self) -> Vec<PathBuf> {
         vec![
-            std::env::var_os("PYTHON").map_or_else(|| "python3".into(), PathBuf::from),
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boundary/fake_adapter.py"),
+            fake_adapter(),
             self.directory.join("script.json"),
             "--record".into(),
             self.directory.join("record.jsonl"),
@@ -864,16 +872,9 @@ fn a_process_that_exits_is_lost_while_another_still_holds_its_output() {
     assert!(stopped.success());
 }
 
-const NOISE: &str = r#"
-import os, struct, sys, time
-record = sys.argv[1]
-while not os.path.exists(record) or b"check_health" not in open(record, "rb").read():
-    time.sleep(0.001)
-event = b'{"type":"event","event":"page_closed","data":{"tab_id":"tab-1"}}'
-noise = (struct.pack(">I", len(event)) + event) * 4096
-while True:
-    os.write(1, noise)
-"#;
+const NOISE: &str =
+    "until grep -qs check_health \"$1\"; do sleep 0.001; done; while cat \"$2\"; do :; done";
+const NOISE_EVENT: &[u8] = br#"{"type":"event","event":"page_closed","data":{"tab_id":"tab-1"}}"#;
 
 #[test]
 fn a_process_that_exits_is_lost_while_another_keeps_writing_to_its_output() {
@@ -881,18 +882,23 @@ fn a_process_that_exits_is_lost_while_another_keeps_writing_to_its_output() {
         "noisy-output",
         &json!({"replies": [{"operation": "check_health", "exit": 0}]}),
     );
-    let noise = fake.directory.join("noise.py");
-    std::fs::write(&noise, NOISE).unwrap();
+    let noise = fake.directory.join("noise.bin");
+    let mut framed = u32::try_from(NOISE_EVENT.len())
+        .unwrap()
+        .to_be_bytes()
+        .to_vec();
+    framed.extend_from_slice(NOISE_EVENT);
+    std::fs::write(&noise, framed.repeat(4096)).unwrap();
     let holder = fake.directory.join("holder.pid");
     let mut arguments = vec![
         "-c".into(),
         PathBuf::from(format!(
-            "{} {} {} 2>/dev/null & echo $! > \"$0\"; \"$@\"; sleep 0.5",
-            fake.arguments()[0].display(),
-            noise.display(),
-            fake.directory.join("record.jsonl").display()
+            "holder=$1; record=$2; noise=$3; shift 3; sh -c '{NOISE}' sh \"$record\" \"$noise\" 2>/dev/null & echo $! > \"$holder\"; \"$@\"; sleep 0.5"
         )),
+        "sh".into(),
         holder.clone(),
+        fake.directory.join("record.jsonl"),
+        noise,
     ];
     arguments.extend(fake.arguments());
     let command = AdapterCommand::new("sh", arguments);

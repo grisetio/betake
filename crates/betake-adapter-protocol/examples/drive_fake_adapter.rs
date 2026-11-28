@@ -82,13 +82,17 @@ impl Pipe {
 
 fn main() -> Result<(), Failure> {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".into());
+    let fake_adapter = std::env::current_exe()?
+        .parent()
+        .and_then(Path::parent)
+        .map(|built| built.join("betake-fake-adapter"))
+        .filter(|path| path.is_file())
+        .ok_or("betake-fake-adapter is not built; run cargo build --locked --bin betake-fake-adapter first")?;
     let record = std::env::args().nth(1).map_or_else(
         || std::env::temp_dir().join("betake-fake-adapter-record.jsonl"),
         PathBuf::from,
     );
-    let mut child = Command::new(python)
-        .arg(crate_root.join("../../boundary/fake_adapter.py"))
+    let mut child = Command::new(fake_adapter)
         .arg(crate_root.join("examples/fake_adapter_script.json"))
         .arg("--record")
         .arg(&record)

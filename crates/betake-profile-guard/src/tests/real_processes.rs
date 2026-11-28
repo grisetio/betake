@@ -19,9 +19,6 @@ use crate::table::{
     Signal, sealed::Sealed,
 };
 
-const LEAVES_WHEN_ASKED: &str = "import sys;print('ready',flush=True);sys.stdin.read()";
-const IGNORES_TERMINATE: &str = "import signal,sys;signal.signal(signal.SIGTERM,signal.SIG_IGN);\
-print('ready',flush=True);sys.stdin.read()";
 const TERMINATE: i32 = 15;
 const KILL: i32 = 9;
 const FRENCH: &str = "fr_FR.UTF-8";
@@ -105,8 +102,8 @@ fn real_table(spawned: &[&Holder]) -> OnlySpawned<PsProcessTable> {
     OnlySpawned::over(PsProcessTable::from_process_environment(), spawned)
 }
 
-fn browser_child(space: &Workspace, script: &str) -> Holder {
-    Holder::python(script, &[Path::new("-profile"), &space.profile_dir]).ready()
+fn browser_child(space: &Workspace, start: fn(&[&Path]) -> Holder) -> Holder {
+    start(&[Path::new("-profile"), &space.profile_dir]).ready()
 }
 
 fn patient_policy() -> ShutdownPolicy {
@@ -127,8 +124,8 @@ fn tracked(space: &Workspace, policy: ShutdownPolicy) -> BrowserProcesses {
 fn a_close_terminates_the_tree_kills_the_child_that_ignores_it_and_frees_the_lease() {
     let space = Workspace::new();
     let lease = acquire(&space, &probe()).unwrap();
-    let mut obedient = browser_child(&space, LEAVES_WHEN_ASKED);
-    let mut stubborn = browser_child(&space, IGNORES_TERMINATE);
+    let mut obedient = browser_child(&space, Holder::leaving_when_asked);
+    let mut stubborn = browser_child(&space, Holder::ignoring_terminate);
     let table = real_table(&[&obedient, &stubborn]);
     let clock = SystemClock::new();
     let mut processes = tracked(&space, patient_policy());
@@ -160,7 +157,7 @@ fn a_close_terminates_the_tree_kills_the_child_that_ignores_it_and_frees_the_lea
 fn a_child_that_leaves_when_asked_ends_the_close_without_a_signal() {
     let space = Workspace::new();
     let lease = acquire(&space, &probe()).unwrap();
-    let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
+    let mut child = browser_child(&space, Holder::leaving_when_asked);
     let table = real_table(&[&child]);
     let clock = SystemClock::new();
     let mut processes = tracked(&space, patient_policy());
@@ -185,7 +182,7 @@ fn a_child_that_leaves_when_asked_ends_the_close_without_a_signal() {
 fn a_child_that_stays_is_terminated() {
     let space = Workspace::new();
     let lease = acquire(&space, &probe()).unwrap();
-    let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
+    let mut child = browser_child(&space, Holder::leaving_when_asked);
     let table = real_table(&[&child]);
     let mut processes = tracked(&space, patient_policy());
 
@@ -208,7 +205,7 @@ fn a_child_that_stays_is_terminated() {
 fn a_pid_now_held_by_a_process_with_another_start_is_not_signalled() {
     let space = Workspace::new();
     let lease = acquire(&space, &probe()).unwrap();
-    let mut child = Holder::python(LEAVES_WHEN_ASKED, &[]).ready();
+    let mut child = Holder::leaving_when_asked(&[]).ready();
     let table = real_table(&[&child]);
     let now = table
         .snapshot()
@@ -248,7 +245,7 @@ fn a_pid_now_held_by_a_process_with_another_start_is_not_signalled() {
 fn a_classified_record_is_neither_tracked_nor_signalled_by_a_close() {
     let space = Workspace::new();
     let lease = acquire(&space, &probe()).unwrap();
-    let mut child = Holder::python(LEAVES_WHEN_ASKED, &[]).ready();
+    let mut child = Holder::leaving_when_asked(&[]).ready();
     let table = real_table(&[&child]);
     let listed = table
         .snapshot()
@@ -285,7 +282,7 @@ fn a_classified_record_is_neither_tracked_nor_signalled_by_a_close() {
 #[test]
 fn without_ps_nothing_is_signalled_and_no_proof_or_clearance_is_returned() {
     let space = Workspace::new();
-    let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
+    let mut child = browser_child(&space, Holder::leaving_when_asked);
     let nowhere = space.root.join("no-ps");
     private_directory(&nowhere).unwrap();
     let table = OnlySpawned::over(
@@ -327,7 +324,7 @@ fn a_ps_first_on_the_path_does_not_hide_a_live_child_from_a_close() {
             .chain([(OsString::from("PATH"), forged_path.clone())])
     };
     let lease = acquire(&space, &probe()).unwrap();
-    let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
+    let mut child = browser_child(&space, Holder::leaving_when_asked);
     let table = OnlySpawned::over(PsProcessTable::new(environment()), &[&child]);
     let mut processes = tracked(&space, patient_policy());
 
@@ -355,7 +352,7 @@ fn a_ps_first_on_the_path_does_not_hide_a_live_child_from_a_close() {
 
 #[test]
 fn a_french_locale_reads_the_start_that_the_c_locale_prints() {
-    let child = Holder::python(LEAVES_WHEN_ASKED, &[]).ready();
+    let child = Holder::leaving_when_asked(&[]).ready();
     let french = || std::env::vars_os().chain([(OsString::from("LC_ALL"), OsString::from(FRENCH))]);
     let printed = Command::new("ps")
         .args(["-p", &child.pid().to_string(), "-o", "lstart="])
@@ -413,7 +410,7 @@ fn a_ps_that_closes_its_output_and_stays_is_killed_at_the_deadline() {
 
 #[test]
 fn a_signal_for_a_start_the_process_no_longer_has_leaves_it_running() {
-    let mut child = Holder::python(LEAVES_WHEN_ASKED, &[]).ready();
+    let mut child = Holder::leaving_when_asked(&[]).ready();
     let table = PsProcessTable::from_process_environment();
     let listed = table
         .snapshot()
@@ -445,7 +442,7 @@ fn a_profile_outside_ascii_is_recognised_only_under_a_utf8_locale_as_in_python()
         ]))
     };
     let space = Workspace::with_profile("profil\u{e9}");
-    let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
+    let mut child = browser_child(&space, Holder::leaving_when_asked);
     let clock = SystemClock::new();
     let portable = OnlySpawned::over(ps_under("C"), &[&child]);
     let french = OnlySpawned::over(ps_under(FRENCH), &[&child]);

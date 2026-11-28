@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use base64::Engine as _;
@@ -29,7 +29,7 @@ use tokio::runtime::Builder;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::LocalSet;
 
-use crate::adapter_client::{AdapterCommand, EngineError};
+use crate::adapter_client::EngineError;
 use crate::broker::{Admitted, Broker, BrowserSetup, HandoffViewSetup, Submitted};
 use crate::clock::Clock;
 use crate::engine::{Launcher, StreamItem};
@@ -70,13 +70,7 @@ impl Scripted {
 
     fn launcher(&self) -> Launcher {
         Launcher {
-            command: AdapterCommand::new(
-                std::env::var_os("PYTHON").map_or_else(|| "python3".into(), PathBuf::from),
-                [
-                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boundary/broker/adapter.py"),
-                    self.directory.clone(),
-                ],
-            ),
+            command: crate::fake_adapter::launches(&self.directory),
             config: None,
         }
     }

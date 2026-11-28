@@ -3,7 +3,6 @@
     "code": "profile_in_use",
     "detail": "browser profile is already in use or has an unsafe lock"
   },
-  "parent_lock_holder": "import fcntl, os, sys\ndescriptor = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)\nfcntl.lockf(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)\nprint('ready', flush=True)\nsys.stdin.read()\n",
   "encoded_records": [
     {
       "name": "plain",

@@ -95,16 +95,41 @@ pub(crate) fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+fn holder_program() -> PathBuf {
+    let path = std::env::current_exe()
+        .ok()
+        .and_then(|test| Some(test.parent()?.parent()?.join("betake-profile-holder")))
+        .unwrap_or_default();
+    assert!(
+        path.is_file(),
+        "betake-profile-holder is not built beside the profile guard's tests; run the crate's or the whole workspace's tests, or cargo build --locked --bins first"
+    );
+    path
+}
+
 pub(crate) struct Holder {
     child: Child,
     output: BufReader<ChildStdout>,
 }
 
 impl Holder {
-    pub(crate) fn python(script: &str, arguments: &[&Path]) -> Self {
-        let mut command = Command::new("python3");
-        command.args(["-c", script]).args(arguments);
+    pub(crate) fn leaving_when_asked(arguments: &[&Path]) -> Self {
+        let mut command = Command::new(holder_program());
+        command.args(arguments);
         Self::start(command)
+    }
+
+    pub(crate) fn ignoring_terminate(arguments: &[&Path]) -> Self {
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "trap '' TERM; exec \"$0\" \"$@\""])
+            .arg(holder_program())
+            .args(arguments);
+        Self::start(command)
+    }
+
+    pub(crate) fn locking(path: &Path) -> Self {
+        Self::leaving_when_asked(&[Path::new("--lock"), path])
     }
 
     pub(crate) fn start(mut command: Command) -> Self {

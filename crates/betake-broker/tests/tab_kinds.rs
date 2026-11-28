@@ -44,6 +44,15 @@ struct Fake {
     directory: PathBuf,
 }
 
+fn fake_adapter() -> PathBuf {
+    let path = Path::new(env!("CARGO_BIN_EXE_betake-broker")).with_file_name("betake-fake-adapter");
+    assert!(
+        path.is_file(),
+        "betake-fake-adapter is not built beside betake-broker; run the whole workspace's tests, or cargo build --locked --bins first"
+    );
+    path
+}
+
 impl Fake {
     fn new(name: &str, engine: Engine, replies: &Value) -> Self {
         let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -68,9 +77,8 @@ impl Fake {
 
     fn command(&self) -> AdapterCommand {
         AdapterCommand::new(
-            std::env::var_os("PYTHON").map_or_else(|| "python3".into(), PathBuf::from),
+            fake_adapter(),
             [
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boundary/fake_adapter.py"),
                 self.directory.join("script.json"),
                 "--record".into(),
                 self.directory.join("record.jsonl"),

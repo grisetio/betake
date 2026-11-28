@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 use betake_adapter_protocol::types::{
@@ -26,7 +26,7 @@ use tokio::runtime::Builder;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::LocalSet;
 
-use crate::adapter_client::{AdapterCommand, EngineError};
+use crate::adapter_client::EngineError;
 use crate::broker::{Admitted, Broker, BrowserSetup, HandoffViewSetup, Submitted};
 use crate::clock::Clock;
 use crate::engine::{Launcher, StreamItem};
@@ -861,18 +861,28 @@ fn spawned_helper_reads_inherited_pipe_fd_until_broker_closes() {
     run_local(async {
         let clock = Clock::system();
         let driver = TailnetDriver::new();
-        let python = std::env::var_os("PYTHON").map_or_else(|| "python3".into(), OsString::from);
+        let written: String = [
+            r#"{"type":"node","state":"running","tagged":false}"#.to_owned(),
+            format!(r#"{{"type":"ready","host":"{HOST}"}}"#),
+        ]
+        .iter()
+        .flat_map(|body| {
+            let mut frame = u32::try_from(body.len()).unwrap().to_be_bytes().to_vec();
+            frame.push(1);
+            frame.extend_from_slice(body.as_bytes());
+            frame
+        })
+        .map(|byte| format!("\\{byte:03o}"))
+        .collect();
         let script = format!(
-            "import os, struct, sys\n\
-fd = int(sys.argv[sys.argv.index('-pipe-fd') + 1])\n\
-for body in (\n    b'{{\"type\":\"node\",\"state\":\"running\",\"tagged\":false}}',\n    b'{{\"type\":\"ready\",\"host\":\"{HOST}\"}}',\n):\n    os.write(fd, struct.pack('!IB', len(body), 1) + body)\n\
-while os.read(fd, 65536):\n    pass\n"
+            "while [ \"$1\" != -pipe-fd ]; do shift; done; eval \"exec 3<&$2\"; \
+             printf '{written}' >&3; exec cat <&3 >/dev/null"
         );
         let command = vec![
-            python,
-            OsString::from("-I"),
+            OsString::from("sh"),
             OsString::from("-c"),
             OsString::from(script),
+            OsString::from("sh"),
             OsString::from("serve"),
         ];
         let view = TailnetView::new(
@@ -913,13 +923,7 @@ fn tailnet_broker_view_status_reflects_live_node_state() {
     .expect("journal");
     let helper_slot = Rc::new(RefCell::new(None));
     let launcher = Launcher {
-        command: AdapterCommand::new(
-            std::env::var_os("PYTHON").map_or_else(|| "python3".into(), PathBuf::from),
-            [
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boundary/broker/adapter.py"),
-                directory.clone(),
-            ],
-        ),
+        command: crate::fake_adapter::launches(&directory),
         config: None,
     };
     let setup = BrowserSetup {

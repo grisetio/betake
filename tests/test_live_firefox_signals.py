@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -65,6 +66,19 @@ class SignalServer:
 @parallel_live
 @engine_neutral
 class FirefoxSignalLiveTests(FirefoxCase):
+    async def test_only_protection_cookie_names_and_the_abck_state_leave_the_parent(
+        self,
+    ) -> None:
+        driver = await self.started()
+        with SignalServer() as server:
+            tab = await driver.create_tab(server.url("/cookies"))
+            signals = await driver.read_current_page_signals(tab.tab_id)
+            self.assertEqual(
+                (("_abck", "datadome"), "valid"),
+                (signals.cookie_names, signals.abck_state),
+            )
+            self.assertNotIn(SECRET, json.dumps(signals))
+
     async def test_each_document_load_reports_its_final_status(self) -> None:
         driver = await self.started()
         with SignalServer() as server:

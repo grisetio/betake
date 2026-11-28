@@ -6,8 +6,9 @@ import json
 import sqlite3
 import sys
 import threading
-from collections.abc import Mapping, Sequence
-from contextlib import closing
+import time
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self, cast
@@ -21,6 +22,12 @@ from tests.live_engines import (
     engine_specific,
     parallel_live,
     quarantined,
+    serial_live,
+)
+from tests.macos_windows import OnScreenWindow, on_screen_windows
+from tests.test_live_native_windows import (
+    OPEN_AND_SAVE_PANEL_OWNER,
+    browser_processes,
 )
 
 POINTER_TESTS = "tests.test_live_pointer.LivePointerTests"
@@ -176,6 +183,14 @@ CENTRE_TOLERANCE_PX = 1.0
 SCROLL_ROUNDING_PX = 1.0
 FOCUS_TO_TEXT_MS = 50
 QUIET_SECONDS = 0.5
+UNANSWERED_CHOOSER_SECONDS = 6.0
+WINDOW_POLL_SECONDS = 0.05
+CHOOSER_TIMEOUT_SECONDS = 5.0
+CHOOSER_POLL_SECONDS = 0.1
+DOM_CONTENT_LOADED = "domcontentloaded"
+OPEN_CHOOSERS = (
+    "() => [...document.querySelectorAll('input[type=file]:open')].map(i => i.id)"
+)
 RECORD_TIMEOUT_SECONDS = 20.0
 WEDGED_BUDGET_MS = 8_000
 WEDGED_SLACK_SECONDS = 1.0
@@ -940,6 +955,92 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                 )
             )
         self.assertEqual(QUICK_FIND_SEEN, seen)
+
+
+@contextmanager
+def watched_windows() -> Iterator[list[OnScreenWindow]]:
+    browser = browser_processes()
+    if not browser:
+        raise AssertionError("the browser runs under the test process")
+    before = {window.window_id for window in on_screen_windows()}
+    appeared: list[OnScreenWindow] = []
+    stopped = threading.Event()
+
+    def watch() -> None:
+        while not stopped.is_set():
+            appeared.extend(
+                window
+                for window in on_screen_windows()
+                if window.window_id not in before
+                and (window.pid in browser or window.owner == OPEN_AND_SAVE_PANEL_OWNER)
+                and window not in appeared
+            )
+            time.sleep(WINDOW_POLL_SECONDS)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        yield appeared
+    finally:
+        stopped.set()
+        watcher.join()
+
+
+@serial_live("watches host on-screen windows")
+@engine_neutral
+class FirefoxInputWindowTests(FirefoxInputFixture, FirefoxCase):
+    async def until_open_choosers(
+        self, driver: LiveAdapter, tab: str, expected: list[str]
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        until = loop.time() + CHOOSER_TIMEOUT_SECONDS
+        while (found := await run_script(driver, tab, OPEN_CHOOSERS)) != expected:
+            if loop.time() >= until:
+                self.fail(f"the page held {found} open, not {expected}")
+            await asyncio.sleep(CHOOSER_POLL_SECONDS)
+
+    async def chooser_reported(self, driver: LiveAdapter, tab: str) -> bool:
+        loop = asyncio.get_running_loop()
+        until = loop.time() + CHOOSER_TIMEOUT_SECONDS
+        while not driver.take_unanswered_file_chooser(tab):
+            if loop.time() >= until:
+                return False
+            await asyncio.sleep(CHOOSER_POLL_SECONDS)
+        return True
+
+    async def test_a_file_chooser_stays_open_unanswered_without_a_panel(self) -> None:
+        driver, tab = await self.opened()
+        with watched_windows() as appeared:
+            await self.press(driver, tab, "#file")
+            await self.until_open_choosers(driver, tab, ["file"])
+            self.assertTrue(await self.chooser_reported(driver, tab))
+            await asyncio.sleep(UNANSWERED_CHOOSER_SECONDS)
+            self.assertEqual(["file"], await run_script(driver, tab, OPEN_CHOOSERS))
+            await self.press(driver, tab, "#file")
+            await asyncio.sleep(QUIET_SECONDS)
+            self.assertEqual(["file"], await run_script(driver, tab, OPEN_CHOOSERS))
+            self.assertFalse(driver.take_unanswered_file_chooser(tab))
+            await self.press(driver, tab, "#file-two")
+            await self.until_open_choosers(driver, tab, ["file", "file-two"])
+            self.assertTrue(await self.chooser_reported(driver, tab))
+            await self.press(driver, tab, "#click")
+            events = await self.server.take()
+            self.assertEqual(1, len(clicked(events, "click")))
+            self.assertEqual(
+                [], [e for e in events if e["type"] in ("cancel", "change")]
+            )
+            await driver.navigate(tab, self.server.url, wait_until=DOM_CONTENT_LOADED)
+            await self.server.take()
+            await self.press(driver, tab, "#file")
+            await self.until_open_choosers(driver, tab, ["file"])
+            self.assertTrue(await self.chooser_reported(driver, tab))
+            await driver.close_tab(tab)
+            other = (await driver.create_tab(self.server.url)).tab_id
+            await self.server.take()
+            await self.press(driver, other, "#click")
+            self.assertEqual(1, len(clicked(await self.server.take(), "click")))
+        self.assertEqual([], appeared)
+        self.assertFalse(driver.take_unanswered_file_chooser(other))
 
 
 @parallel_live

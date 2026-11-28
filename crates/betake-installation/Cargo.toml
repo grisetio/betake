@@ -16,10 +16,7 @@ rustix = { workspace = true, features = ["fs", "process"] }
 thiserror.workspace = true
 
 [dev-dependencies]
-betake-artifacts = { path = "../betake-artifacts" }
-betake-journal = { path = "../betake-journal" }
 betake-machine = { path = "../betake-machine" }
-betake-private-fs = { path = "../betake-private-fs" }
 betake-profile-guard = { path = "../betake-profile-guard" }
 serde_json.workspace = true
 

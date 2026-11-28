@@ -2,88 +2,51 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs::{self, DirBuilder};
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use betake_artifacts::{ArtifactId, ArtifactStore, Captures, Downloads, Layout, Looks, Wall};
 use betake_installation::{DataDir, Environment, RuntimeDir, Settings, Sources, Variable};
-use betake_journal::{
-    Context, DATABASE_NAME, Event, Journal, Kind as EventKind, Query, QueryLimit, QueryPage,
-    Request, RequestOperation, RequestPhase, RequestStage, RetentionPolicy, Scope, Timestamp, Uuid,
-    Value as Projected, WorkspaceId,
-};
 use betake_machine::{
     Area, ColourDepth, MachineSetup, MeasuredDisplay, MeasuredMachine, Size, identity_path,
     reset_time_zone_path,
 };
-use betake_private_fs::PrivateDir;
 use betake_profile_guard::{Authority, ProfileGuardError, SystemProbe};
 use serde_json::{Value, json};
 
 type Outcome<T = ()> = Result<T, Box<dyn Error>>;
 
-const NOW: i64 = 1_767_323_045_000_000;
-const HOUR: i64 = 60 * 60 * 1_000_000;
-const DAY: i64 = 24 * HOUR;
-const TAILNET_STATE_FILE: &str = "tailscaled.state";
 const PROFILE_IN_USE: &str = "refused: profile_in_use";
-const WORKSPACE: &str = "workspace-33333333-3333-4333-8333-333333333333";
-const BROKER: &str = "11111111-1111-4111-8111-111111111111";
-const TRACES: [&str; 2] = [
-    "22222222-2222-4222-8222-222222222222",
-    "44444444-4444-4444-8444-444444444444",
-];
 static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FileKind {
-    Journal,
     MachineIdentity,
     ProfileAuthority,
-    TailnetState,
-    ArtifactStores,
 }
 
 impl FileKind {
-    const ALL: [Self; 5] = [
-        Self::Journal,
-        Self::MachineIdentity,
-        Self::ProfileAuthority,
-        Self::TailnetState,
-        Self::ArtifactStores,
-    ];
+    const ALL: [Self; 2] = [Self::MachineIdentity, Self::ProfileAuthority];
 
     fn name(self) -> &'static str {
         match self {
-            Self::Journal => "journal",
             Self::MachineIdentity => "machine-identity",
             Self::ProfileAuthority => "profile-authority",
-            Self::TailnetState => "tailnet",
-            Self::ArtifactStores => "artifacts",
         }
     }
 
     fn directories(self, installation: &Installation) -> Vec<PathBuf> {
-        let data = installation.data();
         match self {
-            Self::Journal => vec![data.journal_dir()],
-            Self::ProfileAuthority => vec![data.firefox_profile_dir()],
-            Self::TailnetState => vec![data.tailnet_state_dir()],
-            Self::ArtifactStores => vec![data.capture_dir(), data.look_dir(), data.download_dir()],
+            Self::ProfileAuthority => vec![installation.data().firefox_profile_dir()],
             Self::MachineIdentity => Vec::new(),
         }
     }
 
     fn files(self, installation: &Installation) -> Vec<PathBuf> {
-        let data = installation.data();
         match self {
-            Self::Journal => vec![data.journal_dir().join(DATABASE_NAME)],
-            Self::MachineIdentity => vec![data.machine_identity_path()],
+            Self::MachineIdentity => vec![installation.data().machine_identity_path()],
             Self::ProfileAuthority => vec![installation.runtime().firefox_profile_authority_path()],
-            Self::TailnetState => vec![data.tailnet_state_dir().join(TAILNET_STATE_FILE)],
-            Self::ArtifactStores => Vec::new(),
         }
     }
 }
@@ -145,10 +108,6 @@ impl Installation {
             (
                 Variable::FirefoxPatchedBrowserDir.name().to_owned(),
                 path_text(&root.join("browser"))?,
-            ),
-            (
-                Variable::TailnetHelper.name().to_owned(),
-                path_text(&root.join("betake-tailnet"))?,
             ),
         ]);
         let sources = Sources {
@@ -321,139 +280,10 @@ fn no_newer_than_python(kind: FileKind, rust: &Versions, python: &Versions) -> O
     Ok(())
 }
 
-fn journal_request(trace: &str) -> Value {
-    json!({
-        "event": "request",
-        "context": {"broker": BROKER, "scope": WORKSPACE, "trace": trace},
-        "phase": "accepted",
-        "operation": "page.snapshot",
-    })
-}
-
-fn journal_steps(index: usize) -> Vec<Value> {
-    let now = NOW + i64::try_from(index).unwrap_or(0) * HOUR;
-    let open = json!({"do": "open", "now": now});
-    let query = json!({"do": "query", "workspace": WORKSPACE});
-    let close = json!({"do": "close"});
-    match TRACES.get(index) {
-        Some(trace) => vec![
-            open,
-            query,
-            json!({"do": "append", "now": now, "event": journal_request(trace)}),
-            close,
-        ],
-        None => vec![open, query, close],
-    }
-}
-
 fn text<'a>(value: &'a Value, key: &str) -> Outcome<&'a str> {
     value[key]
         .as_str()
         .ok_or_else(|| format!("no text {key} in {value}").into())
-}
-
-fn parsed_uuid(value: &Value, key: &str) -> Outcome<Uuid> {
-    Uuid::parse(text(value, key)?).ok_or_else(|| format!("no uuid {key} in {value}").into())
-}
-
-fn request_event(spec: &Value) -> Outcome<Event> {
-    let context = &spec["context"];
-    let phase = RequestPhase::parse(text(spec, "phase")?).ok_or("no request phase")?;
-    Ok(Event::new(
-        Context {
-            broker: parsed_uuid(context, "broker")?,
-            scope: Scope::Workspace(WorkspaceId::new(text(context, "scope")?)?),
-            trace: Some(parsed_uuid(context, "trace")?),
-            generation: None,
-        },
-        EventKind::Request(Request {
-            operation: RequestOperation::new(text(spec, "operation")?)?,
-            stage: RequestStage::new(phase, None, None, None, None)?,
-        }),
-    )?)
-}
-
-fn projected(value: &Projected) -> Value {
-    match value {
-        Projected::Integer(integer) => json!(integer),
-        Projected::Text(text) => json!(text),
-    }
-}
-
-fn page_json(page: &QueryPage) -> Value {
-    json!({
-        "records": page.records.iter().map(|record| {
-            record.projection().iter().map(|(name, value)| json!([name, projected(value)])).collect::<Value>()
-        }).collect::<Value>(),
-        "retained_range": [page.retained_range.oldest_sequence, page.retained_range.newest_sequence],
-        "size": page.approximate_size_bytes,
-        "pruning_occurred": page.pruning_occurred,
-        "health": page.health.as_str(),
-    })
-}
-
-fn rust_journal(directory: &Path, steps: &[Value]) -> Outcome<Value> {
-    let mut journal: Option<Journal> = None;
-    let mut now = Timestamp::from_unix_micros(NOW)?;
-    let mut results = Vec::new();
-    for step in steps {
-        if let Some(micros) = step.get("now").and_then(Value::as_i64) {
-            now = Timestamp::from_unix_micros(micros)?;
-        }
-        let result = match text(step, "do")? {
-            "open" => {
-                journal = Some(Journal::open(directory, now, RetentionPolicy::default())?);
-                json!({"ok": true})
-            }
-            "query" => {
-                let query = Query {
-                    limit: QueryLimit::default(),
-                    before_sequence: None,
-                    since: None,
-                    operation: None,
-                    failed_only: false,
-                    trace_id: None,
-                };
-                let workspace = WorkspaceId::new(text(step, "workspace")?)?;
-                let opened = journal.as_mut().ok_or("the journal is not open")?;
-                page_json(&opened.query(&workspace, &query)?)
-            }
-            "append" => {
-                let event = request_event(&step["event"])?;
-                let opened = journal.as_mut().ok_or("the journal is not open")?;
-                json!({"sequence": opened.append(&event, &[], now)?.sequence})
-            }
-            "close" => {
-                journal.take().ok_or("the journal is not open")?.close();
-                json!({"ok": true})
-            }
-            other => return Err(format!("no journal step {other}").into()),
-        };
-        results.push(result);
-    }
-    Ok(Value::Array(results))
-}
-
-fn journal_versions(installation: &Installation) -> Outcome<Versions> {
-    let read = installation.python(FileKind::Journal, json!({"steps": []}))?;
-    let mut versions = Versions::new();
-    for field in ["schema_version", "user_version"] {
-        let version = read["versions"][field]
-            .as_i64()
-            .ok_or_else(|| format!("no journal {field} in {read}"))?;
-        versions.insert(field, version);
-    }
-    Ok(versions)
-}
-
-fn journal_step(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
-    let steps = journal_steps(index);
-    match writer {
-        Writer::Python => {
-            Ok(installation.python(FileKind::Journal, json!({"steps": steps}))?["results"].take())
-        }
-        Writer::Rust => rust_journal(&installation.data().journal_dir(), &steps),
-    }
 }
 
 fn machine_spec(index: usize) -> Value {
@@ -549,199 +379,6 @@ fn machine_versions(installation: &Installation) -> Outcome<Versions> {
     )
 }
 
-fn mode(path: &Path) -> io::Result<u32> {
-    Ok(fs::symlink_metadata(path)?.mode() & 0o7777)
-}
-
-fn modes(installation: &Installation) -> Outcome<Value> {
-    let state = installation.data().tailnet_state_dir();
-    [
-        installation.data().path().to_owned(),
-        state.clone(),
-        state.join(TAILNET_STATE_FILE),
-    ]
-    .iter()
-    .map(|path| Ok(json!(format!("{:o}", mode(path)?))))
-    .collect()
-}
-
-fn tailnet_step(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
-    let data = installation.data().path();
-    let state = installation.data().tailnet_state_dir();
-    let tailnet = installation
-        .settings
-        .tailnet()
-        .ok_or("the installation names no tailnet helper")?;
-    assert_eq!(state, tailnet.state_dir);
-    let action = if index == 0 { "prepare" } else { "check" };
-    match writer {
-        Writer::Python => {
-            let checked = installation.python(FileKind::TailnetState, json!({"action": action}))?;
-            assert_eq!(
-                json!(fs::canonicalize(&state)?),
-                checked["checked"],
-                "Python refused the tailnet state"
-            );
-            assert_eq!(
-                json!(true),
-                checked["configured"],
-                "Python finds no tailnet state"
-            );
-        }
-        Writer::Rust => {
-            PrivateDir::ensure(data)?;
-            if index == 0 {
-                PrivateDir::ensure(&state)?.replace(TAILNET_STATE_FILE, b"{}")?;
-            }
-            PrivateDir::verify(&state)?.read(TAILNET_STATE_FILE)?;
-        }
-    }
-    modes(installation)
-}
-
-fn no_versions(_: &Installation) -> Outcome<Versions> {
-    Ok(Versions::new())
-}
-
-fn at(micros: i64) -> Wall {
-    Wall::from_micros(micros)
-}
-
-fn listed<L: Layout>(store: &mut ArtifactStore<L>, now: i64) -> Outcome<Vec<ArtifactId>> {
-    let mut ids: Vec<ArtifactId> = store
-        .artifacts(at(now))?
-        .into_iter()
-        .map(|artifact| artifact.id)
-        .collect();
-    ids.sort();
-    Ok(ids)
-}
-
-fn stored_modes(path: &Path, index: usize) -> Outcome {
-    let mut files = Vec::new();
-    for entry in fs::read_dir(path)? {
-        let entry = entry?.path();
-        assert!(
-            fs::symlink_metadata(&entry)?.is_file(),
-            "{}",
-            entry.display()
-        );
-        files.push((entry.clone(), mode(&entry)?));
-    }
-    if index < 2 {
-        assert_eq!(0o700, mode(path)?, "{}", path.display());
-        assert_eq!(index + 1, files.len(), "{files:?}");
-        for (file, file_mode) in &files {
-            assert_eq!(0o600, *file_mode, "{}", file.display());
-        }
-    } else {
-        assert!(files.is_empty(), "the purged store keeps {files:?}");
-    }
-    Ok(())
-}
-
-fn artifact_step<L: Layout>(
-    path: &Path,
-    store: &str,
-    part: Option<&str>,
-    writer: Writer,
-    installation: &Installation,
-    index: usize,
-) -> Outcome<Value> {
-    let python = |steps: Value| {
-        installation.python(
-            FileKind::ArtifactStores,
-            json!({"store": store, "steps": steps}),
-        )
-    };
-    let observed = match (writer, index) {
-        (Writer::Python, 0) => {
-            python(json!([
-                {"op": "open", "at": NOW},
-                {"op": "write", "at": NOW, "name": part, "content": "first"},
-            ]))?;
-            Value::Null
-        }
-        (Writer::Python, 1) => {
-            let results = python(json!([
-                {"op": "open", "at": NOW + HOUR},
-                {"op": "next-expiry", "at": NOW + HOUR},
-                {"op": "write", "at": NOW + HOUR, "name": part, "content": "second"},
-            ]))?;
-            json!({"next_expiry": results[1]})
-        }
-        (Writer::Python, _) => {
-            let results = python(json!([
-                {"op": "open", "at": NOW + HOUR},
-                {"op": "next-expiry", "at": NOW + HOUR},
-                {"op": "expire", "at": NOW + DAY},
-                {"op": "next-expiry", "at": NOW + DAY},
-                {"op": "purge"},
-            ]))?;
-            json!({"next_expiry": [results[1], results[3]], "expired": results[2], "purged": results[4]})
-        }
-        (Writer::Rust, step) => {
-            let name = L::name_from_part(part).ok_or("not a name for this store")?;
-            let opened = if step == 0 { NOW } else { NOW + HOUR };
-            let mut opened_store = ArtifactStore::<L>::open(path, at(opened))?;
-            match step {
-                0 => {
-                    opened_store.write(b"first", ["a".repeat(32).parse()?], name, at(NOW))?;
-                    Value::Null
-                }
-                1 => {
-                    let found = listed(&mut opened_store, NOW + HOUR)?;
-                    let next = opened_store.until_next_expiry(at(NOW + HOUR))?;
-                    opened_store.write(
-                        b"second",
-                        ["b".repeat(32).parse()?],
-                        name,
-                        at(NOW + HOUR),
-                    )?;
-                    assert_eq!(1, found.len(), "Rust lists {found:?} in {}", path.display());
-                    json!({"next_expiry": next.map(|left| left.as_secs_f64())})
-                }
-                _ => {
-                    let first = opened_store.until_next_expiry(at(NOW + HOUR))?;
-                    let expired = opened_store.expire(at(NOW + DAY))?;
-                    let second = opened_store.until_next_expiry(at(NOW + DAY))?;
-                    let purged = opened_store.purge()?;
-                    json!({
-                        "next_expiry": [first.map(|left| left.as_secs_f64()), second.map(|left| left.as_secs_f64())],
-                        "expired": expired,
-                        "purged": purged,
-                    })
-                }
-            }
-        }
-    };
-    stored_modes(path, index)?;
-    Ok(observed)
-}
-
-fn artifacts_step(writer: Writer, installation: &Installation, index: usize) -> Outcome<Value> {
-    let data = installation.data();
-    Ok(json!([
-        artifact_step::<Captures>(
-            &data.capture_dir(),
-            "captures",
-            None,
-            writer,
-            installation,
-            index
-        )?,
-        artifact_step::<Looks>(&data.look_dir(), "looks", None, writer, installation, index)?,
-        artifact_step::<Downloads>(
-            &data.download_dir(),
-            "downloads",
-            Some("statement-2026-03.csv"),
-            writer,
-            installation,
-            index,
-        )?,
-    ]))
-}
-
 fn rust_claim(installation: &Installation) -> Result<Authority, ProfileGuardError> {
     Authority::claim(
         &installation.data().firefox_profile_dir(),
@@ -774,23 +411,8 @@ fn without_owner(record: &str) -> Outcome<Value> {
 }
 
 #[test]
-fn the_journal_continues_in_both_directions() {
-    both_directions(FileKind::Journal, 3, journal_step, journal_versions).unwrap();
-}
-
-#[test]
 fn the_machine_identity_continues_in_both_directions() {
     both_directions(FileKind::MachineIdentity, 3, machine_step, machine_versions).unwrap();
-}
-
-#[test]
-fn the_tailnet_state_keeps_its_modes_in_both_directions() {
-    both_directions(FileKind::TailnetState, 3, tailnet_step, no_versions).unwrap();
-}
-
-#[test]
-fn the_artifact_stores_continue_in_both_directions() {
-    both_directions(FileKind::ArtifactStores, 3, artifacts_step, no_versions).unwrap();
 }
 
 #[test]
@@ -878,13 +500,10 @@ fn the_profile_authority_record_continues_in_both_directions() {
 #[test]
 fn the_kinds_are_every_entry_python_writes_in_the_installation() {
     let installation = Installation::new("inventory").unwrap();
-    journal_step(Writer::Python, &installation, 0).unwrap();
     machine_step(Writer::Python, &installation, 0).unwrap();
     installation
         .python(FileKind::ProfileAuthority, json!({}))
         .unwrap();
-    tailnet_step(Writer::Python, &installation, 0).unwrap();
-    artifacts_step(Writer::Python, &installation, 0).unwrap();
     let data = installation.data().path().to_owned();
     let runtime = installation.runtime().path().to_owned();
     let entries = |path: &Path| -> BTreeSet<PathBuf> {

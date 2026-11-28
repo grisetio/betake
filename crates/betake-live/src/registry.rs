@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 
 use serde::Serialize;
@@ -114,24 +115,73 @@ pub struct Quarantine {
     pub platforms: &'static [Platform],
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PrefValue {
     Bool(bool),
     Int(i64),
-    Text(&'static str),
+    Text(Cow<'static, str>),
 }
 
 impl PrefValue {
-    pub fn to_json(self) -> serde_json::Value {
+    pub const fn text(value: &'static str) -> Self {
+        Self::Text(Cow::Borrowed(value))
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
         match self {
-            Self::Bool(value) => serde_json::Value::Bool(value),
-            Self::Int(value) => serde_json::Value::from(value),
-            Self::Text(value) => serde_json::Value::from(value),
+            Self::Bool(value) => serde_json::Value::Bool(*value),
+            Self::Int(value) => serde_json::Value::from(*value),
+            Self::Text(value) => serde_json::Value::from(value.as_ref()),
         }
     }
 }
 
+impl From<bool> for PrefValue {
+    fn from(value: bool) -> Self {
+        Self::Bool(value)
+    }
+}
+
+impl From<i64> for PrefValue {
+    fn from(value: i64) -> Self {
+        Self::Int(value)
+    }
+}
+
+impl From<u16> for PrefValue {
+    fn from(value: u16) -> Self {
+        Self::Int(i64::from(value))
+    }
+}
+
+impl From<&'static str> for PrefValue {
+    fn from(value: &'static str) -> Self {
+        Self::text(value)
+    }
+}
+
+impl From<String> for PrefValue {
+    fn from(value: String) -> Self {
+        Self::Text(Cow::Owned(value))
+    }
+}
+
 pub type SearchEngines = &'static [(&'static str, &'static [(&'static str, &'static str)])];
+
+pub type SearchEngineRecords = BTreeMap<String, BTreeMap<String, String>>;
+
+pub fn search_engine_records(engines: SearchEngines) -> SearchEngineRecords {
+    engines
+        .iter()
+        .map(|(name, fields)| {
+            let fields = fields
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect();
+            ((*name).to_owned(), fields)
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HarnessConfig {
@@ -600,8 +650,36 @@ impl DerefMut for CaseContext<'_> {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{Engine, EngineScope, Lane, Platform, PlatformScope};
+    use super::{
+        Engine, EngineScope, Lane, Platform, PlatformScope, PrefValue, search_engine_records,
+    };
     use crate::suites::ALL;
+
+    #[test]
+    fn declared_search_engines_become_records_a_suite_can_rewrite() {
+        let mut records = search_engine_records(&[(
+            "duckduckgo",
+            &[
+                ("host", "duckduckgo.com"),
+                ("url_template", "https://duckduckgo.com/?q={query}"),
+            ],
+        )]);
+        if let Some(engine) = records.get_mut("duckduckgo") {
+            engine.insert(
+                "url_template".into(),
+                format!("http://127.0.0.1:{}/?q={{query}}", 4100),
+            );
+        }
+        assert_eq!(
+            serde_json::json!({"duckduckgo": {"host": "duckduckgo.com", "url_template": "http://127.0.0.1:4100/?q={query}"}}),
+            serde_json::to_value(&records).unwrap()
+        );
+        assert_eq!(
+            serde_json::json!("on"),
+            PrefValue::from("on".to_owned()).to_json()
+        );
+        assert_eq!(serde_json::json!(9), PrefValue::from(9_u16).to_json());
+    }
 
     #[test]
     fn every_suite_and_test_has_one_id() {

@@ -11,13 +11,15 @@ use crate::broker::{
 };
 use crate::clock;
 use crate::engine::{
-    ADAPTER_COMMAND_ENV, BrowsingSettings, EngineError, Environ, LiveEngine, RELEASE_LINE_ENV,
-    browser_output_dir, launch_prefs, process_environ, shared_app_copy_for, synthetic_identity,
+    ADAPTER_COMMAND_ENV, BrowsingSettings, EngineError, Environ, LiveEngine, Prefs,
+    RELEASE_LINE_ENV, browser_output_dir, launch_prefs, process_environ, shared_app_copy_for,
+    synthetic_identity,
 };
 use crate::fixtures::{FixtureError, FixturePages};
 use crate::process_table::{ProcessTableError, kill_browsers_launched_under, release_tree_acls};
 use crate::registry::{
-    CaseContext, CaseError, CaseOutcome, Engine, HarnessConfig, LiveSuiteSpec, shown,
+    CaseContext, CaseError, CaseOutcome, Engine, HarnessConfig, LiveSuiteSpec, SearchEngineRecords,
+    search_engine_records, shown,
 };
 use crate::run::{Completed, RunError, run_captured};
 use crate::tempdir::{TempDir, harness_temporary_directory};
@@ -188,6 +190,8 @@ pub struct LiveHarness {
     pub browser_output: PathBuf,
     pub kept_output_dir: Option<PathBuf>,
     pub pages: FixturePages,
+    pub firefox_prefs: Prefs,
+    pub search_engines: Option<SearchEngineRecords>,
     test_id: String,
     shared: bool,
     shared_index: u32,
@@ -237,6 +241,8 @@ impl LiveHarness {
             journal_path,
             kept_output_dir,
             pages,
+            firefox_prefs: Prefs::of(spec.harness.firefox_prefs),
+            search_engines: spec.harness.search_engines.map(search_engine_records),
             test_id: test_id.to_owned(),
             shared,
             shared_index,
@@ -429,7 +435,7 @@ impl LiveHarness {
             ignore_https_errors: self.config.ignore_https_errors,
             disable_addons: self.config.disable_addons,
             idle_stop_seconds: self.config.private_idle_seconds,
-            firefox_prefs: self.config.firefox_prefs,
+            firefox_prefs: self.firefox_prefs.clone(),
             outside_network: self.outside_network,
             browser_output: self
                 .kept_output_dir
@@ -506,19 +512,8 @@ impl LiveHarness {
         if let Some(output) = &settings.browser_output {
             set("BETAKE_BROWSER_OUTPUT", output.display().to_string());
         }
-        if let Some(engines) = self.config.search_engines {
-            let record: Map<String, Value> = engines
-                .iter()
-                .map(|(name, fields)| {
-                    let fields: Map<String, Value> = fields
-                        .iter()
-                        .map(|(key, value)| ((*key).to_owned(), Value::from(*value)))
-                        .collect();
-                    ((*name).to_owned(), Value::Object(fields))
-                })
-                .collect();
-            let path =
-                write_private_json(&launch.join("search-engines.json"), &Value::Object(record))?;
+        if let Some(engines) = &self.search_engines {
+            let path = write_private_json(&launch.join("search-engines.json"), engines)?;
             set("BETAKE_SEARCH_ENGINES", path.display().to_string());
         }
         Ok(launched)

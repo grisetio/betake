@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Component, Path, PathBuf};
@@ -45,13 +46,13 @@ pub fn executable_in_app() -> PathBuf {
 
 pub const LOOPBACK_ONLY_PREFS: &[(&str, PrefValue)] = &[
     ("network.proxy.type", PrefValue::Int(1)),
-    ("network.proxy.http", PrefValue::Text("127.0.0.1")),
+    ("network.proxy.http", PrefValue::text("127.0.0.1")),
     ("network.proxy.http_port", PrefValue::Int(9)),
-    ("network.proxy.ssl", PrefValue::Text("127.0.0.1")),
+    ("network.proxy.ssl", PrefValue::text("127.0.0.1")),
     ("network.proxy.ssl_port", PrefValue::Int(9)),
-    ("network.proxy.socks", PrefValue::Text("127.0.0.1")),
+    ("network.proxy.socks", PrefValue::text("127.0.0.1")),
     ("network.proxy.socks_port", PrefValue::Int(9)),
-    ("network.proxy.no_proxies_on", PrefValue::Text("")),
+    ("network.proxy.no_proxies_on", PrefValue::text("")),
     (
         "network.proxy.allow_hijacking_localhost",
         PrefValue::Bool(false),
@@ -82,7 +83,7 @@ pub const LOOPBACK_ONLY_PREFS: &[(&str, PrefValue)] = &[
     ),
     (
         "services.settings.server",
-        PrefValue::Text("http://127.0.0.1:9/"),
+        PrefValue::text("http://127.0.0.1:9/"),
     ),
     ("extensions.update.enabled", PrefValue::Bool(false)),
     ("extensions.getAddons.cache.enabled", PrefValue::Bool(false)),
@@ -106,7 +107,7 @@ pub const LOOPBACK_ONLY_PREFS: &[(&str, PrefValue)] = &[
     ("dom.push.connection.enabled", PrefValue::Bool(false)),
     (
         "media.gmp-manager.url",
-        PrefValue::Text("http://127.0.0.1:9/"),
+        PrefValue::text("http://127.0.0.1:9/"),
     ),
     ("media.gmp-manager.updateEnabled", PrefValue::Bool(false)),
     (
@@ -114,8 +115,8 @@ pub const LOOPBACK_ONLY_PREFS: &[(&str, PrefValue)] = &[
         PrefValue::Bool(false),
     ),
     ("media.navigator.streams.fake", PrefValue::Bool(true)),
-    ("geo.provider.network.url", PrefValue::Text("")),
-    ("browser.region.network.url", PrefValue::Text("")),
+    ("geo.provider.network.url", PrefValue::text("")),
+    ("browser.region.network.url", PrefValue::text("")),
 ];
 
 const QUIET_SERVICE_EXTRA_PREFS: &[(&str, PrefValue)] = &[
@@ -147,15 +148,15 @@ const QUIET_SERVICE_EXTRA_PREFS: &[(&str, PrefValue)] = &[
     ("browser.topsites.contile.enabled", PrefValue::Bool(false)),
     (
         "browser.safebrowsing.provider.mozilla.updateURL",
-        PrefValue::Text(""),
+        PrefValue::text(""),
     ),
     (
         "browser.safebrowsing.provider.google4.updateURL",
-        PrefValue::Text(""),
+        PrefValue::text(""),
     ),
     (
         "browser.safebrowsing.provider.google5.updateURL",
-        PrefValue::Text(""),
+        PrefValue::text(""),
     ),
     ("browser.search.update", PrefValue::Bool(false)),
     ("security.OCSP.enabled", PrefValue::Int(0)),
@@ -174,9 +175,9 @@ pub const QUIET_STARTUP_PREFS: &[(&str, PrefValue)] = &[
     ("browser.shell.checkDefaultBrowser", PrefValue::Bool(false)),
     (
         "browser.startup.homepage_override.mstone",
-        PrefValue::Text("ignore"),
+        PrefValue::text("ignore"),
     ),
-    ("startup.homepage_welcome_url", PrefValue::Text("")),
+    ("startup.homepage_welcome_url", PrefValue::text("")),
     ("browser.aboutwelcome.enabled", PrefValue::Bool(false)),
     ("browser.startup.page", PrefValue::Int(0)),
     ("browser.newtabpage.enabled", PrefValue::Bool(false)),
@@ -197,7 +198,7 @@ pub const PROBE_PREFS: &[(&str, PrefValue)] = &[
 ];
 
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Prefs(Vec<(&'static str, PrefValue)>);
+pub struct Prefs(Vec<(Cow<'static, str>, PrefValue)>);
 
 impl Prefs {
     pub fn of(prefs: &[(&'static str, PrefValue)]) -> Self {
@@ -206,7 +207,9 @@ impl Prefs {
         built
     }
 
-    pub fn set(&mut self, name: &'static str, value: PrefValue) {
+    pub fn set(&mut self, name: impl Into<Cow<'static, str>>, value: impl Into<PrefValue>) {
+        let name = name.into();
+        let value = value.into();
         match self.0.iter_mut().find(|(known, _)| *known == name) {
             Some(slot) => slot.1 = value,
             None => self.0.push((name, value)),
@@ -215,18 +218,24 @@ impl Prefs {
 
     pub fn update(&mut self, prefs: &[(&'static str, PrefValue)]) {
         for (name, value) in prefs {
-            self.set(name, *value);
+            self.set(*name, value.clone());
         }
     }
 
-    pub fn get(&self, name: &str) -> Option<PrefValue> {
+    pub fn merge(&mut self, prefs: &Self) {
+        for (name, value) in &prefs.0 {
+            self.set(name.clone(), value.clone());
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<&PrefValue> {
         self.0
             .iter()
             .find(|(known, _)| *known == name)
-            .map(|(_, value)| *value)
+            .map(|(_, value)| value)
     }
 
-    pub fn entries(&self) -> &[(&'static str, PrefValue)] {
+    pub fn entries(&self) -> &[(Cow<'static, str>, PrefValue)] {
         &self.0
     }
 
@@ -234,7 +243,7 @@ impl Prefs {
         Value::Object(
             self.0
                 .iter()
-                .map(|(name, value)| ((*name).to_owned(), value.to_json()))
+                .map(|(name, value)| (name.clone().into_owned(), value.to_json()))
                 .collect(),
         )
     }
@@ -244,7 +253,7 @@ impl Serialize for Prefs {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(Some(self.0.len()))?;
         for (name, value) in &self.0 {
-            map.serialize_entry(name, &value.to_json())?;
+            map.serialize_entry(name.as_ref(), &value.to_json())?;
         }
         map.end()
     }
@@ -254,7 +263,7 @@ pub fn quiet_service_prefs() -> Prefs {
     let mut prefs = Prefs::default();
     for (name, value) in LOOPBACK_ONLY_PREFS {
         if !name.starts_with("network.proxy.") {
-            prefs.set(name, *value);
+            prefs.set(*name, value.clone());
         }
     }
     prefs.update(QUIET_SERVICE_EXTRA_PREFS);
@@ -264,12 +273,9 @@ pub fn quiet_service_prefs() -> Prefs {
 pub fn loopback_only_prefs_through(proxy_port: u16) -> Prefs {
     let mut prefs = Prefs::of(LOOPBACK_ONLY_PREFS);
     for name in PROXY_PORT_PREFS {
-        prefs.set(name, PrefValue::Int(i64::from(proxy_port)));
+        prefs.set(name, proxy_port);
     }
-    prefs.set(
-        "network.proxy.no_proxies_on",
-        PrefValue::Text(UNRESOLVABLE_DOMAIN),
-    );
+    prefs.set("network.proxy.no_proxies_on", UNRESOLVABLE_DOMAIN);
     prefs
 }
 
@@ -309,7 +315,7 @@ pub struct BrowsingSettings {
     pub ignore_https_errors: bool,
     pub disable_addons: bool,
     pub idle_stop_seconds: f64,
-    pub firefox_prefs: &'static [(&'static str, PrefValue)],
+    pub firefox_prefs: Prefs,
     pub outside_network: bool,
     pub browser_output: Option<PathBuf>,
     pub addon_paths: Vec<PathBuf>,
@@ -324,7 +330,7 @@ impl BrowsingSettings {
             ignore_https_errors: false,
             disable_addons: false,
             idle_stop_seconds: crate::registry::PRIVATE_BROWSER_IDLE_STOP_SECONDS,
-            firefox_prefs: &[],
+            firefox_prefs: Prefs::default(),
             outside_network: false,
             browser_output: None,
             addon_paths: Vec::new(),
@@ -336,9 +342,9 @@ impl BrowsingSettings {
 pub fn launch_prefs(settings: &BrowsingSettings) -> Result<Prefs, EngineError> {
     let mut prefs = quiet_service_prefs();
     if !settings.outside_network {
-        prefs.update(loopback_only_prefs()?.entries());
+        prefs.merge(&loopback_only_prefs()?);
     }
-    prefs.update(settings.firefox_prefs);
+    prefs.merge(&settings.firefox_prefs);
     Ok(prefs)
 }
 
@@ -588,7 +594,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        BrowsingSettings, Environ, LOOPBACK_ONLY_PREFS, LiveEngine, adapter_config_path,
+        BrowsingSettings, Environ, LOOPBACK_ONLY_PREFS, LiveEngine, Prefs, adapter_config_path,
         launch_prefs, live_engine, live_suite_enabled, loopback_only_prefs_through,
         quiet_service_prefs,
     };
@@ -608,24 +614,47 @@ mod tests {
             BrowsingSettings::new(PathBuf::from("/r/profile"), PathBuf::from("/r/a.json"));
         let prefs = launch_prefs(&settings).unwrap();
         let port = i64::from(outside_requests().unwrap().port());
-        assert_eq!(Some(PrefValue::Int(1)), prefs.get("network.proxy.type"));
+        assert_eq!(Some(&PrefValue::Int(1)), prefs.get("network.proxy.type"));
         for name in ["http", "ssl", "socks"] {
             let host = format!("network.proxy.{name}");
             let port_name = format!("network.proxy.{name}_port");
-            assert_eq!(Some(PrefValue::Text("127.0.0.1")), prefs.get(&host));
-            assert_eq!(Some(PrefValue::Int(port)), prefs.get(&port_name));
+            assert_eq!(Some(&PrefValue::text("127.0.0.1")), prefs.get(&host));
+            assert_eq!(Some(&PrefValue::Int(port)), prefs.get(&port_name));
         }
         assert_eq!(
-            Some(PrefValue::Text(".invalid")),
+            Some(&PrefValue::text(".invalid")),
             prefs.get("network.proxy.no_proxies_on")
         );
         assert_eq!(
-            Some(PrefValue::Bool(false)),
+            Some(&PrefValue::Bool(false)),
             prefs.get("network.proxy.allow_hijacking_localhost")
         );
         for (name, value) in quiet_service_prefs().entries() {
-            assert_eq!(Some(*value), prefs.get(name), "{name}");
+            assert_eq!(Some(value), prefs.get(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_runtime_pref_override_replaces_the_launch_value_and_keeps_its_order() {
+        let port: u16 = 41234;
+        let mut overrides = Prefs::default();
+        overrides.set(
+            "media.gmp-manager.url",
+            format!("http://127.0.0.1:{port}/update"),
+        );
+        overrides.set(format!("test.port.{port}"), port);
+        let settings = BrowsingSettings {
+            firefox_prefs: overrides,
+            ..BrowsingSettings::new(PathBuf::from("/r/profile"), PathBuf::from("/r/a.json"))
+        };
+        let prefs = launch_prefs(&settings).unwrap();
+        assert_eq!(
+            Some(&PrefValue::from("http://127.0.0.1:41234/update".to_owned())),
+            prefs.get("media.gmp-manager.url")
+        );
+        assert_eq!(Some(&PrefValue::Int(41234)), prefs.get("test.port.41234"));
+        let last = prefs.entries().last().map(|(name, _)| name.as_ref());
+        assert_eq!(Some("test.port.41234"), last);
     }
 
     #[test]
@@ -644,11 +673,11 @@ mod tests {
         let loopback = loopback_only_prefs_through(9);
         for (name, value) in LOOPBACK_ONLY_PREFS {
             if !name.starts_with("network.proxy.") {
-                assert_eq!(Some(*value), loopback.get(name), "{name}");
+                assert_eq!(Some(value), loopback.get(name), "{name}");
             }
         }
         assert_eq!(
-            Some(PrefValue::Int(0)),
+            Some(&PrefValue::Int(0)),
             quiet_service_prefs().get("security.OCSP.enabled")
         );
     }

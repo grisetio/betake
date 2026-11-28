@@ -135,6 +135,10 @@ mod ci_tier1 {
             fs::write(self.root.join("metadata.json"), metadata(binaries)).unwrap();
         }
 
+        fn metadata_text(&self, text: &str) {
+            fs::write(self.root.join("metadata.json"), text).unwrap();
+        }
+
         fn built_with(&self, tags: &str) {
             write_program(
                 &self.programs.join("go"),
@@ -257,6 +261,14 @@ mod ci_tier1 {
                     log_path.display()
                 ),
             );
+        }
+    }
+
+    struct Removed(PathBuf);
+
+    impl Drop for Removed {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
@@ -640,14 +652,14 @@ mod ci_tier1 {
         let decoy_root = scratch.root.join("decoy");
         let decoy_skill = scratch.skill_output_at(&decoy_root.join(&relative));
         fs::write(decoy_skill.join("extra.txt"), b"").unwrap();
-        let real_skill = scratch.skill_output_at(&repository_root().join(&relative));
+        let real_skill = Removed(scratch.skill_output_at(&repository_root().join(&relative)));
         let decoy = decoy_root.display().to_string();
         let result = scratch.package_with(
             &tier1(),
             &[&out, &tailnet, &relative],
             &[("CDPATH", &decoy)],
         );
-        fs::remove_dir_all(&real_skill).unwrap();
+        drop(real_skill);
         let (status, stderr) = result;
         assert_eq!(
             (0, Vec::<&str>::new()),
@@ -790,5 +802,73 @@ mod ci_tier1 {
             );
         }
         assert!(scratch.calls().is_empty());
+    }
+    #[test]
+    fn nix_outputs_without_a_string_out_and_skill_fail_before_any_check() {
+        for outputs in [
+            "[]",
+            r#"[{"outputs": {"out": "/nix/store/o"}}]"#,
+            r#"[{"outputs": {"out": null, "skill": "/nix/store/s"}}]"#,
+            r#"[{"outputs": {"out": "/nix/store/o", "skill": 7}}]"#,
+        ] {
+            let scratch = Scratch::new();
+            write_program(
+                &scratch.programs.join("nix"),
+                &format!(
+                    "echo \"nix $*\" >> {calls}\nprintf '%s\\n' '{outputs}'\n",
+                    calls = scratch.calls.display()
+                ),
+            );
+            let (status, stderr) = scratch.package(&[]);
+            assert_ne!(0, status, "{outputs}: {stderr}");
+            assert_eq!(Vec::<&str>::new(), problems(&stderr), "{outputs}");
+            assert_eq!(1, scratch.calls().len(), "{outputs}: {:?}", scratch.calls());
+        }
+    }
+
+    #[test]
+    fn workspace_targets_without_a_kind_or_name_fail_the_package() {
+        for (metadata, named) in [
+            (
+                r#"{"packages": [{"targets": [{"name": "betake-fixture"}]}]}"#,
+                "missing kind",
+            ),
+            (
+                r#"{"packages": [{"targets": [{"name": "betake-fixture", "kind": null}]}]}"#,
+                "missing kind",
+            ),
+            (
+                r#"{"packages": [{"targets": [{"kind": ["bin"]}]}]}"#,
+                "missing name",
+            ),
+            (
+                r#"{"packages": [{"targets": [{"name": null, "kind": ["bin"]}]}]}"#,
+                "missing name",
+            ),
+        ] {
+            let scratch = Scratch::new();
+            scratch.metadata_text(metadata);
+            let (status, stderr) = scratch.package(&[
+                &scratch.package_output(),
+                &scratch.helper_output(),
+                &scratch.skill_output(),
+            ]);
+            assert_ne!(0, status, "{metadata}: {stderr}");
+            assert!(stderr.contains(named), "{metadata}: {stderr}");
+        }
+    }
+
+    #[test]
+    fn a_workspace_without_packages_has_no_binary_to_check() {
+        let scratch = Scratch::new();
+        scratch.metadata_text(r#"{"packages": []}"#);
+        assert_eq!(
+            (0, String::new()),
+            scratch.package(&[
+                &scratch.output("betake", &[]),
+                &scratch.helper_output(),
+                &scratch.skill_output()
+            ])
+        );
     }
 }

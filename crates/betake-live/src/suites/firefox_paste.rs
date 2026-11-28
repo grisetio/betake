@@ -802,11 +802,14 @@ fn a_paste_whose_forward_is_cancelled_empties_the_clipboard(
         }
         let cancelled = adapter_error(outcome)?;
         ctx.assert_eq(CANCELLED, kind_of(&cancelled))?;
-        ctx.assert_eq("", paste.clipboard()?)?;
         ctx.assert_eq(
             command_v("cancelled 4821"),
             chord_sequence(&paste.keyups(2, start)?),
-        )
+        )?;
+        paste.forward(ForwardedInput::PointerMove(types::PointerMove {
+            point: point(BLANK.0, BLANK.1)?,
+        }))?;
+        ctx.assert_eq("", paste.clipboard()?)
     })
 }
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tomllib
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
@@ -15,6 +17,9 @@ from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+BENCHMARK = REPOSITORY / "benchmark"
+SUPPORT = "tests"
+IMPORTERS = frozenset({"__import__", "import_module"})
 LEFT_BUTTON = "left"
 BROKER_VARIABLES = REPOSITORY / "crates/betake-installation/src/environment.rs"
 BROKER_ENGINES = REPOSITORY / "crates/betake-installation/src/settings.rs"
@@ -23,6 +28,40 @@ VIEWER_MESSAGES = REPOSITORY / "fixtures/core/handoff/messages.json"
 PARSED_TYPES = frozenset({"move", "down", "up", "moves"})
 CUSTODY = REPOSITORY / "crates/betake-core/src/handoff_machine/custody.rs"
 PROTOCOL_TYPES = REPOSITORY / "crates/betake-adapter-protocol/src/types.rs"
+
+
+def imported(tree: ast.AST) -> Iterator[str]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            yield node.module
+        elif isinstance(node, ast.Call):
+            called = node.func
+            name = (
+                called.id
+                if isinstance(called, ast.Name)
+                else called.attr
+                if isinstance(called, ast.Attribute)
+                else None
+            )
+            if name in IMPORTERS and node.args:
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    yield first.value
+
+
+def importers_of(package: str) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for path in sorted(BENCHMARK.rglob("*.py")):
+        modules = {
+            module
+            for module in imported(ast.parse(path.read_text(encoding="utf-8")))
+            if module.split(".", 1)[0] == package
+        }
+        if modules:
+            found[path.relative_to(REPOSITORY).as_posix()] = modules
+    return found
 
 
 def rust_variables() -> frozenset[str]:
@@ -80,6 +119,9 @@ def parsed_vectors() -> list[tuple[dict[str, object], object]]:
 
 
 class HarnessTests(unittest.TestCase):
+    def test_no_benchmark_module_imports_tests(self) -> None:
+        self.assertEqual({}, importers_of(SUPPORT))
+
     def test_the_harness_starts_with_no_betake_variable_set(self) -> None:
         started = subprocess.run(
             [sys.executable, "-m", "benchmark", "--help"],
@@ -110,6 +152,7 @@ class ParityTests(unittest.TestCase):
                 isolation.MACHINE_IDENTITY_ENV,
                 isolation.PHISHING_LIST_ENV,
                 isolation.REFUSE_NONLOCAL_CONNECTIONS_ENV,
+                isolation.RELEASE_LINE_ENV,
                 isolation.SERVE_VIEW_ON_LOOPBACK_ENV,
             },
             rust_variables(),

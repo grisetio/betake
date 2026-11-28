@@ -150,7 +150,15 @@ impl LiveAdapter {
             None => adapter_program(&process_environ())?,
         };
         let log_path = log_path.unwrap_or_else(|| config_path.with_extension("log"));
-        Ok(Self {
+        Ok(Self::built(config, config_path, program, log_path))
+    }
+
+    pub fn dormant() -> Self {
+        Self::built(Value::Null, PathBuf::new(), PathBuf::new(), PathBuf::new())
+    }
+
+    fn built(config: Value, config_path: PathBuf, program: PathBuf, log_path: PathBuf) -> Self {
+        Self {
             config,
             config_path,
             program,
@@ -171,7 +179,7 @@ impl LiveAdapter {
             held_pointers: HashMap::new(),
             launch_configuration: None,
             lost: None,
-        })
+        }
     }
 
     pub fn profile_dir(&self) -> PathBuf {
@@ -289,14 +297,32 @@ impl LiveAdapter {
         self.close()
     }
 
+    pub fn stop_within(&mut self, timeout: Duration) -> bool {
+        let deadline = clock::now() + timeout;
+        if self.running() {
+            let stopped = self
+                .send(ops::Stop {}, None)
+                .and_then(|ticket| self.await_ticket(ticket, timeout));
+            if let Err(LiveAdapterError::Timeout(_)) = stopped {
+                return false;
+            }
+        }
+        self.close_within(deadline.saturating_duration_since(clock::now()))
+            .is_ok()
+    }
+
     pub fn close(&mut self) -> Result<(), LiveAdapterError> {
+        self.close_within(EXIT)
+    }
+
+    pub fn close_within(&mut self, limit: Duration) -> Result<(), LiveAdapterError> {
         if let Some(link) = self.link.as_mut() {
             link.input = None;
         }
         let mut result = Ok(());
         if let Some(mut process) = self.process.take() {
             drop(process.stdin.take());
-            match wait_until(&mut process, clock::now() + EXIT) {
+            match wait_until(&mut process, clock::now() + limit) {
                 Ok(Some(_)) => {}
                 Ok(None) | Err(_) => {
                     let _ = process.kill();

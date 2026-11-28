@@ -5,18 +5,10 @@ import struct
 import time
 import unittest
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
-from betake.driver import (
-    Crop,
-    EncodedCodec,
-    EncodedMessage,
-    UnsupportedCodecError,
-)
-from betake.firefox_driver import FirefoxDriver
-from betake.protocol import ProtocolError
-from betake.protocol.errors import INVALID_TARGET
 from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.live_adapter import AdapterError, LiveAdapter
 from tests.live_engines import (
     Engine,
     Platform,
@@ -45,9 +37,13 @@ PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
 PNG_SIZE: Final = struct.Struct("!II")
 WAIT_SECONDS: Final = 10.0
 POLL_SECONDS: Final = 0.01
-CROP: Final = Crop(20, 30, 400, 240)
-SCALED: Final = (320, 192)
 CROPPED_SOURCE: Final = {"x": 20, "y": 30, "width": 400, "height": 240}
+CROP: Final = {"kind": "set", "crop": CROPPED_SOURCE}
+CLEAR_CROP: Final = {"kind": "clear"}
+SCALED: Final = (320, 192)
+H264: Final = "h264"
+PNG: Final = "png"
+INVALID_TARGET: Final = "invalid_target"
 REFUSAL_TESTS: Final = (
     "tests.test_encoded_stream.EncodedStreamTests."
     "test_a_build_without_the_compositor_cannot_encode"
@@ -55,11 +51,11 @@ REFUSAL_TESTS: Final = (
 STREAM_TESTS: Final = "tests.test_encoded_stream.EncodedStreamTests"
 
 
-def units(messages: list[EncodedMessage]) -> list[EncodedMessage]:
+def units(messages: list[Any]) -> list[Any]:
     return [message for message in messages if message.header["type"] == "frame"]
 
 
-def stills(messages: list[EncodedMessage]) -> list[EncodedMessage]:
+def stills(messages: list[Any]) -> list[Any]:
     return [message for message in messages if message.header["type"] == "still"]
 
 
@@ -87,7 +83,7 @@ class AnimatedPageFixture(_FixtureBase):
         self.server = FixtureServer(pages={"/animated": ANIMATED_PAGE})
         self.addCleanup(self.server.__exit__)
 
-    async def opened(self) -> tuple[FirefoxDriver, str]:
+    async def opened(self) -> tuple[LiveAdapter, str]:
         driver = await self.started()
         tab = await driver.create_tab(f"{self.server.url}animated")
         return driver, tab.tab_id
@@ -99,11 +95,11 @@ class MozillaBuildEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
     async def test_mozillas_build_refuses_to_encode(self) -> None:
         driver, tab = await self.opened()
 
-        with self.assertRaises(UnsupportedCodecError):
-            async with driver.stream_encoded(
-                tab, lambda message: None, codec=EncodedCodec.H264
-            ):
+        with self.assertRaises(AdapterError) as raised:
+            async with driver.stream_encoded(tab, lambda message: None, codec=H264):
                 pass
+
+        self.assertEqual("unsupported_codec", raised.exception.kind)
 
 
 @serial_live("measures video encode cadence under load")
@@ -116,9 +112,9 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
         self,
     ) -> None:
         driver, tab = await self.opened()
-        messages: list[EncodedMessage] = []
+        messages: list[Any] = []
 
-        async with driver.stream_encoded(tab, messages.append, codec=EncodedCodec.H264):
+        async with driver.stream_encoded(tab, messages.append, codec=H264):
             settled = await until(
                 lambda: (
                     bool(stills(messages))
@@ -148,9 +144,9 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
     @quarantined(575, Platform.LINUX)
     async def test_controls_reach_the_next_unit(self) -> None:
         driver, tab = await self.opened()
-        messages: list[EncodedMessage] = []
+        messages: list[Any] = []
 
-        async with driver.stream_encoded(tab, messages.append, codec=EncodedCodec.H264):
+        async with driver.stream_encoded(tab, messages.append, codec=H264):
             self.assertTrue(await until(lambda: bool(units(messages))))
             sent = len(messages)
             applied = await driver.stream_control(
@@ -169,7 +165,7 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
                 )
             )
             keyed = any(unit.header["key"] for unit in units(messages[sent:]))
-            cleared = await driver.stream_control(tab, crop=None)
+            cleared = await driver.stream_control(tab, crop=CLEAR_CROP)
 
         self.assertTrue(reached)
         self.assertTrue(keyed)
@@ -189,13 +185,9 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
     async def test_a_tab_runs_one_encoded_stream(self) -> None:
         driver, tab = await self.opened()
 
-        async with driver.stream_encoded(
-            tab, lambda message: None, codec=EncodedCodec.H264
-        ):
-            with self.assertRaises(ProtocolError) as raised:
-                async with driver.stream_encoded(
-                    tab, lambda message: None, codec=EncodedCodec.PNG
-                ):
+        async with driver.stream_encoded(tab, lambda message: None, codec=H264):
+            with self.assertRaises(AdapterError) as raised:
+                async with driver.stream_encoded(tab, lambda message: None, codec=PNG):
                     pass
 
         self.assertEqual(INVALID_TARGET, raised.exception.code)
@@ -203,9 +195,9 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
     @quarantined(575, Platform.LINUX)
     async def test_the_lossless_preset_sends_stills_only(self) -> None:
         driver, tab = await self.opened()
-        messages: list[EncodedMessage] = []
+        messages: list[Any] = []
 
-        async with driver.stream_encoded(tab, messages.append, codec=EncodedCodec.PNG):
+        async with driver.stream_encoded(tab, messages.append, codec=PNG):
             self.assertTrue(await until(lambda: bool(stills(messages))))
 
         self.assertEqual([], units(messages))

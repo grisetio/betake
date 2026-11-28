@@ -4,16 +4,15 @@ import asyncio
 import unittest
 from typing import Final
 
-from betake.firefox_driver import FirefoxDriver, find_app
-from betake.firefox_private import PrivateFirefoxDriver
+from benchmark.engine.builds import find_app
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     FixtureServer,
     run_browser,
 )
-from tests.firefox_live_support import FirefoxCase, needs_mozilla_build
+from tests.firefox_live_support import FirefoxCase, mozilla_app, needs_mozilla_build
+from tests.live_adapter import LiveAdapter
 from tests.live_engines import Engine, engine_specific, serial_live
-from tests.test_live_firefox_eme import mozilla_app
 
 PATCHED_FIREFOX_ISSUE: Final = "#289"
 FONTS_PAGE: Final = "fonts.html"
@@ -43,7 +42,7 @@ class FontParityTests(FirefoxCase):
         return result.reports[FONTS_REPORT]
 
     async def driven_report(
-        self, driver: FirefoxDriver, jar: str | None = None
+        self, driver: LiveAdapter, jar: str | None = None
     ) -> dict[str, bool]:
         with FixtureServer() as site:
             await driver.create_tab(f"{site.base_url}/{FONTS_PAGE}", jar=jar)
@@ -55,15 +54,12 @@ class FontParityTests(FirefoxCase):
         self,
     ) -> None:
         stock = await asyncio.to_thread(self.stock_report)
-        config = self.config()
-        main = await self.started(FirefoxDriver(config))
-        private = await self.started(PrivateFirefoxDriver(config))
+        driver = await self.started()
         driven = {
-            "main": await self.driven_report(main),
-            "private": await self.driven_report(private, PRIVATE_JAR),
+            "main": await self.driven_report(driver),
+            "private": await self.driven_report(driver, PRIVATE_JAR),
         }
-        await private.stop()
-        await main.stop()
+        await driver.stop()
 
         self.assertEqual(dict.fromkeys(MACOS_FONTS_OFF_THE_BASE_LIST, True), stock)
         for browser, report in driven.items():

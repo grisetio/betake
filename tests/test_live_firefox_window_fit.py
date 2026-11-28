@@ -1,24 +1,11 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
+import math
 import time
 from collections.abc import Callable, Mapping
-from typing import Final, cast
+from typing import Any, Final, NamedTuple, cast
 
-from betake.driver import (
-    DriverFrame,
-    DriverPageOpened,
-    DriverPoint,
-    EncodedCodec,
-    EncodedMessage,
-    PointerButton,
-    PointerTap,
-    WindowRoom,
-    WindowSize,
-)
-from betake.firefox_driver import FirefoxDriver
-from betake.handoff_window import ViewerArea, window_size
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import (
     Engine,
@@ -28,7 +15,17 @@ from tests.live_engines import (
     serial_live,
 )
 
+
+class ViewerArea(NamedTuple):
+    width: float
+    height: float
+
+
 WINDOW_TESTS: Final = "tests.test_firefox_handoff.WindowTests"
+WINDOW_STEP: Final = 40
+MIN_WINDOW_WIDTH: Final = 600
+MIN_WINDOW_HEIGHT: Final = 600
+H264: Final = "h264"
 FOLDED: Final = ViewerArea(475, 605)
 UNFOLDED: Final = ViewerArea(840, 700)
 SETTLE_MS: Final = 500
@@ -118,6 +115,38 @@ COMPARED: Final = (
 )
 
 Reading = dict[str, object]
+WindowSize = dict[str, int]
+
+
+def window_size(area: ViewerArea, room: Any) -> WindowSize | None:
+    normal = room.normal
+    if area.width >= normal.width:
+        return None
+    lowest_width = min(MIN_WINDOW_WIDTH, normal.width)
+    highest = room.available_height
+    lowest_height = min(MIN_WINDOW_HEIGHT, highest)
+    aspect = area.height / area.width
+
+    def width_within(width: int) -> int:
+        return min(max(width, lowest_width), normal.width)
+
+    def height_for(width: int) -> float:
+        return (width - room.chrome.width) * aspect + room.chrome.height
+
+    def width_for(height: int) -> float:
+        return (height - room.chrome.height) / aspect + room.chrome.width
+
+    width = width_within(WINDOW_STEP * math.floor(area.width / WINDOW_STEP + 0.5))
+    height = WINDOW_STEP * math.floor(height_for(width) / WINDOW_STEP)
+    if height > highest:
+        height = highest
+        width = width_within(WINDOW_STEP * math.ceil(width_for(height) / WINDOW_STEP))
+    elif height < lowest_height:
+        height = WINDOW_STEP * math.ceil(lowest_height / WINDOW_STEP)
+        width = width_within(WINDOW_STEP * math.ceil(width_for(height) / WINDOW_STEP))
+    if (width, height) == (normal.width, normal.height):
+        return None
+    return {"width": width, "height": height}
 
 
 def pair(reading: Reading, name: str) -> tuple[float, float]:
@@ -129,9 +158,9 @@ def comparable(reading: Reading) -> Reading:
     return {name: reading[name] for name in COMPARED}
 
 
-def corner_center(reading: Reading) -> DriverPoint:
+def corner_center(reading: Reading) -> dict[str, float]:
     left, top, width, height = cast("list[float]", reading["corner"])
-    return DriverPoint(left + width / 2, top + height / 2)
+    return {"x": left + width / 2, "y": top + height / 2}
 
 
 @serial_live("sensitive to compositor window sizing under load")
@@ -139,18 +168,9 @@ def corner_center(reading: Reading) -> DriverPoint:
 class FirefoxWindowFitTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(FixtureServer(pages=PAGES))
-        self.opened: list[DriverPageOpened] = []
-        config = self.config()
-        driver = FirefoxDriver(
-            dataclasses.replace(
-                config, extra_prefs={**config.extra_prefs, **POP_UPS_ALLOWED}
-            )
-        )
-
-        async def record_opened(event: DriverPageOpened) -> None:
-            self.opened.append(event)
-
-        driver.set_page_opened_handler(record_opened)
+        self.opened: list[Any] = []
+        driver = self.adapter(self.config(firefox_prefs=POP_UPS_ALLOWED))
+        driver.set_page_opened_handler(self.opened.append)
         self.driver = await self.started(driver)
 
     async def eventually(self, condition: Callable[[], bool], what: str) -> None:
@@ -175,7 +195,7 @@ class FirefoxWindowFitTests(FirefoxCase):
         )
         return self.reports(page, kind)[seen]
 
-    async def opened_measure(self) -> tuple[str, Reading, WindowRoom]:
+    async def opened_measure(self) -> tuple[str, Reading, Any]:
         tab = (await self.driver.create_tab(f"{self.server.url}measure")).tab_id
         loaded = await self.next_report("/measure", "loaded", 0)
         room = await self.driver.window_room(tab)
@@ -223,7 +243,7 @@ class FirefoxWindowFitTests(FirefoxCase):
 
         after = await self.resized(tab, size)
 
-        self.assertEqual((size.width, size.height), pair(after, "outer"))
+        self.assertEqual((size["width"], size["height"]), pair(after, "outer"))
         self.assert_consistent(after, chrome)
         for kept in ("position", "screen", "ratio", "focused", "visibility"):
             self.assertEqual(before[kept], after[kept], kept)
@@ -236,7 +256,7 @@ class FirefoxWindowFitTests(FirefoxCase):
 
     async def test_a_tap_lands_on_its_target_before_after_and_back(self) -> None:
         tab, loaded, room = await self.opened_measure()
-        frames: list[DriverFrame] = []
+        frames: list[Any] = []
         size = window_size(UNFOLDED, room)
         assert size is not None
         async with self.driver.stream_tab(tab, frames.append):
@@ -250,13 +270,19 @@ class FirefoxWindowFitTests(FirefoxCase):
 
     async def tapped(self, tab: str, reading: Reading, seen: int) -> None:
         center = corner_center(reading)
-        await self.driver.forward_input(tab, PointerTap(center, PointerButton.LEFT, 1))
+        await self.driver.forward_input(
+            tab, {"kind": "pointer_tap", "point": center, "button": "left", "clicks": 1}
+        )
         click = await self.next_report("/measure", "click", seen)
         self.assertEqual("corner", click["target"], click)
-        self.assertAlmostEqual(center.x, cast("float", click["x"]), delta=TAP_SLOP_PX)
-        self.assertAlmostEqual(center.y, cast("float", click["y"]), delta=TAP_SLOP_PX)
+        self.assertAlmostEqual(
+            center["x"], cast("float", click["x"]), delta=TAP_SLOP_PX
+        )
+        self.assertAlmostEqual(
+            center["y"], cast("float", click["y"]), delta=TAP_SLOP_PX
+        )
 
-    async def shown_at(self, frames: list[DriverFrame], reading: Reading) -> None:
+    async def shown_at(self, frames: list[Any], reading: Reading) -> None:
         inner = pair(reading, "inner")
         await self.eventually(
             lambda: bool(frames) and (frames[-1].width, frames[-1].height) == inner,
@@ -266,7 +292,7 @@ class FirefoxWindowFitTests(FirefoxCase):
     @quarantined(575, Platform.LINUX)
     async def test_the_encoded_stream_follows_the_new_viewport(self) -> None:
         tab, loaded, room = await self.opened_measure()
-        messages: list[EncodedMessage] = []
+        messages: list[Any] = []
         size = window_size(FOLDED, room)
         assert size is not None
         ratio = cast("float", loaded["ratio"])
@@ -286,9 +312,7 @@ class FirefoxWindowFitTests(FirefoxCase):
 
             return check
 
-        async with self.driver.stream_encoded(
-            tab, messages.append, codec=EncodedCodec.H264
-        ):
+        async with self.driver.stream_encoded(tab, messages.append, codec=H264):
             await self.eventually(shows(loaded), "no unit showed the normal viewport")
             after = await self.resized(tab, size)
             await self.eventually(shows(after), "no unit showed the fitted viewport")
@@ -297,7 +321,7 @@ class FirefoxWindowFitTests(FirefoxCase):
                 shows(restored), "no unit showed the restored viewport"
             )
 
-    async def opened_sibling(self) -> tuple[str, str, WindowRoom, WindowSize]:
+    async def opened_sibling(self) -> tuple[str, str, Any, WindowSize]:
         opener = (
             await self.driver.create_tab(f"{self.server.url}opens-sibling")
         ).tab_id
@@ -316,16 +340,16 @@ class FirefoxWindowFitTests(FirefoxCase):
     ) -> None:
         opener, _, room, size = await self.opened_sibling()
         normal = [room.normal.width, room.normal.height]
-        hidden = await self.driver.run_page_script(opener, VISIBLE_SIZE_READING)
+        hidden = await self.visible_size(opener)
 
         await self.driver.size_window(opener, size)
         during = await self.next_report("/sibling", "settled", 0)
-        hidden_during = await self.driver.run_page_script(opener, VISIBLE_SIZE_READING)
+        hidden_during = await self.visible_size(opener)
         await self.driver.size_window(opener, None)
         after = await self.next_report("/sibling", "settled", 1)
 
-        self.assertEqual("hidden", cast("list[object]", hidden)[0])
-        self.assertEqual([size.width, size.height], during["outer"])
+        self.assertEqual("hidden", hidden[0])
+        self.assertEqual([size["width"], size["height"]], during["outer"])
         self.assert_only_resizes(during)
         self.assertEqual(hidden, hidden_during)
         self.assertEqual(normal, after["outer"])
@@ -336,24 +360,25 @@ class FirefoxWindowFitTests(FirefoxCase):
         self,
     ) -> None:
         opener, sibling, _, size = await self.opened_sibling()
-        before = await self.driver.run_page_script(opener, VISIBLE_SIZE_READING)
+        before = await self.visible_size(opener)
         await self.driver.size_window(sibling, size)
         during = await self.next_report("/sibling", "settled", 0)
 
         await self.driver.close_tab(sibling)
 
-        self.assertEqual([size.width, size.height], during["outer"])
-        shown = ["visible", *cast("list[object]", before)[1:]]
+        self.assertEqual([size["width"], size["height"]], during["outer"])
+        shown = ["visible", *before[1:]]
         await self.eventually_reads(opener, shown)
         await asyncio.sleep(SETTLE_MS * 2 / 1000)
-        self.assertEqual(
-            shown, await self.driver.run_page_script(opener, VISIBLE_SIZE_READING)
-        )
+        self.assertEqual(shown, await self.visible_size(opener))
         self.assertEqual([], self.reports("/opens-sibling", "settled"))
+
+    async def visible_size(self, tab: str) -> list[object]:
+        return list(await self.driver.run_page_script(tab, VISIBLE_SIZE_READING, None))
 
     async def eventually_reads(self, tab: str, expected: list[object]) -> None:
         deadline = time.monotonic() + WAIT_SECONDS
-        while await self.driver.run_page_script(tab, VISIBLE_SIZE_READING) != expected:
+        while await self.visible_size(tab) != expected:
             if time.monotonic() > deadline:
                 self.fail(f"{tab} never read {expected}")
             await asyncio.sleep(POLL_SECONDS)

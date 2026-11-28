@@ -12,10 +12,8 @@ import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final, Self
+from typing import Final, Self, cast
 
-from betake.firefox_identity import firefox_presentation
-from betake.protected_fs import ensure_private_directory
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     LOG_TAIL_CHARS,
@@ -76,6 +74,10 @@ SOCKET_TIMEOUT_SECONDS: Final = 0.5
 SETTLE_SECONDS: Final = 2.0
 QUIC_WAIT_SECONDS: Final = 5.0
 BIND_ATTEMPTS: Final = 20
+
+PIXEL_RATIO_PREF: Final = "layout.css.devPixelsPerPx"
+LANGUAGES_PREF: Final = "intl.accept_languages"
+PRIVATE_MODE: Final = 0o700
 
 PAGE: Final = "/netfp/page"
 DONE: Final = "/netfp/done"
@@ -495,11 +497,23 @@ def settle(server: FingerprintServer) -> None:
     time.sleep(SETTLE_SECONDS)
 
 
+def ensure_private_directory(path: Path) -> None:
+    path.mkdir(mode=PRIVATE_MODE, parents=True, exist_ok=True)
+    path.chmod(PRIVATE_MODE)
+
+
+def identity_prefs(identity: Mapping[str, object]) -> dict[str, object]:
+    return {
+        PIXEL_RATIO_PREF: str(float(cast("float", identity["pixel_ratio"]))),
+        LANGUAGES_PREF: ", ".join(cast("list[str]", identity["languages"])),
+    }
+
+
 def reference_prefs() -> dict[str, object]:
     return {
         **launch_prefs("", "", None, False, {}, {}),
         **QUIET_SERVICE_PREFS,
-        **firefox_presentation(SYNTHETIC_IDENTITY).prefs,
+        **identity_prefs(SYNTHETIC_IDENTITY),
     }
 
 

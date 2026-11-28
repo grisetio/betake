@@ -48,7 +48,7 @@ class FirefoxMachineIdentityTests(PresentedDeviceCase):
         if not sample.displays_asleep:
             self.skipTest(DISPLAY_AWAKE)
 
-        self.assertEqual([], await self.frames(SYNTHETIC_IDENTITY.refresh_rate))
+        self.assertEqual([], await self.frames(SYNTHETIC_IDENTITY["refresh_rate"]))
 
     @alternative_to("test_frames_keep_the_claimed_rate_with_the_display_asleep")
     @quarantined(557, Platform.DARWIN)
@@ -61,7 +61,7 @@ class FirefoxMachineIdentityTests(PresentedDeviceCase):
         if sample.displays_asleep:
             self.skipTest(DISPLAY_ASLEEP)
 
-        self.assertEqual([], await self.frames(SYNTHETIC_IDENTITY.refresh_rate))
+        self.assertEqual([], await self.frames(SYNTHETIC_IDENTITY["refresh_rate"]))
 
     async def test_moves_sent_faster_than_frames_reach_the_page_once_a_frame(
         self,

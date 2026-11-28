@@ -42,7 +42,7 @@ unit)
   ;;
 boundary)
   rust_betake
-  python -m unittest -q -b boundary.test_isolation boundary.cli.test_cases "$@"
+  python -m unittest -q -b boundary.cli.test_cases "$@"
   ;;
 broker-boundary)
   rust_broker

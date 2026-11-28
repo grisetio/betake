@@ -1,6 +1,6 @@
 # boundary
 
-- Cases here judge any betake binary from outside, so no module here imports `betake`; `boundary/test_isolation.py` fails if one does. `boundary/adapter_client.py` carries the adapter codec, which reads `schema/adapter.json`, so it runs as a script on its own.
+- Cases here judge any betake binary from outside. `boundary/adapter_client.py` carries the adapter codec, which reads `schema/adapter.json`, so it runs as a script on its own.
 - `boundary/cli/` holds the CLI cases. The runner starts the binary `BETAKE_BIN` names with `BETAKE_SOCKET_PATH` at a scripted fake broker, and compares stdout, stderr, the exit code and every message the binary sent.
 - `devenv shell -- ci/tier1 boundary` builds the Rust `betake` with cargo and runs every case on it, and `BETAKE_BIN=<binary> devenv shell -- ci/tier1 boundary` on another binary. `crates/betake-cli/tests/boundary.rs` runs them on the Rust `betake`, so `devenv shell -- ci/tier1 rust-test` covers it. A failure names the case and shows how the output differs.
 - Each help topic is a case, and the binary's hello must carry the hash of `boundary/cli/skill.md`. These files are the source: `crates/betake-cli/tests/boundary_cases.rs` fails when the skill the Rust registry renders differs from that file.

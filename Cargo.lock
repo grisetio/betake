@@ -177,6 +177,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-done"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "betake-engine"
 version = "0.1.0"
 dependencies = [

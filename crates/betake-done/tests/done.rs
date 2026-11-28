@@ -10,7 +10,7 @@ mod done_suite {
     use betake_done::done::{
         BASE_REF, BINARY_VARIABLES, DONE_COMMAND, LIVE_COMMAND, LIVE_GATE_PATHS, Outcome,
         PACKAGE_COMMAND, PACKAGE_PATHS, STEP_LANES, STEPS, Worktree, binary_build, check,
-        live_gate_paths, runtime_problems, scratch_problems,
+        check_with_stage, live_gate_paths, runtime_problems, scratch_problems, stage_binaries,
     };
     use betake_done::{glob, shell};
 
@@ -430,6 +430,62 @@ mod done_suite {
                 (None, BTreeMap::new()),
                 binary_build(&every, Path::new("/repo"))
             );
+        }
+
+        #[test]
+        fn staging_built_binaries_isolates_them_from_relinking_and_cleans_up_on_drop() {
+            use std::os::unix::fs::PermissionsExt as _;
+
+            let source_dir =
+                std::env::temp_dir().join(format!("betake-done-stage-src-{}", std::process::id()));
+            std::fs::create_dir_all(&source_dir).unwrap();
+            let source_bin = source_dir.join("betake");
+            std::fs::write(&source_bin, "#!/bin/sh\necho staged-ok\n").unwrap();
+            std::fs::set_permissions(&source_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+            let built =
+                BTreeMap::from([("BETAKE_BIN".to_owned(), source_bin.display().to_string())]);
+            let (guard, staged) = stage_binaries(&built).unwrap();
+            let guard = guard.unwrap();
+            let staged_dir = guard.path().to_path_buf();
+            let staged_bin = PathBuf::from(&staged["BETAKE_BIN"]);
+            assert_ne!(source_bin, staged_bin);
+            assert!(staged_bin.starts_with(&staged_dir));
+
+            std::fs::remove_dir_all(&source_dir).unwrap();
+
+            let output = Command::new(&staged_bin).output().unwrap();
+            assert!(output.status.success());
+            assert_eq!("staged-ok\n", String::from_utf8_lossy(&output.stdout));
+
+            drop(guard);
+            assert!(!staged_dir.exists());
+        }
+
+        #[test]
+        fn stage_binaries_is_a_noop_when_nothing_was_built() {
+            let (guard, staged) = stage_binaries(&BTreeMap::new()).unwrap();
+            assert!(guard.is_none());
+            assert!(staged.is_empty());
+        }
+
+        #[test]
+        fn a_staging_failure_stops_before_any_step_runs() {
+            let build = build();
+            let runner = FakeRunner::passing();
+            let (status, lines) = check_with_stage(
+                &clean(&[]),
+                &|command| runner.run(command),
+                Some(1),
+                Some(&build),
+                || Err("ci/done could not stage built binaries: disk full".to_owned()),
+            );
+            assert_eq!(1, status);
+            assert_eq!(
+                vec!["ci/done could not stage built binaries: disk full".to_owned()],
+                lines
+            );
+            assert_eq!(vec![build], runner.ran());
         }
 
         #[test]

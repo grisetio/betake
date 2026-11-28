@@ -662,6 +662,58 @@ pub fn binary_build(
     (Some(command), built)
 }
 
+static STAGED_RUNS: AtomicUsize = AtomicUsize::new(0);
+
+pub struct StagedBinaries {
+    dir: PathBuf,
+}
+
+impl StagedBinaries {
+    pub fn path(&self) -> &Path {
+        &self.dir
+    }
+}
+
+impl Drop for StagedBinaries {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+pub fn stage_binaries(
+    built: &BTreeMap<String, String>,
+) -> io::Result<(Option<StagedBinaries>, BTreeMap<String, String>)> {
+    if built.is_empty() {
+        return Ok((None, BTreeMap::new()));
+    }
+    let root = std::env::temp_dir();
+    let pid = std::process::id();
+    let dir = loop {
+        let sequence = STAGED_RUNS.fetch_add(1, Ordering::Relaxed);
+        let candidate = root.join(format!("betake-done-bins-{pid}-{sequence}"));
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => break candidate,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    };
+    let staged = StagedBinaries { dir };
+    let mut copied = BTreeMap::new();
+    for (variable, source) in built {
+        let source_path = Path::new(source);
+        let name = source_path.file_name().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{source} has no file name"),
+            )
+        })?;
+        let destination = staged.dir.join(name);
+        std::fs::copy(source_path, &destination)?;
+        copied.insert(variable.clone(), destination.display().to_string());
+    }
+    Ok((Some(staged), copied))
+}
+
 pub fn run_quietly(
     root: &Path,
     environment: &BTreeMap<String, String>,
@@ -706,6 +758,16 @@ pub fn check(
     max_workers: Option<usize>,
     build: Option<&[String]>,
 ) -> (i32, Vec<String>) {
+    check_with_stage(worktree, runner, max_workers, build, || Ok(()))
+}
+
+pub fn check_with_stage(
+    worktree: &Worktree,
+    runner: Runner<'_>,
+    max_workers: Option<usize>,
+    build: Option<&[String]>,
+    after_build: impl FnOnce() -> Result<(), String>,
+) -> (i32, Vec<String>) {
     for problems in [runtime_problems(worktree), scratch_problems(worktree)] {
         if !problems.is_empty() {
             return (1, problems);
@@ -716,6 +778,9 @@ pub fn check(
         if status != 0 {
             return (1, failure_lines("build", build, "", &output));
         }
+    }
+    if let Err(error) = after_build() {
+        return (1, vec![error]);
     }
     let outcomes: Mutex<BTreeMap<&str, Outcome>> = Mutex::new(BTreeMap::new());
     let failed = AtomicBool::new(false);

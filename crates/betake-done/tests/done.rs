@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod done_suite {
     use std::collections::{BTreeMap, BTreeSet};
+    use std::io;
+    use std::os::unix::fs::PermissionsExt as _;
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -8,9 +10,9 @@ mod done_suite {
     use std::time::Duration;
 
     use betake_done::done::{
-        BASE_REF, BINARY_VARIABLES, DONE_COMMAND, LIVE_COMMAND, LIVE_GATE_PATHS, Outcome,
-        PACKAGE_COMMAND, PACKAGE_PATHS, STEP_LANES, STEPS, Worktree, binary_build, check,
-        live_gate_paths, runtime_problems, scratch_problems,
+        BASE_REF, BINARY_VARIABLES, DONE_COMMAND, DoneError, LIVE_COMMAND, LIVE_GATE_PATHS,
+        Outcome, PACKAGE_COMMAND, PACKAGE_PATHS, STEP_LANES, STEPS, Worktree, binary_build, check,
+        check_with_stage, live_gate_paths, runtime_problems, scratch_problems, stage_binaries,
     };
     use betake_done::{glob, shell};
 
@@ -430,6 +432,95 @@ mod done_suite {
                 (None, BTreeMap::new()),
                 binary_build(&every, Path::new("/repo"))
             );
+        }
+
+        struct Removed(PathBuf);
+
+        impl Drop for Removed {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        #[test]
+        fn staging_built_binaries_isolates_them_from_relinking_and_cleans_up_on_drop() {
+            let root = Removed(
+                std::env::temp_dir().join(format!("betake-done-stage-src-{}", std::process::id())),
+            );
+            let source_dir = root.0.join("debug");
+            std::fs::create_dir_all(&source_dir).unwrap();
+            let source_bin = source_dir.join("betake");
+            std::fs::write(&source_bin, "#!/bin/sh\necho staged-ok\n").unwrap();
+            std::fs::set_permissions(&source_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+            let built =
+                BTreeMap::from([("BETAKE_BIN".to_owned(), source_bin.display().to_string())]);
+            let (guard, staged) = stage_binaries(&built, &root.0).unwrap();
+            let guard = guard.unwrap();
+            let staged_dir = guard.path().to_path_buf();
+            let staged_bin = PathBuf::from(&staged["BETAKE_BIN"]);
+            assert_ne!(source_bin, staged_bin);
+            assert!(staged_dir.starts_with(&root.0));
+            assert!(staged_bin.starts_with(&staged_dir));
+
+            std::fs::remove_dir_all(&source_dir).unwrap();
+
+            let output = Command::new(&staged_bin).output().unwrap();
+            assert!(output.status.success());
+            assert_eq!("staged-ok\n", String::from_utf8_lossy(&output.stdout));
+
+            drop(guard);
+            assert!(!staged_dir.exists());
+        }
+
+        #[test]
+        fn stage_binaries_is_a_noop_when_nothing_was_built() {
+            let parent =
+                std::env::temp_dir().join(format!("betake-done-stage-noop-{}", std::process::id()));
+            let (guard, staged) = stage_binaries(&BTreeMap::new(), &parent).unwrap();
+            assert!(guard.is_none());
+            assert!(staged.is_empty());
+            assert!(!parent.exists());
+        }
+
+        #[test]
+        fn a_staging_failure_stops_before_any_step_runs_and_names_the_directory_and_remedy() {
+            let build = build();
+            let runner = FakeRunner::passing();
+            let expected = DoneError::Stage {
+                directory: PathBuf::from("/target"),
+                source: io::Error::other("disk full"),
+            }
+            .to_string();
+            let (status, lines) = check_with_stage(
+                &clean(&[]),
+                &|command| runner.run(command),
+                Some(1),
+                Some(&build),
+                || {
+                    Err(DoneError::Stage {
+                        directory: PathBuf::from("/target"),
+                        source: io::Error::other("disk full"),
+                    })
+                },
+            );
+            assert_eq!(1, status);
+            assert_eq!(vec![expected.clone()], lines);
+            assert!(expected.contains("/target"));
+            assert!(expected.ends_with(&format!("then {DONE_COMMAND}")));
+            assert_eq!(vec![build], runner.ran());
+
+            let root = Removed(
+                std::env::temp_dir().join(format!("betake-done-stage-err-{}", std::process::id())),
+            );
+            let missing = BTreeMap::from([(
+                "BETAKE_BIN".to_owned(),
+                root.0.join("missing-betake").display().to_string(),
+            )]);
+            let error = stage_binaries(&missing, &root.0).err().unwrap();
+            let message = error.to_string();
+            assert!(message.contains(&root.0.display().to_string()));
+            assert!(message.ends_with(&format!("then {DONE_COMMAND}")));
         }
 
         #[test]

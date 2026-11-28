@@ -44,6 +44,77 @@ pub fn executable_in_app() -> PathBuf {
     }
 }
 
+pub fn resources_in_app() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        Path::new("Contents").join("Resources")
+    } else {
+        PathBuf::new()
+    }
+}
+
+pub fn application_ini_in_app() -> PathBuf {
+    resources_in_app().join("application.ini")
+}
+
+pub fn patch_manifest_in_app() -> PathBuf {
+    resources_in_app().join("betake-patches.json")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub version: String,
+    pub build_id: String,
+}
+
+fn ini_sections(text: &str) -> Option<BTreeMap<String, BTreeMap<String, String>>> {
+    let mut sections: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        let stripped = line.trim();
+        if stripped.is_empty() || stripped.starts_with('#') || stripped.starts_with(';') {
+            continue;
+        }
+        if let Some(name) = stripped
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            if sections.insert(name.to_owned(), BTreeMap::new()).is_some() {
+                return None;
+            }
+            current = Some(name.to_owned());
+            continue;
+        }
+        let section = sections.get_mut(current.as_ref()?)?;
+        let split = stripped.find(['=', ':'])?;
+        let key = stripped.get(..split)?.trim().to_lowercase();
+        let value = stripped.get(split + 1..)?.trim().to_owned();
+        if section.insert(key, value).is_some() {
+            return None;
+        }
+    }
+    Some(sections)
+}
+
+pub fn read_release(app: &Path) -> Result<Release, EngineError> {
+    let unreadable = || {
+        EngineError::App(format!(
+            "the Firefox release at {} cannot be read",
+            app.display()
+        ))
+    };
+    let text =
+        std::fs::read_to_string(app.join(application_ini_in_app())).map_err(|_| unreadable())?;
+    let sections = ini_sections(&text).ok_or_else(unreadable)?;
+    let section = sections.get("App").ok_or_else(unreadable)?;
+    match (section.get("version"), section.get("buildid")) {
+        (Some(version), Some(build_id)) => Ok(Release {
+            version: version.clone(),
+            build_id: build_id.clone(),
+        }),
+        (None, _) | (_, None) => Err(unreadable()),
+    }
+}
+
 pub const LOOPBACK_ONLY_PREFS: &[(&str, PrefValue)] = &[
     ("network.proxy.type", PrefValue::Int(1)),
     ("network.proxy.http", PrefValue::text("127.0.0.1")),
@@ -594,9 +665,10 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        BrowsingSettings, Environ, LOOPBACK_ONLY_PREFS, LiveEngine, Prefs, adapter_config_path,
-        launch_prefs, live_engine, live_suite_enabled, loopback_only_prefs_through,
-        quiet_service_prefs,
+        BrowsingSettings, Environ, LOOPBACK_ONLY_PREFS, LiveEngine, Prefs, Release,
+        adapter_config_path, application_ini_in_app, launch_prefs, live_engine, live_suite_enabled,
+        loopback_only_prefs_through, patch_manifest_in_app, quiet_service_prefs, read_release,
+        resources_in_app,
     };
     use crate::outside_requests::outside_requests;
     use crate::registry::{Engine, PrefValue};
@@ -632,6 +704,41 @@ mod tests {
         for (name, value) in quiet_service_prefs().entries() {
             assert_eq!(Some(value), prefs.get(name), "{name}");
         }
+    }
+
+    #[test]
+    fn the_release_comes_from_the_app_section_of_application_ini() {
+        let app = crate::tempdir::TempDir::new("betake-live-test-", None).unwrap();
+        let ini = app.path().join(application_ini_in_app());
+        std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
+        std::fs::write(
+            &ini,
+            "; generated\n[App]\nVendor=Mozilla\nVersion = 160.0\nBuildID=20261101000000\n\n[Gecko]\nMinVersion=160.0\n",
+        )
+        .unwrap();
+        assert_eq!(
+            Release {
+                version: "160.0".into(),
+                build_id: "20261101000000".into(),
+            },
+            read_release(app.path()).unwrap()
+        );
+        assert_eq!(
+            app.path()
+                .join(resources_in_app())
+                .join("betake-patches.json"),
+            app.path().join(patch_manifest_in_app())
+        );
+        std::fs::write(&ini, "[App]\nVersion=160.0\n").unwrap();
+        assert_eq!(
+            format!(
+                "the Firefox release at {} cannot be read",
+                app.path().display()
+            ),
+            read_release(app.path()).unwrap_err().to_string()
+        );
+        std::fs::write(&ini, "Version=160.0\n[App]\nBuildID=1\n").unwrap();
+        assert!(read_release(app.path()).is_err());
     }
 
     #[test]

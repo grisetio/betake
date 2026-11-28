@@ -1055,7 +1055,6 @@ HOST_PROBE_MODULES: Final = frozenset(
     {
         "tests.macos_windows",
         "tests.outside_state_support",
-        "tests.windowed_diff",
     }
 )
 HOST_PROBE_NAMES: Final = frozenset(

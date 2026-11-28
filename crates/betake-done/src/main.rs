@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 
 use betake_done::done::{
     StagedBinaries, binary_build, check_with_stage, read_worktree, run_quietly, stage_binaries,
+    target_dir,
 };
 
 fn main() -> ExitCode {
@@ -18,6 +19,7 @@ fn main() -> ExitCode {
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .collect();
     let (build, built) = binary_build(&environment, &root);
+    let stage_parent = target_dir(&environment, &root);
     let worktree = match read_worktree(&root) {
         Ok(worktree) => worktree,
         Err(error) => {
@@ -40,11 +42,9 @@ fn main() -> ExitCode {
         }
     };
     let after_build = || {
-        let (guard, paths) = stage_binaries(&built)
-            .map_err(|error| format!("ci/done could not stage built binaries: {error}"))?;
-        staged
-            .set((guard, paths))
-            .map_err(|_| "ci/done staged binaries twice".to_owned())
+        let (guard, paths) = stage_binaries(&built, &stage_parent)?;
+        let _ = staged.set((guard, paths));
+        Ok(())
     };
     let (status, lines) = check_with_stage(&worktree, &runner, None, build.as_deref(), after_build);
     if status == 0 {

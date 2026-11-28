@@ -9,6 +9,7 @@ pub mod harness;
 pub mod image;
 pub mod outside_requests;
 pub mod pages;
+pub mod phone_viewer;
 pub mod process_table;
 pub mod registry;
 pub mod report;

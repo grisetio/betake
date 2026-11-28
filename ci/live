@@ -3,16 +3,21 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 target="${CARGO_TARGET_DIR:-$PWD/target}/debug"
+bins=()
 if [ -z "${BETAKE_BIN-}" ]; then
-  cargo build --quiet --locked --bin betake
+  bins+=(--bin betake)
   export BETAKE_BIN="$target/betake"
 fi
 if [ -z "${BETAKE_BROKER_BIN-}" ]; then
-  cargo build --quiet --locked --bin betake-broker --bin betake-firefox-adapter
+  bins+=(--bin betake-broker --bin betake-firefox-adapter)
   export BETAKE_BROKER_BIN="$target/betake-broker"
+elif [ -z "${BETAKE_FIREFOX_ADAPTER_BIN-}" ]; then
+  bins+=(--bin betake-firefox-adapter)
 fi
 if [ -z "${BETAKE_FIREFOX_ADAPTER_BIN-}" ]; then
-  cargo build --quiet --locked --bin betake-firefox-adapter
   export BETAKE_FIREFOX_ADAPTER_BIN="$target/betake-firefox-adapter"
+fi
+if [ "${#bins[@]}" -gt 0 ]; then
+  cargo build --quiet --locked "${bins[@]}"
 fi
 exec python -m tests.live "$@"

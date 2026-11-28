@@ -1,24 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-rust_betake() {
-  if [ -z "${BETAKE_BIN-}" ]; then
-    cargo build --quiet --locked --bin betake
-    export BETAKE_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake"
-  fi
-}
-
-rust_broker() {
-  if [ -z "${BETAKE_BROKER_BIN-}" ]; then
-    cargo build --quiet --locked --bin betake-broker
-    export BETAKE_BROKER_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake-broker"
-  fi
-}
-
-rust_adapter() {
-  if [ -z "${BETAKE_FIREFOX_ADAPTER_BIN-}" ]; then
-    cargo build --quiet --locked --bin betake-firefox-adapter
-    export BETAKE_FIREFOX_ADAPTER_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/betake-firefox-adapter"
+rust_binaries() {
+  local bins=()
+  local target="${CARGO_TARGET_DIR:-$PWD/target}/debug"
+  while [ "$#" -gt 0 ]; do
+    if [ -z "${!1-}" ]; then
+      bins+=(--bin "$2")
+      export "$1=$target/$2"
+    fi
+    shift 2
+  done
+  if [ "${#bins[@]}" -gt 0 ]; then
+    cargo build --quiet --locked "${bins[@]}"
   fi
 }
 
@@ -35,17 +29,15 @@ typecheck)
   basedpyright --pythonpath "$(command -v python)" "$@"
   ;;
 unit)
-  rust_betake
-  rust_broker
-  rust_adapter
+  rust_binaries BETAKE_BIN betake BETAKE_BROKER_BIN betake-broker BETAKE_FIREFOX_ADAPTER_BIN betake-firefox-adapter
   python -m tests.unit_runner "$@"
   ;;
 boundary)
-  rust_betake
+  rust_binaries BETAKE_BIN betake
   python -m unittest -q -b boundary.cli.test_cases "$@"
   ;;
 broker-boundary)
-  rust_broker
+  rust_binaries BETAKE_BROKER_BIN betake-broker
   python -m unittest discover -s boundary/broker -t . -q -b "$@"
   ;;
 go)

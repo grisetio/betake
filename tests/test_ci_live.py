@@ -3,7 +3,9 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.addon_support import CONSENT_O_MATIC_PATH_ENV, UBLOCK_PATH_ENV
 from tests.broker_client import CLI_ENV
@@ -132,6 +134,52 @@ class EntryPointTests(unittest.TestCase):
             (1, f"live gate failed: {DEFAULT_ENGINE.value}"),
             (completed.returncode, completed.stdout.splitlines()[-1]),
         )
+
+    def test_one_cargo_build_makes_the_unset_binaries_and_the_broker_adapter(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            calls = directory / "calls"
+            for name, script in (
+                ("cargo", f'echo "cargo $*" >> {calls}'),
+                (
+                    "python",
+                    (
+                        f'echo "python $BETAKE_BIN $BETAKE_BROKER_BIN '
+                        f'$BETAKE_FIREFOX_ADAPTER_BIN" >> {calls}'
+                    ),
+                ),
+            ):
+                program = directory / name
+                program.write_text(f"#!/bin/sh\n{script}\n")
+                program.chmod(0o755)
+            inherited = {
+                name: value
+                for name, value in os.environ.items()
+                if name not in {CLI_ENV, BROKER_BIN_ENV}
+            }
+            subprocess.run(
+                ["bash", str(REPOSITORY_ROOT / "ci" / "live")],
+                env={
+                    **inherited,
+                    "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}",
+                    "CARGO_TARGET_DIR": str(directory / "target"),
+                    ADAPTER_BIN_ENV: "/bin/adapter",
+                },
+                check=True,
+            )
+            debug = directory / "target" / "debug"
+            self.assertEqual(
+                [
+                    (
+                        "cargo build --quiet --locked --bin betake --bin betake-broker "
+                        "--bin betake-firefox-adapter"
+                    ),
+                    f"python {debug}/betake {debug}/betake-broker /bin/adapter",
+                ],
+                calls.read_text().splitlines(),
+            )
 
 
 if __name__ == "__main__":

@@ -7,16 +7,13 @@ import json
 import threading
 import unittest
 import zipfile
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Final, Self, cast
+from typing import Any, Final, Self, cast
 
-from betake.driver import DriverPageOpened, HistoryDirection, LoadState
-from betake.firefox_driver import FirefoxDriver
-from betake.observation import ObservationFrame, ObservationNode
-from betake.protected_fs import ensure_private_directory
 from tests.firefox_live_support import FirefoxCase
+from tests.live_adapter import LiveAdapter
 from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 
 PERSON_DIR: Final = Path(__file__).resolve().parent / "firefox_person"
@@ -28,6 +25,7 @@ TAB_OPENED_TIMEOUT_SECONDS: Final = 10.0
 LOAD_POLL_SECONDS: Final = 0.05
 LOAD_TIMEOUT_SECONDS: Final = 10.0
 LINK_NAME: Final = "next page"
+DOM_CONTENT_LOADED: Final = "domcontentloaded"
 ALWAYS_SENT_HEADERS: Final = frozenset(
     {
         "sec-fetch-site",
@@ -238,24 +236,24 @@ class Person:
         self._thread.join(5)
 
 
+def private_directory(path: Path) -> None:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.chmod(0o700)
+
+
 def write_person_xpi(profile_dir: Path) -> None:
     extensions = profile_dir / "extensions"
-    ensure_private_directory(profile_dir)
-    ensure_private_directory(extensions)
+    private_directory(profile_dir)
+    private_directory(extensions)
     with zipfile.ZipFile(extensions / f"{PERSON_ID}.xpi", "w") as archive:
         for path in sorted(PERSON_DIR.iterdir()):
             archive.write(path, path.name)
 
 
-def links(parts: tuple[ObservationNode | ObservationFrame, ...]) -> Iterator[object]:
-    for part in parts:
-        if isinstance(part, ObservationFrame):
-            if part.document is not None:
-                yield from links(part.document.parts)
-            continue
-        if part.role == "link" and part.name == LINK_NAME:
-            yield part.target
-        yield from links(part.children)
+def links(entries: Iterable[Any]) -> Iterator[str]:
+    for entry in entries:
+        if entry.kind == "node" and entry.role == "link" and entry.name == LINK_NAME:
+            yield entry.target
 
 
 @dataclasses.dataclass(frozen=True)
@@ -271,9 +269,7 @@ Difference = tuple[str, object, object]
 
 
 class Run:
-    def __init__(
-        self, driver: FirefoxDriver, pages: NavigationPages, label: str
-    ) -> None:
+    def __init__(self, driver: LiveAdapter, pages: NavigationPages, label: str) -> None:
         self.driver = driver
         self.pages = pages
         self.label = label
@@ -298,7 +294,9 @@ class Run:
         while True:
             state = cast(
                 "dict[str, object]",
-                await self.driver.run_page_script(tab_id, NAVIGATION_STATE_SCRIPT),
+                await self.driver.run_page_script(
+                    tab_id, NAVIGATION_STATE_SCRIPT, None
+                ),
             )
             if state["url"] == url and state["readyState"] == "complete":
                 return cast("dict[str, object]", self.normalized(state))
@@ -354,20 +352,12 @@ class FirefoxTypedNavigationTests(FirefoxCase):
         self.enterContext(self.pages)
         self.person = Person()
         self.enterContext(self.person)
-        config = self.config()
-        config = dataclasses.replace(
-            config,
-            extra_prefs={**config.extra_prefs, PERSON_SERVER_PREF: self.person.url},
-        )
-        write_person_xpi(config.profile_dir)
-        self.driver = FirefoxDriver(config)
-        self.opened: asyncio.Queue[DriverPageOpened] = asyncio.Queue()
-
-        async def page_opened(opened: DriverPageOpened) -> None:
-            await self.opened.put(opened)
-
+        config = self.config(firefox_prefs={PERSON_SERVER_PREF: self.person.url})
+        write_person_xpi(Path(cast("str", config["profile_dir"])))
+        self.driver = self.adapter(config)
+        self.opened: asyncio.Queue[Any] = asyncio.Queue()
         self.navigations: list[tuple[str, str]] = []
-        self.driver.set_page_opened_handler(page_opened)
+        self.driver.set_page_opened_handler(self.opened.put_nowait)
         self.driver.set_navigation_handler(
             lambda tab_id, url: self.navigations.append((tab_id, url))
         )
@@ -403,22 +393,20 @@ class FirefoxTypedNavigationTests(FirefoxCase):
                 return (await driver.create_tab(url)).tab_id
             assert at is not None
             if step.kind == "navigate":
-                await driver.navigate(at, url, wait_until=LoadState.DOM_CONTENT_LOADED)
+                await driver.navigate(at, url, wait_until=DOM_CONTENT_LOADED)
             elif step.kind == "reload":
-                await driver.reload(at, wait_until=LoadState.DOM_CONTENT_LOADED)
+                await driver.reload(at, wait_until=DOM_CONTENT_LOADED)
             elif step.kind in {"back", "forward"}:
                 await driver.traverse_history(
-                    at,
-                    HistoryDirection(step.kind),
-                    wait_until=LoadState.DOM_CONTENT_LOADED,
+                    at, step.kind, wait_until=DOM_CONTENT_LOADED
                 )
             else:
                 captured = await driver.capture(at)
-                [target] = links(captured.document.parts)
+                [target] = links(captured.document.entries)
                 resolved = await driver.resolve_url(at, target=target)
                 self.assertEqual(url, resolved)
                 await driver.navigate(
-                    at, cast("str", resolved), wait_until=LoadState.DOM_CONTENT_LOADED
+                    at, cast("str", resolved), wait_until=DOM_CONTENT_LOADED
                 )
             return at
 
@@ -445,7 +433,7 @@ class FirefoxTypedNavigationTests(FirefoxCase):
         tab_id = await navigate(url)
         await run.state(tab_id, url)
         return int(
-            cast("str", await self.driver.run_page_script(tab_id, BUDGET_SCRIPT))
+            cast("str", await self.driver.run_page_script(tab_id, BUDGET_SCRIPT, None))
         )
 
     async def typed_in_a_new_tab(self, url: str) -> str:
@@ -458,7 +446,7 @@ class FirefoxTypedNavigationTests(FirefoxCase):
 
     async def navigated_by_the_driver(self, url: str) -> str:
         tab_id = (await self.driver.create_tab()).tab_id
-        await self.driver.navigate(tab_id, url, wait_until=LoadState.DOM_CONTENT_LOADED)
+        await self.driver.navigate(tab_id, url, wait_until=DOM_CONTENT_LOADED)
         return tab_id
 
     async def updated_by_an_extension(self, url: str) -> str:

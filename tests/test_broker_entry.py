@@ -37,7 +37,11 @@ def broker_binary() -> Path:
     named = os.environ.get(BINARY_VARIABLE)
     if named:
         return Path(named).absolute()
-    return Path(sys.executable).parent / "betake-broker"
+    raise RuntimeError(
+        f"{BINARY_VARIABLE} is unset; run devenv shell -- ci/tier1 unit, which "
+        f"builds betake-broker with cargo, or set {BINARY_VARIABLE} to a "
+        "betake-broker binary"
+    )
 
 
 class RefusedLaunchTests(unittest.TestCase):

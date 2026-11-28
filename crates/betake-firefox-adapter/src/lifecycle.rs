@@ -451,9 +451,12 @@ where
             .unwrap_or_else(default_channel_parent);
         let listener = match ChannelListener::open(&channel_parent) {
             Ok(listener) => listener,
-            Err(error) => {
+            Err(source) => {
                 return Err(self.fail_launch(
-                    from_launch_error(&LaunchError::Os(error)),
+                    from_launch_error(&LaunchError::OsAt {
+                        path: channel_parent,
+                        source,
+                    }),
                     None,
                     None,
                 ));
@@ -498,12 +501,15 @@ where
         }
         let (stdout, stderr) = match browser_output_stdio(self.config.browser_output.as_deref()) {
             Ok(streams) => streams,
-            Err(error) => {
-                return Err(self.fail_launch(
-                    from_launch_error(&LaunchError::Os(error)),
-                    None,
-                    None,
-                ));
+            Err(source) => {
+                let error = match &self.config.browser_output {
+                    Some(path) => LaunchError::OsAt {
+                        path: path.clone(),
+                        source,
+                    },
+                    None => LaunchError::Os(source),
+                };
+                return Err(self.fail_launch(from_launch_error(&error), None, None));
             }
         };
         let Some(executable) = launch.arguments.first() else {
@@ -524,9 +530,12 @@ where
             .kill_on_drop(true);
         let mut child = match command.spawn() {
             Ok(child) => child,
-            Err(error) => {
+            Err(source) => {
                 return Err(self.fail_launch(
-                    from_launch_error(&LaunchError::Os(error)),
+                    from_launch_error(&LaunchError::OsAt {
+                        path: PathBuf::from(executable),
+                        source,
+                    }),
                     None,
                     None,
                 ));
@@ -721,7 +730,8 @@ pub(crate) fn find_app_checked(
     browser_dir: &Path,
     platform: LaunchPlatform,
 ) -> Result<PathBuf, LaunchError> {
-    match std::fs::metadata(platform.executable(browser_dir)) {
+    let executable = platform.executable(browser_dir);
+    match std::fs::metadata(&executable) {
         Ok(metadata) if metadata.is_file() => return Ok(browser_dir.to_path_buf()),
         Ok(_) => {}
         Err(error)
@@ -729,9 +739,17 @@ pub(crate) fn find_app_checked(
                 error.kind(),
                 io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
             ) => {}
-        Err(error) => return Err(LaunchError::Os(error)),
+        Err(source) => {
+            return Err(LaunchError::OsAt {
+                path: executable,
+                source,
+            });
+        }
     }
-    let _ = std::fs::read_dir(browser_dir)?;
+    let _ = std::fs::read_dir(browser_dir).map_err(|source| LaunchError::OsAt {
+        path: browser_dir.to_path_buf(),
+        source,
+    })?;
     find_app(browser_dir, platform)
 }
 
@@ -773,8 +791,8 @@ async fn prepare_installation(
                     &profile_dir,
                 ]) {
                     Ok(()) => {}
-                    Err(PrivateFsError::Os { source, .. }) => {
-                        return Err(from_launch_error(&LaunchError::Os(source)));
+                    Err(PrivateFsError::Os { path, source }) => {
+                        return Err(from_launch_error(&LaunchError::OsAt { path, source }));
                     }
                     Err(_) => {
                         return Err(Failure::IdentityIncompatible(
@@ -887,14 +905,17 @@ pub(crate) fn prepare_profile_files_into(
 
 pub(crate) fn from_prepare_error(error: PrepareError) -> Failure {
     match error {
-        PrepareError::Io { source, .. } => from_launch_error(&LaunchError::Os(source)),
+        PrepareError::Io { path, source } => from_launch_error(&LaunchError::OsAt { path, source }),
         PrepareError::PrivateFiles(source) => match source.downcast_ref::<PrivateFsError>() {
-            Some(PrivateFsError::Os { source, .. }) => {
+            Some(PrivateFsError::Os { path, source }) => {
                 let cloned = source.raw_os_error().map_or_else(
                     || io::Error::from(source.kind()),
                     io::Error::from_raw_os_error,
                 );
-                from_launch_error(&LaunchError::Os(cloned))
+                from_launch_error(&LaunchError::OsAt {
+                    path: path.clone(),
+                    source: cloned,
+                })
             }
             Some(_) => Failure::IdentityIncompatible(
                 "installation directory is missing, unsafe, or incompatible".to_owned(),
@@ -1973,5 +1994,41 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&root);
             })
             .await;
+    }
+
+    #[test]
+    fn prepare_missing_file_errors_keep_the_missing_path() {
+        let io_path = PathBuf::from("/tmp/prepare-missing/.app.lock");
+        let io_failure = from_prepare_error(PrepareError::Io {
+            path: io_path.clone(),
+            source: io::Error::from(io::ErrorKind::NotFound),
+        });
+        assert!(
+            matches!(
+                &io_failure,
+                Failure::Launch {
+                    cause: LaunchFailureCause::FileMissing,
+                    detail,
+                } if detail.contains(&io_path.display().to_string())
+            ),
+            "{io_failure:?}"
+        );
+
+        let private_path = PathBuf::from("/tmp/prepare-missing/profile");
+        let private_failure =
+            from_prepare_error(PrepareError::PrivateFiles(Box::new(PrivateFsError::Os {
+                path: private_path.clone(),
+                source: io::Error::from(io::ErrorKind::NotFound),
+            })));
+        assert!(
+            matches!(
+                &private_failure,
+                Failure::Launch {
+                    cause: LaunchFailureCause::FileMissing,
+                    detail,
+                } if detail.contains(&private_path.display().to_string())
+            ),
+            "{private_failure:?}"
+        );
     }
 }

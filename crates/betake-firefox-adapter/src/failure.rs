@@ -278,9 +278,14 @@ pub fn from_launch_error(error: &LaunchError) -> Failure {
             if cause == FirefoxLaunchCause::Unclassified {
                 Failure::BrowserCrashed(UNEXPECTED_FAILURE_DETAIL.to_owned())
             } else {
+                let detail = if cause == FirefoxLaunchCause::FileMissing {
+                    error.to_string()
+                } else {
+                    UNEXPECTED_FAILURE_DETAIL.to_owned()
+                };
                 Failure::Launch {
                     cause: launch_cause(cause),
-                    detail: UNEXPECTED_FAILURE_DETAIL.to_owned(),
+                    detail,
                 }
             }
         }
@@ -488,5 +493,47 @@ fn navigation_reason(reason: engine::NavigationFailureReason) -> NavigationFailu
             NavigationFailureReason::DownloadStarted
         }
         engine::NavigationFailureReason::Failed => NavigationFailureReason::Failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::path::PathBuf;
+
+    use betake_adapter_protocol::types::{AdapterError, LaunchFailed, LaunchFailureCause};
+    use betake_firefox::launch::LaunchError;
+
+    use super::{Failure, UNEXPECTED_FAILURE_DETAIL, from_launch_error};
+
+    #[test]
+    fn missing_file_launch_errors_name_the_missing_path() {
+        let missing = PathBuf::from("/tmp/betake-missing/.app.lock");
+        let error = LaunchError::OsAt {
+            path: missing.clone(),
+            source: io::Error::from(io::ErrorKind::NotFound),
+        };
+        let failure = from_launch_error(&error);
+        let AdapterError::LaunchFailed(LaunchFailed { cause, detail }) =
+            AdapterError::from(failure)
+        else {
+            panic!("expected launch_failed");
+        };
+        assert_eq!(cause, LaunchFailureCause::FileMissing);
+        assert!(
+            detail.contains(&missing.display().to_string()),
+            "detail lacked missing path: {detail}"
+        );
+        assert_ne!(detail, UNEXPECTED_FAILURE_DETAIL);
+
+        let wrapped = LaunchError::failed_by(
+            "the add-on at /tmp/missing-addon names no Gecko ID".to_owned(),
+            io::Error::from(io::ErrorKind::NotFound),
+        );
+        let Failure::Launch { cause, detail } = from_launch_error(&wrapped) else {
+            panic!("expected launch failure");
+        };
+        assert_eq!(cause, LaunchFailureCause::FileMissing);
+        assert!(detail.contains("/tmp/missing-addon"), "{detail}");
     }
 }

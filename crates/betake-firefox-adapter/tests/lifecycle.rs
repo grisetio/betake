@@ -862,14 +862,19 @@ fn disk_manifest_and_expected_release_mismatches_refuse_start() {
     assert!(adapter.close().success());
 
     let missing_dir = RealScene::new("missing-browser-dir");
-    std::fs::remove_dir_all(missing_dir.path("browser")).unwrap();
+    let missing_browser = missing_dir.path("browser");
+    std::fs::remove_dir_all(&missing_browser).unwrap();
     let mut adapter = Driven::start(&missing_dir, &healthy_script());
-    assert_eq!(
-        adapter.call(ops::Start {}),
-        Err(AdapterError::LaunchFailed(LaunchFailed {
-            cause: LaunchFailureCause::FileMissing,
-            detail: "request failed unexpectedly".into(),
-        }))
+    let missing_outcome = adapter.call(ops::Start {});
+    assert!(
+        matches!(
+            &missing_outcome,
+            Err(AdapterError::LaunchFailed(LaunchFailed {
+                cause: LaunchFailureCause::FileMissing,
+                detail,
+            })) if detail.contains(&missing_browser.display().to_string())
+        ),
+        "{missing_outcome:?}"
     );
     assert!(adapter.close().success());
 }

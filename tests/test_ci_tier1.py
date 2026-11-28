@@ -377,6 +377,7 @@ BINARY_VARIABLES = (
     "BETAKE_BIN",
     "BETAKE_BROKER_BIN",
     "BETAKE_FIREFOX_ADAPTER_BIN",
+    "BETAKE_BOUNDARY_BIN",
 )
 
 
@@ -391,8 +392,8 @@ class BinaryBuildTests(unittest.TestCase):
         write_program(
             self.programs,
             "python",
-            'printf "python %s %s %s\\n" "$BETAKE_BIN" "$BETAKE_BROKER_BIN" '
-            f'"$BETAKE_FIREFOX_ADAPTER_BIN" >> {self.calls}\n',
+            'printf "python %s %s %s %s\\n" "$BETAKE_BIN" "$BETAKE_BROKER_BIN" '
+            f'"$BETAKE_FIREFOX_ADAPTER_BIN" "$BETAKE_BOUNDARY_BIN" >> {self.calls}\n',
         )
 
     def run_unit(self, env: Mapping[str, str]) -> list[str]:
@@ -420,11 +421,11 @@ class BinaryBuildTests(unittest.TestCase):
             [
                 (
                     "cargo build --quiet --locked --bin betake-broker "
-                    "--bin betake-firefox-adapter"
+                    "--bin betake-firefox-adapter --bin betake-boundary"
                 ),
                 (
                     f"python /bin/betake {debug}/betake-broker "
-                    f"{debug}/betake-firefox-adapter"
+                    f"{debug}/betake-firefox-adapter {debug}/betake-boundary"
                 ),
             ],
             self.run_unit({"BETAKE_BIN": "/bin/betake"}),
@@ -436,7 +437,7 @@ class BinaryBuildTests(unittest.TestCase):
             [
                 (
                     "python /bin/BETAKE_BIN /bin/BETAKE_BROKER_BIN "
-                    "/bin/BETAKE_FIREFOX_ADAPTER_BIN"
+                    "/bin/BETAKE_FIREFOX_ADAPTER_BIN /bin/BETAKE_BOUNDARY_BIN"
                 )
             ],
             self.run_unit(named),

@@ -70,6 +70,8 @@ BINARY_VARIABLES = (
     ("BETAKE_BIN", "betake"),
     ("BETAKE_BROKER_BIN", "betake-broker"),
     ("BETAKE_FIREFOX_ADAPTER_BIN", "betake-firefox-adapter"),
+    ("BETAKE_BOUNDARY_BIN", "betake-boundary"),
+    ("BETAKE_FAKE_ADAPTER_BIN", "betake-fake-adapter"),
 )
 
 UNITTEST_FAILURE = re.compile(r"^(?:FAIL|ERROR): (\S+) \(([^)\s]+)\)", re.MULTILINE)
@@ -115,7 +117,7 @@ STEPS = (
     Step(
         "lint",
         ("ci/tier1", "lint"),
-        "devenv shell -- ruff format tests boundary fixes the format lines; fix the rest",
+        "devenv shell -- ruff format tests fixes the format lines; fix the rest",
     ),
     Step("lock", ("uv", "lock", "--check"), "run devenv shell -- uv lock"),
     Step("typecheck", ("typecheck",)),

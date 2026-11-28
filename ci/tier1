@@ -21,8 +21,8 @@ shift
 case "$step" in
 lint)
   status=0
-  ruff format --check --output-format concise tests boundary || status=$?
-  ruff check --output-format concise tests boundary || status=$?
+  ruff format --check --output-format concise tests || status=$?
+  ruff check --output-format concise tests || status=$?
   exit "$status"
   ;;
 typecheck)

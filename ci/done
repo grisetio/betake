@@ -5,6 +5,5 @@ if ! command -v typecheck >/dev/null; then
   echo "ci/done needs the dev shell; run devenv shell -- ci/done" >&2
   exit 2
 fi
-export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
 cd "$(dirname "$0")/.."
 exec python -m tests.done

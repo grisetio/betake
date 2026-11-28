@@ -3,15 +3,9 @@ name = "betake"
 version = "0.1.0"
 description = "Local browser broker and command-line client"
 readme = "README.md"
-license-files = [
-    "licenses/playwright-Apache-2.0.txt",
-    "licenses/readability-Apache-2.0.txt",
-]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "numpy==2.5.3",
     "pillow==13.0.0",
-    "publicsuffixlist==1.1.2.20261023",
     "pyyaml==6.0.3",
 ]
 
@@ -26,12 +20,8 @@ dev = [
     "ruff==0.16.3",
 ]
 
-[build-system]
-requires = ["uv_build==0.12.5"]
-build-backend = "uv_build"
-
-[tool.uv.build-backend]
-wheel-exclude = ["**/AGENTS.md"]
+[tool.uv]
+package = false
 
 [tool.ruff]
 required-version = "~=0.16.3"
@@ -40,7 +30,7 @@ required-version = "~=0.16.3"
 extend-select = ["FIX001", "FIX002"]
 
 [tool.basedpyright]
-include = ["src", "tests", "engine", "boundary"]
+include = ["tests", "engine", "boundary"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 reportIgnoreCommentWithoutRule = "error"

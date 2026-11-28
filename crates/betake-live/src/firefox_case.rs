@@ -396,6 +396,7 @@ impl LiveHarness {
             ignore_https_errors: false,
             disable_addons: true,
             idle_stop_seconds: 0.0,
+            firefox_prefs: self.firefox_prefs.clone(),
             ..BrowsingSettings::new(root.join("profile"), root.join("profile-authority.json"))
         };
         changed_config(self.engine.adapter_config(&settings)?, changes)

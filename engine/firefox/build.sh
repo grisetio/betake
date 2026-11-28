@@ -14,6 +14,10 @@ case $work/ in
     fi
     ;;
 esac
+outer_path=$PATH
+outer_cargo_home=${CARGO_HOME-}
+outer_rustup_home=${RUSTUP_HOME-}
+outer_toolchain=${RUSTUP_TOOLCHAIN-}
 read -r tag revision < "$here/REVISION"
 rust_version=$(cat "$here/RUST_VERSION")
 jobs=${FIREFOX_JOBS:-10}
@@ -91,9 +95,24 @@ mozilla() {
   rm -rf "$unpack"
 }
 
+engine() {
+  if [ -n "${BETAKE_ENGINE_BIN-}" ]; then
+    "$BETAKE_ENGINE_BIN" "$@"
+    return
+  fi
+  (
+    PATH=$outer_path
+    unset CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN
+    if [ -n "$outer_cargo_home" ]; then export CARGO_HOME="$outer_cargo_home"; fi
+    if [ -n "$outer_rustup_home" ]; then export RUSTUP_HOME="$outer_rustup_home"; fi
+    if [ -n "$outer_toolchain" ]; then export RUSTUP_TOOLCHAIN="$outer_toolchain"; fi
+    cargo run --quiet --locked --manifest-path "$repo/Cargo.toml" --bin betake-engine -- "$@"
+  )
+}
+
 patch() {
   unpatch
-  python3 "$here/patchset.py" series |
+  engine firefox series --engine-dir "$here" |
     while read -r path; do
       git -C "$work/src" -c user.name=live-web -c user.email=live-web@invalid am -q "$path"
     done
@@ -129,7 +148,7 @@ package() {
 }
 
 manifest() {
-  python3 "$here/patchset.py" manifest \
+  engine firefox manifest --engine-dir "$here" \
     --source "$work/src" --tag "$tag" --revision "$revision" \
     --app-dir "$FIREFOX_OBJDIR/dist/firefox"
 }

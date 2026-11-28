@@ -12,6 +12,7 @@ from tests.firefox_build_support import (
     CADENCE_RATE_VARIABLES,
     CLICK_COUNT_BEHAVIOUR,
     DRIVER_GPU_PROCESS,
+    ENGINE_DIR,
     FRAME_CAPTURE_BEHAVIOUR,
     MOZILLA_APP_ENV,
     PATCHED_APP_ENV,
@@ -25,22 +26,22 @@ from tests.firefox_build_support import (
     detection_report,
     double_clicks,
     environment_differences,
-    load_patchset,
     read_displays_asleep,
+    read_manifest,
     run_browser,
     serial_blocked_problems,
     serial_run,
+    series_manifest,
 )
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, webgpu_report
 from tests.presented_device import early_frames, grid_offsets
 
-patchset = load_patchset()
 PATCHED_APP = app_from_environment(PATCHED_APP_ENV)
 MOZILLA_APP = app_from_environment(MOZILLA_APP_ENV)
 
 
 def manifest_patch(app: Path, number: str) -> dict[str, object]:
-    manifest = patchset.read_manifest(app)
+    manifest = read_manifest(app)
     for patch in manifest["patches"]:
         if patch["name"].startswith(f"{number}-"):
             return patch
@@ -58,6 +59,20 @@ def stock_problems(
     return problems
 
 
+class SeriesBehaviourTests(unittest.TestCase):
+    def test_every_patch_has_a_behaviour_test(self) -> None:
+        tested = {behaviour.patch_number for behaviour in BEHAVIOURS}
+        tested.add(SERIAL_BLOCKED_PATCH)
+        numbers = {
+            name.strip().partition("-")[0]
+            for name in (ENGINE_DIR / "series").read_text().splitlines()
+            if name.strip()
+        }
+
+        self.assertTrue(numbers)
+        self.assertEqual(set(), numbers - tested)
+
+
 @unittest.skipUnless(PATCHED_APP, f"set {PATCHED_APP_ENV} to a patched Nightly.app")
 class PatchedBuildTests(unittest.TestCase):
     app: Path
@@ -68,14 +83,16 @@ class PatchedBuildTests(unittest.TestCase):
         cls.app = PATCHED_APP
 
     def test_manifest_lists_exactly_the_applied_series(self) -> None:
-        patch_set = patchset.PatchSet.load()
-        manifest = patchset.read_manifest(self.app)
-        tag, revision = patch_set.pinned()
+        series = series_manifest()
+        manifest = read_manifest(self.app)
 
-        self.assertEqual((manifest["tag"], manifest["revision"]), (tag, revision))
+        self.assertEqual(
+            (manifest["tag"], manifest["revision"]),
+            (series["tag"], series["revision"]),
+        )
         self.assertEqual(
             [(p["name"], p["sha256"], p["gates"]) for p in manifest["patches"]],
-            [(p.name, p.sha256, list(p.gates)) for p in patch_set.patches],
+            [(p["name"], p["sha256"], p["gates"]) for p in series["patches"]],
         )
 
     def test_the_experiment_reads_the_same_manifest(self) -> None:
@@ -85,7 +102,7 @@ class PatchedBuildTests(unittest.TestCase):
 
         self.assertEqual(
             json.loads(result.reports["manifest"]["text"]),
-            patchset.read_manifest(self.app),
+            read_manifest(self.app),
         )
 
     def test_each_behaviour_holds_with_its_variable(self) -> None:

@@ -5,6 +5,7 @@ pub mod engine;
 pub mod fixtures;
 pub mod gate;
 pub mod harness;
+pub mod image;
 pub mod outside_requests;
 pub mod pages;
 pub mod process_table;

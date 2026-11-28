@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
+betake-image = { path = "../betake-image" }
 nix = { version = "0.30", default-features = false, features = ["user"] }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 rustix = { workspace = true, features = ["process"] }

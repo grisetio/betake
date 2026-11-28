@@ -77,7 +77,7 @@ fn install_authority(space: &Workspace, entry: &Value) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
-fn install_lock(space: &Workspace, name: &str, entry: &Value, holder: &str) -> Option<Holder> {
+fn install_lock(space: &Workspace, name: &str, entry: &Value) -> Option<Holder> {
     let path = space.profile_dir.join(name);
     match entry["kind"].as_str() {
         None => {}
@@ -86,7 +86,7 @@ fn install_lock(space: &Workspace, name: &str, entry: &Value, holder: &str) -> O
             symlink(filled(space, entry["target"].as_str().unwrap()), &path).unwrap()
         }
         Some("file") if entry["locked_by_another_process"] == true => {
-            return Some(Holder::python(holder, &[&path]).ready());
+            return Some(Holder::locking(&path).ready());
         }
         Some("file") => fs::write(&path, b"").unwrap(),
         Some(kind) => panic!("unknown lock entry {kind}"),
@@ -168,13 +168,12 @@ fn an_existing_authority_is_replaced_or_respected_as_python_does() {
 #[test]
 fn firefoxs_own_lock_is_judged_as_python_judges_it() {
     let vectors = vectors();
-    let holder = vectors["parent_lock_holder"].as_str().unwrap();
     let probe = probe();
     for case in cases(&vectors, "native_locks") {
         let space = Workspace::new();
         let holders = [
-            install_lock(&space, ".parentlock", &case["parent_lock"], holder),
-            install_lock(&space, "lock", &case["legacy_lock"], holder),
+            install_lock(&space, ".parentlock", &case["parent_lock"]),
+            install_lock(&space, "lock", &case["legacy_lock"]),
         ];
         assert_eq!(
             case["safe"],
@@ -188,12 +187,10 @@ fn firefoxs_own_lock_is_judged_as_python_judges_it() {
 
 #[test]
 fn a_parent_lock_held_through_fcntl_by_another_process_refuses_the_claim_until_it_exits() {
-    let vectors = vectors();
-    let holder = vectors["parent_lock_holder"].as_str().unwrap();
     let probe = probe();
     let space = Workspace::new();
     let parent_lock = space.profile_dir.join(".parentlock");
-    let locker = Holder::python(holder, &[&parent_lock]).ready();
+    let locker = Holder::locking(&parent_lock).ready();
 
     let while_locked = acquire(&space, &probe).err();
     let record_left = space.authority_path.exists();

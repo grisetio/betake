@@ -1,9 +1,12 @@
 use serde_json::{Value, json};
 
-use super::python::{
-    is_text, items, median, numbers, python_float, python_repr, python_str, truthy,
+use super::fields::{
+    contains, get, index, integer, key, last, list, number, numbers, object, path, text,
 };
-use crate::registry::python_equal;
+use super::python::{
+    is_text, median, python_float, python_repr, python_str, python_text_repr, truthy,
+};
+use crate::registry::{CaseError, CaseOutcome, python_equal};
 
 pub const CLICK_COUNT_INTERVAL_MS: u32 = 500;
 pub const ENCODED_REFRESH_RATE: u32 = 60;
@@ -32,126 +35,154 @@ fn is_int(value: &Value, expected: i64) -> bool {
     python_equal(value, &Value::from(expected))
 }
 
-fn press_state_wrong(event: &Value) -> bool {
-    !is_int(&event["buttons"], 1) || !python_equal(&event["pressure"], &json!(0.5))
+fn press_state_wrong(event: &Value) -> CaseOutcome<bool> {
+    let buttons = key(event, "buttons")?;
+    let pressure = key(event, "pressure")?;
+    Ok(!is_int(buttons, 1) || !python_equal(pressure, &json!(0.5)))
 }
 
-pub fn segments_from_dragstart(log: &[Value]) -> Vec<Vec<&Value>> {
+fn entry_types(log: &[Value]) -> CaseOutcome<Vec<&Value>> {
+    log.iter().map(|entry| key(entry, "type")).collect()
+}
+
+pub fn segments_from_dragstart(log: &[Value]) -> CaseOutcome<Vec<Vec<&Value>>> {
     let mut segments: Vec<Vec<&Value>> = Vec::new();
     for entry in log {
-        if is_text(&entry["type"], "dragstart") {
+        if is_text(key(entry, "type")?, "dragstart") {
             segments.push(Vec::new());
         }
         if let Some(last) = segments.last_mut() {
             last.push(entry);
         }
     }
-    segments
+    Ok(segments)
 }
 
-pub fn held_button_problems(report: &Value) -> Vec<String> {
-    let log = items(&report["page"]["log"]);
-    let Some(start) = log
-        .iter()
-        .position(|entry| is_text(&entry["type"], "pointerdown"))
-    else {
-        return vec!["no pointerdown reached the page".into()];
+pub fn held_button_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    let log = list(path(report, &["page", "log"])?)?;
+    let types = entry_types(log)?;
+    let Some(start) = types.iter().position(|kind| is_text(kind, "pointerdown")) else {
+        return Ok(vec!["no pointerdown reached the page".into()]);
     };
-    let down = &log[start];
+    let down = index(log, start)?;
     let mut problems = Vec::new();
-    if press_state_wrong(down) {
+    if press_state_wrong(down)? {
         problems.push(format!(
             "pointerdown reported buttons {} pressure {}",
-            python_str(&down["buttons"]),
-            python_str(&down["pressure"])
+            python_str(key(down, "buttons")?),
+            python_str(key(down, "pressure")?)
         ));
     }
-    let end = log
+    let end = types
         .iter()
         .enumerate()
         .skip(start)
-        .find(|(_, entry)| is_text(&entry["type"], "pointerup"))
-        .map_or(log.len(), |(index, _)| index);
-    let held: Vec<&Value> = log[start..end]
+        .find(|(_, kind)| is_text(kind, "pointerup"))
+        .map_or(log.len(), |(position, _)| position);
+    let held: Vec<&Value> = log
         .iter()
-        .filter(|entry| is_text(&entry["type"], "pointermove"))
+        .zip(&types)
+        .take(end)
+        .skip(start)
+        .filter(|(_, kind)| is_text(kind, "pointermove"))
+        .map(|(entry, _)| entry)
         .collect();
     if held.is_empty() {
         problems.push("no pointermove while held".into());
     }
-    let wrong: Vec<&&Value> = held
-        .iter()
-        .filter(|entry| press_state_wrong(entry))
-        .collect();
+    let mut wrong = Vec::new();
+    for entry in &held {
+        if press_state_wrong(entry)? {
+            wrong.push(*entry);
+        }
+    }
     if let Some(first) = wrong.first() {
         problems.push(format!(
             "{} of {} held moves reported buttons {} pressure {}",
             wrong.len(),
             held.len(),
-            python_str(&first["buttons"]),
-            python_str(&first["pressure"])
+            python_str(key(first, "buttons")?),
+            python_str(key(first, "pressure")?)
         ));
     }
-    problems
+    Ok(problems)
 }
 
-pub fn colour_problems(report: &Value) -> Vec<String> {
-    let display = &report["page"]["display"];
+pub fn colour_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    let display = path(report, &["page", "display"])?;
     let mut problems = Vec::new();
-    if !is_int(&display["colorDepth"], 30) {
-        problems.push(format!(
-            "screen.colorDepth is {}",
-            python_str(&display["colorDepth"])
-        ));
+    let depth = key(display, "colorDepth")?;
+    if !is_int(depth, 30) {
+        problems.push(format!("screen.colorDepth is {}", python_str(depth)));
     }
-    if display["videoDynamicRangeHigh"] != Value::Bool(true) {
+    if *key(display, "videoDynamicRangeHigh")? != Value::Bool(true) {
         problems.push("(video-dynamic-range: high) does not match".into());
     }
-    if display["dynamicRangeHigh"] != Value::Bool(false) {
+    if *key(display, "dynamicRangeHigh")? != Value::Bool(false) {
         problems.push("(dynamic-range: high) matches, which no Firefox build reports".into());
     }
-    problems
+    Ok(problems)
 }
 
-pub fn drag_problems(report: &Value) -> Vec<String> {
-    let segments = segments_from_dragstart(items(&report["page"]["log"]));
+const REFUSED_TARGET_EVENTS: [&str; 4] = ["dragenter", "dragover", "dragleave", "drop"];
+
+pub fn drag_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    let segments = segments_from_dragstart(list(path(report, &["page", "log"])?)?)?;
     let [accepted, refused] = segments.as_slice() else {
-        return vec![format!(
+        return Ok(vec![format!(
             "expected 2 drags, saw {} dragstart",
             segments.len()
-        )];
+        )]);
     };
     let mut problems = Vec::new();
-    let payload_dropped = accepted
-        .iter()
-        .find(|entry| is_text(&entry["type"], "drop") && is_text(&entry["target"], "accept"))
-        .is_some_and(|drop| is_text(&drop["data"], "payload"));
+    let mut first_drop = None;
+    for entry in accepted {
+        if is_text(key(entry, "type")?, "drop") && is_text(key(entry, "target")?, "accept") {
+            first_drop = Some(*entry);
+            break;
+        }
+    }
+    let payload_dropped = match first_drop {
+        Some(drop) => get(drop, "data")?.is_some_and(|data| is_text(data, "payload")),
+        None => false,
+    };
     if !payload_dropped {
         problems.push("the accepting target got no drop with the payload".into());
     }
-    let accepted_end = accepted
-        .iter()
-        .find(|entry| is_text(&entry["type"], "dragend"));
-    if !accepted_end.is_some_and(|end| is_text(&end["dropEffect"], "move")) {
-        let effect =
-            accepted_end.map_or_else(|| "None".into(), |end| python_str(&end["dropEffect"]));
-        problems.push(format!("the accepted drag ended with dropEffect {effect}"));
+    let mut accepted_end = None;
+    for entry in accepted {
+        if is_text(key(entry, "type")?, "dragend") {
+            accepted_end = Some(*entry);
+            break;
+        }
     }
-    let target_events: Vec<&str> = refused
-        .iter()
-        .filter(|entry| {
-            is_text(&entry["target"], "refuse")
-                && ["dragenter", "dragover", "dragleave", "drop"]
-                    .iter()
-                    .any(|kind| is_text(&entry["type"], kind))
-        })
-        .filter_map(|entry| entry["type"].as_str())
-        .collect();
-    if target_events.last() != Some(&"dragleave") {
+    let effect = match accepted_end {
+        Some(end) => get(end, "dropEffect")?,
+        None => None,
+    };
+    if !effect.is_some_and(|effect| is_text(effect, "move")) {
+        let shown = effect.map_or_else(|| "None".to_owned(), python_str);
+        problems.push(format!("the accepted drag ended with dropEffect {shown}"));
+    }
+    let mut target_events: Vec<Value> = Vec::new();
+    for entry in refused {
+        let kind = key(entry, "type")?;
+        if is_text(key(entry, "target")?, "refuse")
+            && REFUSED_TARGET_EVENTS
+                .iter()
+                .any(|wanted| is_text(kind, wanted))
+        {
+            target_events.push(kind.clone());
+        }
+    }
+    if !target_events
+        .last()
+        .is_some_and(|kind| is_text(kind, "dragleave"))
+    {
         let recent: Vec<Value> = target_events
             .iter()
             .skip(target_events.len().saturating_sub(3))
-            .map(|kind| Value::from(*kind))
+            .cloned()
             .collect();
         let shown = if recent.is_empty() {
             "no drag events".to_owned()
@@ -160,104 +191,110 @@ pub fn drag_problems(report: &Value) -> Vec<String> {
         };
         problems.push(format!("the refusing target saw {shown}"));
     }
-    problems
+    Ok(problems)
 }
 
-fn details_of(log: &[Value], kind: &str) -> Value {
-    Value::Array(
-        log.iter()
-            .filter(|entry| is_text(&entry["type"], kind))
-            .map(|entry| entry["detail"].clone())
-            .collect(),
-    )
+fn entries_of<'a>(log: &'a [Value], kind: &str) -> CaseOutcome<Vec<&'a Value>> {
+    let mut found = Vec::new();
+    for entry in log {
+        if is_text(key(entry, "type")?, kind) {
+            found.push(entry);
+        }
+    }
+    Ok(found)
 }
 
-pub fn click_count_problems(report: &Value) -> Vec<String> {
-    let log = items(&report["page"]["log"]);
+fn details_of(log: &[Value], kind: &str) -> CaseOutcome<Value> {
+    Ok(Value::Array(
+        entries_of(log, kind)?
+            .into_iter()
+            .map(|entry| key(entry, "detail").cloned())
+            .collect::<CaseOutcome<Vec<_>>>()?,
+    ))
+}
+
+pub fn click_count_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    let log = list(path(report, &["page", "log"])?)?;
     let expected = json!(CLICK_COUNT_DETAILS);
     let mut problems = Vec::new();
     for kind in ["mousedown", "click"] {
-        let details = details_of(log, kind);
+        let details = details_of(log, kind)?;
         if !python_equal(&details, &expected) {
             problems.push(format!("{kind} details {}", python_repr(&details)));
         }
     }
-    let double: Vec<&Value> = log
+    let double = entries_of(log, "dblclick")?;
+    let pairs: Vec<(&Value, &Value)> = double
         .iter()
-        .filter(|entry| is_text(&entry["type"], "dblclick"))
-        .collect();
+        .map(|entry| Ok((key(entry, "trusted")?, key(entry, "detail")?)))
+        .collect::<CaseOutcome<_>>()?;
     let single_trusted_double = matches!(
-        double.as_slice(),
-        [only] if only["trusted"] == Value::Bool(true) && is_int(&only["detail"], 2)
+        pairs.as_slice(),
+        [(trusted, detail)] if **trusted == Value::Bool(true) && is_int(detail, 2)
     );
     if !single_trusted_double {
-        let shown: Vec<String> = double
+        let shown: Vec<String> = pairs
             .iter()
-            .map(|entry| {
-                format!(
-                    "({}, {})",
-                    python_repr(&entry["trusted"]),
-                    python_repr(&entry["detail"])
-                )
-            })
+            .map(|(trusted, detail)| format!("({}, {})", python_repr(trusted), python_repr(detail)))
             .collect();
         problems.push(format!("dblclick events [{}]", shown.join(", ")));
     }
-    problems
+    Ok(problems)
 }
 
-pub fn double_clicks(report: &Value) -> Vec<&Value> {
-    items(&report["page"]["log"])
-        .iter()
-        .filter(|entry| is_text(&entry["type"], "dblclick"))
-        .collect()
+pub fn double_clicks(report: &Value) -> CaseOutcome<Vec<&Value>> {
+    entries_of(list(path(report, &["page", "log"])?)?, "dblclick")
 }
 
-fn pixel_far_from(pixel: &Value, expected: &Value) -> bool {
-    let (actual, wanted) = (items(pixel), items(expected));
+fn pixel_far_from(pixel: &Value, expected: &Value) -> CaseOutcome<bool> {
+    let (actual, wanted) = (list(pixel)?, list(expected)?);
     if actual.len() != wanted.len() {
-        return true;
+        return Err(CaseError::error(
+            "ValueError",
+            "zip() arguments have different lengths",
+        ));
     }
-    let widest = actual
-        .iter()
-        .zip(wanted)
-        .map(|(left, right)| match (left.as_f64(), right.as_f64()) {
-            (Some(left), Some(right)) => (left - right).abs(),
-            (None, _) | (_, None) => f64::INFINITY,
-        })
-        .fold(0.0, f64::max);
-    widest > CAPTURE_COLOUR_TOLERANCE
+    if actual.is_empty() {
+        return Err(CaseError::error(
+            "ValueError",
+            "max() iterable argument is empty",
+        ));
+    }
+    let mut widest: f64 = 0.0;
+    for (left, right) in actual.iter().zip(wanted) {
+        widest = widest.max((number(left)? - number(right)?).abs());
+    }
+    Ok(widest > CAPTURE_COLOUR_TOLERANCE)
 }
 
-fn present(value: &Value) -> Option<&Value> {
-    Some(value).filter(|found| !found.is_null())
-}
-
-pub fn frame_capture_problems_with(report: &Value, gpu_process: bool) -> Vec<String> {
-    let Some(capture) = present(&report["capture"]) else {
-        return vec!["no capture report".into()];
+pub fn frame_capture_problems_with(report: &Value, gpu_process: bool) -> CaseOutcome<Vec<String>> {
+    let Some(capture) = get(report, "capture")? else {
+        return Ok(vec!["no capture report".into()]);
     };
-    if capture.get("error").is_some() {
-        return vec![format!("capture failed: {}", python_str(&capture["error"]))];
+    if contains(capture, "error")? {
+        return Ok(vec![format!(
+            "capture failed: {}",
+            python_str(key(capture, "error")?)
+        )]);
     }
     let mut problems = Vec::new();
-    if !python_equal(&capture["gpuProcess"], &Value::Bool(gpu_process)) {
-        problems.push(format!(
-            "GPU process running: {}",
-            python_str(&capture["gpuProcess"])
-        ));
+    let running = key(capture, "gpuProcess")?;
+    if !python_equal(running, &Value::Bool(gpu_process)) {
+        problems.push(format!("GPU process running: {}", python_str(running)));
     }
-    if !python_equal(&capture["frame"], &capture["box"]) {
+    let (frame, bounds) = (key(capture, "frame")?, key(capture, "box")?);
+    if !python_equal(frame, bounds) {
         problems.push(format!(
             "frame {} for a {} box",
-            python_repr(&capture["frame"]),
-            python_repr(&capture["box"])
+            python_repr(frame),
+            python_repr(bounds)
         ));
     }
+    let pixels = key(capture, "pixels")?;
     for (name, expected) in CAPTURE_COLOURS {
-        let pixel = &capture["pixels"][name];
+        let pixel = key(pixels, name)?;
         let wanted = json!(expected);
-        if pixel_far_from(pixel, &wanted) {
+        if pixel_far_from(pixel, &wanted)? {
             problems.push(format!(
                 "{name} pixel {}, expected {}",
                 python_repr(pixel),
@@ -265,248 +302,289 @@ pub fn frame_capture_problems_with(report: &Value, gpu_process: bool) -> Vec<Str
             ));
         }
     }
-    problems
+    Ok(problems)
 }
 
-pub fn frame_capture_problems(report: &Value) -> Vec<String> {
+pub fn frame_capture_problems(report: &Value) -> CaseOutcome<Vec<String>> {
     frame_capture_problems_with(report, false)
 }
 
-pub fn gpu_frame_capture_problems(report: &Value) -> Vec<String> {
+pub fn gpu_frame_capture_problems(report: &Value) -> CaseOutcome<Vec<String>> {
     frame_capture_problems_with(report, true)
 }
 
-fn still_problems(encode: &Value) -> Vec<String> {
-    let Some(still) = present(&encode["still"]) else {
-        return vec!["no still after the page settled".into()];
+pub fn still_problems(encode: &Value) -> CaseOutcome<Vec<String>> {
+    let Some(still) = get(encode, "still")? else {
+        return Ok(vec!["no still after the page settled".into()]);
     };
     let mut problems = Vec::new();
-    let reference = &still["reference"];
-    if truthy(&reference["differing"]) {
+    let reference = key(still, "reference")?;
+    let differing = key(reference, "differing")?;
+    if truthy(differing) {
         problems.push(format!(
             "still differs from drawSnapshot in {} pixels, by up to {}",
-            python_str(&reference["differing"]),
-            python_str(&reference["largest"])
+            python_str(differing),
+            python_str(key(reference, "largest")?)
         ));
     }
-    let pattern = json!({"checked": ENCODED_PATTERN_PIXELS, "differing": 0});
-    if !python_equal(&still["pattern"], &pattern) {
-        problems.push(format!("still pattern {}", python_repr(&still["pattern"])));
+    let pattern = key(still, "pattern")?;
+    if !python_equal(
+        pattern,
+        &json!({"checked": ENCODED_PATTERN_PIXELS, "differing": 0}),
+    ) {
+        problems.push(format!("still pattern {}", python_repr(pattern)));
     }
-    let tail = Value::Array(items(&still["rect"]).iter().skip(2).cloned().collect());
-    if !python_equal(&still["bitmap"], &tail) {
+    let bitmap = key(still, "bitmap")?;
+    let rect = key(still, "rect")?;
+    let tail = Value::Array(list(rect)?.iter().skip(2).cloned().collect());
+    if !python_equal(bitmap, &tail) {
         problems.push(format!(
             "still PNG {} for a {} rect",
-            python_repr(&still["bitmap"]),
-            python_repr(&still["rect"])
+            python_repr(bitmap),
+            python_repr(rect)
         ));
     }
-    if let Some(flat) = still["flat"].as_object() {
-        for (name, colour) in flat {
-            if !python_equal(&colour["pixel"], &colour["expected"]) {
-                problems.push(format!(
-                    "still {name} {}, not {}",
-                    python_repr(&colour["pixel"]),
-                    python_repr(&colour["expected"])
-                ));
-            }
+    for (name, colour) in object(key(still, "flat")?)? {
+        let (pixel, expected) = (key(colour, "pixel")?, key(colour, "expected")?);
+        if !python_equal(pixel, expected) {
+            problems.push(format!(
+                "still {name} {}, not {}",
+                python_repr(pixel),
+                python_repr(expected)
+            ));
         }
     }
-    problems
+    Ok(problems)
 }
 
-pub fn constrained_baseline(profile: &str) -> bool {
+pub fn constrained_baseline(profile: &str) -> CaseOutcome<bool> {
     let mut characters = profile.chars();
     let prefix: String = characters.by_ref().take(2).collect();
+    if prefix != "42" {
+        return Ok(false);
+    }
     let flags: String = characters.take(2).collect();
-    prefix == "42" && i64::from_str_radix(&flags, 16).is_ok_and(|value| value & 0x40 != 0)
+    let value = i64::from_str_radix(&flags, 16).map_err(|_| {
+        CaseError::error(
+            "ValueError",
+            format!(
+                "invalid literal for int() with base 16: {}",
+                python_text_repr(&flags)
+            ),
+        )
+    })?;
+    Ok(value & 0x40 != 0)
 }
 
-fn flat_decode_far(colour: &Value) -> bool {
-    pixel_far_from(&colour["pixel"], &colour["expected"])
-}
-
-fn even(dimension: &Value) -> i64 {
-    dimension.as_i64().unwrap_or_default() & !1
-}
-
-fn encoded_decode_problems(decode: &Value, problems: &mut Vec<String>) {
-    if decode.get("error").is_some()
-        || truthy(&decode["failure"])
-        || !python_equal(&decode["output"], &decode["fed"])
+fn encoded_decode_problems(decode: &Value, problems: &mut Vec<String>) -> CaseOutcome {
+    if contains(decode, "error")?
+        || truthy(key(decode, "failure")?)
+        || !python_equal(key(decode, "output")?, key(decode, "fed")?)
     {
         problems.push(format!("decoding {}", python_repr(decode)));
-        return;
+        return Ok(());
     }
-    let against = &decode["againstStill"];
-    if against["psnr"]
-        .as_f64()
-        .is_some_and(|psnr| psnr < ENCODED_MINIMUM_PSNR)
-    {
+    let against = key(decode, "againstStill")?;
+    let psnr = key(against, "psnr")?;
+    if !psnr.is_null() && number(psnr)? < ENCODED_MINIMUM_PSNR {
         problems.push(format!(
             "decoded frame against the still: {}",
             python_repr(against)
         ));
     }
-    if let Some(flat) = decode["flat"].as_object() {
-        for (name, colour) in flat {
-            if flat_decode_far(colour) {
-                problems.push(format!(
-                    "decoded {name} {}, not {}",
-                    python_repr(&colour["pixel"]),
-                    python_repr(&colour["expected"])
-                ));
-            }
+    for (name, colour) in object(key(decode, "flat")?)? {
+        let (pixel, expected) = (key(colour, "pixel")?, key(colour, "expected")?);
+        if pixel_far_from(pixel, expected)? {
+            problems.push(format!(
+                "decoded {name} {}, not {}",
+                python_repr(pixel),
+                python_repr(expected)
+            ));
         }
     }
+    Ok(())
 }
 
-pub fn encoded_problems_with(report: &Value, gpu_process: bool) -> Vec<String> {
-    let Some(encode) = present(&report["encode"]) else {
-        return vec!["no encode report".into()];
-    };
-    if encode.get("error").is_some() {
-        return vec![format!("encoding failed: {}", python_str(&encode["error"]))];
+fn took_too_long(request: &Value, outcome: &str, interval_ms: f64) -> CaseOutcome<bool> {
+    let done = key(request, outcome)?;
+    let after = key(request, "capturedAfterMs")?;
+    if done.is_null() {
+        return Ok(true);
     }
-    let mut problems = still_problems(encode);
-    if !python_equal(&encode["gpuProcess"], &Value::Bool(gpu_process)) {
-        problems.push(format!(
-            "GPU process running: {}",
-            python_str(&encode["gpuProcess"])
-        ));
+    Ok(number(after)? > interval_ms)
+}
+
+fn smallest(values: &[f64]) -> CaseOutcome<f64> {
+    values
+        .iter()
+        .copied()
+        .reduce(f64::min)
+        .ok_or_else(|| CaseError::error("ValueError", "min() iterable argument is empty"))
+}
+
+pub fn encoded_problems_with(report: &Value, gpu_process: bool) -> CaseOutcome<Vec<String>> {
+    let Some(encode) = get(report, "encode")? else {
+        return Ok(vec!["no encode report".into()]);
+    };
+    if contains(encode, "error")? {
+        return Ok(vec![format!(
+            "encoding failed: {}",
+            python_str(key(encode, "error")?)
+        )]);
+    }
+    let mut problems = still_problems(encode)?;
+    let running = key(encode, "gpuProcess")?;
+    if !python_equal(running, &Value::Bool(gpu_process)) {
+        problems.push(format!("GPU process running: {}", python_str(running)));
     }
     let interval_ms = 1000.0 / f64::from(ENCODED_REFRESH_RATE) + ENCODED_TIMING_SLACK_MS;
-    let units = items(&encode["units"]);
-    if !truthy(&encode["firstKey"]) || !truthy(&encode["parameterSets"]) {
+    let units = list(key(encode, "units")?)?;
+    if !truthy(key(encode, "firstKey")?) || !truthy(key(encode, "parameterSets")?) {
         problems.push("a key unit lacks its leading SPS and PPS, or comes late".into());
     }
-    if !truthy(&encode["timestampsIncrease"]) {
+    if !truthy(key(encode, "timestampsIncrease")?) {
         problems.push("unit timestamps do not increase".into());
     }
-    let frame = items(&encode["frame"]);
+    let sizes = key(encode, "sizes")?;
+    let frame = key(encode, "frame")?;
+    let dimensions = list(frame)?;
     let size = format!(
         "{}x{}",
-        even(frame.first().unwrap_or(&Value::Null)),
-        even(frame.get(1).unwrap_or(&Value::Null))
+        integer(index(dimensions, 0)?)? & !1,
+        integer(index(dimensions, 1)?)? & !1
     );
-    if !python_equal(&encode["sizes"], &json!([size])) {
+    if !python_equal(sizes, &json!([size])) {
         problems.push(format!(
             "unit sizes {} for frame {}",
-            python_repr(&encode["sizes"]),
-            python_repr(&encode["frame"])
+            python_repr(sizes),
+            python_repr(frame)
         ));
     }
-    if items(&encode["profiles"])
-        .iter()
-        .any(|profile| !profile.as_str().is_some_and(constrained_baseline))
-    {
-        problems.push(format!(
-            "profiles {} are not Constrained Baseline",
-            python_repr(&encode["profiles"])
-        ));
+    let profiles = key(encode, "profiles")?;
+    for profile in list(profiles)? {
+        if !constrained_baseline(text(profile)?)? {
+            problems.push(format!(
+                "profiles {} are not Constrained Baseline",
+                python_repr(profiles)
+            ));
+            break;
+        }
     }
-    let still = present(&encode["still"]);
-    if let (Some(still), Some(last)) = (still, units.last())
-        && !python_equal(&still["composite"], &last["composite"])
+    let still = get(encode, "still")?;
+    if let Some(still) = still
+        && let Some(last_unit) = units.last()
     {
-        problems.push(format!(
-            "still composite {}, last unit {}",
-            python_str(&still["composite"]),
-            python_str(&last["composite"])
-        ));
+        let (composite, last) = (key(still, "composite")?, key(last_unit, "composite")?);
+        if !python_equal(composite, last) {
+            problems.push(format!(
+                "still composite {}, last unit {}",
+                python_str(composite),
+                python_str(last)
+            ));
+        }
     }
-    encoded_decode_problems(&encode["decode"], &mut problems);
-    let key = &encode["keyRequest"];
-    if key["key"].is_null()
-        || key["capturedAfterMs"]
-            .as_f64()
-            .is_some_and(|after| after > interval_ms)
-    {
+    encoded_decode_problems(key(encode, "decode")?, &mut problems)?;
+    let key_request = key(encode, "keyRequest")?;
+    if took_too_long(key_request, "key", interval_ms)? {
         problems.push(format!(
             "keyframe request took effect after {} ms",
-            python_str(&key["capturedAfterMs"])
+            python_str(key(key_request, "capturedAfterMs")?)
         ));
     }
-    let rate = &encode["rateChange"];
-    let before = numbers(&rate["before"]);
-    if rate["after"].is_null()
-        || rate["capturedAfterMs"]
-            .as_f64()
-            .is_some_and(|after| after > interval_ms)
-    {
+    let rate = key(encode, "rateChange")?;
+    if took_too_long(rate, "after", interval_ms)? {
         problems.push(format!(
             "bitrate change took effect after {} ms",
-            python_str(&rate["capturedAfterMs"])
+            python_str(key(rate, "capturedAfterMs")?)
         ));
-    } else if rate["after"]["size"].as_f64().is_some_and(|size| {
-        size > ENCODED_NEXT_UNIT_DROP * before.iter().copied().fold(f64::INFINITY, f64::min)
-    }) || items(&rate["following"])
-        .last()
-        .and_then(Value::as_f64)
-        .is_some_and(|last| {
-            median(&before).is_some_and(|middle| last > ENCODED_SETTLED_DROP * middle)
-        })
-    {
-        problems.push(format!(
-            "units after the bitrate drop are {} bytes, before {}",
-            python_repr(&rate["following"]),
-            python_repr(&rate["before"])
-        ));
+    } else {
+        let size = number(path(rate, &["after", "size"])?)?;
+        let before_value = key(rate, "before")?;
+        let before = numbers(before_value)?;
+        let next_unit_grew = size > ENCODED_NEXT_UNIT_DROP * smallest(&before)?;
+        let following = key(rate, "following")?;
+        let settled_grew = next_unit_grew || {
+            let final_unit = number(last(list(following)?)?)?;
+            let middle = median(&before)
+                .ok_or_else(|| CaseError::error("StatisticsError", "no median for empty data"))?;
+            final_unit > ENCODED_SETTLED_DROP * middle
+        };
+        if settled_grew {
+            problems.push(format!(
+                "units after the bitrate drop are {} bytes, before {}",
+                python_repr(following),
+                python_repr(before_value)
+            ));
+        }
     }
-    if let Some(still) = still
-        && !items(&encode["reencoded"]).iter().any(|unit| {
-            truthy(&unit["key"]) && python_equal(&unit["composite"], &still["composite"])
-        })
-    {
-        problems.push(format!(
-            "no key re-encode of composite {}",
-            python_str(&still["composite"])
-        ));
+    if let Some(still) = still {
+        let mut reencoded = false;
+        for unit in list(key(encode, "reencoded")?)? {
+            if truthy(key(unit, "key")?)
+                && python_equal(key(unit, "composite")?, key(still, "composite")?)
+            {
+                reencoded = true;
+                break;
+            }
+        }
+        if !reencoded {
+            problems.push(format!(
+                "no key re-encode of composite {}",
+                python_str(key(still, "composite")?)
+            ));
+        }
     }
-    problems
+    Ok(problems)
 }
 
-pub fn encoded_problems(report: &Value) -> Vec<String> {
+pub fn encoded_problems(report: &Value) -> CaseOutcome<Vec<String>> {
     encoded_problems_with(report, false)
 }
 
-pub fn gpu_encoded_problems(report: &Value) -> Vec<String> {
+pub fn gpu_encoded_problems(report: &Value) -> CaseOutcome<Vec<String>> {
     encoded_problems_with(report, true)
 }
 
-pub fn lossless_problems(report: &Value) -> Vec<String> {
-    let Some(encode) = present(&report["encode"]) else {
-        return vec!["no encode report".into()];
+pub fn lossless_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    let Some(encode) = get(report, "encode")? else {
+        return Ok(vec!["no encode report".into()]);
     };
-    if encode.get("error").is_some() {
-        return vec![format!("encoding failed: {}", python_str(&encode["error"]))];
+    if contains(encode, "error")? {
+        return Ok(vec![format!(
+            "encoding failed: {}",
+            python_str(key(encode, "error")?)
+        )]);
     }
-    let mut problems = still_problems(encode);
-    if encode.get("units").is_some() {
+    let mut problems = still_problems(encode)?;
+    if contains(encode, "units")? {
         problems.push("the lossless preset sent video units".into());
     }
-    let settled = encode["settledAt"].as_f64();
-    if !items(&encode["stills"]).iter().any(|still| {
-        matches!((still["at"].as_f64(), settled), (Some(at), Some(settled)) if at < settled)
-    }) {
+    let mut changing = false;
+    for still in list(key(encode, "stills")?)? {
+        if number(key(still, "at")?)? < number(key(encode, "settledAt")?)? {
+            changing = true;
+            break;
+        }
+    }
+    if !changing {
         problems.push("no still while the page kept changing".into());
     }
-    if truthy(&encode["late"]) {
+    let late = key(encode, "late")?;
+    if truthy(late) {
         problems.push(format!(
             "{} messages after the page settled",
-            python_str(&encode["late"])
+            python_str(late)
         ));
     }
-    problems
+    Ok(problems)
 }
 
-pub fn cadence_problems(report: &Value) -> Vec<String> {
-    let idle = numbers(&report["page"]["idleFrames"]);
-    let moves: i64 = items(&report["page"]["log"])
-        .iter()
-        .filter(|entry| is_text(&entry["type"], "pointermove"))
-        .map(|entry| entry["coalesced"].as_i64().unwrap_or_default())
-        .sum();
+pub fn cadence_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    let idle = numbers(path(report, &["page", "idleFrames"])?)?;
+    let mut moves: i64 = 0;
+    for entry in entries_of(list(path(report, &["page", "log"])?)?, "pointermove")? {
+        moves += integer(key(entry, "coalesced")?)?;
+    }
     let mut problems = Vec::new();
     match median(&idle) {
         None => problems.push("no idle rAF interval".into()),
@@ -546,7 +624,7 @@ pub fn cadence_problems(report: &Value) -> Vec<String> {
             "{moves} coalesced pointer moves for {CADENCE_MOVES} moves"
         ));
     }
-    problems
+    Ok(problems)
 }
 
 pub fn held_button_steps() -> Vec<Value> {

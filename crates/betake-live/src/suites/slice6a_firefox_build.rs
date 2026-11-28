@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 pub mod behaviour;
 pub mod browser;
 pub mod detection;
+pub mod fields;
 pub mod host;
 pub mod manifest;
 pub mod plist;

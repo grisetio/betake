@@ -9,6 +9,7 @@ use betake_live::suites::slice6a_firefox_build::browser::{BrowserRequest, run_br
 use betake_live::suites::slice6a_firefox_build::detection::{
     detection_report, environment_differences, stock_problems,
 };
+use betake_live::suites::slice6a_firefox_build::fields::{key, list, numbers, path, text};
 use betake_live::suites::slice6a_firefox_build::host::read_displays_asleep;
 use betake_live::suites::slice6a_firefox_build::manifest::{
     MOZILLA_APP_ENV, PATCHED_APP_ENV, app_from_environment, engine_dir, manifest_patch,
@@ -16,7 +17,7 @@ use betake_live::suites::slice6a_firefox_build::manifest::{
 };
 use betake_live::suites::slice6a_firefox_build::presented_device::{early_frames, grid_offsets};
 use betake_live::suites::slice6a_firefox_build::problems::{CADENCE_INTERVAL_MS, double_clicks};
-use betake_live::suites::slice6a_firefox_build::python::{items, python_repr};
+use betake_live::suites::slice6a_firefox_build::python::python_repr;
 use betake_live::suites::slice6a_firefox_build::serial::{
     SERIAL_BLOCKED_PATCH, SERIAL_HARDWARE_MARKERS, SERIAL_MARKER_MISSING, SERIAL_NOT_REQUESTED,
     serial_blocked_problems, serial_run,
@@ -130,13 +131,19 @@ mod patched_build_tests {
 
     use super::*;
 
-    fn triples(manifest: &Value) -> Value {
-        Value::Array(
-            items(&manifest["patches"])
+    fn triples(manifest: &Value) -> CaseOutcome<Value> {
+        Ok(Value::Array(
+            list(key(manifest, "patches")?)?
                 .iter()
-                .map(|patch| json!([patch["name"], patch["sha256"], patch["gates"]]))
-                .collect(),
-        )
+                .map(|patch| {
+                    Ok(json!([
+                        key(patch, "name")?,
+                        key(patch, "sha256")?,
+                        key(patch, "gates")?
+                    ]))
+                })
+                .collect::<CaseOutcome<_>>()?,
+        ))
     }
 
     #[test]
@@ -148,10 +155,10 @@ mod patched_build_tests {
         let manifest = read_manifest(&app)?;
 
         ensure_equal(
-            &json!([series["tag"], series["revision"]]),
-            &json!([manifest["tag"], manifest["revision"]]),
+            &json!([key(&series, "tag")?, key(&series, "revision")?]),
+            &json!([key(&manifest, "tag")?, key(&manifest, "revision")?]),
         )?;
-        ensure_equal(&triples(&series), &triples(&manifest))
+        ensure_equal(&triples(&series)?, &triples(&manifest)?)
     }
 
     #[test]
@@ -167,10 +174,12 @@ mod patched_build_tests {
             },
         )?;
 
-        let text = result.reports["manifest"]["text"]
-            .as_str()
-            .ok_or_else(|| fail("the manifest report carries no text".into()))?;
-        let reported: Value = serde_json::from_str(text)
+        let manifest = result
+            .reports
+            .get("manifest")
+            .ok_or_else(|| CaseError::error("KeyError", "'manifest'"))?;
+        let listed = text(key(manifest, "text")?)?;
+        let reported: Value = serde_json::from_str(listed)
             .map_err(|error| CaseError::error("JSONDecodeError", error))?;
         ensure_equal(&reported, &read_manifest(&app)?)
     }
@@ -212,14 +221,15 @@ mod patched_build_tests {
         let report = behaviour.report(&app, false)?;
 
         ensure(
-            double_clicks(&report).is_empty(),
+            double_clicks(&report)?.is_empty(),
             "a double click reached the page",
         )?;
-        let details: Vec<&Value> = items(&report["page"]["log"])
-            .iter()
-            .filter(|event| event["type"] == "click")
-            .map(|event| &event["detail"])
-            .collect();
+        let mut details: Vec<&Value> = Vec::new();
+        for event in list(path(&report, &["page", "log"])?)? {
+            if key(event, "type")? == "click" {
+                details.push(key(event, "detail")?);
+            }
+        }
         ensure(
             !details.is_empty() && details.iter().all(|detail| python_equal(detail, &json!(1))),
             &format!("click details are not {{1}}: {details:?}"),
@@ -239,10 +249,7 @@ mod patched_build_tests {
         };
 
         let report = strict.report(&app, true)?;
-        let idle: Vec<f64> = items(&report["page"]["idleFrames"])
-            .iter()
-            .map(|frame| frame.as_f64().unwrap_or(f64::NAN))
-            .collect();
+        let idle = numbers(path(&report, &["page", "idleFrames"])?)?;
 
         ensure(
             early_frames(&grid_offsets(&idle, CADENCE_INTERVAL_MS)) == 0,
@@ -262,7 +269,7 @@ mod patched_build_tests {
 
         ensure_equal(
             &json!({"error": "NS_ERROR_NOT_AVAILABLE"}),
-            &report["capture"],
+            key(&report, "capture")?,
         )
     }
 
@@ -422,7 +429,7 @@ mod cadence_check_tests {
     fn test_the_patched_cadence_passes() {
         assert_eq!(
             Vec::<String>::new(),
-            cadence_problems(&cadence_report(&PATCHED_INTERVALS, None))
+            cadence_problems(&cadence_report(&PATCHED_INTERVALS, None)).unwrap()
         );
     }
 
@@ -433,7 +440,7 @@ mod cadence_check_tests {
 
         assert_eq!(
             Vec::<String>::new(),
-            cadence_problems(&cadence_report(&PATCHED_INTERVALS, Some(&coalesced)))
+            cadence_problems(&cadence_report(&PATCHED_INTERVALS, Some(&coalesced))).unwrap()
         );
     }
 
@@ -446,7 +453,7 @@ mod cadence_check_tests {
                 "{} coalesced pointer moves for {CADENCE_MOVES} moves",
                 CADENCE_MOVES - 1
             )],
-            cadence_problems(&cadence_report(&PATCHED_INTERVALS, Some(&coalesced)))
+            cadence_problems(&cadence_report(&PATCHED_INTERVALS, Some(&coalesced))).unwrap()
         );
     }
 
@@ -457,7 +464,7 @@ mod cadence_check_tests {
 
         assert_eq!(
             Vec::<String>::new(),
-            cadence_problems(&cadence_report(&intervals, None))
+            cadence_problems(&cadence_report(&intervals, None)).unwrap()
         );
     }
 
@@ -470,13 +477,13 @@ mod cadence_check_tests {
             vec![format!(
                 "89% of 120 idle rAF intervals within 1.0 ms of {CADENCE_INTERVAL_MS:.2} ms"
             )],
-            cadence_problems(&cadence_report(&intervals, None))
+            cadence_problems(&cadence_report(&intervals, None)).unwrap()
         );
     }
 
     #[test]
     fn test_the_stock_sixty_hertz_cadence_fails() {
-        let problems = cadence_problems(&cadence_report(&[16.66; 120], None));
+        let problems = cadence_problems(&cadence_report(&[16.66; 120], None)).unwrap();
 
         assert_eq!("idle rAF median 16.66 ms", problems[0]);
         assert_eq!(3, problems.len());
@@ -491,7 +498,7 @@ mod cadence_check_tests {
 
         assert_eq!(
             vec!["idle rAF median 8.56 ms".to_owned()],
-            cadence_problems(&cadence_report(&shifted, None))
+            cadence_problems(&cadence_report(&shifted, None)).unwrap()
         );
     }
 
@@ -502,7 +509,7 @@ mod cadence_check_tests {
 
         assert_eq!(
             vec!["0 idle rAF intervals over 0.4 ms short".to_owned()],
-            cadence_problems(&cadence_report(&intervals, None))
+            cadence_problems(&cadence_report(&intervals, None)).unwrap()
         );
     }
 
@@ -510,6 +517,7 @@ mod cadence_check_tests {
     fn test_no_frame_fails() {
         assert!(
             cadence_problems(&cadence_report(&[], None))
+                .unwrap()
                 .iter()
                 .any(|problem| problem == "no idle rAF interval")
         );
@@ -806,5 +814,322 @@ mod input_idle_tests {
 
         assert_eq!(None, idle);
         Ok(())
+    }
+}
+
+mod malformed_report_tests {
+    use betake_live::registry::{CaseError, CaseOutcome};
+    use betake_live::suites::slice6a_firefox_build::problems::{
+        cadence_problems, click_count_problems, colour_problems, double_clicks, drag_problems,
+        encoded_problems, frame_capture_problems, held_button_problems, lossless_problems,
+    };
+    use serde_json::{Value, json};
+
+    fn raises<T: std::fmt::Debug>(kind: &str, outcome: CaseOutcome<T>) {
+        let detail = match outcome {
+            Err(CaseError::Error(detail)) => detail,
+            other => format!("not an error: {other:?}"),
+        };
+        assert!(
+            detail.starts_with(&format!("{kind}: ")),
+            "expected {kind}, got {detail}"
+        );
+    }
+
+    fn without(mut report: Value, at: &[&str], name: &str) -> Value {
+        let mut slot = &mut report;
+        for step in at {
+            slot = &mut slot[*step];
+        }
+        if let Some(fields) = slot.as_object_mut() {
+            fields.remove(name);
+        }
+        report
+    }
+
+    fn passed(outcome: CaseOutcome<Vec<String>>) {
+        assert_eq!(Ok(Vec::<String>::new()), outcome);
+    }
+
+    fn page(log: Value) -> Value {
+        json!({"page": {"log": log}})
+    }
+
+    #[test]
+    fn held_buttons_need_their_log_and_press_state() {
+        let held = page(json!([
+            {"type": "pointerdown", "buttons": 1, "pressure": 0.5},
+            {"type": "pointermove", "buttons": 1, "pressure": 0.5},
+            {"type": "pointerup"},
+        ]));
+        passed(held_button_problems(&held));
+        assert_eq!(
+            Ok(vec!["no pointermove while held".to_owned()]),
+            held_button_problems(&page(json!([
+                {"type": "pointerdown", "buttons": 1, "pressure": 0.5},
+            ])))
+        );
+        raises("KeyError", held_button_problems(&json!({"page": {}})));
+        raises("TypeError", held_button_problems(&page(json!({}))));
+        raises(
+            "KeyError",
+            held_button_problems(&page(json!([{"buttons": 1}]))),
+        );
+        raises(
+            "KeyError",
+            held_button_problems(&page(json!([
+                {"type": "pointerdown", "buttons": 1, "pressure": 0.5},
+                {"type": "pointermove", "buttons": 1},
+            ]))),
+        );
+    }
+
+    #[test]
+    fn colours_need_every_display_reading() {
+        let display = json!({"page": {"display": {
+            "colorDepth": 30,
+            "videoDynamicRangeHigh": true,
+            "dynamicRangeHigh": false,
+        }}});
+        passed(colour_problems(&display));
+        raises(
+            "KeyError",
+            colour_problems(&without(display, &["page", "display"], "dynamicRangeHigh")),
+        );
+        raises("KeyError", colour_problems(&json!({})));
+    }
+
+    fn drags() -> Value {
+        page(json!([
+            {"type": "dragstart"},
+            {"type": "drop", "target": "accept", "data": "payload"},
+            {"type": "dragend", "dropEffect": "move"},
+            {"type": "dragstart", "target": "source"},
+            {"type": "dragenter", "target": "refuse"},
+            {"type": "dragleave", "target": "refuse"},
+        ]))
+    }
+
+    #[test]
+    fn drags_need_types_and_refused_targets_but_not_drop_data() {
+        passed(drag_problems(&drags()));
+        let mut dataless = drags();
+        dataless["page"]["log"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("data");
+        assert_eq!(
+            Ok(vec![
+                "the accepting target got no drop with the payload".to_owned()
+            ]),
+            drag_problems(&dataless)
+        );
+        let mut untargeted = drags();
+        untargeted["page"]["log"][3]
+            .as_object_mut()
+            .unwrap()
+            .remove("target");
+        raises("KeyError", drag_problems(&untargeted));
+        let mut untyped = drags();
+        untyped["page"]["log"][2]
+            .as_object_mut()
+            .unwrap()
+            .remove("type");
+        raises("KeyError", drag_problems(&untyped));
+    }
+
+    #[test]
+    fn click_counts_need_details_and_trust() {
+        let mut log: Vec<Value> = Vec::new();
+        for detail in [1, 2, 1, 1, 1, 1] {
+            log.push(json!({"type": "mousedown", "detail": detail}));
+            log.push(json!({"type": "click", "detail": detail}));
+        }
+        log.push(json!({"type": "dblclick", "trusted": true, "detail": 2}));
+        let clicks = page(Value::Array(log.clone()));
+        passed(click_count_problems(&clicks));
+        assert_eq!(1, double_clicks(&clicks).unwrap().len());
+        log.push(json!({"type": "dblclick", "detail": 2}));
+        raises("KeyError", click_count_problems(&page(Value::Array(log))));
+        raises(
+            "KeyError",
+            click_count_problems(&page(json!([{"type": "click"}]))),
+        );
+        raises("KeyError", double_clicks(&json!({"page": {}})));
+    }
+
+    fn capture() -> Value {
+        json!({"capture": {
+            "gpuProcess": false,
+            "frame": [10, 10],
+            "box": [10, 10],
+            "pixels": {
+                "source": [0x99, 0xCC, 0xFF],
+                "accept": [0x99, 0xFF, 0x99],
+                "page": [0xFF, 0xFF, 0xFF],
+            },
+        }})
+    }
+
+    #[test]
+    fn frame_captures_need_their_pixels_unless_absent_or_failed() {
+        passed(frame_capture_problems(&capture()));
+        assert_eq!(
+            Ok(vec!["no capture report".to_owned()]),
+            frame_capture_problems(&json!({}))
+        );
+        assert_eq!(
+            Ok(vec!["capture failed: NS_ERROR_NOT_AVAILABLE".to_owned()]),
+            frame_capture_problems(&json!({"capture": {"error": "NS_ERROR_NOT_AVAILABLE"}}))
+        );
+        raises(
+            "KeyError",
+            frame_capture_problems(&without(capture(), &["capture", "pixels"], "page")),
+        );
+        raises(
+            "KeyError",
+            frame_capture_problems(&without(capture(), &["capture"], "box")),
+        );
+        let mut short = capture();
+        short["capture"]["pixels"]["page"] = json!([0xFF, 0xFF]);
+        raises("ValueError", frame_capture_problems(&short));
+        let mut text = capture();
+        text["capture"]["pixels"]["page"] = json!(["ff", 0xFF, 0xFF]);
+        raises("TypeError", frame_capture_problems(&text));
+    }
+
+    fn still() -> Value {
+        json!({
+            "reference": {"differing": 0},
+            "pattern": {"checked": 256 * 128, "differing": 0},
+            "bitmap": [100, 50],
+            "rect": [0, 0, 100, 50],
+            "flat": {"white": {"pixel": [255, 255, 255], "expected": [255, 255, 255]}},
+            "composite": 5,
+            "at": 1,
+        })
+    }
+
+    fn encoded() -> Value {
+        json!({"encode": {
+            "still": still(),
+            "gpuProcess": false,
+            "units": [{"composite": 5}],
+            "firstKey": true,
+            "parameterSets": true,
+            "timestampsIncrease": true,
+            "sizes": ["100x50"],
+            "frame": [101, 51],
+            "profiles": ["42e01f"],
+            "decode": {
+                "failure": false,
+                "output": 3,
+                "fed": 3,
+                "againstStill": {"psnr": 40.0},
+                "flat": {"white": {"pixel": [250, 255, 255], "expected": [255, 255, 255]}},
+            },
+            "keyRequest": {"key": 1, "capturedAfterMs": 5},
+            "rateChange": {
+                "after": {"size": 10},
+                "capturedAfterMs": 5,
+                "before": [100, 100],
+                "following": [10, 10],
+            },
+            "reencoded": [{"key": false}, {"key": true, "composite": 5}],
+        }})
+    }
+
+    #[test]
+    fn encoded_reports_need_every_measured_field() {
+        passed(encoded_problems(&encoded()));
+        assert_eq!(
+            Ok(vec!["no encode report".to_owned()]),
+            encoded_problems(&json!({"encode": null}))
+        );
+        let mut unmeasured = encoded();
+        unmeasured["encode"]["decode"]["againstStill"]["psnr"] = Value::Null;
+        passed(encoded_problems(&unmeasured));
+        let mut stilless = encoded();
+        stilless["encode"].as_object_mut().unwrap().remove("still");
+        stilless["encode"]
+            .as_object_mut()
+            .unwrap()
+            .remove("reencoded");
+        assert_eq!(
+            Ok(vec!["no still after the page settled".to_owned()]),
+            encoded_problems(&stilless)
+        );
+        for (at, name) in [
+            (&["encode"][..], "units"),
+            (&["encode"][..], "reencoded"),
+            (&["encode", "still"][..], "flat"),
+            (&["encode", "decode"][..], "fed"),
+            (&["encode", "keyRequest"][..], "capturedAfterMs"),
+            (&["encode", "rateChange", "after"][..], "size"),
+        ] {
+            raises("KeyError", encoded_problems(&without(encoded(), at, name)));
+        }
+        let mut drained = encoded();
+        drained["encode"]["rateChange"]["following"] = json!([]);
+        raises("IndexError", encoded_problems(&drained));
+        let mut emptied = encoded();
+        emptied["encode"]["rateChange"]["before"] = json!([]);
+        raises("ValueError", encoded_problems(&emptied));
+        let mut profiled = encoded();
+        profiled["encode"]["profiles"] = json!(["42zz"]);
+        raises("ValueError", encoded_problems(&profiled));
+        let mut fractional = encoded();
+        fractional["encode"]["frame"] = json!([100.5, 50]);
+        raises("TypeError", encoded_problems(&fractional));
+        let mut unkeyed = encoded();
+        unkeyed["encode"]["keyRequest"] = json!({"key": 1, "capturedAfterMs": null});
+        raises("TypeError", encoded_problems(&unkeyed));
+    }
+
+    fn lossless() -> Value {
+        json!({"encode": {
+            "still": still(),
+            "stills": [{"at": 1}],
+            "settledAt": 2,
+            "late": 0,
+        }})
+    }
+
+    #[test]
+    fn lossless_reports_need_their_stills_and_settling_time() {
+        passed(lossless_problems(&lossless()));
+        let mut with_units = lossless();
+        with_units["encode"]["units"] = json!([]);
+        assert_eq!(
+            Ok(vec!["the lossless preset sent video units".to_owned()]),
+            lossless_problems(&with_units)
+        );
+        raises(
+            "KeyError",
+            lossless_problems(&without(lossless(), &["encode"], "settledAt")),
+        );
+        raises(
+            "KeyError",
+            lossless_problems(&without(lossless(), &["encode"], "late")),
+        );
+        raises(
+            "KeyError",
+            lossless_problems(&without(lossless(), &["encode", "still"], "pattern")),
+        );
+    }
+
+    #[test]
+    fn cadence_needs_numeric_frames_and_coalesced_counts() {
+        raises(
+            "KeyError",
+            cadence_problems(
+                &json!({"page": {"idleFrames": [8.3], "log": [{"type": "pointermove"}]}}),
+            ),
+        );
+        raises(
+            "TypeError",
+            cadence_problems(&json!({"page": {"idleFrames": ["8.3"], "log": []}})),
+        );
+        raises("KeyError", cadence_problems(&json!({"page": {"log": []}})));
     }
 }

@@ -75,7 +75,7 @@ pub struct Behaviour {
     pub patch_number: &'static str,
     pub variables: Variables,
     pub steps: fn() -> Vec<Value>,
-    pub problems: fn(&Value) -> Vec<String>,
+    pub problems: fn(&Value) -> CaseOutcome<Vec<String>>,
     pub stock_follows_the_display: bool,
     pub capture: bool,
     pub prefs: PrefSettings,
@@ -89,7 +89,7 @@ impl Behaviour {
         patch_number: &'static str,
         variables: Variables,
         steps: fn() -> Vec<Value>,
-        problems: fn(&Value) -> Vec<String>,
+        problems: fn(&Value) -> CaseOutcome<Vec<String>>,
     ) -> Self {
         Self {
             patch_number,
@@ -138,7 +138,7 @@ impl Behaviour {
     }
 
     pub fn run(&self, app: &Path, enabled: bool) -> CaseOutcome<Vec<String>> {
-        Ok((self.problems)(&self.report(app, enabled)?))
+        (self.problems)(&self.report(app, enabled)?)
     }
 }
 

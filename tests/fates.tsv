@@ -62,7 +62,7 @@ tests.test_adapter_protocol	broker-core	rust-unit	done	deleted in #718
 tests.test_adapter_seam	broker-core	dropped	done	deleted in #718; pins the Python SemanticDriver to schema/adapter.json and goes with it; the Rust adapter client is checked against the same schema
 tests.test_addon_support	stays-python	stays	open	tests the offline uBlock Origin copy in tests.addon_support; needs nothing from the binaries; loses betake.ublock_policy
 tests.test_artifact_store_languages	broker-core	dropped	done	moved to crates/betake-artifacts/tests/languages.rs, which runs Python through tests.artifact_store_steps; its symlink swap case moved to tests.test_capture_store
-tests.test_benchmark_boundary	benchmarks	stays	open	pins that benchmark/ reaches betake through BETAKE_BIN and BETAKE_BROKER_BIN alone, and that the names, identity, build layout and launch it holds as data are the Python broker's and driver's; needs the same values from the Rust components; loses betake.diagnostics, betake.firefox_driver, betake.firefox_identity, betake.firefox_releases, betake.installation, betake.registry, betake.session
+tests.test_benchmark_boundary	benchmarks	stays	open	pins that benchmark/ reaches betake through BETAKE_BIN and BETAKE_BROKER_BIN alone, and that the names, identity, build layout and launch it holds as data match the Python adapter's; needs the same values from the Rust components; loses betake.adapter.firefox, betake.diagnostics, betake.driver, betake.firefox_driver, betake.firefox_identity, betake.registry
 tests.test_benchmark_broker_main	benchmarks	stays	done	moved to tests.test_site_lock with #621, without the handoff notice and pinned identity, which the benchmark now gets from the agent's stream and BETAKE_MACHINE_IDENTITY
 tests.test_benchmark_efficiency	benchmarks	stays	done	moved to the boundary with #621; runs the command harness on fake binaries and the command lines on BETAKE_BIN
 tests.test_benchmark_engine	benchmarks	stays	done	moved to the boundary with #621; runs the driven metrics on fake binaries, the stream through a scripted handoff view
@@ -316,7 +316,7 @@ tests.test_live_date_input	stays-python	stays	open	runs through BETAKE_BIN and B
 tests.test_live_downloads	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.downloads
 tests.test_live_firefox_addons	stays-python	stays	open	drives the adapter directly, so needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.driver, betake.firefox_driver
 tests.test_live_firefox_browser_pages	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.protocol.errors
-tests.test_live_firefox_driver	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); drives the adapter directly, so needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.browser_processes, betake.firefox_channel, betake.firefox_driver, betake.firefox_install, betake.launch_failures, betake.private_browsing, betake.supervision
+tests.test_live_firefox_driver	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); drives the adapter directly, so needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.browser_processes, betake.firefox_channel, betake.firefox_driver, betake.firefox_install, betake.launch_failures, betake.private_browsing
 tests.test_live_firefox_eme	stays-python	stays	open	drives the adapter directly, so needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.firefox_driver, betake.firefox_media_plugins, betake.firefox_private
 tests.test_live_firefox_encoded_stream	stays-python	stays	open	drives the adapter directly, so needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.driver, betake.firefox_driver, betake.protocol, betake.protocol.errors
 tests.test_live_firefox_fonts	stays-python	stays	open	drives the adapter directly, so needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.firefox_driver, betake.firefox_private
@@ -344,7 +344,7 @@ tests.test_live_handoff_stream	stays-python	stays	done	deleted in #718; it ran t
 tests.test_live_handoff_touch	stays-python	stays	done	deleted in #718; it ran the Python broker in the test process and read or patched its internals; the handoff cases wait for a LiveHarness port onto the spawned betake-broker
 tests.test_live_handoff_wheel	stays-python	stays	done	deleted in #718; it ran the Python broker in the test process and read or patched its internals; the handoff cases wait for a LiveHarness port onto the spawned betake-broker
 tests.test_live_lab_observation	stays-python	stays	open	drives the adapter directly, so needs the Firefox adapter as a process over the adapter protocol (#612); pins the outline crates/betake-chrome-adapter/tests/observation.rs holds Chrome to; loses betake.driver, betake.observation
-tests.test_live_late_downloads	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.download_claims, betake.driver
+tests.test_live_late_downloads	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.driver
 tests.test_live_late_reads	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.registry
 tests.test_live_native_windows	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.browser_processes
 tests.test_live_navigating_settle	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.registry
@@ -357,7 +357,7 @@ tests.test_live_read_refs	stays-python	stays	open	runs through BETAKE_BIN and BE
 tests.test_live_recovery	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.browser_processes
 tests.test_live_scroll	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.driver
 tests.test_live_search_fetch	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.registry
-tests.test_live_security_warning	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.firefox_releases, betake.security_hold
+tests.test_live_security_warning	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.protected_fs
 tests.test_live_site_lock_popups	stays-python	stays	done	deleted in #718 with tests.site_lock
 tests.test_live_unready_targets	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.driver, betake.registry
 tests.test_look.LookContractTests	broker-core	broker-boundary	done	deleted in #718

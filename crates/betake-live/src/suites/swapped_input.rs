@@ -39,7 +39,10 @@ pub fn textbox_ref(ctx: &CaseContext<'_>, session: &str, name: &str) -> CaseOutc
     let result = ctx.session_result(session, &["find", "role", "textbox", "--name", name])?;
     let matches = items(&result["matches"]);
     ctx.assert_eq_shown(1, matches.len(), &result)?;
-    Ok(matches.first().map(|found| text(&found["ref"])).unwrap_or_default())
+    Ok(matches
+        .first()
+        .map(|found| text(&found["ref"]))
+        .unwrap_or_default())
 }
 
 fn value(ctx: &CaseContext<'_>, session: &str, reference: &str) -> CaseOutcome<Value> {

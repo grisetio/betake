@@ -26,7 +26,10 @@ fn pane(ctx: &CaseContext<'_>, session: &str, name: &str) -> CaseOutcome<String>
     let found = ctx.session_result(session, &["find", "role", "region", "--name", name])?;
     let matches = items(&found["matches"]);
     ctx.assert_eq_shown(1, matches.len(), &found["matches"])?;
-    Ok(matches.first().map(|found| text(&found["ref"])).unwrap_or_default())
+    Ok(matches
+        .first()
+        .map(|found| text(&found["ref"]))
+        .unwrap_or_default())
 }
 
 fn recorded(
@@ -53,7 +56,12 @@ fn a_scroller_cut_off_by_the_viewport_wheels_over_its_visible_part(
             let reference = pane(ctx, &session, name)?;
             scrolled.push((
                 name,
-                recorded(ctx, &record, &session, &["scroll", &reference, "down", "300"])?,
+                recorded(
+                    ctx,
+                    &record,
+                    &session,
+                    &["scroll", &reference, "down", "300"],
+                )?,
             ));
         }
         let below = pane(ctx, &session, "Below")?;
@@ -68,9 +76,15 @@ fn a_scroller_cut_off_by_the_viewport_wheels_over_its_visible_part(
     for (name, (report, events)) in &scrolled {
         ctx.subtest(&format!("pane={name}"), |ctx| {
             let lower = name.to_lowercase();
-            let wheels: Vec<&Value> = events.iter().filter(|event| event["type"] == "wheel").collect();
+            let wheels: Vec<&Value> = events
+                .iter()
+                .filter(|event| event["type"] == "wheel")
+                .collect();
             let last = events.last().cloned().unwrap_or_else(|| json!({}));
-            ctx.assert_eq(json!({"direction": "down", "moved": 300}), &report["scroll"])?;
+            ctx.assert_eq(
+                json!({"direction": "down", "moved": 300}),
+                &report["scroll"],
+            )?;
             ctx.assert_true(!wheels.is_empty(), "")?;
             ctx.assert_eq(
                 json!([lower]),

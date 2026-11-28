@@ -11,8 +11,8 @@ use crate::clock;
 use crate::harness::{LiveHarness, snapshot_ref};
 use crate::process_table::{ProcessRecord, kill, process_snapshot};
 use crate::registry::{
-    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
-    Platform, Quarantine,
+    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec, Platform,
+    Quarantine,
 };
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
@@ -49,8 +49,8 @@ const RESTART_DEADLINE: Duration = Duration::from_secs(90);
 const RESTART_POLL: Duration = Duration::from_millis(500);
 
 fn refused_loopback_url() -> CaseOutcome<String> {
-    let probe = TcpListener::bind(("127.0.0.1", 0))
-        .map_err(|error| CaseError::error("OSError", error))?;
+    let probe =
+        TcpListener::bind(("127.0.0.1", 0)).map_err(|error| CaseError::error("OSError", error))?;
     let port = probe
         .local_addr()
         .map_err(|error| CaseError::error("OSError", error))?
@@ -120,7 +120,8 @@ fn select_and_check_reject_wrong_targets_without_recovery(
         let tabs = tab_ids(ctx, &session)?;
         let generation = ctx.browser_generation()?;
 
-        let custom_error = ctx.session_error(&session, &["select", &format!("@{custom}"), "two"])?;
+        let custom_error =
+            ctx.session_error(&session, &["select", &format!("@{custom}"), "two"])?;
         let check_error = ctx.session_error(&session, &["check", &format!("@{plain}")])?;
 
         ctx.assert_eq("invalid_target", &custom_error["code"])?;

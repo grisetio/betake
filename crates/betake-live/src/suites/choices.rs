@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use super::slice2_helpers::{content, field, items, text, write_fixture};
 use crate::harness::snapshot_ref;
 use crate::registry::{
-    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
-    Platform, Quarantine,
+    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec, Platform,
+    Quarantine,
 };
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
@@ -41,7 +41,12 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
 .weight(210.0);
 
 const LABEL_PRESSES: usize = 200;
-const ROOMS: [&str; 4] = ["harbor-single", "harbor-double", "garden-single", "garden-double"];
+const ROOMS: [&str; 4] = [
+    "harbor-single",
+    "harbor-double",
+    "garden-single",
+    "garden-double",
+];
 const DOUBLES: [&str; 2] = ["harbor-double", "garden-double"];
 const FLOORS: u32 = 120;
 const NAMES: [(&str, &str); 8] = [
@@ -75,7 +80,10 @@ fn at(refs: &BTreeMap<&'static str, String>, key: &str) -> CaseOutcome<String> {
 }
 
 fn first_ref(matches: &[Value]) -> String {
-    matches.first().map(|found| text(&found["ref"])).unwrap_or_default()
+    matches
+        .first()
+        .map(|found| text(&found["ref"]))
+        .unwrap_or_default()
 }
 
 fn visually_hidden_native_choices_get_exact_targets(ctx: &mut CaseContext<'_>) -> CaseOutcome {
@@ -107,7 +115,10 @@ fn visually_hidden_native_choices_get_exact_targets(ctx: &mut CaseContext<'_>) -
         )?;
         let meal = items(&found["matches"]);
         ctx.assert_eq(1, meal.len())?;
-        ctx.assert_eq("Hot meal", meal.first().map_or(Value::Null, |row| row["name"].clone()))?;
+        ctx.assert_eq(
+            "Hot meal",
+            meal.first().map_or(Value::Null, |row| row["name"].clone()),
+        )?;
         ctx.assert_eq(
             json!({"value": "meal"}),
             ctx.session_result(&session, &["get", "attribute", &first_ref(meal), "name"])?,
@@ -116,7 +127,10 @@ fn visually_hidden_native_choices_get_exact_targets(ctx: &mut CaseContext<'_>) -
             &session,
             &["find", "role", "radio", "--name", "Performance 829 €"],
         )?;
-        ctx.assert_eq(json!(["Performance 829 €"]), field(&found["matches"], "name"))?;
+        ctx.assert_eq(
+            json!(["Performance 829 €"]),
+            field(&found["matches"], "name"),
+        )?;
         let performance = first_ref(items(&found["matches"]));
         ctx.assert_eq(
             json!({"value": "perf"}),
@@ -138,7 +152,10 @@ fn visually_hidden_native_choices_get_exact_targets(ctx: &mut CaseContext<'_>) -
             &session,
             &["wait", "--text", "state: legroom bag lounge terms"],
         )?;
-        ctx.assert_eq(json!({"url": url}), ctx.session_result(&session, &["get", "url"])?)?;
+        ctx.assert_eq(
+            json!({"url": url}),
+            ctx.session_result(&session, &["get", "url"])?,
+        )?;
 
         ctx.session_result(&session, &["click", &at(&refs, "trim-perf")?])?;
         ctx.session_result(&session, &["wait", "--text", "trim=perf"])?;
@@ -203,7 +220,11 @@ fn select_reaches_the_named_option_whatever_label_it_shares(
                 changes += 1;
                 ctx.session_result(
                     &session,
-                    &["wait", "--text", &format!("room events: {}.", "ic".repeat(changes))],
+                    &[
+                        "wait",
+                        "--text",
+                        &format!("room events: {}.", "ic".repeat(changes)),
+                    ],
                 )?;
             }
         }
@@ -220,7 +241,11 @@ fn select_reaches_the_named_option_whatever_label_it_shares(
         }
         ctx.session_result(
             &session,
-            &["wait", "--text", &format!("floor events: {}.", "ic".repeat(4))],
+            &[
+                "wait",
+                "--text",
+                &format!("floor events: {}.", "ic".repeat(4)),
+            ],
         )?;
         ctx.stop_broker()
     })
@@ -272,7 +297,10 @@ fn label_presses_never_follow_a_link_inside_the_label(ctx: &mut CaseContext<'_>)
             return ctx.fail("followed is None");
         };
         ctx.assert_eq_msg("0", followed, &json!(outcomes).to_string())?;
-        ctx.assert_eq(json!({"url": url}), ctx.session_result(&session, &["get", "url"])?)?;
+        ctx.assert_eq(
+            json!({"url": url}),
+            ctx.session_result(&session, &["get", "url"])?,
+        )?;
         ctx.assert_eq(json!({"succeeded": LABEL_PRESSES}), &outcomes)?;
         ctx.stop_broker()
     })
@@ -330,7 +358,13 @@ fn radios_named_by_their_content_keep_the_browser_name(ctx: &mut CaseContext<'_>
 
         let found = ctx.session_result(
             &session,
-            &["find", "role", "radio", "--name", "Select • Jantes alliage 19''"],
+            &[
+                "find",
+                "role",
+                "radio",
+                "--name",
+                "Select • Jantes alliage 19''",
+            ],
         )?;
         let found = items(&found["matches"]);
         ctx.assert_eq(1, found.len())?;
@@ -356,7 +390,10 @@ fn radios_named_by_their_content_keep_the_browser_name(ctx: &mut CaseContext<'_>
             &session,
             &["find", "role", "button", "--name", "linkedinlinkedin"],
         )?;
-        ctx.assert_eq(json!(["LinkedInLinkedIn"]), field(&buttons["matches"], "name"))?;
+        ctx.assert_eq(
+            json!(["LinkedInLinkedIn"]),
+            field(&buttons["matches"], "name"),
+        )?;
         ctx.assert_true(
             items(&buttons["matches"])
                 .first()
@@ -380,7 +417,10 @@ mod tests {
 
     #[test]
     fn the_followed_count_is_read_from_the_status_line() {
-        assert_eq!(Some("12".to_owned()), followed_count("x followed 12 times\ny"));
+        assert_eq!(
+            Some("12".to_owned()),
+            followed_count("x followed 12 times\ny")
+        );
         assert_eq!(None, followed_count("followed often"));
     }
 

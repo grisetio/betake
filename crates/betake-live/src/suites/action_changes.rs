@@ -2,8 +2,12 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::slice2_helpers::{at_ref, content, field, first_with, items, pairs, text, write_fixture};
-use crate::registry::{CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec};
+use super::slice2_helpers::{
+    at_ref, content, field, first_with, items, pairs, text, write_fixture,
+};
+use crate::registry::{
+    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
+};
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     "tests.test_live_action_changes",
@@ -66,7 +70,12 @@ const SHARED_TOOLBAR: &str = r###"<html><head><title>Shared</title><style>articl
 const REMOUNTED_TOOLBAR: &str = r###"<html><head><meta charset="utf-8"><title>Remounted</title><style>article{position:relative;border:1px solid #888;margin:48px 8px;padding:8px;width:300px;height:60px}.bar{position:absolute;left:0;top:-30px;display:flex;gap:4px}</style></head><body><article aria-label="Toolkit" data-first="Delete"><p>Toolkit</p></article><article aria-label="Selected work" data-first="Remove from page"><p>Selected work</p></article><p id="status">tiles ready</p><script>for(const tile of document.querySelectorAll('article'))tile.addEventListener('mouseenter',()=>{for(const old of document.querySelectorAll('.bar'))old.remove();const bar=document.createElement('div');bar.className='bar';bar.innerHTML='<button type=button>'+tile.dataset.first+'</button><button type=button>Large (4×4)</button><button type=button>Edit widget</button>';tile.append(bar);});document.addEventListener('click',(event)=>{const button=event.target.closest('button');if(!button||button.textContent!=='Edit widget')return;const tile=button.closest('article')||document.querySelector('[aria-label="'+button.parentElement.dataset.tile+'"]');document.getElementById('status').textContent='editing '+tile.getAttribute('aria-label');});</script></body></html>"###;
 const EXPERIENCE: &str = r###"<html><head><title>Experience</title><style>#portal{position:fixed;inset:0;background:rgba(0,0,0,.4);pointer-events:auto}#portal>div{position:fixed;left:20%;top:10%;background:#fff;padding:20px}#options{position:fixed;left:25%;top:60%;background:#fff;border:1px solid #888;pointer-events:auto}</style></head><body><div id="app"><button type="button" id="open">Edit experience</button><p id="status">editor ready</p></div><script>const app=document.getElementById('app');const status=document.getElementById('status');let portal=null;const hideOthers=(keep)=>{for(const child of document.body.children){if(child!==keep&&child.tagName!=='SCRIPT')child.setAttribute('aria-hidden','true');}};document.getElementById('open').addEventListener('click',()=>{portal=document.createElement('div');portal.id='portal';portal.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="title"><h2 id="title">Experience</h2><label>Title <input id="role"></label> <label>Company <input id="company"></label> <label id="kind-label">Employment type</label> <button type="button" role="combobox" aria-labelledby="kind-label" aria-expanded="false" id="kind">Full-time</button> <button type="button" id="cancel">Cancel</button> <button type="button" id="save">Save</button></div>';document.body.append(portal);hideOthers(portal);document.body.style.pointerEvents='none';const kind=document.getElementById('kind');kind.addEventListener('click',()=>{const options=document.createElement('div');options.id='options';options.setAttribute('role','listbox');options.innerHTML=['Full-time','Freelance','Contract'].map((name)=>'<div role="option" aria-selected="false">'+name+'</div>').join('');document.body.append(options);hideOthers(options);kind.setAttribute('aria-expanded','true');options.addEventListener('click',(event)=>{const option=event.target.closest('[role=option]');if(!option)return;kind.textContent=option.textContent;options.remove();portal.removeAttribute('aria-hidden');kind.setAttribute('aria-expanded','false');});});document.getElementById('save').addEventListener('click',()=>{status.textContent='saved '+document.getElementById('role').value+' at '+document.getElementById('company').value+' as '+kind.textContent;portal.remove();app.removeAttribute('aria-hidden');document.body.style.pointerEvents='';});});</script></body></html>"###;
 
-fn open_fixture(ctx: &mut CaseContext<'_>, name: &str, source: &str, ready: &str) -> CaseOutcome<String> {
+fn open_fixture(
+    ctx: &mut CaseContext<'_>,
+    name: &str,
+    source: &str,
+    ready: &str,
+) -> CaseOutcome<String> {
     let url = write_fixture(ctx, name, source)?;
     ctx.start_broker()?;
     let session = ctx.session_name("agent");
@@ -150,7 +159,10 @@ fn a_click_reports_controls_it_revealed_with_usable_refs(ctx: &mut CaseContext<'
             json!([["button", "Confirm"], ["button", "Dismiss"]]),
             pairs(appeared, "role", "name"),
         )?;
-        let first = items(appeared).first().map(|row| text(&row["ref"])).unwrap_or_default();
+        let first = items(appeared)
+            .first()
+            .map(|row| text(&row["ref"]))
+            .unwrap_or_default();
         ctx.session_result(&session, &["click", &first])?;
         ctx.session_result(&session, &["wait", "--text", "confirm"])?;
         ctx.stop_broker()
@@ -178,7 +190,10 @@ fn an_ambiguous_rerender_fails_with_a_fresh_listing(ctx: &mut CaseContext<'_>) -
         let error = ctx.session_error(&session, &["click", named(&refs, "share")?])?;
 
         ctx.assert_eq("stale_ref", &error["code"])?;
-        ctx.assert_eq(2, text(&error["detail"]).matches(r#"button "Share""#).count())?;
+        ctx.assert_eq(
+            2,
+            text(&error["detail"]).matches(r#"button "Share""#).count(),
+        )?;
         ctx.stop_broker()
     })
 }
@@ -198,7 +213,10 @@ fn a_hover_reports_the_inserted_button_among_same_named_ones(
             json!([["button", "Remove from page"], ["button", "Edit widget"]]),
             pairs(appeared, "role", "name"),
         )?;
-        let second = items(appeared).get(1).map(|row| text(&row["ref"])).unwrap_or_default();
+        let second = items(appeared)
+            .get(1)
+            .map(|row| text(&row["ref"]))
+            .unwrap_or_default();
         ctx.session_result(&session, &["click", &second])?;
         ctx.session_result(&session, &["wait", "--text", "editing Skills"])?;
         ctx.stop_broker()
@@ -226,7 +244,11 @@ fn a_hover_reports_a_toolbar_that_fades_in_over_the_tile(ctx: &mut CaseContext<'
 
         let appeared = &hovered["appeared"];
         ctx.assert_eq(
-            json!([["button", "Delete"], ["button", "Bar (4×1)"], ["button", "Edit widget"]]),
+            json!([
+                ["button", "Delete"],
+                ["button", "Bar (4×1)"],
+                ["button", "Edit widget"]
+            ]),
             pairs(appeared, "role", "name"),
         )?;
         edit_with(ctx, &session, appeared, "Quote")?;
@@ -234,7 +256,9 @@ fn a_hover_reports_a_toolbar_that_fades_in_over_the_tile(ctx: &mut CaseContext<'
     })
 }
 
-fn a_hover_waits_for_a_toolbar_that_starts_fading_in_late(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+fn a_hover_waits_for_a_toolbar_that_starts_fading_in_late(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
     ctx.with_broker(true, |ctx| {
         let session = open_fixture(ctx, "fading.html", FADING_TOOLBARS, "tiles ready")?;
 
@@ -255,7 +279,10 @@ fn a_hover_reports_a_shared_toolbar_moved_onto_the_tile(ctx: &mut CaseContext<'_
     ctx.with_broker(true, |ctx| {
         let session = open_fixture(ctx, "shared.html", SHARED_TOOLBAR, "tiles ready")?;
         let first = hover_tile(ctx, &session, "Toolkit")?;
-        ctx.assert_eq(json!(["Delete", "Edit widget"]), field(&first["appeared"], "name"))?;
+        ctx.assert_eq(
+            json!(["Delete", "Edit widget"]),
+            field(&first["appeared"], "name"),
+        )?;
 
         let snapshot = content(&ctx.session_result(&session, &["snapshot"])?);
         let tile = at_ref(&snapshot, r#"article "Selected work""#)?;

@@ -3,8 +3,8 @@ use serde_json::{Value, json};
 use super::slice2_helpers::{Checks, integer, items, number, text, write_fixture};
 use crate::harness::{LookedRef, looked_refs};
 use crate::registry::{
-    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
-    Platform, Quarantine,
+    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec, Platform,
+    Quarantine,
 };
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
@@ -226,7 +226,12 @@ fn named_ref(looked: &Value, name: &str) -> CaseOutcome<String> {
 }
 
 fn moved_refs(report: &Value) -> Value {
-    Value::Array(items(&report["moved"]).iter().map(|row| row["ref"].clone()).collect())
+    Value::Array(
+        items(&report["moved"])
+            .iter()
+            .map(|row| row["ref"].clone())
+            .collect(),
+    )
 }
 
 fn first_moved_by(report: &Value, axis: usize) -> CaseOutcome<f64> {
@@ -238,7 +243,10 @@ fn a_click_lands_on_the_point_seen_in_the_refs_look(ctx: &mut CaseContext<'_>) -
         let session = opened(ctx, "canvas.html", CANVAS)?;
         ctx.session_result(&session, &["look"])?;
         let scoped = ctx.session_result(&session, &["look", "@e1"])?;
-        ctx.assert_eq(json!([640, 320]), json!([scoped["width"], scoped["height"]]))?;
+        ctx.assert_eq(
+            json!([640, 320]),
+            json!([scoped["width"], scoped["height"]]),
+        )?;
 
         ctx.session_result(&session, &["click", "@e1", "--at", "480,160"])?;
         ctx.session_result(&session, &["wait", "--text", "right side"])?;
@@ -317,7 +325,10 @@ fn a_click_point_off_screen_on_a_ref_taller_than_the_viewport_is_refused(
     })?;
 
     ctx.assert_eq("invalid_target", &refused["code"])?;
-    ctx.assert_contains("click point is outside the viewport", &text(&refused["detail"]))
+    ctx.assert_contains(
+        "click point is outside the viewport",
+        &text(&refused["detail"]),
+    )
 }
 
 fn a_drag_onto_another_tile_reorders_the_grid(ctx: &mut CaseContext<'_>) -> CaseOutcome {
@@ -364,7 +375,10 @@ fn drags_from_a_zoomed_page_look_move_and_report_image_pixels(
     let (looked, tile, by_ref, placed, by_points) = ctx.with_broker(true, |ctx| {
         let session = opened(ctx, "free.html", FREE)?;
         let looked = ctx.session_result(&session, &["look"])?;
-        ctx.assert_true(looked["zoom"] != json!(1) && looked["zoom"] != json!(1.0), "")?;
+        ctx.assert_true(
+            looked["zoom"] != json!(1) && looked["zoom"] != json!(1.0),
+            "",
+        )?;
         let tile = clickable(&looked)?;
 
         let by_ref = ctx.session_result(&session, &["drag", &tile.r#ref, "--by", "200,120"])?;
@@ -389,16 +403,19 @@ fn drags_from_a_zoomed_page_look_move_and_report_image_pixels(
     ctx.assert_almost((y + 120) as f64, placed[1] as f64, 1.0)?;
     ctx.assert_eq([width, height], [placed[2], placed[3]])?;
     for (report, expected) in [(&by_ref, [200, 120]), (&by_points, [-150, -60])] {
-        ctx.subtest(&format!("expected=({}, {})", expected[0], expected[1]), |ctx| {
-            ctx.assert_eq(&looked["zoom"], &report["zoom"])?;
-            ctx.assert_eq(json!([tile.r#ref]), moved_refs(report))?;
-            let by = items(&report["moved"][0]["by"]);
-            ctx.assert_eq(expected.len(), by.len())?;
-            for (got, wanted) in by.iter().zip(expected) {
-                ctx.assert_almost(wanted as f64, number(got)?, 1.0)?;
-            }
-            Ok(())
-        });
+        ctx.subtest(
+            &format!("expected=({}, {})", expected[0], expected[1]),
+            |ctx| {
+                ctx.assert_eq(&looked["zoom"], &report["zoom"])?;
+                ctx.assert_eq(json!([tile.r#ref]), moved_refs(report))?;
+                let by = items(&report["moved"][0]["by"]);
+                ctx.assert_eq(expected.len(), by.len())?;
+                for (got, wanted) in by.iter().zip(expected) {
+                    ctx.assert_almost(wanted as f64, number(got)?, 1.0)?;
+                }
+                Ok(())
+            },
+        );
     }
     Ok(())
 }
@@ -517,7 +534,10 @@ fn a_held_drag_keeps_the_button_down_until_it_is_released(
         let tile = clickable(&looked)?;
         let start = centre(&tile)?;
 
-        let held = ctx.session_result(&session, &["drag", "--from", &start, "--by", "120,0", "--hold"])?;
+        let held = ctx.session_result(
+            &session,
+            &["drag", "--from", &start, "--by", "120,0", "--hold"],
+        )?;
         ctx.session_result(&session, &["wait", "--text", "pressed"])?;
         let refused = ctx.session_error(&session, &["click", "--at", &start])?;
         let nudged = ctx.session_result(&session, &["drag", "--by", "-40,0", "--hold"])?;
@@ -555,10 +575,16 @@ fn a_held_step_says_how_to_correct_a_part_out_of_step_with_the_pointer(
         let mut sorted = looked_refs(&looked)?;
         sorted.sort_by_key(|listed| listed.r#box.get(1).copied().unwrap_or(i64::MAX));
         let [piece, handle] = <[LookedRef; 2]>::try_from(sorted).map_err(|sorted| {
-            CaseError::error("ValueError", format!("expected two refs, not {}", sorted.len()))
+            CaseError::error(
+                "ValueError",
+                format!("expected two refs, not {}", sorted.len()),
+            )
         })?;
         let start = centre(&handle)?;
-        let held = ctx.session_result(&session, &["drag", "--from", &start, "--by", "120,0", "--hold"])?;
+        let held = ctx.session_result(
+            &session,
+            &["drag", "--from", &start, "--by", "120,0", "--hold"],
+        )?;
         let lagged = held["out_of_step"].clone();
         let correction = &lagged[0]["correct_by"];
         let by = format!("{},{}", text(&correction[0]), text(&correction[1]));
@@ -568,7 +594,10 @@ fn a_held_step_says_how_to_correct_a_part_out_of_step_with_the_pointer(
         let checked = ctx.session_result(&session, &["drag", "--release"])?;
         let last = ctx.session_result(&session, &["look"])?;
         let from = centre(&listed_as(&last, &handle.r#ref)?)?;
-        ctx.session_result(&session, &["drag", "--from", &from, "--by", "-60,0", "--hold"])?;
+        ctx.session_result(
+            &session,
+            &["drag", "--from", &from, "--by", "-60,0", "--hold"],
+        )?;
         let unchecked = ctx.session_result(&session, &["drag", "--release"])?;
         Ok((piece, lagged, corrected, placed, checked, unchecked))
     })?;
@@ -576,7 +605,12 @@ fn a_held_step_says_how_to_correct_a_part_out_of_step_with_the_pointer(
 
     ctx.assert_eq(
         json!([piece.r#ref]),
-        Value::Array(items(&lagged).iter().map(|row| row["ref"].clone()).collect()),
+        Value::Array(
+            items(&lagged)
+                .iter()
+                .map(|row| row["ref"].clone())
+                .collect(),
+        ),
     )?;
     ctx.assert_eq(json!([120, 0]), &lagged[0]["pointer"])?;
     ctx.assert_almost(1.06, number(&lagged[0]["times"])?, 0.01)?;
@@ -636,11 +670,15 @@ fn small_held_nudges_move_by_the_pixels_asked_and_say_so(ctx: &mut CaseContext<'
         let looked = ctx.session_result(&session, &["look"])?;
         let tile = clickable(&looked)?;
         let start = centre(&tile)?;
-        ctx.session_result(&session, &["drag", "--from", &start, "--by", "40,0", "--hold"])?;
+        ctx.session_result(
+            &session,
+            &["drag", "--from", &start, "--by", "40,0", "--hold"],
+        )?;
         ctx.session_result(&session, &["wait", "--text", "pressed at"])?;
         let mut nudges = Vec::new();
         for (dx, dy) in STEPS.iter().skip(1) {
-            nudges.push(ctx.session_result(&session, &["drag", "--by", &point(*dx, *dy), "--hold"])?);
+            nudges
+                .push(ctx.session_result(&session, &["drag", "--by", &point(*dx, *dy), "--hold"])?);
         }
         ctx.session_result(&session, &["drag", "--release"])?;
         ctx.session_result(&session, &["wait", "--text", "released at"])?;
@@ -651,7 +689,10 @@ fn small_held_nudges_move_by_the_pixels_asked_and_say_so(ctx: &mut CaseContext<'
     let scale = WINDOW_WIDTH as f64 / number(&looked["width"])?;
     let [pressed, released] = <[(f64, f64); 2]>::try_from(pressed_and_released(&read.to_string()))
         .map_err(|found| {
-            CaseError::error("ValueError", format!("expected two points, not {}", found.len()))
+            CaseError::error(
+                "ValueError",
+                format!("expected two points, not {}", found.len()),
+            )
         })?;
     let expected_x: f64 = STEPS
         .iter()
@@ -682,10 +723,14 @@ fn closing_a_tab_whose_drag_holds_the_button_lets_go_of_it(
     let held = ctx.with_broker(true, |ctx| {
         let session = ctx.session_name("agent");
         let held_url = write_fixture(ctx, "held.html", HELD)?;
-        let holding_tab = text(&ctx.session_result(&session, &["tab", "new", &held_url])?["tab_id"]);
+        let holding_tab =
+            text(&ctx.session_result(&session, &["tab", "new", &held_url])?["tab_id"]);
         let looked = ctx.session_result(&session, &["look"])?;
         let start = centre(&clickable(&looked)?)?;
-        let held = ctx.session_result(&session, &["drag", "--from", &start, "--by", "80,0", "--hold"])?;
+        let held = ctx.session_result(
+            &session,
+            &["drag", "--from", &start, "--by", "80,0", "--hold"],
+        )?;
         ctx.session_result(&session, &["wait", "--text", "pressed"])?;
         ctx.session_result(&session, &["tab", "close", &holding_tab])?;
         let buttons_url = write_fixture(ctx, "buttons.html", BUTTONS)?;
@@ -725,7 +770,8 @@ fn a_drag_from_a_partly_visible_tile_moves_it_or_says_why_not(
         let tile = clickable(&looked)?;
         let [x, _y, width, _height] = box_of(&tile)?;
         let from = point(x + width / 2, integer(&looked["height"])? - 4);
-        let by_point = ctx.session_result(&session, &["drag", "--from", &from, "--by", "0,-200"])?;
+        let by_point =
+            ctx.session_result(&session, &["drag", "--from", &from, "--by", "0,-200"])?;
         let again_url = write_fixture(ctx, "partly.html", PARTLY)?;
         ctx.session_result(&session, &["tab", "new", &again_url])?;
         let again = ctx.session_result(&session, &["look"])?;
@@ -802,7 +848,10 @@ fn a_drag_refused_after_scrolling_its_ref_into_view_says_so(
         return ctx.fail(refused.to_string());
     };
     ctx.assert_greater(scrolled as f64, 0.0, "")?;
-    ctx.assert_contains("points from the previous page image no longer apply", &detail)?;
+    ctx.assert_contains(
+        "points from the previous page image no longer apply",
+        &detail,
+    )?;
     ctx.assert_contains("run look again", &text(&stale_point["detail"]))
 }
 
@@ -890,18 +939,17 @@ fn a_click_without_a_ref_lands_on_the_point_seen_in_the_pages_look(
 fn reports_name_refs_that_moved_resized_or_scrolled_with_the_page(
     ctx: &mut CaseContext<'_>,
 ) -> CaseOutcome {
-    let (tile, item, resized, moved, unchanged, rolled, stale_point, dragged, scrolled_point) =
-        ctx.with_broker(true, |ctx| {
+    let (tile, item, resized, moved, unchanged, rolled, stale_point, dragged, scrolled_point) = ctx
+        .with_broker(true, |ctx| {
             let session = opened(ctx, "geometry.html", GEOMETRY)?;
             let looked = ctx.session_result(&session, &["look"])?;
-            let [tile, handle] = <[LookedRef; 2]>::try_from(clickables(&looked)?).map_err(
-                |found| {
+            let [tile, handle] =
+                <[LookedRef; 2]>::try_from(clickables(&looked)?).map_err(|found| {
                     CaseError::error(
                         "ValueError",
                         format!("expected two clickable refs, not {}", found.len()),
                     )
-                },
-            )?;
+                })?;
 
             let resized = ctx.session_result(&session, &["click", &named_ref(&looked, "Grow")?])?;
             let moved = ctx.session_result(&session, &["click", &named_ref(&looked, "Shift")?])?;
@@ -998,7 +1046,10 @@ mod tests {
             vec![(400.5, 245.0), (452.0, 247.0)],
             pressed_and_released(read)
         );
-        assert_eq!(Vec::<(f64, f64)>::new(), pressed_and_released("pressed at x,1"));
+        assert_eq!(
+            Vec::<(f64, f64)>::new(),
+            pressed_and_released("pressed at x,1")
+        );
     }
 
     #[test]

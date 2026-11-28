@@ -10,8 +10,8 @@ use crate::clock;
 use crate::engine::process_environ;
 use crate::harness::snapshot_ref;
 use crate::registry::{
-    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
-    Platform, Quarantine, shown,
+    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec, Platform,
+    Quarantine, shown,
 };
 use crate::run::run_captured;
 
@@ -82,16 +82,28 @@ fn public_input_commands_on_the_live_browser(ctx: &mut CaseContext<'_>) -> CaseO
         let unchanged = json!({"changed": false});
 
         let target = role_ref(ctx, &session, "button", "Click target")?;
-        ctx.assert_eq(&unchanged, ctx.session_result(&session, &["click", &target])?)?;
+        ctx.assert_eq(
+            &unchanged,
+            ctx.session_result(&session, &["click", &target])?,
+        )?;
         ctx.session_result(&session, &["wait", "--text", "clicked"])?;
         let target = role_ref(ctx, &session, "button", "Hover target")?;
-        ctx.assert_eq(&unchanged, ctx.session_result(&session, &["hover", &target])?)?;
+        ctx.assert_eq(
+            &unchanged,
+            ctx.session_result(&session, &["hover", &target])?,
+        )?;
         ctx.session_result(&session, &["wait", "--text", "hovered"])?;
         let target = role_ref(ctx, &session, "checkbox", "Toggle")?;
-        ctx.assert_eq(&unchanged, ctx.session_result(&session, &["check", &target])?)?;
+        ctx.assert_eq(
+            &unchanged,
+            ctx.session_result(&session, &["check", &target])?,
+        )?;
         ctx.session_result(&session, &["wait", "--text", "checked"])?;
         let target = role_ref(ctx, &session, "checkbox", "Toggle")?;
-        ctx.assert_eq(&unchanged, ctx.session_result(&session, &["uncheck", &target])?)?;
+        ctx.assert_eq(
+            &unchanged,
+            ctx.session_result(&session, &["uncheck", &target])?,
+        )?;
         ctx.session_result(&session, &["wait", "--text", "unchecked"])?;
 
         let target = role_ref(ctx, &session, "textbox", "Fill input")?;
@@ -144,7 +156,10 @@ fn public_input_commands_on_the_live_browser(ctx: &mut CaseContext<'_>) -> CaseO
             });
         }
 
-        ctx.assert_eq(&unchanged, ctx.session_result(&session, &["hover", &pane_ref])?)?;
+        ctx.assert_eq(
+            &unchanged,
+            ctx.session_result(&session, &["hover", &pane_ref])?,
+        )?;
         for direction in DIRECTIONS {
             ctx.subtest(&format!("scroll=page, direction={direction}"), |ctx| {
                 ctx.assert_eq(
@@ -161,27 +176,39 @@ fn public_input_commands_on_the_live_browser(ctx: &mut CaseContext<'_>) -> CaseO
         }
 
         let shadow = role_ref(ctx, &session, "region", "Shadow scroll pane")?;
-        ctx.assert_eq(&unchanged, ctx.session_result(&session, &["hover", &shadow])?)?;
+        ctx.assert_eq(
+            &unchanged,
+            ctx.session_result(&session, &["hover", &shadow])?,
+        )?;
         for direction in DIRECTIONS {
-            ctx.subtest(&format!("scroll=page-shadow, direction={direction}"), |ctx| {
-                ctx.assert_eq(
-                    json!({
-                        "changed": true,
-                        "scrolled": page_scroll(direction),
-                        "scroll": {"direction": direction, "moved": 120},
-                    }),
-                    ctx.session_result(&session, &["scroll", direction, "120"])?,
-                )?;
-                ctx.session_result(&session, &["wait", "--text", &format!("page-{direction}")])?;
-                Ok(())
-            });
+            ctx.subtest(
+                &format!("scroll=page-shadow, direction={direction}"),
+                |ctx| {
+                    ctx.assert_eq(
+                        json!({
+                            "changed": true,
+                            "scrolled": page_scroll(direction),
+                            "scroll": {"direction": direction, "moved": 120},
+                        }),
+                        ctx.session_result(&session, &["scroll", direction, "120"])?,
+                    )?;
+                    ctx.session_result(
+                        &session,
+                        &["wait", "--text", &format!("page-{direction}")],
+                    )?;
+                    Ok(())
+                },
+            );
         }
 
         ctx.session_result(
             &session,
             &["tab", "new", &ctx.pages.shadow_route_exhausted_url()],
         )?;
-        ctx.session_result(&session, &["wait", "--text", "shadow route exhaustion ready"])?;
+        ctx.session_result(
+            &session,
+            &["wait", "--text", "shadow route exhaustion ready"],
+        )?;
         let exhausted = ctx.session_error(&session, &["scroll", "down", "120", "--json"])?;
         ctx.assert_eq("browser_crashed", &exhausted["code"])?;
         ctx.assert_eq(
@@ -189,8 +216,14 @@ fn public_input_commands_on_the_live_browser(ctx: &mut CaseContext<'_>) -> CaseO
             &exhausted["detail"],
         )?;
 
-        ctx.session_result(&session, &["tab", "new", &ctx.pages.closed_shadow_route_url()])?;
-        ctx.session_result(&session, &["wait", "--text", "shadow route exhaustion ready"])?;
+        ctx.session_result(
+            &session,
+            &["tab", "new", &ctx.pages.closed_shadow_route_url()],
+        )?;
+        ctx.session_result(
+            &session,
+            &["wait", "--text", "shadow route exhaustion ready"],
+        )?;
         let hidden_route = ctx.session_error(&session, &["scroll", "down", "120", "--json"])?;
         ctx.assert_eq("unknown_outcome", &hidden_route["code"])?;
         ctx.assert_eq(

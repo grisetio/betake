@@ -39,7 +39,9 @@ fn a_region_is_rendered_at_its_enlargement_not_scaled_up(ctx: &mut CaseContext<'
     }
     let flips = row
         .windows(2)
-        .filter(|pair| matches!(pair, [left, right] if (*left < MIDDLE_GREY) != (*right < MIDDLE_GREY)))
+        .filter(
+            |pair| matches!(pair, [left, right] if (*left < MIDDLE_GREY) != (*right < MIDDLE_GREY)),
+        )
         .count();
     ctx.assert_greater(
         flips as f64,

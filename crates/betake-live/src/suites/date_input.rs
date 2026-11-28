@@ -8,8 +8,8 @@ use super::slice2_helpers::{Checks, items, text, write_fixture};
 use crate::broker::{open_command_request, receive_message};
 use crate::clock;
 use crate::registry::{
-    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
-    Platform, Quarantine,
+    CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec, Platform,
+    Quarantine,
 };
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
@@ -94,7 +94,9 @@ impl Cursor<'_> {
 
     fn literal(&mut self, accepted: &[char]) -> Option<()> {
         let mut ahead = self.rest.clone();
-        ahead.next().filter(|character| accepted.contains(character))?;
+        ahead
+            .next()
+            .filter(|character| accepted.contains(character))?;
         self.rest = ahead;
         Some(())
     }
@@ -174,7 +176,11 @@ fn twelve_hour(hour: u32, segments: &[String]) -> String {
     if hour == 0 {
         let at = |name: &str| segments.iter().position(|segment| segment == name);
         let period_first = at("dayPeriod") < at("hour");
-        return if period_first { "00".into() } else { NOON.to_string() };
+        return if period_first {
+            "00".into()
+        } else {
+            NOON.to_string()
+        };
     }
     let shown = if hour <= NOON { hour } else { hour - NOON };
     format!("{shown:02}")
@@ -185,7 +191,12 @@ fn segment_key(
     parts: &BTreeMap<&'static str, u32>,
     segments: &[String],
 ) -> Result<String, String> {
-    let hour = || parts.get("hour").copied().ok_or_else(|| "'hour'".to_owned());
+    let hour = || {
+        parts
+            .get("hour")
+            .copied()
+            .ok_or_else(|| "'hour'".to_owned())
+    };
     if segment == "dayPeriod" {
         return Ok(if hour()? < NOON { AM_KEY } else { PM_KEY }.to_owned());
     }
@@ -432,7 +443,10 @@ fn role_ref(ctx: &CaseContext<'_>, session: &str, role: &str, name: &str) -> Cas
 fn only_ref(ctx: &CaseContext<'_>, found: &Value) -> CaseOutcome<String> {
     let matches = items(&found["matches"]);
     ctx.assert_eq_shown(1, matches.len(), &found["matches"])?;
-    let reference = matches.first().map(|found| text(&found["ref"])).unwrap_or_default();
+    let reference = matches
+        .first()
+        .map(|found| text(&found["ref"]))
+        .unwrap_or_default();
     Ok(format!(
         "@{}",
         reference.strip_prefix('@').unwrap_or(&reference)
@@ -444,7 +458,10 @@ mod tests {
     use super::segment_keys;
 
     fn order(segments: &[&str]) -> Vec<String> {
-        segments.iter().map(|segment| (*segment).to_owned()).collect()
+        segments
+            .iter()
+            .map(|segment| (*segment).to_owned())
+            .collect()
     }
 
     #[test]

@@ -83,7 +83,8 @@ const PROMO: &str = r###"cover('dialog','<h2 id="title">Fastfolio has a Discord<
 const WAITLIST: &str = r###"cover('dialog','<h2 id="title">Join the waitlist</h2><label>Email <input type="email"></label> <button type="button">Join</button> <button type="button" aria-label="Close">×</button>');"###;
 const INVITE: &str = r###"const invite=document.createElement('button');invite.type='button';invite.textContent='Invite';document.querySelector('header').append(invite);invite.addEventListener('click',()=>cover('dialog','<h2 id="title">Fastfolio has a Discord</h2><p>Chat with other creators.</p><a href="#discord">Join Discord</a> <button type="button" aria-label="Close">×</button>'));"###;
 const TICKING: &str = r###"const tick=document.createElement('span');document.body.append(tick);let ticks=0;const ticker=setInterval(()=>{tick.textContent=String(++ticks);},50);setTimeout(()=>clearInterval(ticker),__DELAY__);"###;
-const SAVING: &str = r###"cover('alertdialog','<h2 id="title">Saving your portfolio</h2>','saving');"###;
+const SAVING: &str =
+    r###"cover('alertdialog','<h2 id="title">Saving your portfolio</h2>','saving');"###;
 const NATIVE: &str = r###"<html><head><title>Native</title></head><body><button type="button" id="add">Add Widget</button><dialog id="signup"><h2>Sign up</h2><form method="dialog"><label>Email <input type="email"></label> <button>Subscribe</button></form></dialog><script>setTimeout(()=>document.getElementById('signup').showModal(),300);</script></body></html>"###;
 const TIMED: &str = r###"<html><head><title>Tiles</title><style>body{margin:0;font-family:sans-serif}#grid{display:flex;gap:12px;padding:20px}.tile{width:120px;height:80px;background:#9ad;cursor:grab;user-select:none;display:flex;align-items:center;justify-content:center}#promo{position:fixed;inset:0;background:rgba(0,0,0,.4)}#promo>div{position:fixed;left:30%;top:20%;background:#fff;padding:20px}#promo[hidden]{display:none}</style></head><body><div id="shell"><div id="grid"><div class="tile" data-id="about">About</div><div class="tile" data-id="projects">Projects</div><div class="tile" data-id="contact">Contact</div></div><p id="order">about,projects,contact</p></div><div id="promo" hidden><div role="dialog" aria-modal="true" aria-labelledby="promo-title"><h2 id="promo-title">Join our community</h2><button id="promo-close" type="button">Close</button></div></div><script>const grid=document.getElementById('grid');const shell=document.getElementById('shell');const promo=document.getElementById('promo');let held=null;let shown=false;grid.addEventListener('pointerdown',(event)=>{held=event.target.closest('.tile');if(!shown){shown=true;setTimeout(()=>{promo.hidden=false;shell.inert=true;},0);}});document.addEventListener('pointerup',(event)=>{if(!held||!promo.hidden){held=null;return;}const below=document.elementFromPoint(event.clientX,event.clientY);const over=below&&below.closest('.tile');if(over&&over!==held)grid.insertBefore(held,over);held=null;document.getElementById('order').textContent=[...grid.children].map((tile)=>tile.dataset.id).join(',');});document.getElementById('promo-close').addEventListener('click',()=>{promo.hidden=true;shell.inert=false;});</script></body></html>"###;
 const CONSENT: &str = r###"<html><head><meta charset="utf-8"><title>Clinic</title><style>body{margin:0;font-family:sans-serif}.layer{position:fixed;inset:0;background:rgba(0,0,0,.4)}#preferences{z-index:2}#notice{z-index:1}.view{position:fixed;left:20%;top:5%;width:60%;background:#fff;padding:16px}</style></head><body><div id="app"><button type="button" id="book">Prendre rendez-vous</button><p id="status">clinic ready</p></div><div id="preferences" class="layer"><div class="view" role="dialog" aria-modal="true" aria-labelledby="preferences-title"><h2 id="preferences-title">Vos données, vos choix</h2><button type="button" aria-label="fermer et revenir à la vue de gestion de consentement">×</button><div role="radiogroup" aria-label="Mesure d'audience"><span>Mesure d'audience</span> <button type="button" role="radio" aria-checked="false" aria-label="Refuser Mesure d'audience" data-purpose="Mesure d'audience" data-choice="refuse">Refuser</button> <button type="button" role="radio" aria-checked="false" aria-label="Accepter Mesure d'audience" data-purpose="Mesure d'audience" data-choice="accept">Accepter</button></div><div role="radiogroup" aria-label="Personnalisation"><span>Personnalisation</span> <button type="button" role="radio" aria-checked="false" aria-label="Refuser Personnalisation" data-purpose="Personnalisation" data-choice="refuse">Refuser</button> <button type="button" role="radio" aria-checked="false" aria-label="Accepter Personnalisation" data-purpose="Personnalisation" data-choice="accept">Accepter</button></div><div role="radiogroup" aria-label="Publicité"><span>Publicité</span> <button type="button" role="radio" aria-checked="false" aria-label="Refuser Publicité" data-purpose="Publicité" data-choice="refuse">Refuser</button> <button type="button" role="radio" aria-checked="false" aria-label="Accepter Publicité" data-purpose="Publicité" data-choice="accept">Accepter</button></div><button type="button" id="save" disabled>Enregistrer vos préférences et fermer</button></div></div><div id="notice" class="layer"><div class="view" role="dialog" aria-modal="true" aria-label="Gestion du consentement"><h2>Nous respectons votre vie privée</h2><button type="button">En savoir plus: Configurer vos consentements</button> <button type="button" id="reject" aria-label="Refuser: Refuser notre traitement des données et fermer">Refuser</button> <button type="button" id="accept" aria-label="Accepter: Accepter notre traitement des données et fermer">Accepter</button></div></div><script>const app=document.getElementById('app');app.inert=true;const status=document.getElementById('status');const save=document.getElementById('save');const choices=new Map();const finish=(result)=>{document.getElementById('preferences').remove();document.getElementById('notice').remove();app.inert=false;status.textContent='consent '+result;};const choose=(radio)=>{for(const other of radio.parentNode.querySelectorAll('[role=radio]'))other.setAttribute('aria-checked',String(other===radio));choices.set(radio.dataset.purpose,radio.dataset.choice);save.disabled=choices.size<3;};for(const radio of document.querySelectorAll('[role=radio]'))radio.addEventListener('click',()=>choose(radio));choose(document.querySelector('[data-purpose=Publicité][data-choice=refuse]'));save.addEventListener('click',()=>finish([...choices.values()].includes('accept')?'accepted':'refused'));document.getElementById('reject').addEventListener('click',()=>finish('refused'));document.getElementById('accept').addEventListener('click',()=>finish('accepted'));document.getElementById('book').addEventListener('click',()=>{status.textContent='booking opened';});</script></body></html>"###;
@@ -115,7 +116,11 @@ impl<'a> Invite<'a> {
     fn page(&self) -> String {
         let mut opens = format!(
             "{}{}",
-            if self.reveal { "promo.hidden=false;" } else { "" },
+            if self.reveal {
+                "promo.hidden=false;"
+            } else {
+                ""
+            },
             self.block
         );
         if self.after_ms != 0 {
@@ -166,7 +171,12 @@ fn editor(cover: &str, delay_ms: u64) -> String {
         .replace("__DELAY__", &delay_ms.to_string())
 }
 
-fn open_tab(ctx: &mut CaseContext<'_>, name: &str, source: &str, ready: &str) -> CaseOutcome<String> {
+fn open_tab(
+    ctx: &mut CaseContext<'_>,
+    name: &str,
+    source: &str,
+    ready: &str,
+) -> CaseOutcome<String> {
     ctx.start_broker()?;
     let session = ctx.session_name("agent");
     let url = write_fixture(ctx, name, source)?;
@@ -197,7 +207,11 @@ fn named<'a>(listed: &'a BTreeMap<String, String>, name: &str) -> CaseOutcome<&'
         .ok_or_else(|| CaseError::error("KeyError", name))
 }
 
-fn assert_listed(ctx: &CaseContext<'_>, name: &str, listed: &BTreeMap<String, String>) -> CaseOutcome {
+fn assert_listed(
+    ctx: &CaseContext<'_>,
+    name: &str,
+    listed: &BTreeMap<String, String>,
+) -> CaseOutcome {
     if listed.contains_key(name) {
         return Ok(());
     }
@@ -244,7 +258,12 @@ fn a_consent_dialog_is_left_alone_while_the_consent_handler_works(
     ctx: &mut CaseContext<'_>,
 ) -> CaseOutcome {
     ctx.with_broker(true, |ctx| {
-        let session = open_tab(ctx, "handled.html", HANDLED_CONSENT, "Vos données, vos choix")?;
+        let session = open_tab(
+            ctx,
+            "handled.html",
+            HANDLED_CONSENT,
+            "Vos données, vos choix",
+        )?;
 
         let read = ctx.session_result(&session, &["read"])?;
 
@@ -252,7 +271,10 @@ fn a_consent_dialog_is_left_alone_while_the_consent_handler_works(
         let [dismissed] = items(&read["modal_dismissed"]) else {
             return Err(CaseError::error(
                 "ValueError",
-                format!("expected one dismissed modal in {}", read["modal_dismissed"]),
+                format!(
+                    "expected one dismissed modal in {}",
+                    read["modal_dismissed"]
+                ),
             ));
         };
         ctx.assert_eq("refused", &dismissed["consent"])?;
@@ -266,7 +288,12 @@ fn a_delayed_promotion_is_dismissed_before_the_look_and_reported(
     ctx: &mut CaseContext<'_>,
 ) -> CaseOutcome {
     ctx.with_broker(true, |ctx| {
-        let session = open_tab(ctx, "promo.html", &editor(PROMO, 600), "Fastfolio has a Discord")?;
+        let session = open_tab(
+            ctx,
+            "promo.html",
+            &editor(PROMO, 600),
+            "Fastfolio has a Discord",
+        )?;
 
         let look = ctx.session_result(&session, &["look"])?;
 
@@ -314,7 +341,12 @@ fn a_promotion_that_opens_while_the_look_settles_is_dismissed(
 
 fn a_form_modal_is_reported_with_its_refs_and_left_open(ctx: &mut CaseContext<'_>) -> CaseOutcome {
     ctx.with_broker(true, |ctx| {
-        let session = open_tab(ctx, "waitlist.html", &editor(WAITLIST, 300), "Join the waitlist")?;
+        let session = open_tab(
+            ctx,
+            "waitlist.html",
+            &editor(WAITLIST, 300),
+            "Join the waitlist",
+        )?;
 
         let missed = ctx.session_error(
             &session,
@@ -362,7 +394,11 @@ fn a_form_modal_is_reported_with_its_refs_and_left_open(ctx: &mut CaseContext<'_
             COVERED
                 .iter()
                 .all(|name| restored.iter().any(|known| known == name)),
-            &format!("{} not less than or equal to {}", json!(COVERED), json!(restored)),
+            &format!(
+                "{} not less than or equal to {}",
+                json!(COVERED),
+                json!(restored)
+            ),
         )?;
         let listed = listed(&ctx.session_result(&session, &["look"])?);
         for name in COVERED {
@@ -424,7 +460,12 @@ fn the_look_after_a_modal_closes_waits_for_the_page_behind_it(
     ctx: &mut CaseContext<'_>,
 ) -> CaseOutcome {
     ctx.with_broker(true, |ctx| {
-        let session = open_tab(ctx, "saving.html", &editor(SAVING, 300), "Saving your portfolio")?;
+        let session = open_tab(
+            ctx,
+            "saving.html",
+            &editor(SAVING, 300),
+            "Saving your portfolio",
+        )?;
         let reported = ctx.session_result(&session, &["read"])?;
         let modal = &reported["modal"];
         ctx.assert_eq(
@@ -481,7 +522,11 @@ fn a_click_behind_a_kept_modal_fails_at_once_and_leaves_it_open(
     ctx: &mut CaseContext<'_>,
 ) -> CaseOutcome {
     let pages = [
-        ("pointerless.html", editor(INVITE, 0), "Fastfolio has a Discord"),
+        (
+            "pointerless.html",
+            editor(INVITE, 0),
+            "Fastfolio has a Discord",
+        ),
         (
             "inert.html",
             Invite::new("shell.inert=true;").page(),

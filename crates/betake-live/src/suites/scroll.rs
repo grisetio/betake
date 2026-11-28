@@ -40,7 +40,8 @@ pub const SCROLL_QUARANTINE: &[Quarantine] = &[Quarantine {
 }];
 pub const FIXED_OUT_OF_VIEW_DETAIL: &str =
     "the ref is fixed outside the viewport, so no scroll can bring it into view";
-const TWO_DEVICE_PIXELS: &[(&str, PrefValue)] = &[("layout.css.devPixelsPerPx", PrefValue::text("2"))];
+const TWO_DEVICE_PIXELS: &[(&str, PrefValue)] =
+    &[("layout.css.devPixelsPerPx", PrefValue::text("2"))];
 pub const RECORDED_WHEELS: HarnessConfig = HarnessConfig {
     firefox_prefs: TWO_DEVICE_PIXELS,
     ..HarnessConfig::DEFAULT
@@ -92,7 +93,10 @@ pub fn turned(
     let start = record.settled().len();
     let report = ctx.session_result(session, command)?;
     let events = record.settled();
-    let last = events.last().cloned().unwrap_or_else(|| json!({"page": 0, "pane": 0}));
+    let last = events
+        .last()
+        .cloned()
+        .unwrap_or_else(|| json!({"page": 0, "pane": 0}));
     Ok(Turned {
         report,
         wheels: events
@@ -117,7 +121,10 @@ fn ref_of(ctx: &CaseContext<'_>, session: &str, role: &str, name: &str) -> CaseO
     let found = ctx.session_result(session, &["find", "role", role, "--name", name])?;
     let matches = items(&found["matches"]);
     ctx.assert_eq_shown(1, matches.len(), &found["matches"])?;
-    Ok(matches.first().map(|found| text(&found["ref"])).unwrap_or_default())
+    Ok(matches
+        .first()
+        .map(|found| text(&found["ref"]))
+        .unwrap_or_default())
 }
 
 fn a_long_scroll_moves_its_whole_distance_and_stops_at_the_top(

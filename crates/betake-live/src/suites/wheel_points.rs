@@ -28,7 +28,8 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     ..HarnessConfig::DEFAULT
 });
 
-const TWO_DEVICE_PIXELS: &[(&str, PrefValue)] = &[("layout.css.devPixelsPerPx", PrefValue::text("2"))];
+const TWO_DEVICE_PIXELS: &[(&str, PrefValue)] =
+    &[("layout.css.devPixelsPerPx", PrefValue::text("2"))];
 
 const FIXED_BUTTONS: [&str; 6] = ["North", "West", "South", "East", "Up", "Down"];
 const FAR_BUTTONS: [&str; 3] = ["Far one", "Far two", "Far three"];
@@ -124,7 +125,10 @@ fn ref_of(ctx: &CaseContext<'_>, session: &str, role: &str, name: &str) -> CaseO
     let found = ctx.session_result(session, &["find", "role", role, "--name", name])?;
     let matches = items(&found["matches"]);
     ctx.assert_eq_shown(1, matches.len(), &found["matches"])?;
-    Ok(matches.first().map(|found| text(&found["ref"])).unwrap_or_default())
+    Ok(matches
+        .first()
+        .map(|found| text(&found["ref"]))
+        .unwrap_or_default())
 }
 
 fn acted(
@@ -162,10 +166,20 @@ fn wheels_turn_where_the_pointer_rests_without_jumping_there(
             far.push(ref_of(ctx, &session, "button", name)?);
         }
         let mut turns: Vec<Vec<Position>> = Vec::new();
-        for ((first, second), far) in fixed.iter().step_by(2).zip(fixed.iter().skip(1).step_by(2)).zip(&far) {
+        for ((first, second), far) in fixed
+            .iter()
+            .step_by(2)
+            .zip(fixed.iter().skip(1).step_by(2))
+            .zip(&far)
+        {
             acted(ctx, &record, &session, &["click", first])?;
             turns.push(acted(ctx, &record, &session, &["scroll", "down", "300"])?);
-            turns.push(acted(ctx, &record, &session, &["scroll", &pane, "down", "200"])?);
+            turns.push(acted(
+                ctx,
+                &record,
+                &session,
+                &["scroll", &pane, "down", "200"],
+            )?);
             turns.push(acted(ctx, &record, &session, &["click", far])?);
             acted(ctx, &record, &session, &["click", second])?;
             turns.push(acted(ctx, &record, &session, &["scroll", "up", "250"])?);
@@ -241,7 +255,12 @@ mod tests {
             mouse: None,
             pointer,
         };
-        let wheels = [wheel(Some((1.0, 1.0))), wheel(Some((1.0, 1.0))), wheel(None), wheel(Some((2.0, 1.0)))];
+        let wheels = [
+            wheel(Some((1.0, 1.0))),
+            wheel(Some((1.0, 1.0))),
+            wheel(None),
+            wheel(Some((2.0, 1.0))),
+        ];
         let wheels: Vec<&Wheel> = wheels.iter().collect();
         assert_eq!(vec![(1.0, 1.0), (2.0, 1.0)], rests(&wheels));
     }

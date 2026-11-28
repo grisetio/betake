@@ -29,7 +29,8 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
 .weight(56.0);
 
 const RECORDING_PAGE: &str = r###"<html><head><title>Input Record</title><style>body{margin:0;height:3000px;font-family:sans-serif}#spot{position:absolute;left:0;top:0;width:240px;height:140px;background:#cde}#controls{position:absolute;left:280px;top:20px;width:320px}#controls>*,#choices>*{display:block;margin:6px 0}#choices{position:absolute;left:640px;top:20px;width:240px}#handle{position:absolute;left:40px;top:220px;width:120px;height:80px;background:#9ad;cursor:grab;user-select:none;touch-action:none}#pane{position:absolute;left:280px;top:330px;width:240px;height:160px;overflow:auto}#pane-content{height:1200px}</style></head><body><div id="spot"></div><div id="controls"><button id="click-target" type="button">Click target</button><button id="hover-target" type="button">Hover target</button><label for="type-field">Type field</label><input id="type-field" value="ab"><label for="fill-field">Fill field</label><input id="fill-field" value="seed"><label for="press-field">Press field</label><input id="press-field"></div><div id="choices"><label><input id="check-target" type="checkbox">Check target</label><button id="upload-target" type="button">Upload target</button><input id="upload-file" type="file" hidden></div><div id="handle"></div><div id="pane" role="region" aria-label="Scroll pane" tabindex="0"><div id="pane-content">pane content</div></div><script>(()=>{document.getElementById('upload-target').addEventListener('click',()=>document.getElementById('upload-file').showPicker());const load=new URLSearchParams(location.search).get('load');const name=node=>node===window?'window':node&&node.id?node.id:node&&node.nodeName?node.nodeName.toLowerCase():String(node);const mutations=[];new MutationObserver(records=>{for(const record of records){mutations.push({type:record.type,target:name(record.target),attribute:record.attributeName,added:[...record.addedNodes].map(name),removed:[...record.removedNodes].map(name)});}}).observe(document,{subtree:true,childList:true,attributes:true,characterData:true});const state=at=>JSON.stringify({at,globals:Object.getOwnPropertyNames(window).sort(),documentProperties:Object.getOwnPropertyNames(document).sort(),expandos:[...document.querySelectorAll('*')].flatMap(element=>Object.getOwnPropertyNames(element).map(key=>name(element)+'.'+key)),markup:document.documentElement.outerHTML,styleSheets:document.styleSheets.length,adoptedStyleSheets:document.adoptedStyleSheets.length,mutations});const report=at=>navigator.sendBeacon('/report?load='+encodeURIComponent(load),state(at));let sequence=0,pending=[],timer=null;const flush=()=>{timer=null;const batch=pending;pending=[];fetch('/events?load='+encodeURIComponent(load),{method:'POST',body:JSON.stringify(batch),keepalive:true});};const placed=event=>event.screenX===undefined||event.clientX===undefined?null:Math.abs(event.screenX-event.clientX-window.mozInnerScreenX)<=1&&Math.abs(event.screenY-event.clientY-window.mozInnerScreenY)<=1;const record=event=>{pending.push({sequence:sequence++,type:event.type,target:name(event.target),trusted:event.isTrusted,activated:navigator.userActivation.isActive,placed:placed(event),pointer:event.pointerType===undefined?null:event.pointerType,key:event.key===undefined?null:event.key,code:event.code===undefined?null:event.code,editing:event instanceof InputEvent,inputType:event.inputType===undefined?null:event.inputType});if(timer===null)timer=setTimeout(flush,20);};for(const type of ["pointerover", "pointerenter", "pointerdown", "pointermove", "pointerup", "pointerout", "pointerleave", "pointercancel", "gotpointercapture", "lostpointercapture", "mouseover", "mouseenter", "mousedown", "mousemove", "mouseup", "mouseout", "mouseleave", "click", "dblclick", "auxclick", "contextmenu", "keydown", "keypress", "keyup", "beforeinput", "input", "change", "select", "compositionstart", "compositionupdate", "compositionend", "focus", "blur", "focusin", "focusout", "wheel", "scroll", "scrollend", "dragstart", "drag", "dragenter", "dragover", "dragleave", "drop", "dragend", "touchstart", "touchmove", "touchend", "touchcancel"])window.addEventListener(type,record,{capture:true,passive:true});window.addEventListener('load',()=>report('load'));window.addEventListener('pagehide',()=>{if(timer!==null){clearTimeout(timer);flush();}report('leave');});})();</script></body></html>"###;
-const LEFT_PAGE: &str = r###"<html><head><title>Left</title></head><body><p>left</p></body></html>"###;
+const LEFT_PAGE: &str =
+    r###"<html><head><title>Left</title></head><body><p>left</p></body></html>"###;
 
 const QUIET: Duration = Duration::from_millis(400);
 const PRESS: [&str; 5] = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
@@ -47,10 +48,17 @@ const REPORTED_STATE: [&str; 7] = [
 type Expected = (&'static str, Option<&'static str>);
 
 fn focus_press(field: &'static str) -> Vec<Expected> {
-    ["pointerdown", "mousedown", "focus", "pointerup", "mouseup", "click"]
-        .into_iter()
-        .map(|kind| (kind, Some(field)))
-        .collect()
+    [
+        "pointerdown",
+        "mousedown",
+        "focus",
+        "pointerup",
+        "mouseup",
+        "click",
+    ]
+    .into_iter()
+    .map(|kind| (kind, Some(field)))
+    .collect()
 }
 
 fn delivered(expected: &[Expected], events: &[Value]) -> bool {
@@ -156,7 +164,12 @@ fn record_url(record: &PostRecord, page: &str, load: Option<&str>) -> String {
     record.url(&format!("{page}{query}"))
 }
 
-fn opened(ctx: &CaseContext<'_>, record: &PostRecord, session: &str, load: &str) -> CaseOutcome<Value> {
+fn opened(
+    ctx: &CaseContext<'_>,
+    record: &PostRecord,
+    session: &str,
+    load: &str,
+) -> CaseOutcome<Value> {
     ctx.session_result(
         session,
         &["tab", "new", &record_url(record, "record.html", Some(load))],
@@ -164,7 +177,12 @@ fn opened(ctx: &CaseContext<'_>, record: &PostRecord, session: &str, load: &str)
     record.report(load, "load")
 }
 
-fn left(ctx: &CaseContext<'_>, record: &PostRecord, session: &str, load: &str) -> CaseOutcome<Value> {
+fn left(
+    ctx: &CaseContext<'_>,
+    record: &PostRecord,
+    session: &str,
+    load: &str,
+) -> CaseOutcome<Value> {
     ctx.session_result(session, &["open", &record_url(record, "left.html", None)])?;
     record.report(load, "leave")
 }
@@ -277,7 +295,10 @@ fn deliver(
         ),
         (
             vec!["press", "Escape"],
-            vec![("keydown", Some("press-field")), ("keyup", Some("press-field"))],
+            vec![
+                ("keydown", Some("press-field")),
+                ("keyup", Some("press-field")),
+            ],
             0,
         ),
         (
@@ -380,7 +401,10 @@ fn a_session_of_observation_and_actions_adds_nothing_the_page_can_see(
             Ok((baseline_load, baseline_leave, session_load, session_leave))
         })?;
 
-    let globals = baseline_leave["globals"].as_array().cloned().unwrap_or_default();
+    let globals = baseline_leave["globals"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     ctx.assert_true(
         globals.iter().any(|name| name == "HTMLElement"),
         "'HTMLElement' not found in globals",
@@ -409,7 +433,10 @@ mod tests {
             json!({"type": "pointerdown", "target": "x"}),
             json!({"type": "click", "target": "y"}),
         ];
-        assert!(delivered(&[("mousemove", Some("x")), ("click", None)], &events));
+        assert!(delivered(
+            &[("mousemove", Some("x")), ("click", None)],
+            &events
+        ));
         assert!(!delivered(&[("click", None), ("mousemove", None)], &events));
         assert!(!delivered(&[("click", Some("x"))], &events));
     }
@@ -423,7 +450,12 @@ mod tests {
             "placed": false, "pointer": null, "key": "a", "code": "", "editing": false,
             "inputType": null});
         assert_eq!(
-            vec!["isTrusted", "user activation", "screen position", "physical key"],
+            vec![
+                "isTrusted",
+                "user activation",
+                "screen position",
+                "physical key"
+            ],
             missing_marks(&synthetic)
         );
     }

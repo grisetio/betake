@@ -142,3 +142,78 @@ pub fn write_probe_xpi(destination: &Path) -> CaseOutcome {
     }
     std::fs::write(destination, zip_directory(&probe_dir())?).map_err(os_error)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+
+    use flate2::Crc;
+    use flate2::read::DeflateDecoder;
+
+    use super::zip_directory;
+    use crate::tempdir::TempDir;
+
+    fn u16_at(data: &[u8], at: usize) -> usize {
+        usize::from(u16::from_le_bytes([data[at], data[at + 1]]))
+    }
+
+    fn u32_at(data: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+    }
+
+    #[test]
+    fn archives_round_trip_through_their_central_directory() {
+        let root = TempDir::new("zip-", None).unwrap();
+        std::fs::create_dir(root.path().join("experiment")).unwrap();
+        let members: [(&str, Vec<u8>); 3] = [
+            ("experiment/api.js", b"export const api = 1;\n".repeat(40)),
+            ("manifest.json", b"{\"name\": \"probe\"}".to_vec()),
+            ("empty.txt", Vec::new()),
+        ];
+        for (name, content) in &members {
+            std::fs::write(root.path().join(name), content).unwrap();
+        }
+
+        let archive = zip_directory(root.path()).unwrap();
+
+        let end = archive.len() - 22;
+        assert_eq!(0x0605_4b50, u32_at(&archive, end));
+        let count = u16_at(&archive, end + 10);
+        assert_eq!(members.len(), count);
+        let mut at = usize::try_from(u32_at(&archive, end + 16)).unwrap();
+        let mut found = Vec::new();
+        for _ in 0..count {
+            assert_eq!(0x0201_4b50, u32_at(&archive, at));
+            assert_eq!(8, u16_at(&archive, at + 10));
+            let crc = u32_at(&archive, at + 16);
+            let compressed = usize::try_from(u32_at(&archive, at + 20)).unwrap();
+            let size = usize::try_from(u32_at(&archive, at + 24)).unwrap();
+            let name_length = u16_at(&archive, at + 28);
+            let extra = u16_at(&archive, at + 30) + u16_at(&archive, at + 32);
+            let local = usize::try_from(u32_at(&archive, at + 42)).unwrap();
+            let name = String::from_utf8(archive[at + 46..at + 46 + name_length].to_vec()).unwrap();
+            at += 46 + name_length + extra;
+
+            assert_eq!(0x0403_4b50, u32_at(&archive, local));
+            assert_eq!(crc, u32_at(&archive, local + 14));
+            assert_eq!(name_length, u16_at(&archive, local + 26));
+            let data = local + 30 + name_length + u16_at(&archive, local + 28);
+            let mut content = Vec::new();
+            DeflateDecoder::new(&archive[data..data + compressed])
+                .read_to_end(&mut content)
+                .unwrap();
+            assert_eq!(size, content.len());
+            let mut check = Crc::new();
+            check.update(&content);
+            assert_eq!(crc, check.sum());
+            found.push((name, content));
+        }
+        found.sort();
+        let mut expected: Vec<(String, Vec<u8>)> = members
+            .iter()
+            .map(|(name, content)| ((*name).to_owned(), content.clone()))
+            .collect();
+        expected.sort();
+        assert_eq!(expected, found);
+    }
+}

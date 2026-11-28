@@ -281,9 +281,12 @@ pub fn hpack_integer(reader: &mut Reader<'_>, prefix: u32) -> Result<u64, ParseE
     let mut shift = 0_u32;
     loop {
         let byte = reader.uint(1)?;
-        value = value
-            .checked_add((byte & 0x7F).checked_shl(shift).unwrap_or(0))
-            .ok_or_else(|| ParseError("the HPACK integer overflows".into()))?;
+        let overflow = || ParseError("the HPACK integer overflows".into());
+        let part = (byte & 0x7F).checked_shl(shift).ok_or_else(overflow)?;
+        if part >> shift != byte & 0x7F {
+            return Err(overflow());
+        }
+        value = value.checked_add(part).ok_or_else(overflow)?;
         shift += 7;
         if byte & 0x80 == 0 {
             return Ok(value);
@@ -330,4 +333,26 @@ pub fn hpack_literal(name: &str, value: &str) -> Vec<u8> {
         encoded.extend(data);
     }
     encoded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hpack_integer;
+    use crate::suites::slice6a_network_fingerprint::tls::{ParseError, Reader};
+
+    #[test]
+    fn integers_decode_rfc_7541_examples_and_refuse_to_overflow() {
+        assert_eq!(Ok(10), hpack_integer(&mut Reader::new(&[0x0A]), 5));
+        assert_eq!(
+            Ok(1337),
+            hpack_integer(&mut Reader::new(&[0x1F, 0x9A, 0x0A]), 5)
+        );
+        let mut endless = vec![0x7F];
+        endless.extend([0xFF; 10]);
+        endless.push(0x01);
+        assert_eq!(
+            Err(ParseError("the HPACK integer overflows".into())),
+            hpack_integer(&mut Reader::new(&endless), 7)
+        );
+    }
 }

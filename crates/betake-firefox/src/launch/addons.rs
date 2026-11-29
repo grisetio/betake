@@ -15,10 +15,18 @@ const SETTINGS_KEYS: [&str; 2] = ["browser_specific_settings", "applications"];
 pub enum AddonError {
     #[error("the add-on at {} is missing", .0.display())]
     Missing(PathBuf),
+    #[error("the add-on at {} is not a directory", .0.display())]
+    NotADirectory(PathBuf),
     #[error("the add-on at {} has no manifest.json", .0.display())]
     NoManifest(PathBuf),
     #[error("the add-on at {} cannot be read: {source}", .path.display())]
     Unreadable {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("the manifest.json of the add-on at {} cannot be read: {source}", .path.display())]
+    ManifestUnreadable {
         path: PathBuf,
         #[source]
         source: io::Error,
@@ -45,10 +53,11 @@ impl AddonError {
     pub fn cause(&self) -> LaunchFailureCause {
         match self {
             Self::Missing(_) => LaunchFailureCause::FileMissing,
-            Self::Unreadable { source, .. } => {
+            Self::Unreadable { source, .. } | Self::ManifestUnreadable { source, .. } => {
                 os_cause(source).unwrap_or(LaunchFailureCause::InvalidAddon)
             }
-            Self::NoManifest(_)
+            Self::NotADirectory(_)
+            | Self::NoManifest(_)
             | Self::NotJson(_)
             | Self::NotAnObject(_)
             | Self::NoGeckoId(_)

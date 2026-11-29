@@ -10232,8 +10232,8 @@
    "outcome": {
     "error": {
      "code": "browser_cannot_start",
-     "cause": "file_missing",
-     "text": "the add-on at {root}/ublock/manifest.json is missing"
+     "cause": "invalid_addon",
+     "text": "the add-on at {root}/ublock/manifest.json is not a directory"
     }
    },
    "after": []

@@ -30,20 +30,25 @@ pub fn read_manifest(addon_path: &Path) -> Result<Vec<u8>, AddonError> {
         let path = path.to_path_buf();
         move |source| AddonError::Unreadable { path, source }
     };
-    if !present(addon_path)
-        .map_err(unreadable(addon_path))?
-        .is_some_and(|metadata| metadata.is_dir())
-    {
-        return Err(AddonError::Missing(addon_path.to_path_buf()));
+    match present(addon_path).map_err(unreadable(addon_path))? {
+        None => return Err(AddonError::Missing(addon_path.to_path_buf())),
+        Some(metadata) if !metadata.is_dir() => {
+            return Err(AddonError::NotADirectory(addon_path.to_path_buf()));
+        }
+        Some(_) => {}
     }
+    let manifest_unreadable = |source| AddonError::ManifestUnreadable {
+        path: addon_path.to_path_buf(),
+        source,
+    };
     let manifest = addon_manifest(addon_path);
     if !present(&manifest)
-        .map_err(unreadable(&manifest))?
+        .map_err(manifest_unreadable)?
         .is_some_and(|metadata| metadata.is_file())
     {
         return Err(AddonError::NoManifest(addon_path.to_path_buf()));
     }
-    fs::read(&manifest).map_err(unreadable(&manifest))
+    fs::read(&manifest).map_err(manifest_unreadable)
 }
 
 fn present(path: &Path) -> io::Result<Option<Metadata>> {
@@ -107,6 +112,30 @@ mod tests {
         );
         assert_eq!(
             format!("the add-on at {} is missing", root.join("gone").display()),
+            error.to_string()
+        );
+    }
+
+    #[test]
+    fn a_regular_file_at_an_add_on_path_is_invalid() {
+        let (error, root) = refused("file", |root| {
+            let file = root.join("addon.xpi");
+            fs::write(&file, b"zip").unwrap();
+            vec![file]
+        });
+        assert!(matches!(
+            error,
+            LaunchError::Addon(AddonError::NotADirectory(_))
+        ));
+        assert_eq!(
+            LaunchFailureCause::InvalidAddon,
+            classify_launch_failure(&error)
+        );
+        assert_eq!(
+            format!(
+                "the add-on at {} is not a directory",
+                root.join("addon.xpi").display()
+            ),
             error.to_string()
         );
     }

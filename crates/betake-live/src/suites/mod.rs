@@ -104,6 +104,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &find_misses::SUITE,
     &firefox_addon_lifecycle::SUITE,
     &firefox_addons::SUITE,
+    &firefox_addons::CLICK_SUITE,
     &firefox_browser_pages::SUITE,
     &firefox_driver::CHANNEL_SUITE,
     &firefox_driver::EXPERIMENT_REFUSAL_SUITE,

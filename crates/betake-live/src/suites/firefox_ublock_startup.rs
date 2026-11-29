@@ -184,6 +184,8 @@ struct Call {
     command: String,
     seconds: f64,
     budget: f64,
+    status: Option<i32>,
+    stderr: String,
     payload: Value,
 }
 
@@ -205,12 +207,14 @@ impl Call {
             command: format!("{} {path}", command.join(" ")),
             seconds,
             budget: budget_ms / 1000.0,
+            status: completed.status,
+            stderr: completed.stderr.trim().to_owned(),
             payload: serde_json::from_str(&completed.stdout).unwrap_or(Value::Null),
         })
     }
 
     fn succeeded(&self) -> bool {
-        self.payload["status"] == "succeeded"
+        self.status == Some(0) && self.payload["status"] == "succeeded"
     }
 
     fn in_time(&self) -> bool {
@@ -220,11 +224,12 @@ impl Call {
     fn shown(&self) -> String {
         let outcome = if self.succeeded() {
             "succeeded".to_owned()
+        } else if let Some(code) = self.payload["error"]["code"].as_str() {
+            code.to_owned()
+        } else if !self.stderr.is_empty() {
+            format!("exit {:?}: {}", self.status, self.stderr)
         } else {
-            self.payload["error"]["code"]
-                .as_str()
-                .unwrap_or("no result")
-                .to_owned()
+            format!("exit {:?}, no result", self.status)
         };
         format!(
             "{}: {:.2}s of {:.1}s, {outcome}",
@@ -237,7 +242,7 @@ fn opened_right_after_start(
     ctx: &mut CaseContext<'_>,
     case: &AddonCase,
     phishing_list: &Path,
-) -> CaseOutcome<Vec<Call>> {
+) -> CaseOutcome {
     let before = case.addon_starts();
     ctx.broker(true)?;
     let environ = &mut ctx.running_broker()?.environ;
@@ -250,37 +255,53 @@ fn opened_right_after_start(
         phishing_list.display().to_string(),
     );
     ctx.start_broker()?;
-    let session = ctx.session_name("agent");
-    let mut calls = Vec::new();
-    for index in 0..TABS_IN_A_SESSION {
-        let path = format!("/tab-{index}");
-        calls.push(Call::timed(
-            ctx,
-            &session,
-            &["tab", "new"],
-            &case.server.url(&path),
-            &path,
-            TAB_NEW_TIMEOUT_DEFAULT_MS,
-        )?);
-    }
-    let tabs: Vec<String> = calls
-        .iter()
-        .filter_map(|call| call.payload["result"]["tab_id"].as_str().map(str::to_owned))
-        .collect();
-    for (index, tab) in tabs.iter().enumerate() {
-        let path = format!("/open-{index}");
-        calls.push(Call::timed(
-            ctx,
-            &session,
-            &["open", "--tab", tab],
-            &case.server.url(&path),
-            &path,
-            OPEN_TIMEOUT_DEFAULT_MS,
-        )?);
-    }
-    case.assert_addons_started(ctx, before)?;
-    ctx.stop_broker()?;
-    Ok(calls)
+    let result = (|| -> CaseOutcome {
+        let session = ctx.session_name("agent");
+        let mut calls = Vec::new();
+        for index in 0..TABS_IN_A_SESSION {
+            let path = format!("/tab-{index}");
+            calls.push(Call::timed(
+                ctx,
+                &session,
+                &["tab", "new"],
+                &case.server.url(&path),
+                &path,
+                TAB_NEW_TIMEOUT_DEFAULT_MS,
+            )?);
+        }
+        let tabs: Vec<(usize, String)> = calls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, call)| {
+                call.payload["result"]["tab_id"]
+                    .as_str()
+                    .map(|tab| (index, tab.to_owned()))
+            })
+            .collect();
+        for (index, tab) in &tabs {
+            let path = format!("/open-{index}");
+            calls.push(Call::timed(
+                ctx,
+                &session,
+                &["open", "--tab", tab],
+                &case.server.url(&path),
+                &path,
+                OPEN_TIMEOUT_DEFAULT_MS,
+            )?);
+        }
+        let opened = calls.len() == 2 * TABS_IN_A_SESSION;
+        if !opened || !calls.iter().all(Call::in_time) {
+            let listed: Vec<String> = calls.iter().map(Call::shown).collect();
+            return Err(CaseError::Failed(format!(
+                "not every tab opened within its deadline: {}",
+                listed.join("; ")
+            )));
+        }
+        case.assert_addons_started(ctx, before)
+    })();
+    let stopped = ctx.stop_broker();
+    result?;
+    stopped
 }
 
 fn a_full_session_of_tabs_opened_right_after_start_finishes_within_its_deadlines(
@@ -289,14 +310,5 @@ fn a_full_session_of_tabs_opened_right_after_start_finishes_within_its_deadlines
     let case = AddonCase::new(&ctx.root.clone())?;
     let phishing_list = ctx.root.join("phishing-filter.txt");
     fs::write(&phishing_list, PHISHING_LIST).map_err(os_error)?;
-    let calls = opened_right_after_start(ctx, &case, &phishing_list)?;
-    let opened = calls.len() == 2 * TABS_IN_A_SESSION;
-    if opened && calls.iter().all(Call::in_time) {
-        return Ok(());
-    }
-    let listed: Vec<String> = calls.iter().map(Call::shown).collect();
-    Err(CaseError::Failed(format!(
-        "not every tab opened within its deadline: {}",
-        listed.join("; ")
-    )))
+    opened_right_after_start(ctx, &case, &phishing_list)
 }

@@ -7,7 +7,9 @@ mod broker_clock;
 mod capture;
 mod challenges;
 mod choices;
+mod crafted_addresses;
 mod date_input;
+mod detection;
 mod dialogs_uploads;
 mod downloads;
 mod find_misses;
@@ -103,7 +105,10 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &challenges::SUITE,
     &challenges::TURNSTILE_SUITE,
     &choices::SUITE,
+    &crafted_addresses::SUITE,
     &date_input::SUITE,
+    &detection::SUITE,
+    &detection::PRIVATE_SUITE,
     &dialogs_uploads::SUITE,
     &downloads::SUITE,
     &find_misses::SUITE,

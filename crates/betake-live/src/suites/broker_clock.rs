@@ -11,6 +11,7 @@ use crate::clock;
 use crate::registry::{CaseContext, CaseOutcome};
 
 pub const CHALLENGED_AT: i64 = 1_772_366_400;
+pub const COOLDOWN_SECONDS: i64 = 600;
 pub const REOPENS: &str = "2026-03-01T12:10:00Z";
 
 const TICK: Duration = Duration::from_millis(25);

@@ -574,4 +574,23 @@ mod tests {
             .collect();
         assert_eq!(vec![true; 3], shared);
     }
+
+    #[test]
+    fn a_named_video_keeps_its_target_and_a_named_generic_does_not() {
+        let entries = Json::parse(
+            r#"[{"depth": 0, "role": "video", "name": "Harbor Atlas trailer", "ref": "1"},
+                {"depth": 0, "role": "generic", "name": "Harbor Atlas notes", "ref": "2"},
+                {"depth": 0, "role": "video", "ref": "3"}]"#,
+        )
+        .unwrap();
+        let document: Arc<str> = Arc::from("top");
+        let mut tree = Tree::default();
+        let roots = tree.add(&entries, 0, &document).unwrap();
+        let kept: Vec<usize> = tree
+            .assign_content_names(&roots)
+            .into_iter()
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(vec![0], kept);
+    }
 }

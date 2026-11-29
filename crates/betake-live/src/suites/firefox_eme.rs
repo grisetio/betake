@@ -84,7 +84,7 @@ const OPENH264_PLUGIN_ID: &str = "gmp-gmpopenh264";
 const OPENH264_VERSION_PREF: &str = "media.gmp-gmpopenh264.version";
 const IDLE_FETCH_SECONDS: f64 = 30.0;
 const IDLE_WAIT: Duration = Duration::from_secs(150);
-const PATCH_GATES: [(&str, &str); 7] = [
+const PATCH_GATES: [(&str, &str); 8] = [
     ("MOZ_HEADLESS_MOUSE_BUTTONS", "1"),
     ("MOZ_HEADLESS_DRAG", "1"),
     ("MOZ_HEADLESS_REFRESH_RATE", "60"),
@@ -92,6 +92,7 @@ const PATCH_GATES: [(&str, &str); 7] = [
     ("MOZ_HEADLESS_CLICK_COUNT", "500"),
     ("MOZ_HEADLESS_FRAME_CAPTURE", "1"),
     ("MOZ_HEADLESS_SERIAL_BLOCKED", "1"),
+    ("MOZ_HEADLESS_SKIP_DISCARDED_BLITS", "1"),
 ];
 
 fn profile_of(config: &Value) -> PathBuf {

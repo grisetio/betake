@@ -9,7 +9,8 @@
     "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
     "MOZ_HEADLESS_CLICK_COUNT": "500",
     "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-    "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+    "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+    "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
   },
   "patch_gate_prefix": "MOZ_HEADLESS_",
   "patch_gate_names": [
@@ -1080,7 +1081,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -1194,6 +1196,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_DISABLE_NONLOCAL_CONNECTIONS": "1"
         },
         "user_js": [
@@ -1554,7 +1557,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -1694,6 +1698,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_DISABLE_NONLOCAL_CONNECTIONS": "1"
         },
         "user_js": [
@@ -2151,6 +2156,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -2301,6 +2307,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -2773,6 +2780,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -2949,6 +2957,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -4418,7 +4427,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -4530,6 +4540,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_DISABLE_NONLOCAL_CONNECTIONS": "1"
         },
         "user_js": [
@@ -4884,7 +4895,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -5022,6 +5034,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_DISABLE_NONLOCAL_CONNECTIONS": "1"
         },
         "user_js": [
@@ -5473,6 +5486,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -5622,6 +5636,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -6091,6 +6106,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -6266,6 +6282,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -6838,7 +6855,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -6933,7 +6951,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7027,7 +7046,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7121,7 +7141,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7215,7 +7236,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7308,7 +7330,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7402,7 +7425,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7496,7 +7520,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7590,7 +7615,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7685,7 +7711,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -7780,7 +7807,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -8245,6 +8273,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "1920",
           "MOZ_HEADLESS_HEIGHT": "1080",
           "MOZ_HEADLESS_COLOR_DEPTH": "24",
@@ -8372,6 +8401,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "1920",
           "MOZ_HEADLESS_HEIGHT": "1080",
           "MOZ_HEADLESS_COLOR_DEPTH": "24",
@@ -8508,6 +8538,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -8611,7 +8642,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -8865,7 +8897,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -9009,6 +9042,7 @@
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
           "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1",
           "MOZ_HEADLESS_WIDTH": "2880",
           "MOZ_HEADLESS_HEIGHT": "1800",
           "MOZ_HEADLESS_COLOR_DEPTH": "30",
@@ -9114,7 +9148,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -9214,7 +9249,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -9311,7 +9347,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -9424,7 +9461,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -9585,7 +9623,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -9706,7 +9745,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",
@@ -9815,7 +9855,8 @@
           "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
           "MOZ_HEADLESS_CLICK_COUNT": "500",
           "MOZ_HEADLESS_FRAME_CAPTURE": "1",
-          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1",
+          "MOZ_HEADLESS_SKIP_DISCARDED_BLITS": "1"
         },
         "user_js": [
           "user_pref(\"xpinstall.signatures.required\", false);",

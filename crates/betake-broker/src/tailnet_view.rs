@@ -131,10 +131,6 @@ impl BitrateCaps {
 #[error("{0}")]
 pub struct UnsafeStateError(pub String);
 
-pub fn is_tailnet_configured(settings: &TailnetSettings) -> bool {
-    settings.state_dir.join(TAILNET_STATE_FILE).is_file()
-}
-
 pub fn is_setup_finished(state_dir: &Path) -> bool {
     if !state_dir.join(TAILNET_STATE_FILE).is_file() {
         return false;
@@ -464,7 +460,6 @@ impl TailnetAwaitingSetup {
 impl HandoffView for TailnetAwaitingSetup {
     fn start(&self) {
         if self.node.set_up() {
-            self.node.view.start();
             return;
         }
         let node = Rc::clone(&self.node);

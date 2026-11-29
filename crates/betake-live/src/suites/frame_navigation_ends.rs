@@ -17,7 +17,9 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     "tests.test_live_frame_changes",
     "LiveFrameNavigationEndTests",
     EngineScope::Neutral,
-    Lane::Parallel,
+    Lane::Serial {
+        reason: "asserts settle replies finish within the change report settle time",
+    },
     &[
         LiveCaseSpec::new(
             "test_a_navigation_the_frame_cancels_or_handles_itself_ends_the_wait",
@@ -178,6 +180,12 @@ impl EndingNavigations {
     fn close(&mut self) {
         self.release.release();
         self.server.close();
+    }
+}
+
+impl Drop for EndingNavigations {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 

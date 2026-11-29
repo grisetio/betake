@@ -69,6 +69,10 @@ impl Ticker {
         *pinned = second;
         pin(&self.socket, second).map(drop)
     }
+
+    fn stop_ticking(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
 }
 
 fn tick(socket: &Path, second: &Mutex<i64>, stopped: &AtomicBool) {
@@ -85,14 +89,16 @@ fn tick(socket: &Path, second: &Mutex<i64>, stopped: &AtomicBool) {
             if clock_call(socket, "clock.advance", "us", Value::from(step)).is_err() {
                 break;
             }
-            let _ = pin(socket, *pinned);
+            if pin(socket, *pinned).is_err() {
+                break;
+            }
         }
     }
 }
 
 impl Drop for Ticker {
     fn drop(&mut self) {
-        self.stopped.store(true, Ordering::SeqCst);
+        self.stop_ticking();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -114,6 +120,7 @@ impl CaseContext<'_> {
             }
         };
         let result = body(self, &ticker);
+        ticker.stop_ticking();
         let stopped = self.stop_broker();
         drop(ticker);
         let value = result?;

@@ -175,6 +175,7 @@ fn opens_a_tab(ctx: &CaseContext<'_>, session: &str) -> CaseOutcome {
 }
 
 fn starts_and_tracks_session(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    *seen(&REUSED) = Seen::new();
     ctx.with_broker(true, |ctx| {
         track(ctx, &REUSED)?;
         let downloads = ctx.data_dir.join("downloads");
@@ -226,6 +227,7 @@ fn tab_ids(ctx: &CaseContext<'_>, session: &str) -> CaseOutcome<Vec<String>> {
 }
 
 fn opens_tabs(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    *seen(&ENDED) = Seen::new();
     ctx.with_broker(true, |ctx| {
         let session = track(ctx, &ENDED)?;
         ctx.session_result(&session, &["tab", "new", &ctx.pages.index_url()])?;
@@ -257,12 +259,17 @@ fn opens_a_tab_after_the_reset(ctx: &mut CaseContext<'_>) -> CaseOutcome {
             .filter(|tab| opened.contains(&text_of(&tab["tab_id"])) || tab["url"] != "about:blank")
             .collect();
         ctx.assert_eq(Vec::<&Value>::new(), kept)?;
+        ctx.assert_true(
+            rows(&listed["tabs"]).len() <= 1,
+            &format!("extra blank tabs survived reset: {listed}"),
+        )?;
         let session = track(ctx, &ENDED)?;
         opens_a_tab(ctx, &session)
     })
 }
 
 fn wedges_the_browser_without_a_session(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    *seen(&PROBED) = Seen::new();
     ctx.with_broker(true, |ctx| {
         let pid = broker_pid(ctx)?;
         seen(&PROBED).brokers.push(pid);
@@ -279,6 +286,7 @@ fn runs_on_a_fresh_broker(ctx: &mut CaseContext<'_>) -> CaseOutcome {
 }
 
 fn trips_loopback_cooldown(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    *seen(&COOLED) = Seen::new();
     ctx.with_broker(true, |ctx| {
         let session = track(ctx, &COOLED)?;
         let blocked = ctx.session_error(

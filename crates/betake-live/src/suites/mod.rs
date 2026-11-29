@@ -3,7 +3,9 @@ use crate::registry::LiveSuiteSpec;
 mod acceptance;
 mod action_changes;
 mod actions;
+mod broker_clock;
 mod capture;
+mod challenges;
 mod choices;
 mod date_input;
 mod dialogs_uploads;
@@ -71,6 +73,7 @@ mod search_fetch;
 mod security_warning;
 mod sessions;
 mod shown_documents;
+mod site_records;
 mod slice1_helpers;
 mod slice2_helpers;
 mod slice2_records;
@@ -97,6 +100,8 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &action_changes::SUITE,
     &actions::SUITE,
     &capture::SUITE,
+    &challenges::SUITE,
+    &challenges::TURNSTILE_SUITE,
     &choices::SUITE,
     &date_input::SUITE,
     &dialogs_uploads::SUITE,

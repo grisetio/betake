@@ -75,6 +75,7 @@ mod scroll_wheel_distance;
 mod search_fetch;
 mod security_warning;
 mod sessions;
+mod shared_harness;
 mod shown_documents;
 mod site_records;
 mod slice1_helpers;
@@ -184,6 +185,10 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &search_fetch::SUITE,
     &security_warning::SUITE,
     &sessions::SUITE,
+    &shared_harness::REUSE_SUITE,
+    &shared_harness::SESSION_END_SUITE,
+    &shared_harness::PROBE_SUITE,
+    &shared_harness::COOLDOWN_SUITE,
     &shown_documents::SUITE,
     &shown_documents::PRIVATE_SUITE,
     &swapped_input::SUITE,

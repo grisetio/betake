@@ -243,11 +243,11 @@ fn names(sent: &[(String, Value)]) -> Vec<(&str, Value)> {
 
 #[test]
 fn a_refused_handshake_names_the_refusal_and_leaves_no_link() {
-    let fake = Fake::new("refused", &json!({"welcome": {"major": 3}}));
+    let fake = Fake::new("refused", &json!({"welcome": {"major": 4}}));
 
     let refusal = run(async { Engine::connect(&fake.command()).await.err().unwrap() });
 
-    assert_eq!(refusal.to_string(), "the fake adapter speaks major 3");
+    assert_eq!(refusal.to_string(), "the fake adapter speaks major 4");
     assert_eq!(
         refusal.cause(),
         Some(LaunchFailureCause::DriverProtocolIncompatible)
@@ -256,7 +256,7 @@ fn a_refused_handshake_names_the_refusal_and_leaves_no_link() {
         fake.received(),
         [json!({
             "type": "hello",
-            "protocol": {"name": "betake-adapter", "major": 2, "minors": [0]},
+            "protocol": {"name": "betake-adapter", "major": 3, "minors": [0]},
         })]
     );
 }
@@ -334,7 +334,7 @@ fn an_adapter_that_ignores_its_closed_input_is_killed_after_a_refusal_a_close_or
         exit: SHORT,
         ..Waits::default()
     };
-    let refusing = Fake::new("refusing-lingers", &json!({"welcome": {"major": 3}}));
+    let refusing = Fake::new("refusing-lingers", &json!({"welcome": {"major": 4}}));
     let closing = Fake::new(
         "closing-lingers",
         &json!({"replies": [{"operation": "sync", "result": null}]}),
@@ -367,7 +367,7 @@ fn an_adapter_that_ignores_its_closed_input_is_killed_after_a_refusal_a_close_or
         (refusal, closed, engine.driver.await.unwrap())
     });
 
-    assert_eq!(refusal.to_string(), "the fake adapter speaks major 3");
+    assert_eq!(refusal.to_string(), "the fake adapter speaks major 4");
     assert_eq!((closed, broken), (LinkEnd::Closed, LinkEnd::BrokeProtocol));
 }
 

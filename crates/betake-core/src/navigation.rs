@@ -5,7 +5,7 @@ mod recording;
 
 use std::num::NonZeroU64;
 
-use betake_classifier::{PageClassifier, PageSignals};
+use betake_classifier::{Classification, PageClassifier, PageSignals};
 use betake_values::CanonicalUrl;
 
 use crate::error_code::{Coded, ErrorCode};
@@ -83,6 +83,7 @@ pub enum Route {
     SettleChallenge {
         tab: TabId,
         page: Box<Page>,
+        landing: Option<Box<Classification>>,
     },
 }
 

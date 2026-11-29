@@ -1,0 +1,1 @@
+() => betakePage.frameElements().map((holder) => { const box = holder.getBoundingClientRect(); const [x, y] = betakePage.contentOrigin(holder); return [betakePage.frameIdOf(holder), box.x, box.y, box.width, box.height, x, y, holder.checkVisibility({ opacityProperty: true, visibilityProperty: true })]; })

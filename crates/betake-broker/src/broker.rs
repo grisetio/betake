@@ -1346,7 +1346,8 @@ impl Broker {
                 None
             };
             if let Some(link) = running {
-                self.record_page_loads(session, &base, &link).await;
+                self.record_page_loads(session, &base, &link, deadline.as_ref())
+                    .await;
             }
         }
         let warnings = self.drain_warnings(session);

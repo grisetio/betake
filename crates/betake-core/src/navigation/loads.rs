@@ -236,6 +236,10 @@ impl PageLoadLog {
         Ok(None)
     }
 
+    pub(super) fn take_latest_resolution(&mut self, tab: TabId) -> Option<ChallengeResolution> {
+        self.resolutions.of(tab)?.pop_back()
+    }
+
     pub(super) fn take_unclaimed(&mut self, owned: &BTreeSet<TabId>) -> Vec<ChallengeResolution> {
         let tabs: Vec<TabId> = self
             .resolutions

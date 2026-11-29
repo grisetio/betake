@@ -12,7 +12,7 @@ use crate::time::Monotonic;
 
 use super::clock::{Moment, tick_due};
 use super::loads::{PageLoad, PageLoadRow, PendingLoad};
-use super::{CallId, World};
+use super::{CallId, Page, World};
 
 pub const CLASSIFICATION_BUDGET_SECONDS: f64 = 0.25;
 const STATUS_ONLY_CONTENT_TYPE: &str = "text/html";
@@ -24,6 +24,9 @@ pub enum RecordingEvent {
         call: CallId,
         signals: Option<PageSignals>,
     },
+    Cleared {
+        call: CallId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +35,12 @@ pub enum RecordingEffect {
         call: CallId,
         tab: TabId,
         load: PageLoad,
+    },
+    ClearChallenge {
+        call: CallId,
+        tab: TabId,
+        page: Page,
+        landing: Classification,
     },
     Abandon(CallId),
     SaveBreaker {
@@ -54,9 +63,15 @@ pub struct RecordingStepped {
 }
 
 #[derive(Debug, Clone)]
+enum Awaiting {
+    Signals { until: Monotonic },
+    Clearing { landing: Classification },
+}
+
+#[derive(Debug, Clone)]
 struct Reading {
     call: CallId,
-    until: Monotonic,
+    awaiting: Awaiting,
     tab: TabId,
     site: Site,
     status: Option<u16>,
@@ -86,10 +101,7 @@ struct Line<'a> {
 
 const fn opens_breaker(page_class: PageClass, outcome: Option<ChallengeOutcome>) -> bool {
     match page_class {
-        PageClass::Challenge => !matches!(
-            outcome,
-            Some(ChallengeOutcome::ClearedAutomatically | ChallengeOutcome::ClearedByClick)
-        ),
+        PageClass::Challenge => matches!(outcome, Some(ChallengeOutcome::Unresolved)),
         PageClass::Blocked => true,
         PageClass::Ok
         | PageClass::Consent
@@ -132,6 +144,7 @@ fn status_only_signals(load: &PageLoad) -> PageSignals {
         title: String::new(),
         status: load.status,
         frame_urls: Vec::new(),
+        shown_frame_urls: Vec::new(),
         cookie_names: Vec::new(),
         abck_state: AbckState::Absent,
         body_prefix: String::new(),
@@ -216,7 +229,9 @@ impl Queue {
                             classify_until: self.classify_until,
                             reading: Reading {
                                 call,
-                                until: tick_due(pass.now.seconds() + budget, pass.now),
+                                awaiting: Awaiting::Signals {
+                                    until: tick_due(pass.now.seconds() + budget, pass.now),
+                                },
                                 tab,
                                 site,
                                 status: held.load.status,
@@ -277,7 +292,10 @@ impl Recording {
     }
 
     pub const fn wake_at(&self) -> Option<Monotonic> {
-        Some(self.reading.until)
+        match &self.reading.awaiting {
+            Awaiting::Signals { until } => Some(*until),
+            Awaiting::Clearing { .. } => None,
+        }
     }
 
     pub fn step(
@@ -291,17 +309,40 @@ impl Recording {
             world,
             effects: Vec::new(),
         };
-        let classification = match event {
-            RecordingEvent::Tick if now.has_reached(self.reading.until) => {
+        let (classification, outcome) = match (event, &self.reading.awaiting) {
+            (RecordingEvent::Tick, Awaiting::Signals { until }) if now.has_reached(*until) => {
                 pass.effects
                     .push(RecordingEffect::Abandon(self.reading.call));
-                Classification::unclassified()
+                (Classification::unclassified(), None)
             }
-            RecordingEvent::Signals { call, signals } if call == self.reading.call => signals
-                .map_or_else(Classification::unclassified, |signals| {
-                    pass.world.classifier.classify(&signals)
-                }),
-            RecordingEvent::Tick | RecordingEvent::Signals { .. } => {
+            (RecordingEvent::Signals { call, signals }, Awaiting::Signals { .. })
+                if call == self.reading.call =>
+            {
+                match signals {
+                    Some(signals) => {
+                        let classification = pass.world.classifier.classify(&signals);
+                        if classification.page_class == PageClass::Challenge {
+                            return self.clear(signals, classification, pass);
+                        }
+                        (classification, None)
+                    }
+                    None => (Classification::unclassified(), None),
+                }
+            }
+            (RecordingEvent::Cleared { call }, Awaiting::Clearing { landing })
+                if call == self.reading.call =>
+            {
+                match pass.world.loads.take_latest_resolution(self.reading.tab) {
+                    Some(resolution) => (resolution.classification, Some(resolution.outcome)),
+                    None => (landing.clone(), Some(ChallengeOutcome::Unresolved)),
+                }
+            }
+            (
+                RecordingEvent::Tick
+                | RecordingEvent::Signals { .. }
+                | RecordingEvent::Cleared { .. },
+                Awaiting::Signals { .. } | Awaiting::Clearing { .. },
+            ) => {
                 return RecordingStepped {
                     progress: RecordingProgress::Running(self),
                     effects: pass.effects,
@@ -322,7 +363,7 @@ impl Recording {
             site: &reading.site,
             classification,
             status: reading.status,
-            outcome: None,
+            outcome,
         });
         let progress = Queue {
             owned,
@@ -336,6 +377,31 @@ impl Recording {
             effects: pass.effects,
         }
     }
+
+    fn clear(
+        mut self,
+        signals: PageSignals,
+        landing: Classification,
+        mut pass: Pass<'_, '_>,
+    ) -> RecordingStepped {
+        self.calls += 1;
+        let call = CallId(self.calls);
+        pass.effects.push(RecordingEffect::ClearChallenge {
+            call,
+            tab: self.reading.tab,
+            page: Page {
+                url: signals.url,
+                title: signals.title,
+            },
+            landing: landing.clone(),
+        });
+        self.reading.call = call;
+        self.reading.awaiting = Awaiting::Clearing { landing };
+        RecordingStepped {
+            progress: RecordingProgress::Running(self),
+            effects: pass.effects,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -344,10 +410,11 @@ mod tests {
     use std::num::NonZeroU64;
 
     use betake_classifier::{
-        CONTENT_RULES, ChallengeOutcome, Classification, PageClass, PageClassifier,
+        AbckState, CONTENT_RULES, ChallengeOutcome, Classification, PageClass, PageClassifier,
+        PageSignals,
     };
 
-    use super::{Recording, RecordingEffect};
+    use super::{Recording, RecordingEffect, RecordingEvent, RecordingProgress, RecordingStepped};
     use crate::ids::TabId;
     use crate::navigation::{ChallengeResolution, Moment, PageLoad, PageLoadLog, World};
     use crate::site_pacing::SitePacer;
@@ -415,5 +482,170 @@ mod tests {
     #[test]
     fn a_row_the_journal_rejects_leaves_the_breaker_shut() {
         assert!(recorded(0).is_empty());
+    }
+
+    const CHALLENGE_URL: &str =
+        "https://shop.example.com/cdn-cgi/challenge-platform/h/g/orchestrate";
+
+    fn moment() -> Moment {
+        Moment {
+            monotonic: Monotonic::from_micros(0),
+            wall: Wall::from_micros(1_772_366_400_000_000),
+        }
+    }
+
+    fn checking() -> PageSignals {
+        PageSignals {
+            url: URL.to_owned(),
+            title: "Just a moment...".to_owned(),
+            status: Some(200),
+            frame_urls: Vec::new(),
+            shown_frame_urls: Vec::new(),
+            cookie_names: Vec::new(),
+            abck_state: AbckState::Absent,
+            body_prefix: "Checking your browser".to_owned(),
+            body_length: 21,
+            link_count: 0,
+            control_count: 0,
+            content_type: "text/html".to_owned(),
+        }
+    }
+
+    fn running(stepped: RecordingStepped) -> (Recording, Vec<RecordingEffect>) {
+        match stepped.progress {
+            RecordingProgress::Running(recording) => (recording, stepped.effects),
+            RecordingProgress::Done => panic!("{:?}", stepped.effects),
+        }
+    }
+
+    fn noticed_challenge(resolved: Option<ChallengeOutcome>) -> Vec<RecordingEffect> {
+        let classifier = PageClassifier::load().unwrap();
+        let mut pacer = SitePacer::new(Vec::<String>::new());
+        let mut loads = PageLoadLog::new();
+        loads.arrived(
+            tab(),
+            PageLoad {
+                url: URL.to_owned(),
+                status: Some(200),
+            },
+        );
+        let mut world = World {
+            pacer: &mut pacer,
+            loads: &mut loads,
+            classifier: &classifier,
+        };
+        let (recording, effects) = running(Recording::begin(
+            BTreeSet::from([tab()]),
+            moment(),
+            &mut world,
+        ));
+        let [RecordingEffect::Read { call, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        let read = RecordingEvent::Signals {
+            call: *call,
+            signals: Some(checking()),
+        };
+        let (recording, effects) = running(recording.step(read, moment(), &mut world));
+        let [RecordingEffect::ClearChallenge { call, landing, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(landing.page_class, PageClass::Challenge);
+        assert_eq!(recording.wake_at(), None);
+        if let Some(outcome) = resolved {
+            world.loads.resolved(
+                tab(),
+                ChallengeResolution {
+                    url: URL.to_owned(),
+                    classification: landing.clone(),
+                    outcome,
+                },
+            );
+        }
+        let stepped = recording.step(
+            RecordingEvent::Cleared { call: *call },
+            moment(),
+            &mut world,
+        );
+        assert!(matches!(stepped.progress, RecordingProgress::Done));
+        stepped.effects
+    }
+
+    #[test]
+    fn a_challenge_the_recorder_notices_is_cleared_before_its_row_and_keeps_the_site_open() {
+        let effects = noticed_challenge(Some(ChallengeOutcome::ClearedAutomatically));
+        let [RecordingEffect::Append(row)] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(row.page_class, PageClass::Challenge);
+        assert_eq!(
+            row.challenge_outcome,
+            Some(ChallengeOutcome::ClearedAutomatically)
+        );
+    }
+
+    #[test]
+    fn a_challenge_the_recorder_could_not_clear_pauses_its_site_as_unresolved() {
+        let effects = noticed_challenge(None);
+        let [
+            RecordingEffect::SaveBreaker { site, .. },
+            RecordingEffect::Append(row),
+        ] = effects.as_slice()
+        else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(site, "example.com");
+        assert_eq!(row.challenge_outcome, Some(ChallengeOutcome::Unresolved));
+    }
+
+    #[test]
+    fn a_challenge_load_the_tab_moved_past_keeps_its_site_open() {
+        let classifier = PageClassifier::load().unwrap();
+        let mut pacer = SitePacer::new(Vec::<String>::new());
+        let mut loads = PageLoadLog::new();
+        for url in [CHALLENGE_URL, URL] {
+            loads.arrived(
+                tab(),
+                PageLoad {
+                    url: url.to_owned(),
+                    status: Some(200),
+                },
+            );
+        }
+        loads.landed(tab());
+        let mut world = World {
+            pacer: &mut pacer,
+            loads: &mut loads,
+            classifier: &classifier,
+        };
+        let (recording, effects) = running(Recording::begin(
+            BTreeSet::from([tab()]),
+            moment(),
+            &mut world,
+        ));
+        let [
+            RecordingEffect::Append(row),
+            RecordingEffect::Read { call, .. },
+        ] = effects.as_slice()
+        else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(row.page_class, PageClass::Challenge);
+        assert_eq!(row.challenge_outcome, None);
+        let mut shown = checking();
+        shown.title = "Shop".to_owned();
+        let read = RecordingEvent::Signals {
+            call: *call,
+            signals: Some(shown),
+        };
+        let stepped = recording.step(read, moment(), &mut world);
+        assert!(
+            stepped
+                .effects
+                .iter()
+                .all(|effect| matches!(effect, RecordingEffect::Append(_))),
+            "{:?}",
+            stepped.effects
+        );
     }
 }

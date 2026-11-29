@@ -2068,7 +2068,7 @@ fn returning_from_handoff_forgets_recent_fetches_and_only_whole_page_read_lifts_
             {"operation": "navigate", "result": {"tab_id": "tab-2", "url": "https://example.org/post", "title": "Post"}},
             {"operation": "read_current_page_signals", "repeat": true,
              "result": {"url": "https://example.org/post", "title": "Post", "status": 200,
-                        "frame_urls": [], "cookie_names": [], "abck_state": "absent",
+                        "frame_urls": [], "shown_frame_urls": [], "cookie_names": [], "abck_state": "absent",
                         "body_prefix": "Article", "body_length": 500, "link_count": 1,
                         "control_count": 0, "content_type": "text/html"}},
             {"operation": "run_page_script",

@@ -157,7 +157,7 @@ impl ContentRule {
     }
 
     pub fn is_flag(&self) -> bool {
-        self.is_note() || self.is_suspect()
+        self.is_note() || self.is_suspect() || self.zone == Zone::Frame
     }
 
     pub fn is_consent_wall(&self) -> bool {

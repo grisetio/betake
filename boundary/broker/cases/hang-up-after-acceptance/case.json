@@ -580,7 +580,7 @@
             "type": "hello",
             "protocol": {
               "name": "betake-adapter",
-              "major": 2,
+              "major": 3,
               "minors": [
                 0
               ]

@@ -11,3 +11,7 @@ betake may carry solvers for puzzle challenges, preferring one per puzzle family
 ## Detection is measured per site from real use (2026-10-26)
 
 No lab target predicts challenge and block rates, so they are measured per site from real use rather than assumed.
+
+## Only challenges the person would see pause a site (2026-11-29)
+
+Vendor scripts embed challenge frames on ordinary pages, often hidden or a pixel wide, so a frame alone paused sites whose pages showed no check (#458). A challenge frame now counts only when it is visible and large enough within the viewport to be seen. The accepted risk is that a real check drawn very small, or below the fold, passes as an ordinary page. A challenge load the tab has already moved past does not pause its site, because nothing was left to clear.

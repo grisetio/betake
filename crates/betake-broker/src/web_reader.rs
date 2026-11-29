@@ -514,7 +514,8 @@ impl Broker {
         let cleared = self
             .clear_challenge(at.session, tab, page, at.link, at.deadline, Some(at.base))
             .await;
-        self.record_page_loads(at.session, at.base, at.link).await;
+        self.record_page_loads(at.session, at.base, at.link, at.deadline)
+            .await;
         let cleared = cleared?;
         if let Err(mut failure) = self.ensure_site_open(&cleared.url) {
             if let RequestFailure::Site(SiteRefusal::CoolingDown {
@@ -660,7 +661,8 @@ impl Broker {
             self.extract_search_results(at, tab_id, page, engine).await
         }
         .await;
-        self.record_page_loads(at.session, at.base, at.link).await;
+        self.record_page_loads(at.session, at.base, at.link, at.deadline)
+            .await;
         temp.close().await;
         let raw = outcome?;
         parse_results_with(&engine.host, engine.wrappers, &raw, ask.limit)
@@ -905,7 +907,8 @@ impl Broker {
             }
             .await
         };
-        self.record_page_loads(at.session, at.base, at.link).await;
+        self.record_page_loads(at.session, at.base, at.link, at.deadline)
+            .await;
         temp.close().await;
         outcome
     }
@@ -1181,6 +1184,7 @@ mod tests {
                 "title": title,
                 "status": 200,
                 "frame_urls": [],
+                "shown_frame_urls": [],
                 "cookie_names": [],
                 "abck_state": "absent",
                 "body_prefix": "hello",

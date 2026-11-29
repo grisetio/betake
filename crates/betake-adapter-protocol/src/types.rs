@@ -657,6 +657,7 @@ wire_struct! {
         title: String,
         status: Option<i64>,
         frame_urls: Vec<String>,
+        shown_frame_urls: Vec<String>,
         cookie_names: Vec<String>,
         abck_state: AbckState,
         body_prefix: String,

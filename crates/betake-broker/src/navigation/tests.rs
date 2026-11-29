@@ -29,6 +29,7 @@ fn signals(url: &str) -> Value {
         "title": "Example Domain",
         "status": 200,
         "frame_urls": [],
+        "shown_frame_urls": [],
         "cookie_names": [],
         "abck_state": "absent",
         "body_prefix": "Example Domain. This domain is for use in documentation examples.",
@@ -602,4 +603,137 @@ fn reload_back_and_forward_revisit_the_current_tab() {
         .collect();
     assert_eq!(vec![json!("back"), json!("forward")], directions);
     assert!(operations(&asked).contains(&"reload".to_owned()));
+}
+
+const TURNSTILE: &str =
+    "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile";
+const CAPTCHA: &str = "https://geo.captcha-delivery.com/captcha/?initialCid=x";
+
+fn framed(url: &str, frame: &str, shown: bool) -> Value {
+    let mut page = titled(url, "Sign in");
+    page["frame_urls"] = json!([url, frame]);
+    page["shown_frame_urls"] = if shown { json!([frame]) } else { json!([]) };
+    page
+}
+
+fn noticed_after_a_wait(name: &str, later: &Value, paused: &[&str]) -> Scripted {
+    let url = format!("{SHIELD}/account");
+    let signin = format!("{SHIELD}/signin");
+    let mut replies = vec![
+        json!({"operation": "start", "result": null}),
+        created("tab-1"),
+        lands(&url, 200),
+        json!({"operation": "read_current_page_signals", "result": signals(&url)}),
+        json!({"operation": "read_page_signals", "result": signals(&url)}),
+        json!({"operation": "wait_for_url",
+               "send": [{"event": "page_loaded",
+                         "data": {"tab_id": "tab-1", "load": {"url": signin, "status": 200}}}],
+               "result": null}),
+        json!({"operation": "read_page_signals", "result": titled(&signin, "Just a moment...")}),
+        json!({"operation": "get_url", "result": signin, "repeat": true}),
+        json!({"operation": "get_title", "result": "Sign in", "repeat": true}),
+        json!({"operation": "read_current_page_signals", "result": later, "repeat": true}),
+        json!({"operation": "read_page_signals", "result": later, "repeat": true}),
+        lands(&format!("{SHIELD}/clean"), 200),
+    ];
+    replies.extend(tail());
+    let script = script(name, replies);
+    let paused: Vec<String> = paused.iter().map(|site| (*site).to_owned()).collect();
+    scenario(&script, |broker| async move {
+        let opened = ticking(&broker, ask(&broker, agent(), "r1", open(&url))).await;
+        succeeded(&opened);
+        let wait = Command::PageWaitUrl {
+            tab: None,
+            url_glob: "**/signin".to_owned(),
+            timeout_ms: 2_500,
+        };
+        let waited = ticking(&broker, ask(&broker, agent(), "r2", wait)).await;
+        succeeded(&waited);
+        assert_eq!(paused, saved_breakers(&broker));
+        let again = ask(&broker, agent(), "r3", open(&format!("{SHIELD}/clean"))).await;
+        if paused.is_empty() {
+            succeeded(&again);
+        } else {
+            assert_eq!("site_cooling_down", failed(&again).0);
+        }
+    });
+    script
+}
+
+fn agent() -> betake_core::SessionId {
+    session("agent")
+}
+
+#[test]
+fn a_challenge_first_noticed_after_a_wait_is_waited_out_before_any_pause() {
+    let signin = format!("{SHIELD}/signin");
+    let script = noticed_after_a_wait("noticed-clears", &titled(&signin, "Sign in"), &[]);
+    let asked = operations(&script.asked());
+    assert!(asked.contains(&"get_url".to_owned()), "{asked:?}");
+}
+
+#[test]
+fn a_challenge_first_noticed_after_a_wait_that_never_clears_pauses_its_site() {
+    let signin = format!("{SHIELD}/signin");
+    noticed_after_a_wait(
+        "noticed-stuck",
+        &titled(&signin, "Just a moment..."),
+        &["shield.example"],
+    );
+}
+
+#[test]
+fn a_page_with_a_challenge_frame_it_does_not_show_opens_without_a_pause() {
+    let agent = session("agent");
+    let url = format!("{SHIELD}/signin");
+    let mut replies = vec![
+        json!({"operation": "start", "result": null}),
+        created("tab-1"),
+        lands(&url, 200),
+        json!({"operation": "read_current_page_signals",
+               "result": framed(&url, CAPTCHA, false), "repeat": true}),
+        json!({"operation": "read_page_signals",
+               "result": framed(&url, CAPTCHA, false), "repeat": true}),
+    ];
+    replies.extend(tail());
+    let script = script("hidden-frame", replies);
+    scenario(&script, |broker| async move {
+        let opened = ticking(&broker, ask(&broker, agent, "r1", open(&url))).await;
+        assert_eq!(url, text(succeeded(&opened), "final_url"));
+        assert!(saved_breakers(&broker).is_empty());
+    });
+    let asked = operations(&script.asked());
+    assert!(!asked.contains(&"get_url".to_owned()), "{asked:?}");
+}
+
+#[test]
+fn a_checkbox_frame_that_hides_itself_once_clicked_clears_the_check() {
+    let agent = session("agent");
+    let url = format!("{SHIELD}/login");
+    let mut replies = vec![
+        json!({"operation": "start", "result": null}),
+        created("tab-1"),
+        lands(&url, 200),
+        json!({"operation": "get_url", "result": url, "repeat": true}),
+        json!({"operation": "get_title", "result": "Sign in", "repeat": true}),
+        json!({"operation": "read_current_page_signals", "result": framed(&url, TURNSTILE, true)}),
+        json!({"operation": "read_current_page_signals", "result": framed(&url, TURNSTILE, true)}),
+        json!({"operation": "click_challenge_checkbox", "result": true}),
+        json!({"operation": "read_current_page_signals",
+               "result": framed(&url, TURNSTILE, false), "repeat": true}),
+        json!({"operation": "read_page_signals",
+               "result": framed(&url, TURNSTILE, false), "repeat": true}),
+    ];
+    replies.extend(tail());
+    let script = script("hides-once-clicked", replies);
+    scenario(&script, |broker| async move {
+        let opened = ticking(&broker, ask(&broker, agent, "r1", open(&url))).await;
+        assert_eq!(url, text(succeeded(&opened), "final_url"));
+        assert!(saved_breakers(&broker).is_empty());
+    });
+    let asked = operations(&script.asked());
+    assert!(
+        asked.contains(&"click_challenge_checkbox".to_owned()),
+        "{asked:?}"
+    );
 }

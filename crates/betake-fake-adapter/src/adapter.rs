@@ -5,7 +5,7 @@ use thiserror::Error;
 use crate::json::{self, JsonError, Style, Value};
 
 const PROTOCOL: &str = "betake-adapter";
-const MAJOR: i128 = 2;
+const MAJOR: i128 = 3;
 const REQUEST_ID: &str = "$request_id";
 const SYNC: &str = "sync";
 const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";

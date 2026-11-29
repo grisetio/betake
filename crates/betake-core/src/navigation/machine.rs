@@ -2,7 +2,8 @@ use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
 use betake_classifier::{
-    CONTENT_RULES, ChallengeKind, ChallengeOutcome, Classification, PageClass, PageSignals, Zone,
+    CONTENT_RULES, ChallengeKind, ChallengeOutcome, Classification, PageClass, PageSignals,
+    RuleName, Zone,
 };
 
 use crate::deadline::Deadline;
@@ -198,6 +199,12 @@ fn is_consent_wall(classification: &Classification) -> bool {
                     && rule.zone == Zone::Url
             })
         })
+}
+
+fn is_frame_rule(name: RuleName) -> bool {
+    CONTENT_RULES
+        .iter()
+        .any(|rule| rule.name == name && rule.zone == Zone::Frame)
 }
 
 const fn is_waitable(kind: Option<ChallengeKind>) -> bool {
@@ -560,7 +567,7 @@ impl Journey {
         let still_flagged = watch
             .strongest
             .rule
-            .is_some_and(|rule| current.flags.contains(&rule));
+            .is_some_and(|rule| current.flags.contains(&rule) && !is_frame_rule(rule));
         if clears_challenge(current.page_class) && !still_flagged {
             let outcome = if watch.clicked {
                 ChallengeOutcome::ClearedByClick
@@ -989,19 +996,19 @@ impl<E, F> Navigation<E, F> {
             calls: 0,
         };
         let progress = match &journey.route {
-            Route::SettleChallenge { tab, page } => {
-                let tab = *tab;
-                let page = (**page).clone();
-                let load = run.world.loads.landed(tab);
-                journey.read(
-                    Visit {
-                        tab,
-                        page,
-                        walled: false,
-                    },
-                    Purpose::Landing { load },
-                    &mut run,
-                )
+            Route::SettleChallenge { tab, page, landing } => {
+                let visit = Visit {
+                    tab: *tab,
+                    page: (**page).clone(),
+                    walled: false,
+                };
+                match landing.as_deref().cloned() {
+                    Some(landing) => journey.resolve(visit, landing, &mut run),
+                    None => {
+                        let load = run.world.loads.landed(visit.tab);
+                        journey.read(visit, Purpose::Landing { load }, &mut run)
+                    }
+                }
             }
             Route::Open { .. }
             | Route::Reload { .. }

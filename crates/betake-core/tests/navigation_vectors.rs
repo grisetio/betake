@@ -79,6 +79,7 @@ fn signals(value: &Value) -> Option<PageSignals> {
         title: text(&value["title"])?.to_owned(),
         status: status(&value["status"])?,
         frame_urls: strings(&value["frame_urls"])?,
+        shown_frame_urls: strings(&value["frame_urls"])?,
         cookie_names: strings(&value["cookie_names"])?,
         abck_state: *AbckState::ALL.iter().find(|state| state.as_str() == abck)?,
         body_prefix: text(&value["body_prefix"])?.to_owned(),
@@ -455,6 +456,14 @@ impl<'c> Replay<'c> {
                 RecordingEffect::Read { call, tab, load } => {
                     let ask = json!({"read_load_signals": {
                         "tab": tab.to_string(), "url": load.url, "status": load.status,
+                    }});
+                    self.asked(run, call, ask, at_us)?;
+                }
+                RecordingEffect::ClearChallenge {
+                    call, tab, page, ..
+                } => {
+                    let ask = json!({"clear_challenge": {
+                        "tab": tab.to_string(), "url": page.url, "title": page.title,
                     }});
                     self.asked(run, call, ask, at_us)?;
                 }

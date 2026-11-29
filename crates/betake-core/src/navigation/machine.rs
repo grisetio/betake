@@ -886,6 +886,13 @@ impl Journey {
                     Err(failure) => return self.failed(failure, run),
                 };
                 let waitable = is_waitable(landing.challenge_kind);
+                let left_page = matches!(
+                    (
+                        run.world.classifier.document_key(&url),
+                        run.world.classifier.document_key(&visit.page.url),
+                    ),
+                    (Some(current), Some(expected)) if current != expected
+                );
                 let watch = Watch {
                     url,
                     strongest: landing,
@@ -894,6 +901,8 @@ impl Journey {
                 };
                 if waitable {
                     self.read(visit, Purpose::Challenge(watch), run)
+                } else if left_page {
+                    self.settled(visit, None, false, run)
                 } else {
                     self.unwatch(visit, watch, ChallengeOutcome::Unresolved, run)
                 }

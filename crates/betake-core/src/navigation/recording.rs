@@ -64,8 +64,13 @@ pub struct RecordingStepped {
 
 #[derive(Debug, Clone)]
 enum Awaiting {
-    Signals { until: Monotonic },
-    Clearing { landing: Classification },
+    Signals {
+        until: Monotonic,
+    },
+    Clearing {
+        landing: Classification,
+        after_serial: u64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -329,12 +334,20 @@ impl Recording {
                     None => (Classification::unclassified(), None),
                 }
             }
-            (RecordingEvent::Cleared { call }, Awaiting::Clearing { landing })
-                if call == self.reading.call =>
-            {
-                match pass.world.loads.take_latest_resolution(self.reading.tab) {
+            (
+                RecordingEvent::Cleared { call },
+                Awaiting::Clearing {
+                    landing,
+                    after_serial,
+                },
+            ) if call == self.reading.call => {
+                match pass
+                    .world
+                    .loads
+                    .take_resolution_since(self.reading.tab, *after_serial)
+                {
                     Some(resolution) => (resolution.classification, Some(resolution.outcome)),
-                    None => (landing.clone(), Some(ChallengeOutcome::Unresolved)),
+                    None => (landing.clone(), None),
                 }
             }
             (
@@ -396,7 +409,10 @@ impl Recording {
             landing: landing.clone(),
         });
         self.reading.call = call;
-        self.reading.awaiting = Awaiting::Clearing { landing };
+        self.reading.awaiting = Awaiting::Clearing {
+            landing,
+            after_serial: pass.world.loads.resolution_mark(),
+        };
         RecordingStepped {
             progress: RecordingProgress::Running(self),
             effects: pass.effects,
@@ -586,7 +602,7 @@ mod tests {
 
     #[test]
     fn a_challenge_the_recorder_could_not_clear_pauses_its_site_as_unresolved() {
-        let effects = noticed_challenge(None);
+        let effects = noticed_challenge(Some(ChallengeOutcome::Unresolved));
         let [
             RecordingEffect::SaveBreaker { site, .. },
             RecordingEffect::Append(row),
@@ -596,6 +612,81 @@ mod tests {
         };
         assert_eq!(site, "example.com");
         assert_eq!(row.challenge_outcome, Some(ChallengeOutcome::Unresolved));
+    }
+
+    #[test]
+    fn an_aborted_recorder_clear_leaves_its_site_open_and_keeps_older_resolutions() {
+        let classifier = PageClassifier::load().unwrap();
+        let mut pacer = SitePacer::new(Vec::<String>::new());
+        let mut loads = PageLoadLog::new();
+        let mut older = unresolved_challenge();
+        older.url = "https://other.example/old".to_owned();
+        loads.resolved(tab(), older);
+        loads.arrived(
+            tab(),
+            PageLoad {
+                url: URL.to_owned(),
+                status: Some(200),
+            },
+        );
+        let mut world = World {
+            pacer: &mut pacer,
+            loads: &mut loads,
+            classifier: &classifier,
+        };
+        let (recording, effects) = running(Recording::begin(
+            BTreeSet::from([tab()]),
+            moment(),
+            &mut world,
+        ));
+        let [RecordingEffect::Read { call, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        let (recording, effects) = running(recording.step(
+            RecordingEvent::Signals {
+                call: *call,
+                signals: Some(checking()),
+            },
+            moment(),
+            &mut world,
+        ));
+        let [RecordingEffect::ClearChallenge { call, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        let stepped = recording.step(
+            RecordingEvent::Cleared { call: *call },
+            moment(),
+            &mut world,
+        );
+        assert!(matches!(stepped.progress, RecordingProgress::Done));
+        let challenge_rows: Vec<_> = stepped
+            .effects
+            .iter()
+            .filter_map(|effect| match effect {
+                RecordingEffect::Append(row) => Some(row),
+                RecordingEffect::Read { .. }
+                | RecordingEffect::ClearChallenge { .. }
+                | RecordingEffect::Abandon(_)
+                | RecordingEffect::SaveBreaker { .. } => None,
+            })
+            .collect();
+        assert!(challenge_rows.iter().any(|row| {
+            row.site == "example.com"
+                && row.page_class == PageClass::Challenge
+                && row.challenge_outcome.is_none()
+        }));
+        assert!(
+            !stepped.effects.iter().any(|effect| matches!(
+                effect,
+                RecordingEffect::SaveBreaker { site, .. } if site == "example.com"
+            )),
+            "{:?}",
+            stepped.effects
+        );
+        assert!(challenge_rows.iter().any(|row| {
+            row.site == "other.example"
+                && row.challenge_outcome == Some(ChallengeOutcome::Unresolved)
+        }));
     }
 
     #[test]

@@ -147,7 +147,7 @@
     {
       "page_class": "challenge",
       "challenge_outcome": null,
-      "opens": true
+      "opens": false
     },
     {
       "page_class": "challenge",

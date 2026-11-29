@@ -400,3 +400,34 @@ fn a_frame_ready_in_the_final_poll_window_is_observed_when_the_final_pause_overs
     );
     assert!(host.now_ms() > FRAME_READY_MS, "{}", host.now_ms());
 }
+
+#[test]
+fn a_zero_viewport_keeps_page_signals_with_no_shown_frames() {
+    let mut host = Replay::answering(|key, _| match key["method"].as_str().unwrap() {
+        "describe_tab" => json!({"url": URL, "title": "Sign in"}),
+        "page_frames" => json!([
+            {"frame": 0, "parent": null, "url": URL},
+            {"frame": 1, "parent": 0, "url": "https://geo.captcha-delivery.com/captcha/"}
+        ]),
+        "page_cookies" => json!({"names": [], "abck": "absent"}),
+        _ => match script_of(key) {
+            "PAGE_SIGNALS_SOURCE" => json!({
+                "value": ["Sign in", ["Welcome", 7, 0, 1, "text/html"]]
+            }),
+            "VIEWPORT_SCRIPT" => json!({"value": [0, 0]}),
+            other => panic!("unexpected script {other}"),
+        },
+    });
+    let mut page = Page::new(&mut host, TabHandle::new("tab"));
+    let signals = block_on(page.read_current_page_signals()).unwrap();
+    assert_eq!(signals.url, URL);
+    assert_eq!(signals.title, "Sign in");
+    assert_eq!(
+        signals.frame_urls,
+        vec![
+            URL.to_owned(),
+            "https://geo.captcha-delivery.com/captcha/".to_owned(),
+        ]
+    );
+    assert!(signals.shown_frame_urls.is_empty());
+}

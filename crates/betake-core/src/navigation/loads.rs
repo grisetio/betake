@@ -100,7 +100,7 @@ impl<T> Queues<T> {
 pub struct PageLoadLog {
     arrived: Queues<PageLoad>,
     held: Queues<HeldLoad>,
-    resolutions: Queues<ChallengeResolution>,
+    resolutions: Queues<(u64, ChallengeResolution)>,
     landings: BTreeMap<TabId, u64>,
     sites: BTreeMap<TabId, String>,
     serials: u64,
@@ -133,7 +133,8 @@ impl PageLoadLog {
 
     pub fn resolved(&mut self, tab: TabId, resolution: ChallengeResolution) {
         let Some(serial) = self.landings.remove(&tab) else {
-            self.resolutions.extend(tab, [resolution]);
+            self.serials += 1;
+            self.resolutions.extend(tab, [(self.serials, resolution)]);
             return;
         };
         let cleared = resolution.outcome.is_cleared();
@@ -222,7 +223,7 @@ impl PageLoadLog {
             return Ok(None);
         };
         for index in 0..queue.len() {
-            let Some(resolution) = queue.get(index) else {
+            let Some((_, resolution)) = queue.get(index) else {
                 break;
             };
             let resolved = classifier
@@ -230,14 +231,27 @@ impl PageLoadLog {
                 .ok_or(KeyUnreadable)?;
             let loaded = classifier.document_key(url).ok_or(KeyUnreadable)?;
             if resolved == loaded {
-                return Ok(queue.remove(index));
+                return Ok(queue.remove(index).map(|(_, resolution)| resolution));
             }
         }
         Ok(None)
     }
 
-    pub(super) fn take_latest_resolution(&mut self, tab: TabId) -> Option<ChallengeResolution> {
-        self.resolutions.of(tab)?.pop_back()
+    pub(super) const fn resolution_mark(&self) -> u64 {
+        self.serials
+    }
+
+    pub(super) fn take_resolution_since(
+        &mut self,
+        tab: TabId,
+        mark: u64,
+    ) -> Option<ChallengeResolution> {
+        let queue = self.resolutions.of(tab)?;
+        let (serial, _) = queue.back()?;
+        if *serial <= mark {
+            return None;
+        }
+        queue.pop_back().map(|(_, resolution)| resolution)
     }
 
     pub(super) fn take_unclaimed(&mut self, owned: &BTreeSet<TabId>) -> Vec<ChallengeResolution> {
@@ -250,6 +264,7 @@ impl PageLoadLog {
             .collect();
         tabs.into_iter()
             .flat_map(|tab| self.resolutions.take(tab))
+            .map(|(_, resolution)| resolution)
             .collect()
     }
 

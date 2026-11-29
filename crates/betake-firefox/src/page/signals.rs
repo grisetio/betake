@@ -294,13 +294,12 @@ impl<H: Host> Page<'_, H> {
 
     async fn shown_frames(&mut self) -> Step<Vec<i64>> {
         let viewport = match self.run(TOP_FRAME, VIEWPORT_SCRIPT, Json::Null, None).await {
-            Ok(viewport) => viewport_box(&viewport),
-            Err(fault) => Err(fault),
-        };
-        let viewport = match viewport {
             Ok(viewport) => viewport,
             Err(fault) if fault.passes() => return Err(fault),
             Err(_) => return Ok(Vec::new()),
+        };
+        let Ok(viewport) = viewport_box(&viewport) else {
+            return Ok(Vec::new());
         };
         let mut shown = Vec::new();
         let mut pending: VecDeque<(i64, Area, Offset)> =

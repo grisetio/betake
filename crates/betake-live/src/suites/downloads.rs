@@ -425,7 +425,7 @@ fn a_download_past_the_limit_is_cancelled_and_not_kept(ctx: &mut CaseContext<'_>
     result
 }
 
-struct StreamServer {
+pub(crate) struct StreamServer {
     address: SocketAddr,
     stopped: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
@@ -490,7 +490,7 @@ impl Drop for StreamServer {
 }
 
 #[derive(Debug, Default)]
-struct Flag {
+pub(crate) struct Flag {
     set: Mutex<bool>,
     changed: Condvar,
 }

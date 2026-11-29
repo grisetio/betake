@@ -16,6 +16,7 @@ use betake_firefox::wire::ids::TabHandle;
 use rustix::fs::{Mode, OFlags, openat};
 
 use crate::adapter::Adapter;
+use crate::channel::ExtensionChannel;
 use crate::clock::within;
 use crate::dialogs::{state_tab_id, wire_command};
 use crate::failure::Failure;
@@ -99,6 +100,21 @@ impl Adapter {
             .borrow()
             .downloads
             .all_finished(taken)
+    }
+
+    fn lost(
+        &self,
+        browser: BrowserKind,
+        channel: Option<&Rc<ExtensionChannel>>,
+        taken: &[Pending],
+    ) -> bool {
+        channel.is_none_or(|channel| {
+            !channel.is_open() || !self.is_active_channel_for(browser, channel)
+        }) || self
+            .bookkeeping_for(browser)
+            .borrow()
+            .downloads
+            .ended(taken)
     }
 
     async fn discard_on(
@@ -200,11 +216,15 @@ pub async fn take_downloads(
         (BrowserKind::Private, private_taken)
     };
     let _private_active = (browser == BrowserKind::Private).then(|| adapter.hold_private_active());
+    let channel = adapter.channel_for(browser).ok();
     let waited = adapter
         .bounded(&request, async {
             within(
                 bounded_count(call.timeout_ms),
-                adapter.changed_until(|adapter| adapter.all_finished(browser, &taken)),
+                adapter.changed_until(|adapter| {
+                    adapter.all_finished(browser, &taken)
+                        || adapter.lost(browser, channel.as_ref(), &taken)
+                }),
             )
             .await;
             Ok(())
@@ -214,6 +234,8 @@ pub async fn take_downloads(
         adapter.abandon_downloads(browser, taken);
         return Err(failure);
     }
+    let lost =
+        !adapter.all_finished(browser, &taken) && adapter.lost(browser, channel.as_ref(), &taken);
     let mut files = Vec::with_capacity(taken.len());
     let mut remaining = taken.into_iter();
     while let Some(pending) = remaining.next() {
@@ -222,11 +244,14 @@ pub async fn take_downloads(
             declared,
             outcome,
             discard,
-        } = adapter
-            .bookkeeping_for(browser)
-            .borrow_mut()
-            .downloads
-            .collect(pending);
+        } = {
+            let mut bookkeeping = adapter.bookkeeping_for(browser).borrow_mut();
+            if lost {
+                bookkeeping.downloads.collect_lost(pending)
+            } else {
+                bookkeeping.downloads.collect(pending)
+            }
+        };
         let discard = discard.map(wire_command);
         let handed = adapter
             .hand_over(browser, &request, &filename, &declared, outcome)

@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::str::FromStr;
 
-use betake_adapter_protocol::{ops, types};
+use betake_adapter_protocol::{Bytes, ops, types};
 use betake_artifacts::{ArtifactName, StoreError, Wall as StoreWall};
+use betake_core::downloads::{DOWNLOAD_FALLBACK_NAME, DOWNLOAD_FALLBACK_TYPE};
 use betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS;
-use betake_core::{Deadline, SessionId, TabId};
+use betake_core::{BrowserGeneration, Deadline, SessionId, TabId};
 use betake_protocol::{Object, Value};
 
 use crate::adapter_client::EngineLink;
@@ -22,7 +23,7 @@ const MAX_PENDING_DOWNLOADS_PER_TAB: usize = 8;
 #[derive(Debug, Default)]
 struct Window {
     depth: usize,
-    unclaimed: bool,
+    unclaimed: Option<BrowserGeneration>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +31,7 @@ pub struct Unclaimed {
     tab: TabId,
     owner: Option<SessionId>,
     after: Option<String>,
+    generation: BrowserGeneration,
 }
 
 #[derive(Debug, Default)]
@@ -45,17 +47,22 @@ impl DownloadClaims {
         self.actions.insert((session, tab), command);
     }
 
-    fn started(&mut self, tab: TabId, owner: Option<SessionId>) {
+    fn started(&mut self, tab: TabId, owner: Option<SessionId>, generation: BrowserGeneration) {
         if let Some(window) = self.windows.get_mut(&tab) {
-            window.unclaimed = true;
+            window.unclaimed.get_or_insert(generation);
             return;
         }
-        self.release(tab, owner);
+        self.release(tab, owner, generation);
     }
 
-    fn release(&mut self, tab: TabId, owner: Option<SessionId>) {
+    fn release(&mut self, tab: TabId, owner: Option<SessionId>, generation: BrowserGeneration) {
         let after = owner.and_then(|owner| self.actions.get(&(owner, tab)).cloned());
-        self.released.push(Unclaimed { tab, owner, after });
+        self.released.push(Unclaimed {
+            tab,
+            owner,
+            after,
+            generation,
+        });
     }
 
     fn enter(&mut self, tab: TabId) {
@@ -70,15 +77,15 @@ impl DownloadClaims {
         if window.depth == 0 {
             let unclaimed = window.unclaimed;
             self.windows.remove(&tab);
-            if unclaimed {
-                self.release(tab, owner);
+            if let Some(generation) = unclaimed {
+                self.release(tab, owner, generation);
             }
         }
     }
 
     fn claim(&mut self, tab: TabId) {
         if let Some(window) = self.windows.get_mut(&tab) {
-            window.unclaimed = false;
+            window.unclaimed = None;
         }
     }
 
@@ -122,6 +129,27 @@ impl DownloadClaims {
 
     fn take_released(&mut self) -> Vec<Unclaimed> {
         std::mem::take(&mut self.released)
+    }
+}
+
+fn lost_download() -> types::DownloadedFile {
+    types::DownloadedFile {
+        name: DOWNLOAD_FALLBACK_NAME.to_owned(),
+        mime_type: DOWNLOAD_FALLBACK_TYPE.to_owned(),
+        content: Bytes::new(),
+        failure: Some(types::DownloadFailure::Failed),
+    }
+}
+
+fn kept_downloads(
+    taken: Option<Vec<types::DownloadedFile>>,
+    same_browser: bool,
+    closing: bool,
+) -> Vec<types::DownloadedFile> {
+    match taken {
+        Some(downloads) if !downloads.is_empty() || same_browser => downloads,
+        _ if closing => Vec::new(),
+        _ => vec![lost_download()],
     }
 }
 
@@ -204,11 +232,12 @@ impl Broker {
         if started.is_empty() {
             return;
         }
+        let generation = self.lifecycle.borrow().generation();
         let tabs = self.tabs.borrow();
         let mut claims = self.claims.borrow_mut();
         for tab in started {
             if let Some(tab) = TabId::parse(tab.as_str()) {
-                claims.started(tab, tabs.owner_of(tab));
+                claims.started(tab, tabs.owner_of(tab), generation);
             }
         }
         if !claims.released.is_empty() {
@@ -227,24 +256,25 @@ impl Broker {
     }
 
     async fn store_late_downloads(&self, unclaimed: Unclaimed) {
-        let Some(link) = self.lifecycle.borrow().engine().cloned() else {
-            return;
-        };
-        let taken = call(
-            &link,
-            ops::TakeDownloads {
-                tab_id: engine_tab(unclaimed.tab),
-                timeout_ms: LATE_DOWNLOAD_FINISH_MS,
-            },
-            None,
-        )
-        .await;
-        let Ok(downloads) = taken else {
-            return;
+        let link = self.lifecycle.borrow().engine().cloned();
+        let taken = match link {
+            Some(link) => call(
+                &link,
+                ops::TakeDownloads {
+                    tab_id: engine_tab(unclaimed.tab),
+                    timeout_ms: LATE_DOWNLOAD_FINISH_MS,
+                },
+                None,
+            )
+            .await
+            .ok(),
+            None => None,
         };
         let Some(session) = unclaimed.owner else {
             return;
         };
+        let same_browser = self.lifecycle.borrow().generation() == unclaimed.generation;
+        let downloads = kept_downloads(taken, same_browser, *self.closing.borrow());
         for download in downloads {
             if !self.claims.borrow().has_room(session, unclaimed.tab) {
                 return;
@@ -377,5 +407,66 @@ impl Broker {
         if self.claims.borrow_mut().undeliver(session, entries) {
             self.downloads_arrived.notify_waiters();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(name: &str) -> types::DownloadedFile {
+        types::DownloadedFile {
+            name: name.to_owned(),
+            mime_type: "text/csv".to_owned(),
+            content: Bytes::from_static(b"a,b"),
+            failure: None,
+        }
+    }
+
+    #[test]
+    fn a_late_take_the_browser_failed_or_emptied_leaves_one_failed_download() {
+        assert_eq!(vec![lost_download()], kept_downloads(None, true, false));
+        assert_eq!(vec![lost_download()], kept_downloads(None, false, false));
+        assert_eq!(
+            vec![lost_download()],
+            kept_downloads(Some(Vec::new()), false, false)
+        );
+        assert_eq!(
+            Some(types::DownloadFailure::Failed),
+            lost_download().failure
+        );
+        assert_eq!(DOWNLOAD_FALLBACK_NAME, lost_download().name);
+        assert_eq!(DOWNLOAD_FALLBACK_TYPE, lost_download().mime_type);
+    }
+
+    #[test]
+    fn a_late_take_keeps_what_it_got_and_records_nothing_while_the_broker_closes() {
+        assert_eq!(
+            vec![file("a.csv")],
+            kept_downloads(Some(vec![file("a.csv")]), false, false)
+        );
+        assert!(kept_downloads(Some(Vec::new()), true, false).is_empty());
+        assert!(kept_downloads(None, true, true).is_empty());
+        assert!(kept_downloads(Some(Vec::new()), false, true).is_empty());
+    }
+
+    #[test]
+    fn a_released_download_keeps_the_browser_generation_it_started_in() {
+        let tab = TabId::parse("tab-1").expect("tab");
+        let first = BrowserGeneration::INITIAL;
+        let mut claims = DownloadClaims::default();
+        claims.enter(tab);
+        claims.started(tab, None, first);
+        claims.started(tab, None, first.next());
+        claims.leave(tab, None);
+        claims.started(tab, None, first.next());
+
+        let released: Vec<BrowserGeneration> = claims
+            .take_released()
+            .into_iter()
+            .map(|unclaimed| unclaimed.generation)
+            .collect();
+
+        assert_eq!(vec![first, first.next()], released);
     }
 }

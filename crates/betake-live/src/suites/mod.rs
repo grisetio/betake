@@ -142,6 +142,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &kept_refs::SUITE,
     &lab_observation::SUITE,
     &late_downloads::SUITE,
+    &late_downloads::LOST_SUITE,
     &late_reads::SUITE,
     &look::SUITE,
     &loopback_only::SUITE,

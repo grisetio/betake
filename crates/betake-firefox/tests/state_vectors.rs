@@ -478,7 +478,8 @@ mod replayed {
         fn take_downloads(&mut self, step: &Value, seen: &mut Seen) {
             let taken = self.book.downloads.take(&Self::tab(step));
             self.nested(step);
-            let finished = self.book.downloads.all_finished(&taken);
+            let finished =
+                self.book.downloads.all_finished(&taken) || self.book.downloads.ended(&taken);
             let mut results = Vec::new();
             for download in taken {
                 let handle = download.handle().as_str().to_owned();

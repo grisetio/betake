@@ -1,14 +1,21 @@
+use std::io::{self, Write as _};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use rustix::process::Signal;
 use serde_json::{Value, json};
 
 use crate::clock;
 use crate::fixtures::{HttpServer, Request, Response};
+use crate::process_table::kill;
 use crate::registry::{
     CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec, Platform,
     Quarantine, shown,
 };
+use crate::suites::downloads::{Flag, StreamServer};
+use crate::suites::recovery::profile_browser_tree;
 use crate::suites::slice3_helpers::{
     assert_below, ends_after_token, items, non_space_token, os_error, path_text, picked, read_file,
     text, truthy, wait_until,
@@ -24,6 +31,11 @@ const STORED_TIMEOUT: Duration = Duration::from_secs(30);
 const ARRIVED: &str = "Arrived";
 const TIMER_S: f64 = 3.0;
 const TIMER_MS: u32 = 3000;
+const STUCK_PATH: &str = "/stuck.csv";
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(120);
+const TAKEN_PAUSE: Duration = Duration::from_secs(2);
+const LOST_WAIT_S: f64 = 20.0;
+const RESTART_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     "tests.test_live_late_downloads",
@@ -53,9 +65,24 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
             "test_wait_download_reports_a_download_a_timer_starts_after_the_click_once",
             wait_download_reports_a_download_a_timer_starts_after_the_click_once,
         ),
+        LiveCaseSpec::new(
+            "test_a_download_a_pop_up_starts_within_the_wait_is_reported_on_its_click",
+            a_download_a_pop_up_starts_within_the_wait_is_reported_on_its_click,
+        ),
     ],
 )
 .shared_broker();
+
+pub const LOST_SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
+    "tests.test_live_late_downloads",
+    "LostDownloadTests",
+    EngineScope::Neutral,
+    Lane::Parallel,
+    &[LiveCaseSpec::new(
+        "test_a_late_download_lost_with_the_browser_is_reported_once",
+        a_late_download_lost_with_the_browser_is_reported_once,
+    )],
+);
 
 fn delay_of(request: &Request) -> Duration {
     request
@@ -68,7 +95,7 @@ fn delay_of(request: &Request) -> Duration {
 
 fn exports_page() -> String {
     format!(
-        "<html><head><title>Exports</title></head><body><a href=\"/slow.csv?delay={WITHIN_WAIT_S}\">Soon</a> <a href=\"/slow.csv?delay={PAST_WAIT_S}\">Later</a> <a href=\"/slow-page?delay={WITHIN_WAIT_S}\">Page soon</a> <a href=\"/slow-page?delay={PAST_WAIT_S}\">Page later</a> <button type=\"button\">Nothing</button><button type=\"button\" id=\"prepare\">Prepare</button><script>document.getElementById('prepare').addEventListener('click',()=>setTimeout(()=>location.assign('/slow.csv?delay=0'),{TIMER_MS}));</script></body></html>"
+        "<html><head><title>Exports</title></head><body><a href=\"/slow.csv?delay={WITHIN_WAIT_S}\">Soon</a> <a href=\"/slow.csv?delay={PAST_WAIT_S}\">Later</a> <a href=\"/slow-page?delay={WITHIN_WAIT_S}\">Page soon</a> <a href=\"/slow-page?delay={PAST_WAIT_S}\">Page later</a> <a href=\"/slow.csv?delay={WITHIN_WAIT_S}\" target=\"_blank\">Statement window</a> <button type=\"button\">Nothing</button><button type=\"button\" id=\"prepare\">Prepare</button><script>document.getElementById('prepare').addEventListener('click',()=>setTimeout(()=>location.assign('/slow.csv?delay=0'),{TIMER_MS}));</script></body></html>"
     )
 }
 
@@ -295,9 +322,121 @@ fn wait_download_reports_a_download_a_timer_starts_after_the_click_once(
     ctx.assert_no_key(LATE_DOWNLOADS_KEY, &following)
 }
 
+fn a_download_a_pop_up_starts_within_the_wait_is_reported_on_its_click(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    exports(ctx, |ctx, session| {
+        let window = ref_of(ctx, session, "link", "Statement window")?;
+        let nothing = ref_of(ctx, session, "button", "Nothing")?;
+
+        let clicked = click(ctx, session, &window)?;
+        let following = click(ctx, session, &nothing)?;
+
+        let download = only(ctx, &clicked["downloads"])?;
+        assert_slow_csv(ctx, &download)?;
+        ctx.assert_no_key(LATE_DOWNLOADS_KEY, &clicked)?;
+        ctx.assert_no_key("downloads", &following)?;
+        ctx.assert_no_key(LATE_DOWNLOADS_KEY, &following)
+    })
+}
+
+fn stuck_page() -> String {
+    format!(
+        "<html><head><title>Stuck</title></head><body><button type=\"button\" id=\"prepare\">Prepare</button><script>document.getElementById('prepare').addEventListener('click',()=>setTimeout(()=>location.assign('{STUCK_PATH}'),{TIMER_MS}));</script></body></html>"
+    )
+}
+
+fn stuck_answer(
+    connection: &mut TcpStream,
+    request: &Request,
+    sent: &Flag,
+    released: &Flag,
+) -> io::Result<()> {
+    if request.path != STUCK_PATH {
+        let page = stuck_page();
+        return connection.write_all(
+            format!(
+                "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{page}",
+                page.len()
+            )
+            .as_bytes(),
+        );
+    }
+    connection.write_all(
+        format!(
+            "HTTP/1.0 200 OK\r\nContent-Type: text/csv\r\nContent-Length: {}\r\nContent-Disposition: attachment; filename=\"stuck.csv\"\r\n\r\n",
+            CONTENT.len() * 1000
+        )
+        .as_bytes(),
+    )?;
+    connection.write_all(CONTENT)?;
+    connection.flush()?;
+    sent.set();
+    released.wait(RELEASE_TIMEOUT);
+    Ok(())
+}
+
+fn lost_line(line: &str, tab: &str) -> bool {
+    line == format!(
+        "late download on {tab}, started after an earlier click, failed: \"stuck.csv\" text/csv: the browser could not finish it"
+    )
+}
+
+fn a_late_download_lost_with_the_browser_is_reported_once(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    let sent = Arc::new(Flag::default());
+    let released = Arc::new(Flag::default());
+    let mut server = {
+        let sent = Arc::clone(&sent);
+        let released = Arc::clone(&released);
+        StreamServer::start(move |connection, request| {
+            stuck_answer(connection, request, &sent, &released)
+        })?
+    };
+    let url = server.url("/stuck");
+    let result = ctx.with_broker(true, |ctx| {
+        let session = ctx.session_name("agent");
+        let tab = text(&ctx.session_result(&session, &["tab", "new", &url])?["tab_id"]);
+        let prepare = ref_of(ctx, &session, "button", "Prepare")?;
+
+        let clicked = click(ctx, &session, &prepare)?;
+        ctx.assert_true(sent.wait(STORED_TIMEOUT), "the download never started")?;
+        clock::pause(TAKEN_PAUSE);
+        let generation = ctx.browser_generation()?;
+        for pid in profile_browser_tree(ctx)?.into_keys() {
+            kill(pid, Signal::KILL);
+        }
+        let began = clock::now();
+        let waited = ctx.cli(Some(&session), &["wait", "--download"])?;
+        let elapsed = clock::seconds_since(began);
+        wait_until(RESTART_TIMEOUT, || {
+            Ok(ctx.browser_generation()? != generation && ctx.browser_state()? == "running")
+        })?;
+        let following = ctx.session_result(&session, &["get", "title"])?;
+
+        ctx.assert_no_key("downloads", &clicked)?;
+        ctx.assert_no_key(LATE_DOWNLOADS_KEY, &clicked)?;
+        ctx.assert_eq_msg(0, waited.status, &waited.stderr)?;
+        let lines: Vec<&str> = waited.stdout.lines().collect();
+        let [line] = lines.as_slice() else {
+            return ctx.fail(format!("expected one line, found {}", shown(&lines)));
+        };
+        if !lost_line(line, &tab) {
+            return ctx.fail(format!("no lost download line in {}", shown(line)));
+        }
+        assert_below(ctx, elapsed, LOST_WAIT_S, "")?;
+        ctx.assert_no_key(LATE_DOWNLOADS_KEY, &following)?;
+        ctx.stop_broker()
+    });
+    released.set();
+    server.close();
+    result
+}
+
 #[cfg(test)]
 mod tests {
-    use super::late_line_path;
+    use super::{late_line_path, lost_line};
 
     #[test]
     fn a_late_download_line_names_its_tab_and_stored_path() {
@@ -319,5 +458,21 @@ mod tests {
                 "late download on tab-1, started after an earlier click: -slow.csv \"slow.csv\" text/csv 26 bytes"
             )
         );
+    }
+
+    #[test]
+    fn a_lost_download_line_names_its_tab_and_the_browser_failure() {
+        assert!(lost_line(
+            "late download on tab-1, started after an earlier click, failed: \"stuck.csv\" text/csv: the browser could not finish it",
+            "tab-1"
+        ));
+        assert!(!lost_line(
+            "late download on tab-2, started after an earlier click, failed: \"stuck.csv\" text/csv: the browser could not finish it",
+            "tab-1"
+        ));
+        assert!(!lost_line(
+            "late download on tab-1, started after an earlier click, failed: \"stuck.csv\" text/csv: still running when the command ended; cancelled",
+            "tab-1"
+        ));
     }
 }

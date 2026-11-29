@@ -6,6 +6,10 @@ const betakeDownloadsModule = (() => {
   const FOLDER = "betake-downloads";
   const REFUSED_LAUNCHES = ["launchDownload", "launchFile", "showContainingDirectory"];
   const RETARGETED_STATUS = Cr.NS_BINDING_RETARGETED;
+  const OPENING = "opening";
+  const OPENING_MS = 1000;
+  const BLANK = "about:blank";
+  const CONTENT_TURN_MS = 250;
 
   const modules = {};
   ChromeUtils.defineESModuleGetters(modules, {
@@ -18,6 +22,7 @@ const betakeDownloadsModule = (() => {
   });
 
   const state = {
+    extension: null,
     tabs: null,
     emit: null,
     next: 1,
@@ -28,6 +33,7 @@ const betakeDownloadsModule = (() => {
     entries: new Map(),
     watchers: new Set(),
     loads: new Map(),
+    popups: new Map(),
     started: new Map(),
     changed: new Set(),
   };
@@ -47,9 +53,59 @@ const betakeDownloadsModule = (() => {
     }
   };
 
+  const forgetClosed = browserId => {
+    const popup = state.popups.get(browserId);
+    if (popup && !popup.open && !state.loads.get(browserId)?.size) {
+      state.popups.delete(browserId);
+      state.loads.delete(browserId);
+    }
+  };
+
+  const popupOpened = (browserId, opener) => {
+    if (!browserId || !opener) {
+      return;
+    }
+    state.popups.set(browserId, { opener, open: true });
+    const opening = { at: ChromeUtils.now(), retargeted: false, top: false, url: null };
+    loadsOf(browserId).set(OPENING, opening);
+    modules.setTimeout(() => {
+      const loads = state.loads.get(browserId);
+      if (loads?.get(OPENING) === opening) {
+        loads.delete(OPENING);
+        forgetClosed(browserId);
+        loadsChanged();
+      }
+    }, OPENING_MS);
+    loadsChanged();
+  };
+
+  const tabClosed = browserId => {
+    const popup = state.popups.get(browserId);
+    if (popup) {
+      popup.open = false;
+      const loads = state.loads.get(browserId);
+      for (const [frameId, load] of loads ?? []) {
+        if (!load.retargeted) {
+          loads.delete(frameId);
+        }
+      }
+      forgetClosed(browserId);
+    } else {
+      state.loads.delete(browserId);
+    }
+    loadsChanged();
+  };
+
+  const popupsOf = browserId =>
+    [...state.popups].filter(([, popup]) => popup.opener === browserId).map(([id]) => id);
+
   const loadBegan = ({ browser, frameId, url }) => {
     if (browser?.browserId) {
-      loadsOf(browser.browserId).set(frameId, {
+      const loads = loadsOf(browser.browserId);
+      if (frameId === 0) {
+        loads.delete(OPENING);
+      }
+      loads.set(frameId, {
         at: ChromeUtils.now(),
         retargeted: false,
         top: frameId === 0,
@@ -59,8 +115,10 @@ const betakeDownloadsModule = (() => {
     }
   };
 
-  const loadEnded = ({ browser, frameId }) => {
-    if (state.loads.get(browser?.browserId)?.delete(frameId)) {
+  const loadEnded = ({ browser, frameId, url }) => {
+    const loads = state.loads.get(browser?.browserId);
+    const opened = frameId === 0 && url !== BLANK && loads?.delete(OPENING);
+    if (loads?.delete(frameId) || opened) {
       loadsChanged();
     }
   };
@@ -79,11 +137,14 @@ const betakeDownloadsModule = (() => {
 
   const downloadBegan = browserId => {
     state.started.set(browserId, ChromeUtils.now());
-    const loads = state.loads.get(browserId);
-    for (const [frameId, load] of loads ?? []) {
-      if (load.retargeted) {
-        loads.delete(frameId);
+    for (const id of [browserId, ...popupsOf(browserId)]) {
+      const loads = state.loads.get(id);
+      for (const [frameId, load] of loads ?? []) {
+        if (load.retargeted) {
+          loads.delete(frameId);
+        }
       }
+      forgetClosed(id);
     }
     loadsChanged();
   };
@@ -105,26 +166,61 @@ const betakeDownloadsModule = (() => {
     };
   };
 
-  const awaitDownload = (browserId, since, waitMs) =>
+  const contentTurn = async nativeTab => {
+    const extension = state.extension;
+    const waited = new Promise(resolve => modules.setTimeout(resolve, CONTENT_TURN_MS));
+    try {
+      const query = extension.tabManager.getWrapper(nativeTab).queryContent("Execute", {
+        jsExecuteScriptSources: [{ code: "0" }],
+        cssPaths: [],
+        removeCSS: false,
+        extensionId: extension.id,
+        hasActiveTabPermission: false,
+        matches: extension.allowedOrigins.patterns.map(host => host.pattern),
+        frameIds: [0],
+        matchAboutBlank: true,
+        runAt: "document_start",
+        cssOrigin: "author",
+        wantReturnValue: true,
+      });
+      query.catch(() => {});
+      await Promise.race([query, waited]);
+    } catch (error) {}
+  };
+
+  const awaitDownload = (browserId, since, waitMs, turned) =>
     new Promise(resolve => {
-      const pending = () =>
-        [...(state.loads.get(browserId)?.values() ?? [])].filter(load => load.at >= since);
+      let reached = false;
+      let done = false;
+      const loadsSince = id =>
+        [...(state.loads.get(id)?.values() ?? [])].filter(load => load.at >= since);
+      const pending = () => [browserId, ...popupsOf(browserId)].flatMap(loadsSince);
       const check = () => {
         if ((state.started.get(browserId) ?? -Infinity) >= since) {
           finish(true);
-        } else if (!pending().length) {
+        } else if (reached && !pending().length) {
           finish(false);
         }
       };
       const finish = started => {
+        if (done) {
+          return;
+        }
+        done = true;
         modules.clearTimeout(timer);
         state.changed.delete(check);
-        const top = started ? undefined : pending().find(load => load.top && !load.retargeted);
+        const top = started
+          ? undefined
+          : loadsSince(browserId).find(load => load.top && !load.retargeted);
         resolve({ started, loading: top?.url ?? null });
       };
       const timer = modules.setTimeout(() => finish(false), waitMs);
       state.changed.add(check);
       check();
+      turned.then(() => {
+        reached = true;
+        check();
+      });
     });
 
   const tabOf = browsingContextId => {
@@ -309,7 +405,12 @@ const betakeDownloadsModule = (() => {
         if (!browserId) {
           return { started: false, loading: null };
         }
-        return awaitDownload(browserId, ChromeUtils.now() - sinceMs, waitMs);
+        return awaitDownload(
+          browserId,
+          ChromeUtils.now() - sinceMs,
+          waitMs,
+          contentTurn(nativeTab)
+        );
       },
       async download_discard({ download }) {
         const entry = state.entries.get(String(download));
@@ -334,8 +435,11 @@ const betakeDownloadsModule = (() => {
   return {
     commandsFor,
     watchStarts,
+    popupOpened,
+    tabClosed,
     api: class extends ExtensionAPI {
       onStartup() {
+        state.extension = this.extension;
         state.folder = PathUtils.join(PathUtils.profileDir, FOLDER);
         state.ready = prepareFolder(state.folder);
         this.restoreSaver = replaceSaver();
@@ -353,6 +457,7 @@ const betakeDownloadsModule = (() => {
         this.unwatchList?.then(unwatch => unwatch());
         this.unwatchNavigations?.();
         state.loads.clear();
+        state.popups.clear();
         state.started.clear();
       }
 
@@ -369,6 +474,14 @@ function betakeDownloadsCommands(tabs, DriverError, emit) {
 
 function betakeWatchDownloadStarts(watcher) {
   return betakeDownloadsModule.watchStarts(watcher);
+}
+
+function betakeDownloadsPopupOpened(browserId, opener) {
+  betakeDownloadsModule.popupOpened(browserId, opener);
+}
+
+function betakeDownloadsTabClosed(browserId) {
+  betakeDownloadsModule.tabClosed(browserId);
 }
 
 this.betakeDownloads = betakeDownloadsModule.api;

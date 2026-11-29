@@ -318,6 +318,9 @@ class Tabs {
       if (!this.entries.delete(id)) {
         return;
       }
+      if (typeof betakeDownloadsTabClosed === "function") {
+        betakeDownloadsTabClosed(tab.linkedBrowser?.browserId);
+      }
       if (!this.closing.delete(id) && this.onClosed) {
         this.onClosed(id);
       }
@@ -351,6 +354,12 @@ class Tabs {
     }
     const opener = this.openerOf(tab, requester);
     const id = this.add(win, tab);
+    if (opener !== null && typeof betakeDownloadsPopupOpened === "function") {
+      betakeDownloadsPopupOpened(
+        tab.linkedBrowser.browserId,
+        this.entries.get(opener)?.tab.linkedBrowser.browserId
+      );
+    }
     if (this.onOpened) {
       this.onOpened({ opener, ...this.describe(id) });
     }

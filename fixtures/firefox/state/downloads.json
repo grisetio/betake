@@ -1534,7 +1534,7 @@
    }
   },
   {
-   "name": "a take the browser stopped under waits out its time",
+   "name": "a take the browser stopped under fails its unfinished downloads at once",
    "steps": [
     {
      "op": "open",
@@ -1592,7 +1592,7 @@
         "download": "1",
         "filename": "report.csv",
         "declared": "text/csv",
-        "failure": "unfinished"
+        "failure": "failed"
        }
       ]
      }
@@ -1673,7 +1673,7 @@
         "download": "1",
         "filename": "report.csv",
         "declared": "text/csv",
-        "failure": "unfinished"
+        "failure": "failed"
        }
       ]
      }
@@ -1831,7 +1831,7 @@
         "download": "2",
         "filename": "report.csv",
         "declared": "text/csv",
-        "failure": "unfinished"
+        "failure": "failed"
        }
       ]
      }

@@ -339,8 +339,16 @@ impl ScriptedViewer {
     }
 
     pub fn receive_frame(&mut self) -> io::Result<StreamedFrame> {
+        let deadline = clock::now() + VIEWER_TIMEOUT;
         loop {
-            match self.receive()? {
+            let left = deadline.saturating_duration_since(clock::now());
+            if left.is_zero() {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("no frame arrived in {VIEWER_TIMEOUT:?}"),
+                ));
+            }
+            match self.receive_within(left)? {
                 Received::Frame(frame) => return Ok(frame),
                 Received::Message(_) => {}
                 Received::Closed(_) => {

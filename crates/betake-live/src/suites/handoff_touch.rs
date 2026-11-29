@@ -220,9 +220,13 @@ impl TouchHandoff<'_> {
     fn field(&mut self, ctx: &CaseContext<'_>, expected: &Value) -> CaseOutcome<Value> {
         let deadline = clock::now() + EVENT_TIMEOUT;
         while clock::now() < deadline {
+            let left = deadline.saturating_duration_since(clock::now());
+            if left.is_zero() {
+                break;
+            }
             let message = self
                 .viewer
-                .receive_message("field", EVENT_TIMEOUT)
+                .receive_message("field", left)
                 .map_err(io_failure)?;
             let matches = expected
                 .as_object()

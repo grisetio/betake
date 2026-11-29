@@ -52,8 +52,7 @@ const BURST_STEP: (f64, f64) = (3.0, 2.0);
 const POINT_TOLERANCE_PX: f64 = 0.75;
 const SETTLE: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_millis(100);
-const CONNECTED: &str =
-    "() => document.getElementById('status').textContent.startsWith('Connected')";
+const SIZED: &str = "() => document.getElementById('stage').getBoundingClientRect().width > 0";
 
 #[derive(Debug, Clone, PartialEq)]
 struct PageInput {
@@ -150,7 +149,7 @@ fn driven(
     browser: &mut ViewerBrowser,
 ) -> CaseOutcome<Vec<PageInput>> {
     let deadline = clock::now() + EVENT_TIMEOUT;
-    while browser.script(CONNECTED)? != Value::Bool(true) {
+    while browser.script(SIZED)? != Value::Bool(true) {
         if clock::now() > deadline {
             return ctx.fail(format!("the viewer page says {:?}", browser.status()?));
         }

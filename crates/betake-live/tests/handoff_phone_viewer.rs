@@ -4,6 +4,7 @@ mod handoff_phone_viewer {
     use std::io::{Read as _, Write as _};
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
     use std::thread::{self, JoinHandle};
     use std::time::Duration;
@@ -20,8 +21,8 @@ mod handoff_phone_viewer {
     use betake_live::clock;
     use betake_live::engine::Environ;
     use betake_live::phone_viewer::{
-        Broker, FIELD_WANTED, INPUT_TIMEOUT, Key, Launch, PhoneBrowser, PhoneError, Region, truthy,
-        utf16, wait_until,
+        FIELD_WANTED, INPUT_TIMEOUT, Key, Launch, PhoneBrowser, PhoneError, Region, truthy, utf16,
+        wait_until,
     };
     use betake_live::tempdir::TempDir;
     use serde_json::{Value, json};
@@ -60,7 +61,7 @@ mod handoff_phone_viewer {
     const SENT_WAIT: Duration = Duration::from_millis(300);
     const SETTLE: Duration = Duration::from_millis(200);
     const DOUBLE_TAP_GAP: Duration = Duration::from_millis(400);
-    const RELAY: &str = "/bin/cat \"$0\" & exec /bin/cat > \"$1\"";
+    const RELAY: &str = "cat \"$0\" & reader=$!; trap 'kill \"$reader\" 2>/dev/null; wait \"$reader\" 2>/dev/null' EXIT INT TERM; cat > \"$1\"";
     const SUBMITS_SCRIPT: &str = r#"
 () => {
   window.__submits = 0;
@@ -277,6 +278,9 @@ mod handoff_phone_viewer {
     struct FakeAdapter {
         state: Arc<Mutex<State>>,
         wire: Arc<Mutex<Wire>>,
+        to_broker: PathBuf,
+        from_broker: PathBuf,
+        stopping: Arc<AtomicBool>,
         reader: Option<JoinHandle<()>>,
     }
 
@@ -397,15 +401,22 @@ mod handoff_phone_viewer {
                 ),
                 to_broker: None,
             }));
+            let stopping = Arc::new(AtomicBool::new(false));
             let reader = {
                 let state = Arc::clone(&state);
                 let wire = Arc::clone(&wire);
+                let to_broker = to_broker.clone();
+                let from_broker = from_broker.clone();
+                let stopping = Arc::clone(&stopping);
                 thread::spawn(move || {
                     let picture = picture();
                     let tab = TabId::new("tab-1");
                     let Ok(out) = OpenOptions::new().write(true).open(&to_broker) else {
                         return;
                     };
+                    if stopping.load(Ordering::Acquire) {
+                        return;
+                    }
                     {
                         let mut wire = locked(&wire);
                         wire.to_broker = Some(out);
@@ -414,8 +425,11 @@ mod handoff_phone_viewer {
                     let Ok(mut from) = File::open(&from_broker) else {
                         return;
                     };
+                    if stopping.load(Ordering::Acquire) {
+                        return;
+                    }
                     let mut buffer = vec![0_u8; 65536];
-                    loop {
+                    while !stopping.load(Ordering::Acquire) {
                         let read = match from.read(&mut buffer) {
                             Ok(0) | Err(_) => return,
                             Ok(read) => read,
@@ -440,6 +454,9 @@ mod handoff_phone_viewer {
             Self {
                 state,
                 wire,
+                to_broker,
+                from_broker,
+                stopping,
                 reader: Some(reader),
             }
         }
@@ -451,7 +468,16 @@ mod handoff_phone_viewer {
 
     impl Drop for FakeAdapter {
         fn drop(&mut self) {
+            self.stopping.store(true, Ordering::Release);
             drop(locked(&self.wire).to_broker.take());
+            let _ = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&self.to_broker);
+            let _ = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&self.from_broker);
             if let Some(reader) = self.reader.take() {
                 let _ = reader.join();
             }
@@ -460,19 +486,13 @@ mod handoff_phone_viewer {
 
     struct Case {
         phone: PhoneBrowser,
+        _broker: BrokerProcess,
         fake: FakeAdapter,
-        broker: BrokerProcess,
         _root: TempDir,
     }
 
-    impl Drop for Case {
-        fn drop(&mut self) {
-            let _ = self.broker.stop();
-        }
-    }
-
     fn mkfifo(path: &Path) {
-        let made = Command::new("/usr/bin/mkfifo").arg(path).status().unwrap();
+        let made = Command::new("mkfifo").arg(path).status().unwrap();
         assert!(made.success(), "mkfifo {}", path.display());
     }
 
@@ -503,6 +523,11 @@ mod handoff_phone_viewer {
             eprintln!("skipped: set {GATE}=1 to drive the loopback view in Chrome as a Pixel 7");
             return None;
         }
+        let built = std::env::var(BROKER_BIN).unwrap_or_else(|_| BUILT_BROKER.to_owned());
+        assert!(
+            Path::new(&built).is_file(),
+            "{built} is not built; run cargo build --locked --bin betake-broker first"
+        );
         let root = TempDir::new("betake-phone-", Some(Path::new("/tmp"))).unwrap();
         let base = root.resolved();
         let to_broker = base.join("to-broker");
@@ -518,9 +543,10 @@ mod handoff_phone_viewer {
             from_broker.display().to_string(),
         ]);
         let socket = base.join("run").join("broker.sock");
+        let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
         let mut environ = Environ::new();
         for (name, value) in [
-            ("PATH", "/usr/bin:/bin".to_owned()),
+            ("PATH", path),
             ("HOME", base.join("home").display().to_string()),
             ("BETAKE_DATA_DIR", base.join("data").display().to_string()),
             (
@@ -534,11 +560,6 @@ mod handoff_phone_viewer {
             environ.insert(name.into(), value);
         }
         let mut caller = Environ::new();
-        let built = std::env::var(BROKER_BIN).unwrap_or_else(|_| BUILT_BROKER.to_owned());
-        assert!(
-            Path::new(&built).is_file(),
-            "{built} is not built; run cargo build --locked --bin betake-broker first"
-        );
         caller.insert(BROKER_BIN.into(), built);
         let log = base.join("broker.log");
         let mut broker = BrokerProcess::new(
@@ -564,20 +585,10 @@ mod handoff_phone_viewer {
         let phone = PhoneBrowser::open_phone(&link, Launch::default(), FRAME_WIDTH).must();
         Some(Case {
             phone,
+            _broker: broker,
             fake,
-            broker,
             _root: root,
         })
-    }
-
-    impl Broker for Case {
-        fn place_field(&mut self, region: Region, caret: Region) {
-            self.fake.state().focused = field(region, caret, false, LoginRole::None, false);
-        }
-
-        fn answer(&mut self, _kind: &str) -> Result<(), PhoneError> {
-            Ok(())
-        }
     }
 
     impl Case {

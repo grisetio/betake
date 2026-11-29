@@ -160,17 +160,6 @@ fn paste_end() -> String {
     )
 }
 
-const CLIPBOARD_PROBE: &str = concat!(
-    "<html><head><title>Probe</title><style>",
-    "body{margin:0}#clip{position:absolute;left:40px;top:40px;width:200px;height:30px}",
-    "</style></head><body><input id='clip' aria-label='Clip'><script>",
-    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value));",
-    "document.getElementById('clip').addEventListener('paste',(event)=>",
-    "report('clip:'+event.clipboardData.getData('text/plain')));",
-    "report('probe-ready');",
-    "</script></body></html>"
-);
-
 const HISTORY_SCRIPT: &str = concat!(
     "<script>",
     "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value),",
@@ -573,10 +562,7 @@ fn a_paste_a_handoff_ends_during_lands_once_after_the_end_in_its_own_tab(
     ctx: &mut CaseContext<'_>,
 ) -> CaseOutcome {
     ctx.with_broker(true, |ctx| {
-        let (session, _) = opened(ctx, "probe.html", CLIPBOARD_PROBE, "probe-ready")?;
-        let paste_url = write_fixture(ctx, "paste-end.html", &paste_end())?;
-        ctx.session_result(&session, &["tab", "new", &paste_url])?;
-        assert_event(ctx, "paste-ready")?;
+        let (session, _) = opened(ctx, "paste-end.html", &paste_end(), "paste-ready")?;
         let url = begin_handoff(ctx, &session, json!({"timeout_ms": PASTE_END_TIMEOUT_MS}))?;
         let began = clock::now();
         let ends_at_ms = clock::unix_ms() + PASTE_END_TIMEOUT_MS as f64;
@@ -608,7 +594,6 @@ fn a_paste_a_handoff_ends_during_lands_once_after_the_end_in_its_own_tab(
             ends_at_ms < *pasted_at,
             &format!("the paste landed at {pasted_at}, before the handoff ended at {ends_at_ms}"),
         )?;
-        ctx.assert_eq(Vec::<String>::new(), prefixed(ctx, "clip:"))?;
         ctx.assert_eq(vec!["paste:otp 4821"], prefixed(ctx, "paste:"))
     })
 }

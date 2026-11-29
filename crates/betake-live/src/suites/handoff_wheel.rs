@@ -70,8 +70,7 @@ const VIEWER_TICKS: usize = 5;
 const VIEWER_TICK_PIXELS: f64 = 40.0;
 const VIEWER_TICK: Duration = Duration::from_millis(50);
 const SETTLE: Duration = Duration::from_millis(500);
-const CONNECTED: &str =
-    "() => document.getElementById('status').textContent.startsWith('Connected')";
+const SIZED: &str = "() => document.getElementById('stage').getBoundingClientRect().width > 0";
 
 fn flick_deltas() -> Vec<f64> {
     let shape: Vec<f64> = (0..FLICK_EVENTS)
@@ -265,7 +264,7 @@ fn wheel_ticks_from_the_viewer_page_scroll_the_tab_by_their_total(
         let mut browser = ViewerBrowser::open(ctx, &url)?;
         let connected = (|| -> CaseOutcome<Vec<PageEntry>> {
             let deadline = clock::now() + EVENT_TIMEOUT;
-            while browser.script(CONNECTED)? != Value::Bool(true) {
+            while browser.script(SIZED)? != Value::Bool(true) {
                 if clock::now() > deadline {
                     return ctx.fail(format!("the viewer page says {:?}", browser.status()?));
                 }

@@ -34,6 +34,13 @@ const KEPT_SIZE_PROBE: &str = r#"async () => {
   await new Promise((resolve) => setTimeout(resolve, 2000));
   return { loaded, settled: [innerWidth, innerHeight], resized };
 }"#;
+const REOPENED_SIZE_PROBE: &str = r#"async () => {
+  const loaded = [innerWidth, innerHeight];
+  let resized = 0;
+  addEventListener("resize", () => { resized += 1; });
+  await new Promise((resolve) => setTimeout(resolve, 6000));
+  return { loaded, settled: [innerWidth, innerHeight], resized };
+}"#;
 const SOCKET_SAMPLES: usize = 3;
 const ACCEPTED_EXPERIMENT_WATCH: Duration = Duration::from_secs(2);
 const SOCKET_SAMPLE: Duration = Duration::from_millis(2500);
@@ -111,6 +118,10 @@ pub const FRESH_TAB_SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
         LiveCaseSpec::new(
             "test_a_page_in_a_fresh_tab_keeps_the_size_it_loaded_with",
             a_page_in_a_fresh_tab_keeps_the_size_it_loaded_with,
+        ),
+        LiveCaseSpec::new(
+            "test_a_page_in_a_reopened_profile_keeps_the_size_it_loaded_with",
+            a_page_in_a_reopened_profile_keeps_the_size_it_loaded_with,
         ),
     ],
 );
@@ -551,6 +562,27 @@ fn a_page_in_a_fresh_tab_keeps_the_size_it_loaded_with(ctx: &mut CaseContext<'_>
     }
     server.close();
     Ok(())
+}
+
+fn a_page_in_a_reopened_profile_keeps_the_size_it_loaded_with(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    let mut server = FixtureServer::new(REOPENED_SIZE_PROBE, &[])?;
+    let config = ctx.config()?;
+    let mut first = adapter_for(config.clone())?;
+    first.start()?;
+    let opened = create_tab_in(&mut first, Some(&server.url()), None);
+    first.stop()?;
+    opened?;
+
+    let mut reopened = ctx.started(Some(adapter_for(config)?))?;
+    create_tab_in(&mut reopened, Some(&server.probe_url()), None)?;
+    let report = server.report()?;
+    server.close();
+
+    ctx.assert_eq_msg(&report["loaded"], &report["settled"], &report.to_string())?;
+    ctx.assert_eq_msg(0, &report["resized"], &report.to_string())?;
+    Ok(reopened.stop()?)
 }
 
 fn browser_tree(profile_dir: &Path) -> CaseOutcome<BTreeMap<i32, String>> {

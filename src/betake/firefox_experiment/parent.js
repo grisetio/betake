@@ -313,13 +313,14 @@ class Tabs {
 
   add(win, tab = win.gBrowser.selectedTab) {
     const id = String(this.next++);
+    const browserId = tab.linkedBrowser?.browserId;
     this.entries.set(id, { win, tab });
     const gone = () => {
       if (!this.entries.delete(id)) {
         return;
       }
       if (typeof betakeDownloadsTabClosed === "function") {
-        betakeDownloadsTabClosed(tab.linkedBrowser?.browserId);
+        betakeDownloadsTabClosed(tab.linkedBrowser?.browserId || browserId);
       }
       if (!this.closing.delete(id) && this.onClosed) {
         this.onClosed(id);

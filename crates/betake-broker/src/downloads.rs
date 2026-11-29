@@ -56,6 +56,13 @@ impl DownloadClaims {
     }
 
     fn release(&mut self, tab: TabId, owner: Option<SessionId>, generation: BrowserGeneration) {
+        if self
+            .released
+            .iter()
+            .any(|kept| kept.tab == tab && kept.generation == generation)
+        {
+            return;
+        }
         let after = owner.and_then(|owner| self.actions.get(&(owner, tab)).cloned());
         self.released.push(Unclaimed {
             tab,
@@ -256,7 +263,12 @@ impl Broker {
     }
 
     async fn store_late_downloads(&self, unclaimed: Unclaimed) {
-        let link = self.lifecycle.borrow().engine().cloned();
+        let link = {
+            let lifecycle = self.lifecycle.borrow();
+            (lifecycle.generation() == unclaimed.generation)
+                .then(|| lifecycle.engine().cloned())
+                .flatten()
+        };
         let taken = match link {
             Some(link) => call(
                 &link,
@@ -468,5 +480,29 @@ mod tests {
             .collect();
 
         assert_eq!(vec![first, first.next()], released);
+    }
+
+    #[test]
+    fn repeated_starts_for_the_same_tab_and_generation_release_once() {
+        let first_tab = TabId::parse("tab-1").expect("tab");
+        let second_tab = TabId::parse("tab-2").expect("tab");
+        let first = BrowserGeneration::INITIAL;
+        let second = first.next();
+        let mut claims = DownloadClaims::default();
+        claims.started(first_tab, None, first);
+        claims.started(first_tab, None, first);
+        claims.started(second_tab, None, first);
+        claims.started(first_tab, None, second);
+
+        let released: Vec<(TabId, BrowserGeneration)> = claims
+            .take_released()
+            .into_iter()
+            .map(|unclaimed| (unclaimed.tab, unclaimed.generation))
+            .collect();
+
+        assert_eq!(
+            vec![(first_tab, first), (second_tab, first), (first_tab, second),],
+            released
+        );
     }
 }

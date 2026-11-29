@@ -8,6 +8,7 @@ const betakeDownloadsModule = (() => {
   const RETARGETED_STATUS = Cr.NS_BINDING_RETARGETED;
   const OPENING = "opening";
   const OPENING_MS = 1000;
+  const CLOSED_RETARGET_MS = 10000;
   const BLANK = "about:blank";
   const CONTENT_TURN_MS = 250;
 
@@ -56,6 +57,8 @@ const betakeDownloadsModule = (() => {
   const forgetClosed = browserId => {
     const popup = state.popups.get(browserId);
     if (popup && !popup.open && !state.loads.get(browserId)?.size) {
+      modules.clearTimeout(popup.openingTimer);
+      modules.clearTimeout(popup.retargetTimer);
       state.popups.delete(browserId);
       state.loads.delete(browserId);
     }
@@ -65,10 +68,14 @@ const betakeDownloadsModule = (() => {
     if (!browserId || !opener) {
       return;
     }
-    state.popups.set(browserId, { opener, open: true });
+    const existing = state.popups.get(browserId);
+    if (existing) {
+      modules.clearTimeout(existing.openingTimer);
+      modules.clearTimeout(existing.retargetTimer);
+    }
     const opening = { at: ChromeUtils.now(), retargeted: false, top: false, url: null };
     loadsOf(browserId).set(OPENING, opening);
-    modules.setTimeout(() => {
+    const openingTimer = modules.setTimeout(() => {
       const loads = state.loads.get(browserId);
       if (loads?.get(OPENING) === opening) {
         loads.delete(OPENING);
@@ -76,22 +83,53 @@ const betakeDownloadsModule = (() => {
         loadsChanged();
       }
     }, OPENING_MS);
+    state.popups.set(browserId, { opener, open: true, openingTimer, retargetTimer: null });
     loadsChanged();
   };
 
   const tabClosed = browserId => {
+    if (!browserId) {
+      return;
+    }
+    state.started.delete(browserId);
     const popup = state.popups.get(browserId);
     if (popup) {
       popup.open = false;
+      modules.clearTimeout(popup.openingTimer);
+      popup.openingTimer = null;
       const loads = state.loads.get(browserId);
       for (const [frameId, load] of loads ?? []) {
         if (!load.retargeted) {
           loads.delete(frameId);
         }
       }
-      forgetClosed(browserId);
+      if (loads?.size) {
+        modules.clearTimeout(popup.retargetTimer);
+        popup.retargetTimer = modules.setTimeout(() => {
+          const current = state.popups.get(browserId);
+          if (current === popup && !popup.open) {
+            state.loads.delete(browserId);
+            forgetClosed(browserId);
+            loadsChanged();
+          }
+        }, CLOSED_RETARGET_MS);
+      } else {
+        forgetClosed(browserId);
+      }
     } else {
       state.loads.delete(browserId);
+    }
+    for (const [id, child] of [...state.popups]) {
+      if (child.opener === browserId) {
+        modules.clearTimeout(child.openingTimer);
+        modules.clearTimeout(child.retargetTimer);
+        state.popups.delete(id);
+        if (child.open) {
+          state.loads.get(id)?.delete(OPENING);
+        } else {
+          state.loads.delete(id);
+        }
+      }
     }
     loadsChanged();
   };
@@ -102,7 +140,7 @@ const betakeDownloadsModule = (() => {
   const loadBegan = ({ browser, frameId, url }) => {
     if (browser?.browserId) {
       const loads = loadsOf(browser.browserId);
-      if (frameId === 0) {
+      if (frameId === 0 && url !== BLANK) {
         loads.delete(OPENING);
       }
       loads.set(frameId, {
@@ -116,9 +154,11 @@ const betakeDownloadsModule = (() => {
   };
 
   const loadEnded = ({ browser, frameId, url }) => {
-    const loads = state.loads.get(browser?.browserId);
+    const browserId = browser?.browserId;
+    const loads = state.loads.get(browserId);
     const opened = frameId === 0 && url !== BLANK && loads?.delete(OPENING);
     if (loads?.delete(frameId) || opened) {
+      forgetClosed(browserId);
       loadsChanged();
     }
   };
@@ -168,7 +208,10 @@ const betakeDownloadsModule = (() => {
 
   const contentTurn = async nativeTab => {
     const extension = state.extension;
-    const waited = new Promise(resolve => modules.setTimeout(resolve, CONTENT_TURN_MS));
+    let timer = null;
+    const waited = new Promise(resolve => {
+      timer = modules.setTimeout(resolve, CONTENT_TURN_MS);
+    });
     try {
       const query = extension.tabManager.getWrapper(nativeTab).queryContent("Execute", {
         jsExecuteScriptSources: [{ code: "0" }],
@@ -185,7 +228,10 @@ const betakeDownloadsModule = (() => {
       });
       query.catch(() => {});
       await Promise.race([query, waited]);
-    } catch (error) {}
+    } catch (error) {
+    } finally {
+      modules.clearTimeout(timer);
+    }
   };
 
   const awaitDownload = (browserId, since, waitMs, turned) =>
@@ -456,6 +502,10 @@ const betakeDownloadsModule = (() => {
         this.restoreLaunches?.();
         this.unwatchList?.then(unwatch => unwatch());
         this.unwatchNavigations?.();
+        for (const popup of state.popups.values()) {
+          modules.clearTimeout(popup.openingTimer);
+          modules.clearTimeout(popup.retargetTimer);
+        }
         state.loads.clear();
         state.popups.clear();
         state.started.clear();

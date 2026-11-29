@@ -84,6 +84,7 @@ pub(crate) const ARIA_ROLES: &[&str] = &[
     "tree",
     "treegrid",
     "treeitem",
+    "video",
 ];
 pub(crate) const DIALOG_ROLES: &[&str] = &["alertdialog", "dialog"];
 pub(crate) const INTERACTIVE_ROLES: &[&str] = &[
@@ -130,6 +131,7 @@ pub(crate) const NAMED_REF_ROLES: &[&str] = &[
     "listitem",
     "navigation",
     "region",
+    "video",
 ];
 pub(crate) const VALUE_CARRYING_ROLES: &[&str] = &[
     "combobox",
@@ -216,5 +218,20 @@ pub(crate) mod tests {
         ] {
             assert_eq!(python[name], ours, "{name}");
         }
+    }
+
+    #[test]
+    fn a_named_video_needs_a_target_and_a_named_generic_does_not() {
+        assert!(target_required(
+            "video",
+            Some("Harbor Atlas trailer"),
+            false
+        ));
+        assert!(!target_required("video", None, false));
+        assert!(!target_required(
+            "generic",
+            Some("Harbor Atlas trailer"),
+            false
+        ));
     }
 }

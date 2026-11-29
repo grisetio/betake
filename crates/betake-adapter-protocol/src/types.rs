@@ -988,6 +988,7 @@ wire_enum! {
         ReadOnlyFilesystem = "read_only_filesystem",
         PermissionDenied = "permission_denied",
         FileMissing = "file_missing",
+        InvalidAddon = "invalid_addon",
         NoSpace = "no_space",
         ResourcesExhausted = "resources_exhausted",
         AddressInUse = "address_in_use",
@@ -1027,6 +1028,7 @@ wire_union! {
         DriverFailure = "driver_failure"(DriverFailure),
         NavigationFailed = "navigation_failed"(NavigationFailed),
         LaunchFailed = "launch_failed"(LaunchFailed),
+        AddonRefused = "addon_refused"(AddonRefused),
         MachineSetupFailed = "machine_setup_failed"(MachineSetupFailed),
         ObservationFailed = "observation_failed"(ObservationFailed),
         UnsupportedCodec = "unsupported_codec",
@@ -1061,6 +1063,13 @@ wire_struct! {
 
 wire_struct! {
     LaunchFailed {
+        cause: LaunchFailureCause,
+        detail: String,
+    }
+}
+
+wire_struct! {
+    AddonRefused {
         cause: LaunchFailureCause,
         detail: String,
     }

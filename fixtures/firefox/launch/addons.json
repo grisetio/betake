@@ -60,8 +60,8 @@
       "name": "first-key-that-is-not-empty-is-not-skipped",
       "manifest": "{\"browser_specific_settings\": {\"gecko\": {}}, \"applications\": {\"gecko\": {\"id\": \"second@c.invalid\"}}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
@@ -83,112 +83,112 @@
       "name": "repeated-nested-id-keeps-its-last-value",
       "manifest": "{\"applications\": {\"gecko\": {\"id\": \"first@f.invalid\", \"id\": \"\"}}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "missing-manifest",
       "manifest": null,
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "file_missing"
+        "detail": "the add-on at $ROOT/addon has no manifest.json",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "not-json",
       "manifest": "{",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon is not JSON",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "empty-object",
       "manifest": "{}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "no-gecko",
       "manifest": "{\"browser_specific_settings\": {\"chrome\": {}}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "gecko-is-text",
       "manifest": "{\"browser_specific_settings\": {\"gecko\": \"id\"}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "settings-are-text",
       "manifest": "{\"browser_specific_settings\": \"gecko\"}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "settings-are-a-list",
       "manifest": "{\"browser_specific_settings\": [\"gecko\"]}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "settings-are-a-number",
       "manifest": "{\"applications\": 7}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "no-id",
       "manifest": "{\"browser_specific_settings\": {\"gecko\": {}}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "empty-id",
       "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"\"}}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "id-is-a-number",
       "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": 7}}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "id-is-null",
       "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": null}}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
       "name": "id-is-a-list",
       "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": [\"a\"]}}}",
       "error": {
-        "detail": "the add-on at $ROOT/addon names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "invalid_addon"
       }
     }
   ],
@@ -816,8 +816,8 @@
       ],
       "disabled": false,
       "error": {
-        "detail": "two add-ons share the Gecko ID uBlock0@raymondhill.net",
-        "cause": "unclassified"
+        "detail": "the add-ons at $ROOT/addons/ublock and $ROOT/addons/twin share the Gecko ID uBlock0@raymondhill.net",
+        "cause": "invalid_addon"
       }
     },
     {
@@ -834,7 +834,7 @@
       ],
       "disabled": false,
       "error": {
-        "detail": "the add-on at $ROOT/addons/missing names no Gecko ID",
+        "detail": "the add-on at $ROOT/addons/missing is missing",
         "cause": "file_missing"
       }
     }

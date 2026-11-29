@@ -145,6 +145,7 @@ catalog![
     DriverFailure,
     NavigationFailed,
     LaunchFailed,
+    AddonRefused,
     MachineSetupFailed,
     MachineReport,
     ObservationFailed,

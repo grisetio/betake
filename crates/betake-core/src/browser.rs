@@ -43,14 +43,14 @@ pub struct MachineRefusal {
 pub struct LaunchError {
     pub code: ErrorCode,
     pub cause: LaunchFailureCause,
-    pub machine: Option<MachineRefusal>,
+    pub refusal: Option<Refusal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchFailure {
     pub cause: LaunchFailureCause,
     pub failures: NonZeroU32,
-    pub machine: Option<MachineRefusal>,
+    pub refusal: Option<Refusal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -513,7 +513,7 @@ impl<L> Lifecycle<L> {
                     cause: FailureCause::Launch(LaunchFailure {
                         cause: error.cause,
                         failures: NonZeroU32::MIN.saturating_add(earlier_launches),
-                        machine: error.machine,
+                        refusal: error.refusal,
                     }),
                     restart: desired
                         .then(|| self.schedule(streak, BrowserFailure::RestartFailed, now)),
@@ -724,9 +724,9 @@ impl<L> Lifecycle<L> {
     fn down(&self, cause: &FailureCause, wait: Span) -> Refusal {
         match cause {
             FailureCause::Launch(LaunchFailure {
-                machine: Some(machine),
+                refusal: Some(refusal),
                 ..
-            }) => Refusal::Machine(machine.clone()),
+            }) => refusal.clone(),
             FailureCause::Launch(failure) if self.policy.needs_user(failure.failures.get()) => {
                 Refusal::Gate(GateError::CannotStart {
                     cause: failure.cause,

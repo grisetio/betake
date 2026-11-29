@@ -8,8 +8,8 @@ use betake_adapter_protocol::types::{
     AdapterError, EncodedMessage, Frame, LaunchConfiguration, MachineReport, ObservationFailure,
 };
 use betake_adapter_protocol::{Call, Event, StreamId, TabId, ops};
-use betake_core::browser::{LaunchError, MachineRefusal};
-use betake_core::{Deadline, ErrorCode, LaunchFailureCause};
+use betake_core::browser::{LaunchError, MachineRefusal, Refusal};
+use betake_core::{Deadline, ErrorCode, GateError, LaunchFailureCause};
 use betake_private_fs::PrivateDir;
 use thiserror::Error;
 use tokio::sync::{Notify, mpsc};
@@ -116,6 +116,10 @@ impl From<AdapterError> for EngineFailure {
                 code: ErrorCode::BrowserCrashed,
                 detail: failure.detail,
             },
+            AdapterError::AddonRefused(failure) => Self::Failed {
+                code: ErrorCode::BrowserCannotStart,
+                detail: failure.detail,
+            },
             AdapterError::MachineSetupFailed(failure) => Self::Failed {
                 code: ErrorCode::IdentityIncompatible,
                 detail: failure.detail,
@@ -186,20 +190,32 @@ fn launch_error(error: EngineError) -> LaunchError {
             code: ErrorCode::BrowserCrashed,
             cause: LaunchFailureCause::parse(failure.cause.as_str())
                 .unwrap_or(LaunchFailureCause::Unclassified),
-            machine: None,
+            refusal: None,
         },
+        EngineError::Adapter(AdapterError::AddonRefused(failure)) => {
+            let cause = LaunchFailureCause::parse(failure.cause.as_str())
+                .unwrap_or(LaunchFailureCause::Unclassified);
+            LaunchError {
+                code: ErrorCode::BrowserCannotStart,
+                cause,
+                refusal: Some(Refusal::Gate(GateError::AddonRefused {
+                    cause,
+                    detail: failure.detail,
+                })),
+            }
+        }
         EngineError::Adapter(AdapterError::MachineSetupFailed(failure)) => LaunchError {
             code: ErrorCode::IdentityIncompatible,
             cause: LaunchFailureCause::IdentityIncompatible,
-            machine: Some(MachineRefusal {
+            refusal: Some(Refusal::Machine(MachineRefusal {
                 code: ErrorCode::IdentityIncompatible,
                 detail: failure.detail,
-            }),
+            })),
         },
         EngineError::Adapter(AdapterError::DeadlineExpired) => LaunchError {
             code: ErrorCode::BrowserCrashed,
             cause: LaunchFailureCause::Timeout,
-            machine: None,
+            refusal: None,
         },
         other @ (EngineError::Adapter(_)
         | EngineError::Unsupported(_)
@@ -211,7 +227,7 @@ fn launch_error(error: EngineError) -> LaunchError {
             LaunchError {
                 code,
                 cause: cause_of_protocol_code(code).unwrap_or(LaunchFailureCause::Unclassified),
-                machine: None,
+                refusal: None,
             }
         }
     }
@@ -226,7 +242,7 @@ fn connect_error(error: &ConnectError) -> LaunchError {
                 error.cause().unwrap_or(LaunchFailureCause::Unclassified)
             }
         },
-        machine: None,
+        refusal: None,
     }
 }
 
@@ -518,7 +534,7 @@ impl Engine {
             return Err(LaunchError {
                 code: ErrorCode::BrowserCrashed,
                 cause: LaunchFailureCause::FileMissing,
-                machine: None,
+                refusal: None,
             });
         };
         let _busy = self.clock.busy();
@@ -530,7 +546,7 @@ impl Engine {
             return Err(LaunchError {
                 code: ErrorCode::BrowserCrashed,
                 cause: LaunchFailureCause::OsError,
-                machine: None,
+                refusal: None,
             });
         }
         let (link, driver) = connect(

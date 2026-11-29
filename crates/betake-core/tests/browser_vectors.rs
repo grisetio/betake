@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 
 use betake_core::browser::{
     Browser, BrowserUse, Effect, Gate, IDLE_STOP, ImmediateRestart, LaunchError, Lifecycle,
-    MachineRefusal, ProbeOutcome, ProbeStep, StopReason, Supervise, Watch,
+    MachineRefusal, ProbeOutcome, ProbeStep, Refusal, StopReason, Supervise, Watch,
 };
 use betake_core::{
     BackoffFactor, BrowserGeneration, ErrorCode, GateError, LaunchFailureCause, Monotonic, Span,
@@ -147,13 +147,13 @@ fn launch_error(result: &Value) -> Option<LaunchError> {
     Some(LaunchError {
         code: error_code(&result["code"])?,
         cause: LaunchFailureCause::parse(result["cause"].as_str()?)?,
-        machine: if result["machine"].is_null() {
+        refusal: if result["machine"].is_null() {
             None
         } else {
-            Some(MachineRefusal {
+            Some(Refusal::Machine(MachineRefusal {
                 code: error_code(&result["machine"]["code"])?,
                 detail: result["machine"]["detail"].as_str()?.to_owned(),
-            })
+            }))
         },
     })
 }
@@ -360,6 +360,41 @@ fn a_shut_down_browser_refuses_and_never_starts() {
     let gated = lifecycle.gate(Monotonic::from_micros(0));
     assert_eq!(Gate::Refuse(GateError::NotRunning.into()), gated.gate);
     assert_eq!(Vec::<Effect<Link>>::new(), gated.effects);
+}
+
+#[test]
+fn a_refused_add_on_needs_the_user_after_its_first_failed_launch() {
+    let mut lifecycle = Lifecycle::<Link>::new(SupervisionPolicy::default());
+    let start = Monotonic::from_micros(0);
+    assert_eq!(Gate::Wait, lifecycle.gate(start).gate);
+    let refusal = GateError::AddonRefused {
+        cause: LaunchFailureCause::FileMissing,
+        detail: "the add-on at /addons/ublock is missing".to_owned(),
+    };
+    let effects = lifecycle
+        .launched(
+            Err(LaunchError {
+                code: ErrorCode::BrowserCannotStart,
+                cause: LaunchFailureCause::FileMissing,
+                refusal: Some(refusal.clone().into()),
+            }),
+            start,
+        )
+        .unwrap();
+    assert_eq!(
+        Some("browser_cannot_start"),
+        shown_effects(&effects)[0]["record"]["error_code"].as_str()
+    );
+    let Gate::Refuse(refused) = lifecycle.gate(start).gate else {
+        panic!("a refused add-on refuses the next use");
+    };
+    assert_eq!(ErrorCode::BrowserCannotStart, refused.code());
+    assert_eq!(Refusal::Gate(refusal), refused);
+    assert_eq!(
+        "the browser cannot start (file_missing): the add-on at /addons/ublock is missing; \
+         the user must fix the add-ons BETAKE_ADDON_PATHS names before browsing works",
+        refused.to_string()
+    );
 }
 
 #[test]

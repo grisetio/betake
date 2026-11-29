@@ -5,6 +5,7 @@ pub enum LaunchFailureCause {
     ReadOnlyFilesystem,
     PermissionDenied,
     FileMissing,
+    InvalidAddon,
     NoSpace,
     ResourcesExhausted,
     AddressInUse,
@@ -27,10 +28,11 @@ pub enum LaunchFailureCause {
 }
 
 impl LaunchFailureCause {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::ReadOnlyFilesystem,
         Self::PermissionDenied,
         Self::FileMissing,
+        Self::InvalidAddon,
         Self::NoSpace,
         Self::ResourcesExhausted,
         Self::AddressInUse,
@@ -57,6 +59,7 @@ impl LaunchFailureCause {
             Self::ReadOnlyFilesystem => "read_only_filesystem",
             Self::PermissionDenied => "permission_denied",
             Self::FileMissing => "file_missing",
+            Self::InvalidAddon => "invalid_addon",
             Self::NoSpace => "no_space",
             Self::ResourcesExhausted => "resources_exhausted",
             Self::AddressInUse => "address_in_use",

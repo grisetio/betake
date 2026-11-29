@@ -10050,9 +10050,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/missing is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "file_missing",
+     "text": "the add-on at {root}/missing is missing"
     }
    },
    "after": []
@@ -10143,9 +10143,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/bare is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the add-on at {root}/bare has no manifest.json"
     }
    },
    "after": []
@@ -10231,9 +10231,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/ublock/manifest.json is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "file_missing",
+     "text": "the add-on at {root}/ublock/manifest.json is missing"
     }
    },
    "after": []
@@ -10313,9 +10313,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/odd is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the add-on at {root}/odd has no manifest.json"
     }
    },
    "after": []
@@ -10515,9 +10515,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/dangling is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "file_missing",
+     "text": "the add-on at {root}/dangling is missing"
     }
    },
    "after": []
@@ -10592,9 +10592,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/loop is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "file_missing",
+     "text": "the add-on at {root}/loop is missing"
     }
    },
    "after": []
@@ -10680,9 +10680,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/ublock/manifest.json/below is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "file_missing",
+     "text": "the add-on at {root}/ublock/manifest.json/below is missing"
     }
    },
    "after": []
@@ -10768,9 +10768,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/missing is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "file_missing",
+     "text": "the add-on at {root}/missing is missing"
     }
    },
    "after": []
@@ -10872,9 +10872,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/anonymous names no Gecko ID"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the manifest.json of the add-on at {root}/anonymous names no Gecko ID"
     }
    },
    "after": []
@@ -10960,9 +10960,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/broken names no Gecko ID"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the manifest.json of the add-on at {root}/broken is not JSON"
     }
    },
    "after": []
@@ -11168,9 +11168,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/odd names no Gecko ID"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the manifest.json of the add-on at {root}/odd names no Gecko ID"
     }
    },
    "after": []
@@ -11256,9 +11256,9 @@
    },
    "outcome": {
     "error": {
-     "code": null,
-     "cause": "unclassified",
-     "text": "'list' object has no attribute 'get'"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the manifest.json of the add-on at {root}/odd is not a JSON object"
     }
    },
    "after": []
@@ -11344,9 +11344,9 @@
    },
    "outcome": {
     "error": {
-     "code": null,
-     "cause": "unclassified",
-     "text": "'NoneType' object has no attribute 'get'"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the manifest.json of the add-on at {root}/odd is not a JSON object"
     }
    },
    "after": []
@@ -11432,9 +11432,9 @@
    },
    "outcome": {
     "error": {
-     "code": null,
-     "cause": "unclassified",
-     "text": "'float' object has no attribute 'get'"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the manifest.json of the add-on at {root}/odd is not a JSON object"
     }
    },
    "after": []
@@ -11536,9 +11536,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "two add-ons share the Gecko ID uBlock0@raymondhill.net"
+     "code": "browser_cannot_start",
+     "cause": "invalid_addon",
+     "text": "the add-ons at {root}/ublock and {root}/copy share the Gecko ID uBlock0@raymondhill.net"
     }
    },
    "after": []
@@ -11842,9 +11842,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/missing is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "file_missing",
+     "text": "the add-on at {root}/missing is missing"
     }
    },
    "after": []
@@ -12505,9 +12505,9 @@
    },
    "outcome": {
     "error": {
-     "code": "browser_crashed",
-     "cause": "unclassified",
-     "text": "the add-on at {root}/missing is missing or invalid"
+     "code": "browser_cannot_start",
+     "cause": "file_missing",
+     "text": "the add-on at {root}/missing is missing"
     }
    },
    "after": [

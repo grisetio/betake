@@ -24,6 +24,13 @@
     },
     {
       "value": {
+        "cause": "invalid_addon",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
         "cause": "no_space",
         "detail": "é ✓"
       },

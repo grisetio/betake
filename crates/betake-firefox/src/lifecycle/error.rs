@@ -50,9 +50,9 @@ impl LifecycleError {
                 | LaunchError::TimedOut
                 | LaunchError::Os(_)
                 | LaunchError::OsAt { .. }
-                | LaunchError::Failed { .. }
-                | LaunchError::MissingAttribute { .. },
+                | LaunchError::Failed { .. },
             ) => StableErrorCode::BrowserCrashed,
+            Self::Launch(LaunchError::Addon(_)) => StableErrorCode::BrowserCannotStart,
         }
     }
 }

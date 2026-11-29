@@ -5,7 +5,7 @@ mod vectors {
     use std::io;
     use std::path::{Path, PathBuf};
 
-    use betake_firefox::addon_files::read_addons;
+    use betake_firefox::addon_files::{read_addons, read_manifest};
     use betake_firefox::app_files::find_app;
     use betake_firefox::clock::Clock;
     use betake_firefox::launch::{
@@ -13,10 +13,10 @@ mod vectors {
         LaunchError, LaunchFailureCause, MACHINE_IDENTITY_VERSION, MachineIdentity,
         PATCH_GATE_PREFIX, PHISHING_FILTER_LIST, PatchGates, PatchedBuild, Platform,
         PolicyArgument, PrefValue, Prefs, Refusal, Release, Size, UBLOCK_ID, addon_id,
-        addon_manifest, browser_home_beside, check_startup_report, classify_launch_failure,
-        enabled_addons, launch_configuration, plan_launch, policies_document, pref_line,
-        read_release, reported_graphics, selected_filter_lists, shipped_filter_lists,
-        ublock_assets, ublock_policy_arguments,
+        browser_home_beside, check_startup_report, classify_launch_failure, enabled_addons,
+        launch_configuration, plan_launch, policies_document, pref_line, read_release,
+        reported_graphics, selected_filter_lists, shipped_filter_lists, ublock_assets,
+        ublock_policy_arguments,
     };
     use betake_protocol::{JsonString, Object, decode_payload, encode_frame};
     use rustix::io::Errno;
@@ -798,7 +798,9 @@ mod vectors {
                 write_file(&addon, "manifest.json", manifest.as_bytes());
             }
 
-            let id = addon_id(&addon, std::fs::read(addon_manifest(&addon)));
+            let id = read_manifest(&addon)
+                .and_then(|manifest| addon_id(&addon, &manifest))
+                .map_err(LaunchError::from);
 
             if let Some(id) = assert_outcome(id, &case["error"], &root, name) {
                 assert_eq!(text(&case["id"]), id, "{name}");

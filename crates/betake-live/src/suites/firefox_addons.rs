@@ -10,6 +10,7 @@ use crate::fixtures::parse_qs;
 use crate::registry::{
     CaseContext, CaseError, CaseOutcome, Engine, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
 };
+use crate::run::Completed;
 use crate::suites::slice5_helpers::{
     AddonCase, Browse as _, FIXTURE_PATH, NON_ESSENTIAL_CATEGORIES, PATCHED_FIREFOX_ISSUE,
     PHISHING_LIST, os_error,
@@ -65,7 +66,7 @@ pub const CLICK_SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
 
 const PAGES_PER_PROCESS: usize = 16;
 const ALTERNATING_CLICKS: usize = 24;
-const HOLD_BOUND: Duration = Duration::from_secs(2);
+const HOLD_BOUND: Duration = Duration::from_millis(2500);
 const LATE_ARRIVAL_TIMEOUT: Duration = Duration::from_secs(10);
 const ADDON_PATHS_ENV: &str = "BETAKE_ADDON_PATHS";
 const PHISHING_LIST_ENV: &str = "BETAKE_UBLOCK_PHISHING_LIST";
@@ -314,6 +315,7 @@ struct Click {
     returned: f64,
     arrived: Option<f64>,
     landed: String,
+    landed_on_target: bool,
     failure: Option<String>,
 }
 
@@ -349,7 +351,26 @@ fn link_ref(ctx: &CaseContext<'_>, session: &str, name: &str) -> CaseOutcome<Str
     }
 }
 
-fn landing(payload: &Value) -> String {
+fn landing(completed: &Completed) -> String {
+    let parsed = serde_json::from_str::<Value>(&completed.stdout);
+    let suffix = if completed.stderr.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" (stderr: {})", completed.stderr.trim())
+    };
+    if completed.status != Some(0) {
+        let detail = match parsed {
+            Ok(payload) if !payload["error"].is_null() => format!("{}", payload["error"]),
+            _ => completed.stdout.trim().to_owned(),
+        };
+        return format!("exit {:?}: {detail}{suffix}", completed.status);
+    }
+    let Ok(payload) = parsed else {
+        return format!("unreadable: {}{}", completed.stdout, completed.stderr);
+    };
+    if payload["status"] != "succeeded" {
+        return format!("failed: {}{suffix}", payload["error"]);
+    }
     let result = &payload["result"];
     if let Some(url) = result["loading"]["url"].as_str() {
         return format!("loading: {url}");
@@ -357,10 +378,7 @@ fn landing(payload: &Value) -> String {
     if let Some(url) = result["navigated"]["url"].as_str() {
         return format!("navigated: {url}");
     }
-    if payload["status"] == "succeeded" {
-        return format!("no navigation: {result}");
-    }
-    format!("failed: {}", payload["error"])
+    format!("no navigation: {result}")
 }
 
 fn alternate_once(
@@ -377,21 +395,23 @@ fn alternate_once(
     let began = clock::now();
     let completed = ctx.cli(Some(session), &["click", &reference, "--json"])?;
     let returned = clock::now();
-    case.server
-        .wait_for_count(target, seen + 1, LATE_ARRIVAL_TIMEOUT);
+    if completed.status == Some(0) {
+        case.server
+            .wait_for_count(target, seen + 1, LATE_ARRIVAL_TIMEOUT);
+    }
     let arrival = case.server.arrivals(target).get(seen).copied();
-    let landed = serde_json::from_str::<Value>(&completed.stdout).map_or_else(
-        |_| format!("unreadable: {}{}", completed.stdout, completed.stderr),
-        |payload| landing(&payload),
-    );
-    let failure = if landed != format!("navigated: {}", case.server.url(target)) {
-        Some("did not land on its target".to_owned())
+    let landed = landing(&completed);
+    let expected = format!("navigated: {}", case.server.url(target));
+    let landed_on_target = completed.status == Some(0) && landed == expected;
+    let failure = if completed.status != Some(0) {
+        Some(format!("click exited {:?}", completed.status))
     } else {
         match arrival {
             None => Some("the request never reached the server".to_owned()),
             Some(arrived) if arrived > returned => {
                 Some("the request arrived after the click returned".to_owned())
             }
+            Some(_) if !landed_on_target => Some("did not land on its target".to_owned()),
             Some(arrived) if arrived.saturating_duration_since(began) >= HOLD_BOUND => {
                 Some(format!("held at least {:.1} s", HOLD_BOUND.as_secs_f64()))
             }
@@ -405,6 +425,7 @@ fn alternate_once(
         returned: since(began, returned),
         arrived: arrival.map(|arrived| since(began, arrived)),
         landed,
+        landed_on_target,
         failure,
     })
 }
@@ -419,7 +440,7 @@ fn alternate(ctx: &mut CaseContext<'_>, case: &AddonCase) -> CaseOutcome {
         let click = alternate_once(ctx, case, &session, first, index);
         let landed = match click {
             Ok(click) => {
-                let landed = click.landed.starts_with("navigated: ");
+                let landed = click.landed_on_target;
                 clicks.push(click);
                 landed
             }

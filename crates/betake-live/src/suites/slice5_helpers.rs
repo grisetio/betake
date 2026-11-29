@@ -1067,17 +1067,20 @@ impl Recording {
         page: &[u8],
         pages: &[(String, String)],
     ) -> Option<Response> {
-        let arrived = clock::now();
         match request.method.as_str() {
             "GET" => {
-                self.lock().requests.push((request.target.clone(), arrived));
+                {
+                    let mut recorded = self.lock();
+                    recorded
+                        .requests
+                        .push((request.target.clone(), clock::now()));
+                }
                 self.arrived.notify_all();
                 if let Some((_, markup)) = pages.iter().find(|(path, _)| *path == request.target) {
-                    return Some(Response::new(
-                        200,
-                        "text/html; charset=utf-8",
-                        markup.clone().into_bytes(),
-                    ));
+                    return Some(
+                        Response::new(200, "text/html; charset=utf-8", markup.clone().into_bytes())
+                            .with_header("Cache-Control", "no-store"),
+                    );
                 }
                 Some(match request.target.as_str() {
                     RULES_PATH => Response::new(200, "application/json", rules.to_vec()),
@@ -1094,7 +1097,9 @@ impl Recording {
             }
             "POST" => {
                 let mut recorded = self.lock();
-                recorded.requests.push((request.target.clone(), arrived));
+                recorded
+                    .requests
+                    .push((request.target.clone(), clock::now()));
                 if request.target == CONSENT_RECORD_PATH
                     && let Ok(consent) = serde_json::from_slice::<Value>(&request.body)
                 {

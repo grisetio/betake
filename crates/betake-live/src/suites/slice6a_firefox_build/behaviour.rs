@@ -7,8 +7,9 @@ use super::problems::{
     CLICK_COUNT_INTERVAL_MS, ENCODED_REFRESH_RATE, LOG_REPORT, cadence_problems, cadence_steps,
     capture_after_discarded_blits_problems, click_count_problems, click_count_steps,
     colour_problems, discarded_blits_problems, drag_problems, drag_steps, encoded_problems,
-    frame_capture_problems, gpu_capture_after_discarded_blits_problems, gpu_encoded_problems,
-    gpu_frame_capture_problems, held_button_problems, held_button_steps, lossless_problems,
+    frame_capture_problems, gpu_capture_after_discarded_blits_problems,
+    gpu_discarded_blits_problems, gpu_encoded_problems, gpu_frame_capture_problems,
+    held_button_problems, held_button_steps, lossless_problems,
 };
 use super::python::{python_repr, python_str};
 use crate::registry::{CaseError, CaseOutcome, PrefValue};
@@ -86,7 +87,7 @@ pub struct Behaviour {
     pub page: &'static str,
     pub wait_for: &'static str,
     pub probe: Map<String, Value>,
-    pub reads_log: bool,
+    pub log_module: Option<&'static str>,
 }
 
 impl Behaviour {
@@ -107,7 +108,7 @@ impl Behaviour {
             page: "input.html",
             wait_for: "page",
             probe: Map::new(),
-            reads_log: false,
+            log_module: None,
         }
     }
 
@@ -127,10 +128,18 @@ impl Behaviour {
     pub fn report(&self, app: &Path, enabled: bool) -> CaseOutcome<Value> {
         let steps = (self.steps)();
         let prefs = overrides(&self.prefs);
+        let mut request_variables = if enabled {
+            self.variables.clone()
+        } else {
+            Vec::new()
+        };
+        if let Some(module) = self.log_module {
+            request_variables.push(("MOZ_LOG".to_owned(), module.to_owned()));
+        }
         let run = run_browser(
             app,
             &BrowserRequest {
-                variables: if enabled { &self.variables } else { &[] },
+                variables: &request_variables,
                 page: self.page,
                 wait_for: self.wait_for,
                 steps: Some(&steps),
@@ -141,7 +150,7 @@ impl Behaviour {
         )?;
         probe_failure(&run.reports)?;
         let mut reports = run.reports;
-        if self.reads_log {
+        if self.log_module.is_some() {
             reports.insert(LOG_REPORT.to_owned(), Value::String(run.log_text));
         }
         Ok(Value::Object(reports))
@@ -260,17 +269,14 @@ pub fn lossless_behaviour() -> Behaviour {
 }
 
 fn with_discarded_blits(mut gates: Variables) -> Variables {
-    gates.extend(variables(&[
-        (DISCARDED_BLITS_GATE, "1"),
-        ("MOZ_LOG", DISCARDED_BLITS_LOG),
-    ]));
+    gates.extend(variables(&[(DISCARDED_BLITS_GATE, "1")]));
     gates
 }
 
 pub fn discarded_blits_behaviour() -> Behaviour {
     let cadence = cadence_behaviour();
     Behaviour {
-        reads_log: true,
+        log_module: Some(DISCARDED_BLITS_LOG),
         ..Behaviour::new(
             DISCARDED_BLITS_PATCH,
             with_discarded_blits(cadence.variables),
@@ -282,6 +288,7 @@ pub fn discarded_blits_behaviour() -> Behaviour {
 
 pub fn gpu_process_discarded_blits_behaviour() -> Behaviour {
     Behaviour {
+        problems: gpu_discarded_blits_problems,
         prefs: driver_gpu_process(),
         ..discarded_blits_behaviour()
     }
@@ -293,7 +300,7 @@ pub fn capture_after_discarded_blits_behaviour() -> Behaviour {
         patch_number: DISCARDED_BLITS_PATCH,
         variables: with_discarded_blits(capture.variables),
         problems: capture_after_discarded_blits_problems,
-        reads_log: true,
+        log_module: Some(DISCARDED_BLITS_LOG),
         ..capture
     }
 }

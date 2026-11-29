@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use betake_live::registry::{CaseError, CaseOutcome, python_equal};
 use betake_live::suites::slice6a_firefox_build::behaviour::{
     Behaviour, behaviours, cadence_behaviour, cadence_rate_variables, click_count_behaviour,
-    driver_gpu_process, frame_capture_behaviour,
+    discarded_blits_behaviour, driver_gpu_process, frame_capture_behaviour,
 };
 use betake_live::suites::slice6a_firefox_build::browser::{BrowserRequest, run_browser};
 use betake_live::suites::slice6a_firefox_build::detection::{
@@ -16,7 +16,9 @@ use betake_live::suites::slice6a_firefox_build::manifest::{
     read_manifest, series_manifest,
 };
 use betake_live::suites::slice6a_firefox_build::presented_device::{early_frames, grid_offsets};
-use betake_live::suites::slice6a_firefox_build::problems::{CADENCE_INTERVAL_MS, double_clicks};
+use betake_live::suites::slice6a_firefox_build::problems::{
+    CADENCE_INTERVAL_MS, LOG_REPORT, RESUMED_BLITS_MARKER, SKIPPED_BLITS_MARKER, double_clicks,
+};
 use betake_live::suites::slice6a_firefox_build::python::python_repr;
 use betake_live::suites::slice6a_firefox_build::serial::{
     SERIAL_BLOCKED_PATCH, SERIAL_HARDWARE_MARKERS, SERIAL_MARKER_MISSING, SERIAL_NOT_REQUESTED,
@@ -319,6 +321,27 @@ mod patched_build_tests {
     }
 
     #[test]
+    fn test_without_the_discarded_blits_gate_no_marker_is_logged() -> CaseOutcome {
+        let Some(app) = patched_app() else {
+            return Ok(());
+        };
+        let behaviour = discarded_blits_behaviour();
+        manifest_patch(&app, behaviour.patch_number)?;
+
+        let report = behaviour.report(&app, false)?;
+        let log = text(key(&report, LOG_REPORT)?)?;
+
+        ensure(
+            !log.contains(SKIPPED_BLITS_MARKER),
+            &format!("the log shows \"{SKIPPED_BLITS_MARKER}\""),
+        )?;
+        ensure(
+            !log.contains(RESUMED_BLITS_MARKER),
+            &format!("the log shows \"{RESUMED_BLITS_MARKER}\""),
+        )
+    }
+
+    #[test]
     fn test_the_gpu_process_leaves_the_detection_page_unchanged() -> CaseOutcome {
         let Some(app) = patched_app() else {
             return Ok(());
@@ -406,6 +429,7 @@ mod cadence_check_tests {
 
     use betake_live::suites::slice6a_firefox_build::problems::{
         CADENCE_MOVES, SKIPPED_BLITS_MARKER, cadence_problems, discarded_blits_problems,
+        gpu_discarded_blits_problems,
     };
     use serde_json::{Value, json};
 
@@ -546,6 +570,29 @@ mod cadence_check_tests {
         assert_eq!(
             vec![format!("the log lacks \"{SKIPPED_BLITS_MARKER}\"")],
             discarded_blits_problems(&report).unwrap()
+        );
+    }
+
+    #[test]
+    fn test_the_gpu_process_cadence_requires_skipped_blits_in_the_gpu_process() {
+        let mut gpu_report = cadence_report(&PATCHED_INTERVALS, None);
+        gpu_report["log"] = json!(format!(
+            "[GPU 1234: Renderer]: I/HeadlessDiscardedBlits RenderCompositorSWGL[0x1] {SKIPPED_BLITS_MARKER}, by MOZ_HEADLESS_SKIP_DISCARDED_BLITS"
+        ));
+        assert_eq!(
+            Vec::<String>::new(),
+            gpu_discarded_blits_problems(&gpu_report).unwrap()
+        );
+
+        let mut parent_only = cadence_report(&PATCHED_INTERVALS, None);
+        parent_only["log"] = json!(format!(
+            "[Parent 1234: Renderer]: I/HeadlessDiscardedBlits RenderCompositorSWGL[0x1] {SKIPPED_BLITS_MARKER}, by MOZ_HEADLESS_SKIP_DISCARDED_BLITS"
+        ));
+        assert_eq!(
+            vec![format!(
+                "the GPU process log lacks \"{SKIPPED_BLITS_MARKER}\""
+            )],
+            gpu_discarded_blits_problems(&parent_only).unwrap()
         );
     }
 }

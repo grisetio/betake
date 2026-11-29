@@ -630,6 +630,8 @@ pub fn cadence_problems(report: &Value) -> CaseOutcome<Vec<String>> {
     Ok(problems)
 }
 
+const GPU_PROCESS_LOG_PREFIX: &str = "[GPU ";
+
 fn missing_markers(report: &Value, markers: &[&str]) -> CaseOutcome<Vec<String>> {
     let log = text(key(report, LOG_REPORT)?)?;
     Ok(markers
@@ -639,10 +641,33 @@ fn missing_markers(report: &Value, markers: &[&str]) -> CaseOutcome<Vec<String>>
         .collect())
 }
 
-pub fn discarded_blits_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+pub fn discarded_blits_problems_with(
+    report: &Value,
+    gpu_process: bool,
+) -> CaseOutcome<Vec<String>> {
     let mut problems = cadence_problems(report)?;
-    problems.extend(missing_markers(report, &[SKIPPED_BLITS_MARKER])?);
+    if gpu_process {
+        let log = text(key(report, LOG_REPORT)?)?;
+        let skipped_in_gpu = log.lines().any(|line| {
+            line.contains(GPU_PROCESS_LOG_PREFIX) && line.contains(SKIPPED_BLITS_MARKER)
+        });
+        if !skipped_in_gpu {
+            problems.push(format!(
+                "the GPU process log lacks \"{SKIPPED_BLITS_MARKER}\""
+            ));
+        }
+    } else {
+        problems.extend(missing_markers(report, &[SKIPPED_BLITS_MARKER])?);
+    }
     Ok(problems)
+}
+
+pub fn discarded_blits_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    discarded_blits_problems_with(report, false)
+}
+
+pub fn gpu_discarded_blits_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    discarded_blits_problems_with(report, true)
 }
 
 pub fn capture_after_discarded_blits_problems_with(

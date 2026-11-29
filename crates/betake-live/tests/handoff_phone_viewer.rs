@@ -409,7 +409,13 @@ mod handoff_phone_viewer {
                 let from_broker = from_broker.clone();
                 let stopping = Arc::clone(&stopping);
                 thread::spawn(move || {
+                    if stopping.load(Ordering::Acquire) {
+                        return;
+                    }
                     let picture = picture();
+                    if stopping.load(Ordering::Acquire) {
+                        return;
+                    }
                     let tab = TabId::new("tab-1");
                     let Ok(out) = OpenOptions::new().write(true).open(&to_broker) else {
                         return;
@@ -434,6 +440,9 @@ mod handoff_phone_viewer {
                             Ok(0) | Err(_) => return,
                             Ok(read) => read,
                         };
+                        if stopping.load(Ordering::Acquire) {
+                            return;
+                        }
                         let mut wire = locked(&wire);
                         wire.session.extend(&buffer[..read]);
                         while let Ok(Some(message)) = wire.session.poll_message() {
@@ -470,14 +479,17 @@ mod handoff_phone_viewer {
         fn drop(&mut self) {
             self.stopping.store(true, Ordering::Release);
             drop(locked(&self.wire).to_broker.take());
-            let _ = OpenOptions::new()
+            let _wake_to = OpenOptions::new()
                 .read(true)
                 .write(true)
                 .open(&self.to_broker);
-            let _ = OpenOptions::new()
+            let mut wake_from = OpenOptions::new()
                 .read(true)
                 .write(true)
                 .open(&self.from_broker);
+            if let Ok(file) = wake_from.as_mut() {
+                let _ = file.write(&[0]);
+            }
             if let Some(reader) = self.reader.take() {
                 let _ = reader.join();
             }

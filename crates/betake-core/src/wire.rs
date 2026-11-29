@@ -495,6 +495,26 @@ mod tests {
     }
 
     #[test]
+    fn upload_content_that_is_not_base64_or_decodes_past_the_limit_is_an_invalid_file() {
+        let upload = |content: String| {
+            let mut file = Object::new();
+            file.insert("name", Value::String(JsonString::from("notes.txt")));
+            file.insert("path", Value::String(JsonString::from("/tmp/notes.txt")));
+            file.insert("content", Value::String(JsonString::from(content)));
+            let mut object = Object::new();
+            object.insert("ref", Value::String(JsonString::from("@e1")));
+            object.insert("file", Value::Object(file));
+            check(Operation::PageUpload.command(), &object)
+                .err()
+                .map(|refusal| refusal.to_string())
+        };
+        let invalid = Some("file has an invalid file value".to_owned());
+        assert_eq!(invalid, upload("not base64!".to_owned()));
+        assert_eq!(invalid, upload("A".repeat(34_952_536)));
+        assert_eq!(None, upload("A".repeat(34_952_532) + "AA=="));
+    }
+
+    #[test]
     fn a_duration_above_its_limit_is_an_invalid_value() {
         let reason = || ("reason", Value::String(JsonString::from("r")));
         assert_eq!(

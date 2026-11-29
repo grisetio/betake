@@ -54,14 +54,6 @@ pub enum UploadError {
     Os(io::Error),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum UploadContentError {
-    #[error("upload content is not base64")]
-    NotBase64,
-    #[error("upload must not exceed {} bytes", UPLOAD_MAX_BYTES)]
-    TooLarge,
-}
-
 fn strerror(error: &io::Error) -> String {
     let text = error.to_string();
     match error.raw_os_error() {
@@ -141,11 +133,21 @@ impl Upload {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WireUpload {
     name: Vec<u16>,
     path: Vec<u16>,
-    content: Vec<u16>,
+    content: Vec<u8>,
+}
+
+impl std::fmt::Debug for WireUpload {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WireUpload")
+            .field("name", &String::from_utf16_lossy(&self.name))
+            .field("path", &String::from_utf16_lossy(&self.path))
+            .finish_non_exhaustive()
+    }
 }
 
 impl WireUpload {
@@ -155,20 +157,24 @@ impl WireUpload {
         };
         let text = |key: &str| {
             if let Some(Value::String(text)) = object.get(key) {
-                Some(text.units().to_vec())
+                Some(text.units())
             } else {
                 None
             }
         };
-        let (name, path, content) = (text("name")?, text("path")?, text("content")?);
+        let (name, path, encoded) = (text("name")?, text("path")?, text("content")?);
         let accepted = object.len() == 3
-            && receivable_wire_name(&name)
+            && receivable_wire_name(name)
             && path.first() == Some(&u16::from(b'/'))
             && !path.contains(&0)
-            && code_points_within(&content, ENCODED_MAX_CHARS);
-        accepted.then_some(Self {
-            name,
-            path,
+            && encoded.len() <= ENCODED_MAX_CHARS;
+        if !accepted {
+            return None;
+        }
+        let content = decode_base64(encoded).filter(|content| content.len() <= UPLOAD_MAX_BYTES)?;
+        Some(Self {
+            name: name.to_vec(),
+            path: path.to_vec(),
             content,
         })
     }
@@ -179,38 +185,6 @@ impl WireUpload {
 
     pub fn path(&self) -> &[u16] {
         &self.path
-    }
-
-    pub fn decode(&self) -> Result<UploadFile, UploadContentError> {
-        let content = decode_base64(&self.content).ok_or(UploadContentError::NotBase64)?;
-        if content.len() > UPLOAD_MAX_BYTES {
-            return Err(UploadContentError::TooLarge);
-        }
-        Ok(UploadFile {
-            name: self.name.clone(),
-            content,
-        })
-    }
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct UploadFile {
-    name: Vec<u16>,
-    content: Vec<u8>,
-}
-
-impl std::fmt::Debug for UploadFile {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("UploadFile")
-            .field("name", &String::from_utf16_lossy(&self.name))
-            .finish_non_exhaustive()
-    }
-}
-
-impl UploadFile {
-    pub fn name(&self) -> &[u16] {
-        &self.name
     }
 
     pub fn content(&self) -> &[u8] {
@@ -227,10 +201,6 @@ pub fn is_within(path: &Path, roots: &[PathBuf]) -> io::Result<bool> {
         }
     }
     Ok(false)
-}
-
-fn code_points_within(units: &[u16], limit: usize) -> bool {
-    units.len() <= limit || char::decode_utf16(units.iter().copied()).count() <= limit
 }
 
 fn receivable_os_name(name: &OsStr) -> bool {

@@ -378,13 +378,13 @@
       "change": {
         "content": "not base64 at all!"
       },
-      "accepted": true
+      "accepted": false
     },
     {
       "change": {
         "content": "\ud83d\ude00"
       },
-      "accepted": true
+      "accepted": false
     },
     {
       "change": {
@@ -402,16 +402,6 @@
       "change": {
         "extra": true
       },
-      "accepted": false
-    }
-  ],
-  "wire_content_lengths": [
-    {
-      "length": 34952536,
-      "accepted": true
-    },
-    {
-      "length": 34952537,
       "accepted": false
     }
   ],
@@ -434,47 +424,47 @@
     },
     {
       "content": "cA=",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cA",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG4",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "c",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5nc",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "=",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "==",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "===",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5n=",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5n==",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5n===",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cB==",
@@ -486,27 +476,27 @@
     },
     {
       "content": "c===",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5n cG5n",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5n\n",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG-_",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5n=cG5n",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "c=G5n",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "AAAAAAAAAAAA",
@@ -518,7 +508,7 @@
     },
     {
       "content": "\u00e9AAA",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "QR==",
@@ -538,15 +528,15 @@
     },
     {
       "content": "cG5nQ==",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5nQUJ==",
-      "error": "upload content is not base64"
+      "refused": true
     },
     {
       "content": "cG5nQUI==",
-      "error": "upload content is not base64"
+      "refused": true
     }
   ],
   "decode_repeats": [
@@ -558,12 +548,12 @@
     {
       "repeat": 34952532,
       "suffix": "AAA=",
-      "error": "upload must not exceed 26214400 bytes"
+      "refused": true
     },
     {
       "repeat": 34952536,
       "suffix": "",
-      "error": "upload must not exceed 26214400 bytes"
+      "refused": true
     }
   ]
 }

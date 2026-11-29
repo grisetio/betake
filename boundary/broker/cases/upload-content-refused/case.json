@@ -1,0 +1,137 @@
+{
+  "steps": [
+    {
+      "send": "plain",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "plain",
+      "frame": {
+        "type": "request",
+        "request_id": "r-plain",
+        "operation": "page.upload",
+        "arguments": {
+          "ref": "@e1",
+          "file": {
+            "name": "notes.txt",
+            "path": "/tmp/notes.txt",
+            "content": "not base64!"
+          }
+        }
+      }
+    },
+    {
+      "receive": "plain",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "plain",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "protocol_violation",
+          "detail": "invalid_request: file has an invalid file value"
+        }
+      }
+    },
+    {
+      "closed": "plain"
+    },
+    {
+      "send": "debug",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "debug",
+      "frame": {
+        "type": "request",
+        "request_id": "r-debug",
+        "operation": "page.upload",
+        "arguments": {
+          "ref": "@e1",
+          "file": {
+            "name": "notes.txt",
+            "path": "/tmp/notes.txt",
+            "content": "not base64!"
+          }
+        },
+        "debug": true
+      }
+    },
+    {
+      "receive": "debug",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "debug",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "protocol_violation",
+          "detail": "invalid_request: file has an invalid file value"
+        }
+      }
+    },
+    {
+      "closed": "debug"
+    },
+    {
+      "journal": "events",
+      "rows": [
+        {
+          "sequence": 1,
+          "timestamp_us": "<int:timestamp_us>",
+          "event_type": "broker.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "state_domain": "broker",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": "<int:record_bytes>"
+        }
+      ]
+    }
+  ]
+}

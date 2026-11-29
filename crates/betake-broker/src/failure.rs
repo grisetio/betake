@@ -85,8 +85,6 @@ pub enum RequestFailure {
     TimedOut(&'static str),
     #[error(transparent)]
     Input(#[from] InputRefusal),
-    #[error("{0}")]
-    InvalidUpload(String),
     #[error("{}", noted(.failure, .notices))]
     Noted {
         failure: Box<RequestFailure>,
@@ -135,7 +133,6 @@ impl RequestFailure {
                 ErrorCode::WaitTimeout
             }
             Self::Input(refusal) => refusal.code(),
-            Self::InvalidUpload(_) => ErrorCode::InvalidRequest,
             Self::Noted { failure, .. } => failure.code(),
         }
     }
@@ -196,7 +193,6 @@ impl RequestFailure {
             | Self::ViewRefused(_)
             | Self::TimedOut(_)
             | Self::Input(_)
-            | Self::InvalidUpload(_)
             | Self::Noted { .. } => EngineFailure::Failed {
                 code: self.code(),
                 detail: self.to_string(),

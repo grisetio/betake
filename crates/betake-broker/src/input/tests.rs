@@ -529,17 +529,6 @@ fn look() -> Command {
     })
 }
 
-fn upload_of(content: &str) -> Command {
-    let mut upload = Object::new();
-    upload.insert("name", Wire::String(JsonString::from("notes.txt")));
-    upload.insert("path", Wire::String(JsonString::from("/tmp/notes.txt")));
-    upload.insert("content", Wire::String(JsonString::from(content)));
-    input(Input::Upload {
-        reference: reference("@e1"),
-        file: WireUpload::from_value(&Wire::Object(upload)).expect("upload"),
-    })
-}
-
 fn deadlines(script: &Scripted, operation: &str) -> Vec<Value> {
     script
         .requests()
@@ -644,44 +633,6 @@ fn a_timeout_names_the_modal_checked_last_when_looking_again_takes_too_long() {
         assert!(detail.contains("; dialog"), "{detail}");
         assert!(detail.contains("Notice"), "{detail}");
     });
-}
-
-#[test]
-fn an_upload_that_is_not_base64_is_an_invalid_request_even_when_dialogs_are_noted() {
-    let agent = session("agent");
-    let dialog = json!({"kind": "alert", "message": "Saved", "default_value": ""});
-    let script = script(
-        "bad-upload",
-        vec![
-            page(),
-            json!({"operation": "click", "result": null,
-                   "send": [{"event": "dialog_opened",
-                             "data": {"tab_id": "tab-1", "dialog": dialog, "held": true}}]}),
-            json!({"operation": "answer_dialog", "result": null,
-                   "send": [{"event": "dialog_closed", "data": {"tab_id": "tab-1"}}]}),
-        ],
-    );
-    scenario(&script, |broker| async move {
-        succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
-        let plain = ask(&broker, agent, "r2", upload_of("not base64!")).await;
-        assert_eq!(
-            (
-                "invalid_request".to_owned(),
-                "upload content is not base64".to_owned()
-            ),
-            failed(&plain)
-        );
-        succeeded(&*ask(&broker, agent, "r3", click(Some("@e1"))).await);
-        let noted = ask(&broker, agent, "r4", upload_of("not base64!")).await;
-        let (code, detail) = failed(&noted);
-        assert_eq!("invalid_request", code);
-        assert!(
-            detail.starts_with("upload content is not base64; "),
-            "{detail}"
-        );
-        assert!(detail.contains("Saved"), "{detail}");
-    });
-    assert!(asked_arguments(&script, "upload").is_empty());
 }
 
 #[test]

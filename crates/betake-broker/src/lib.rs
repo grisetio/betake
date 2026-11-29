@@ -140,7 +140,12 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
             caps: BitrateCaps::PRODUCTION,
         },
         _ if settings.serve_view_on_loopback => HandoffViewSetup::Loopback,
-        _ => HandoffViewSetup::NotSetUp,
+        Some(tailnet) => HandoffViewSetup::TailnetAwaitingSetup {
+            spawner: tailnet_spawner(tailnet),
+            caps: BitrateCaps::PRODUCTION,
+            state_dir: tailnet.state_dir.clone(),
+        },
+        None => HandoffViewSetup::NotSetUp,
     };
     let machine_setup = match settings.identity {
         IdentitySource::Measured => Some(MachineSetup::new(data_dir, None, || {

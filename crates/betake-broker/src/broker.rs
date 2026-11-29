@@ -60,7 +60,9 @@ use crate::recorder::Recorder;
 use crate::reports::DetectionRequest;
 use crate::requests::{Progress, Recorded, RequestRegistry, SESSION_FORGET, SESSION_TABS_RECLAIM};
 use crate::security::{Security, Token};
-use crate::tailnet_view::{BitrateCaps, HelperSpawner, TailnetNotSetUp, TailnetView};
+use crate::tailnet_view::{
+    BitrateCaps, HelperSpawner, TailnetAwaitingSetup, TailnetNotSetUp, TailnetView,
+};
 use crate::tasks::Tasks;
 use crate::trace::{Noted, Queued, Running, Trace};
 use crate::turns::SessionTurns;
@@ -79,6 +81,11 @@ pub enum HandoffViewSetup {
     Tailnet {
         spawner: HelperSpawner,
         caps: BitrateCaps,
+    },
+    TailnetAwaitingSetup {
+        spawner: HelperSpawner,
+        caps: BitrateCaps,
+        state_dir: PathBuf,
     },
     #[cfg(test)]
     Custom(Rc<dyn HandoffView>),
@@ -534,6 +541,20 @@ impl Broker {
                 Rc::new(EngineHandoffDriver::new(Rc::clone(&engine))),
                 spawner,
                 caps,
+                clock.clone(),
+            )),
+            HandoffViewSetup::TailnetAwaitingSetup {
+                spawner,
+                caps,
+                state_dir,
+            } => Rc::new(TailnetAwaitingSetup::new(
+                state_dir,
+                TailnetView::new(
+                    Rc::new(EngineHandoffDriver::new(Rc::clone(&engine))),
+                    spawner,
+                    caps,
+                    clock.clone(),
+                ),
                 clock.clone(),
             )),
             #[cfg(test)]

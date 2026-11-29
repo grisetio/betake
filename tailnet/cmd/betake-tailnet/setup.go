@@ -126,7 +126,7 @@ func runSetup(args []string) error {
 	if err := statedir.SetName(dir, name); err != nil {
 		return err
 	}
-	tty.say("Setup is done. Restart the broker so its handoffs open on the tailnet.")
+	tty.say("Setup is done. Handoffs now open on the tailnet.")
 	return nil
 }
 

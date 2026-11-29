@@ -404,7 +404,9 @@ mod mozilla_build_comparison_tests {
 mod cadence_check_tests {
     use std::sync::LazyLock;
 
-    use betake_live::suites::slice6a_firefox_build::problems::{CADENCE_MOVES, cadence_problems};
+    use betake_live::suites::slice6a_firefox_build::problems::{
+        CADENCE_MOVES, SKIPPED_BLITS_MARKER, cadence_problems, discarded_blits_problems,
+    };
     use serde_json::{Value, json};
 
     use super::CADENCE_INTERVAL_MS;
@@ -520,6 +522,30 @@ mod cadence_check_tests {
                 .unwrap()
                 .iter()
                 .any(|problem| problem == "no idle rAF interval")
+        );
+    }
+
+    #[test]
+    fn test_the_patched_cadence_passes_while_blits_are_skipped() {
+        let mut report = cadence_report(&PATCHED_INTERVALS, None);
+        report["log"] = json!(format!(
+            "RenderCompositorSWGL[0x1] {SKIPPED_BLITS_MARKER}, by MOZ_HEADLESS_SKIP_DISCARDED_BLITS"
+        ));
+
+        assert_eq!(
+            Vec::<String>::new(),
+            discarded_blits_problems(&report).unwrap()
+        );
+    }
+
+    #[test]
+    fn test_the_patched_cadence_fails_without_skipped_blits() {
+        let mut report = cadence_report(&PATCHED_INTERVALS, None);
+        report["log"] = json!("");
+
+        assert_eq!(
+            vec![format!("the log lacks \"{SKIPPED_BLITS_MARKER}\"")],
+            discarded_blits_problems(&report).unwrap()
         );
     }
 }
@@ -820,8 +846,10 @@ mod input_idle_tests {
 mod malformed_report_tests {
     use betake_live::registry::{CaseError, CaseOutcome};
     use betake_live::suites::slice6a_firefox_build::problems::{
-        cadence_problems, click_count_problems, colour_problems, double_clicks, drag_problems,
-        encoded_problems, frame_capture_problems, held_button_problems, lossless_problems,
+        RESUMED_BLITS_MARKER, SKIPPED_BLITS_MARKER, cadence_problems,
+        capture_after_discarded_blits_problems, click_count_problems, colour_problems,
+        double_clicks, drag_problems, encoded_problems, frame_capture_problems,
+        held_button_problems, lossless_problems,
     };
     use serde_json::{Value, json};
 
@@ -996,6 +1024,23 @@ mod malformed_report_tests {
         let mut text = capture();
         text["capture"]["pixels"]["page"] = json!(["ff", 0xFF, 0xFF]);
         raises("TypeError", frame_capture_problems(&text));
+    }
+
+    #[test]
+    fn captures_after_skipped_blits_need_both_markers() {
+        let mut both = capture();
+        both["log"] = json!(format!("{SKIPPED_BLITS_MARKER}\n{RESUMED_BLITS_MARKER}"));
+        passed(capture_after_discarded_blits_problems(&both));
+        let mut skipped = capture();
+        skipped["log"] = json!(SKIPPED_BLITS_MARKER);
+        assert_eq!(
+            Ok(vec![format!("the log lacks \"{RESUMED_BLITS_MARKER}\"")]),
+            capture_after_discarded_blits_problems(&skipped)
+        );
+        raises(
+            "KeyError",
+            capture_after_discarded_blits_problems(&capture()),
+        );
     }
 
     fn still() -> Value {

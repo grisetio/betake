@@ -4,10 +4,11 @@ use serde_json::{Map, Value, json};
 
 use super::browser::{BrowserRequest, overrides, run_browser};
 use super::problems::{
-    CLICK_COUNT_INTERVAL_MS, ENCODED_REFRESH_RATE, cadence_problems, cadence_steps,
-    click_count_problems, click_count_steps, colour_problems, drag_problems, drag_steps,
-    encoded_problems, frame_capture_problems, gpu_encoded_problems, gpu_frame_capture_problems,
-    held_button_problems, held_button_steps, lossless_problems,
+    CLICK_COUNT_INTERVAL_MS, ENCODED_REFRESH_RATE, LOG_REPORT, cadence_problems, cadence_steps,
+    capture_after_discarded_blits_problems, click_count_problems, click_count_steps,
+    colour_problems, discarded_blits_problems, drag_problems, drag_steps, encoded_problems,
+    frame_capture_problems, gpu_capture_after_discarded_blits_problems, gpu_encoded_problems,
+    gpu_frame_capture_problems, held_button_problems, held_button_steps, lossless_problems,
 };
 use super::python::{python_repr, python_str};
 use crate::registry::{CaseError, CaseOutcome, PrefValue};
@@ -18,6 +19,9 @@ pub const DISPLAY_EARLY_FRAMES_GATE: &str = "0.13,0.4,0.9";
 pub const DEVICE_PIXELS_PREF: &str = "layout.css.devPixelsPerPx";
 pub const ENCODED_PAGE: &str = "encoded.html";
 pub const ENCODED_RATIO: u32 = 2;
+pub const DISCARDED_BLITS_PATCH: &str = "0008";
+pub const DISCARDED_BLITS_GATE: &str = "MOZ_HEADLESS_SKIP_DISCARDED_BLITS";
+pub const DISCARDED_BLITS_LOG: &str = "HeadlessDiscardedBlits:3";
 
 pub type Variables = Vec<(String, String)>;
 pub type PrefSettings = Vec<(String, PrefValue)>;
@@ -82,6 +86,7 @@ pub struct Behaviour {
     pub page: &'static str,
     pub wait_for: &'static str,
     pub probe: Map<String, Value>,
+    pub reads_log: bool,
 }
 
 impl Behaviour {
@@ -102,6 +107,7 @@ impl Behaviour {
             page: "input.html",
             wait_for: "page",
             probe: Map::new(),
+            reads_log: false,
         }
     }
 
@@ -134,7 +140,11 @@ impl Behaviour {
             },
         )?;
         probe_failure(&run.reports)?;
-        Ok(Value::Object(run.reports))
+        let mut reports = run.reports;
+        if self.reads_log {
+            reports.insert(LOG_REPORT.to_owned(), Value::String(run.log_text));
+        }
+        Ok(Value::Object(reports))
     }
 
     pub fn run(&self, app: &Path, enabled: bool) -> CaseOutcome<Vec<String>> {
@@ -249,6 +259,53 @@ pub fn lossless_behaviour() -> Behaviour {
     }
 }
 
+fn with_discarded_blits(mut gates: Variables) -> Variables {
+    gates.extend(variables(&[
+        (DISCARDED_BLITS_GATE, "1"),
+        ("MOZ_LOG", DISCARDED_BLITS_LOG),
+    ]));
+    gates
+}
+
+pub fn discarded_blits_behaviour() -> Behaviour {
+    let cadence = cadence_behaviour();
+    Behaviour {
+        reads_log: true,
+        ..Behaviour::new(
+            DISCARDED_BLITS_PATCH,
+            with_discarded_blits(cadence.variables),
+            cadence_steps,
+            discarded_blits_problems,
+        )
+    }
+}
+
+pub fn gpu_process_discarded_blits_behaviour() -> Behaviour {
+    Behaviour {
+        prefs: driver_gpu_process(),
+        ..discarded_blits_behaviour()
+    }
+}
+
+pub fn capture_after_discarded_blits_behaviour() -> Behaviour {
+    let capture = frame_capture_behaviour();
+    Behaviour {
+        patch_number: DISCARDED_BLITS_PATCH,
+        variables: with_discarded_blits(capture.variables),
+        problems: capture_after_discarded_blits_problems,
+        reads_log: true,
+        ..capture
+    }
+}
+
+pub fn gpu_process_capture_after_discarded_blits_behaviour() -> Behaviour {
+    Behaviour {
+        problems: gpu_capture_after_discarded_blits_problems,
+        prefs: driver_gpu_process(),
+        ..capture_after_discarded_blits_behaviour()
+    }
+}
+
 pub fn behaviours() -> Vec<Behaviour> {
     vec![
         Behaviour::new(
@@ -279,5 +336,9 @@ pub fn behaviours() -> Vec<Behaviour> {
         encoded_behaviour(),
         gpu_process_encoded_behaviour(),
         lossless_behaviour(),
+        discarded_blits_behaviour(),
+        gpu_process_discarded_blits_behaviour(),
+        capture_after_discarded_blits_behaviour(),
+        gpu_process_capture_after_discarded_blits_behaviour(),
     ]
 }

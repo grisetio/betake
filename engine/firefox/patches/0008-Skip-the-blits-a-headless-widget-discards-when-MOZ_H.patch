@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Sun, 29 Nov 2026 12:00:00 +0100
+Subject: [PATCH] Skip the blits a headless widget discards when
+ MOZ_HEADLESS_SKIP_DISCARDED_BLITS is set.
+
+A headless widget lends software WebRender no draw target unless a
+frame capture session is active, so RenderCompositorSWGL composites
+every frame into a temporary framebuffer the size of the dirty region
+and then drops it. Blitting picture cache tiles into that framebuffer
+takes most of the CPU of an animating headless tab. When
+MOZ_HEADLESS_SKIP_DISCARDED_BLITS is 1 in a headless process, a frame
+whose widget lends no draw target gets a 2x2 temporary framebuffer
+instead, and SWGL clips every tile blit to it. Tiles are still rendered
+and invalidated as before, so the first frame that gets a draw target
+again, such as the first frame of a capture session, composites as it
+would have. A frame whose framebuffer is read back for a snapshot, a
+profiler screenshot or a composition recording keeps the full
+temporary framebuffer. Vsync, frame timing and everything a page can
+read are unchanged. Without the variable, or with another value,
+compositing is unchanged.
+
+The GPU process inherits the parent's environment, so the variable
+applies wherever the compositor runs.
+
+Live-Web-Gate: MOZ_HEADLESS_SKIP_DISCARDED_BLITS
+---
+ gfx/webrender_bindings/RenderCompositor.h     |  1 +
+ .../RenderCompositorSWGL.cpp                  | 34 +++++++++++++++++++
+ gfx/webrender_bindings/RenderCompositorSWGL.h |  6 ++++
+ gfx/webrender_bindings/RendererOGL.cpp        |  3 ++
+ 4 files changed, 44 insertions(+)
+
+diff --git a/gfx/webrender_bindings/RenderCompositor.h b/gfx/webrender_bindings/RenderCompositor.h
+index ff183d1..2da5b4a 100644
+--- a/gfx/webrender_bindings/RenderCompositor.h
++++ b/gfx/webrender_bindings/RenderCompositor.h
+@@ -230,6 +230,7 @@ class RenderCompositor {
+     return false;
+   }
+   virtual void MaybeRequestAllowFrameRecording(bool aWillRecord) {}
++  virtual void SetFrameReadBack(bool aReadBack) {}
+   virtual bool MaybeRecordFrame(layers::CompositionRecorder& aRecorder) {
+     return false;
+   }
+diff --git a/gfx/webrender_bindings/RenderCompositorSWGL.cpp b/gfx/webrender_bindings/RenderCompositorSWGL.cpp
+index d143cf9..728481f 100644
+--- a/gfx/webrender_bindings/RenderCompositorSWGL.cpp
++++ b/gfx/webrender_bindings/RenderCompositorSWGL.cpp
+@@ -4,6 +4,11 @@
+ 
+ #include "RenderCompositorSWGL.h"
+ 
++#include <stdlib.h>
++#include <string.h>
++
++#include "gfxPlatform.h"
++#include "mozilla/Logging.h"
+ #include "mozilla/gfx/Logging.h"
+ #include "mozilla/widget/CompositorWidget.h"
+ 
+@@ -19,6 +24,16 @@ namespace wr {
+ extern LazyLogModule gRenderThreadLog;
+ #define LOG(...) MOZ_LOG(gRenderThreadLog, LogLevel::Debug, (__VA_ARGS__))
+ 
++static LazyLogModule sHeadlessDiscardedBlitsLog("HeadlessDiscardedBlits");
++
++static bool HeadlessDiscardedBlitsSkipped() {
++  static const bool sSkipped = [] {
++    const char* value = getenv("MOZ_HEADLESS_SKIP_DISCARDED_BLITS");
++    return value && strcmp(value, "1") == 0 && gfxPlatform::IsHeadless();
++  }();
++  return sSkipped;
++}
++
+ /* static */
+ UniquePtr<RenderCompositor> RenderCompositorSWGL::Create(
+     const RefPtr<widget::CompositorWidget>& aWidget, nsACString& aError) {
+@@ -191,11 +206,30 @@ void RenderCompositorSWGL::StartCompositing(
+     // a temporary framebuffer (with a minimum size of 2x2) so compositing can
+     // still proceed.
+     auto bounds = mDirtyRegion.GetBounds();
++    if (HeadlessDiscardedBlitsSkipped() && !mFrameReadBack &&
++        !bounds.IsEmpty()) {
++      SetSkippingBlits(true);
++      bounds = LayoutDeviceIntRect();
++    }
+     bounds.width = std::max(bounds.width, 2);
+     bounds.height = std::max(bounds.height, 2);
+     wr_swgl_init_default_framebuffer(mContext, bounds.x, bounds.y, bounds.width,
+                                      bounds.height, 0, nullptr);
++  } else if (HeadlessDiscardedBlitsSkipped()) {
++    SetSkippingBlits(false);
++  }
++}
++
++void RenderCompositorSWGL::SetSkippingBlits(bool aSkipping) {
++  if (aSkipping == mSkippingBlits) {
++    return;
+   }
++  mSkippingBlits = aSkipping;
++  MOZ_LOG(sHeadlessDiscardedBlitsLog, LogLevel::Info,
++          ("RenderCompositorSWGL[%p] %s", this,
++           aSkipping ? "skips blits the widget discards, by "
++                       "MOZ_HEADLESS_SKIP_DISCARDED_BLITS"
++                     : "blits into the widget's draw target"));
+ }
+ 
+ void RenderCompositorSWGL::CommitMappedBuffer(bool aDirty) {
+diff --git a/gfx/webrender_bindings/RenderCompositorSWGL.h b/gfx/webrender_bindings/RenderCompositorSWGL.h
+index 7567edb..6524061 100644
+--- a/gfx/webrender_bindings/RenderCompositorSWGL.h
++++ b/gfx/webrender_bindings/RenderCompositorSWGL.h
+@@ -54,11 +54,15 @@ class RenderCompositorSWGL : public RenderCompositor {
+ 
+   bool SupportsExternalBufferTextures() const override { return true; }
+ 
++  void SetFrameReadBack(bool aReadBack) override { mFrameReadBack = aReadBack; }
++
+   // Interface for wr::Compositor
+   void GetCompositorCapabilities(CompositorCapabilities* aCaps) override;
+ 
+  private:
+   void* mContext = nullptr;
++  bool mFrameReadBack = false;
++  bool mSkippingBlits = false;
+   RefPtr<gfx::DrawTarget> mDT;
+   LayoutDeviceIntRegion mDirtyRegion;
+   // Keep consistent buffer size between BeginFrame and EndFrame/CancelFrame
+@@ -80,6 +84,8 @@ class RenderCompositorSWGL : public RenderCompositor {
+                             size_t aNumOpaqueRects);
+ 
+   void CommitMappedBuffer(bool aDirty = true);
++
++  void SetSkippingBlits(bool aSkipping);
+ };
+ 
+ }  // namespace wr
+diff --git a/gfx/webrender_bindings/RendererOGL.cpp b/gfx/webrender_bindings/RendererOGL.cpp
+index 36a0bc1..b8d26a5 100644
+--- a/gfx/webrender_bindings/RendererOGL.cpp
++++ b/gfx/webrender_bindings/RendererOGL.cpp
+@@ -202,6 +202,9 @@ RenderedFrameId RendererOGL::UpdateAndRender(
+         mCompositor->EnableAsyncScreenshot();
+       }
+     }
++    mCompositor->SetFrameReadBack(aReadbackBuffer.isSome() ||
++                                  layers::ProfilerScreenshots::IsEnabled() ||
++                                  mCompositionRecorder);
+ 
+     if (!mCompositor->BeginFrame()) {
+       beginFrame = false;

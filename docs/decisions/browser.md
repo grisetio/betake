@@ -36,6 +36,10 @@ A headed browser opens windows that take focus and compete with the user's scree
 
 Exception for design sessions (2026-11-15, user): on the user's request, a lab tab shows in a real window on the same machine, because a window gives full frame rate and the browser's own DevTools where a stream cannot. Signed-in tabs stay headless ([design sessions](direction.md#design-sessions-2026-11-15-user)).
 
+## A tab nobody watches skips only work it would discard (2026-11-29, user)
+
+An animating tab with no viewer took about half a core, most of it software WebRender copying tiles into a framebuffer that the headless widget throws away (#392). The cut skips that copy and nothing else, so the page keeps its full frame rate and cannot tell it apart from a watched tab. Rejected: Firefox's background-tab and occluded-window throttling, because the tab an agent works in would then run below the 120 Hz the identity claims, and a page can measure its own frame rate.
+
 ## WebGL on Linux through surfaceless EGL (2026-11-20, user)
 
 Direction not yet built (#453): oracle's headless Firefox gets WebGL from a gated patch that creates GL contexts on Mesa's surfaceless EGL platform, or GBM on a render node. oracle runs a betake broker that browses with its own measured identity as a Linux desktop, and a desktop Firefox without WebGL is a detection signal, while maps and some puzzle widgets fail without it. One headless path keeps every headless patch applying. Rejected: Xvfb, which risks leaving headless mode and losing the input, screen and frame patches; and no WebGL.

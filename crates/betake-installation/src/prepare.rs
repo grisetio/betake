@@ -49,9 +49,7 @@ impl PrepareError {
             Self::AddonUnreadable { .. } => None,
             Self::Installation(_) => Some(ErrorCode::IdentityIncompatible),
             Self::PatchedBuild(error) => error.code(),
-            Self::Machine(error) => {
-                refused_machine(error).then_some(ErrorCode::IdentityIncompatible)
-            }
+            Self::Machine(_) => Some(ErrorCode::IdentityIncompatible),
         }
     }
 
@@ -70,23 +68,8 @@ impl PrepareError {
             Self::Addons(error) => classify_launch_failure(error),
             Self::Installation(_) => LaunchFailureCause::IdentityIncompatible,
             Self::PatchedBuild(error) => error.cause(),
-            Self::Machine(error) => {
-                if refused_machine(error) {
-                    LaunchFailureCause::IdentityIncompatible
-                } else {
-                    LaunchFailureCause::Unclassified
-                }
-            }
+            Self::Machine(_) => LaunchFailureCause::IdentityIncompatible,
         }
-    }
-}
-
-fn refused_machine(error: &MachineSetupError) -> bool {
-    match error {
-        MachineSetupError::StoredUnusable { .. }
-        | MachineSetupError::InsideRepository
-        | MachineSetupError::CannotStore { .. } => true,
-        MachineSetupError::Identity(_) | MachineSetupError::Measure(_) => false,
     }
 }
 
@@ -192,6 +175,7 @@ pub(crate) mod tests {
 
     use betake_core::ErrorCode;
     use betake_firefox::launch::{LaunchFailureCause, Platform, Release};
+    use betake_machine::{MachineIdentityError, MachineMeasureError, MachineSetupError};
 
     use super::{PrepareError, check_addon_directories};
     use crate::environment::Environment;
@@ -291,5 +275,28 @@ pub(crate) mod tests {
         );
         assert_eq!(None::<ErrorCode>, refused.code());
         assert_eq!(LaunchFailureCause::PermissionDenied, refused.cause());
+    }
+
+    #[test]
+    fn a_machine_that_cannot_be_measured_refuses_as_an_incompatible_identity() {
+        for fault in [
+            MachineSetupError::Measure(MachineMeasureError::NotInstalled("xrandr")),
+            MachineSetupError::Measure(MachineMeasureError::DidNotAnswer("system_profiler")),
+            MachineSetupError::Measure(MachineMeasureError::Identity(
+                MachineIdentityError::Malformed,
+            )),
+            MachineSetupError::Identity(MachineIdentityError::Malformed),
+        ] {
+            let refused = PrepareError::Machine(fault);
+            assert_eq!(Some(ErrorCode::IdentityIncompatible), refused.code());
+            assert_eq!(LaunchFailureCause::IdentityIncompatible, refused.cause());
+        }
+        assert_eq!(
+            "xrandr is not installed, so betake cannot measure this machine; install it, then run betake machine identity",
+            PrepareError::Machine(MachineSetupError::Measure(
+                MachineMeasureError::NotInstalled("xrandr")
+            ))
+            .to_string()
+        );
     }
 }

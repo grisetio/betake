@@ -2,6 +2,7 @@ mod help;
 mod parse;
 mod run;
 mod skill;
+mod skill_cmd;
 pub mod values;
 
 pub use help::{HELP_COMMAND, help_topic, render_help, render_overview};

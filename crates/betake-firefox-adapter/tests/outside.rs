@@ -834,6 +834,39 @@ fn a_download_still_running_at_the_timeout_is_handed_over_unfinished() {
 }
 
 #[test]
+fn a_download_the_browser_takes_with_it_is_handed_over_failed_at_once() {
+    let scene = Scene::new("lost");
+    let mut adapter = Driven::start(
+        &scene,
+        &script(vec![
+            ping(vec![download_started("a", "stuck.csv", "text/csv")]),
+            json!({"method": "ping", "silent": true, "exit": 1}),
+        ]),
+    );
+    opened(&mut adapter);
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    let begun = Instant::now();
+    let taking = adapter.send(ops::TakeDownloads {
+        tab_id: tab("tab-1"),
+        timeout_ms: 60_000,
+    });
+    let syncing = adapter.send(ops::Sync {});
+    let (taken, _) = adapter.either(&taking, &syncing);
+    assert_eq!(
+        taken,
+        Ok(vec![file(
+            "stuck.csv",
+            "text/csv",
+            b"",
+            Some(DownloadFailure::Failed)
+        )])
+    );
+    assert!(begun.elapsed() < Duration::from_secs(10));
+    assert!(sent(&scene, "download_discard").is_empty());
+    let _ = adapter.close();
+}
+
+#[test]
 fn taking_downloads_honours_cancel_and_deadline_and_still_discards() {
     let scene = Scene::new("take-cancel");
     let mut adapter = Driven::start(

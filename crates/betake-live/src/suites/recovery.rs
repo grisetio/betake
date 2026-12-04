@@ -140,7 +140,7 @@ fn select_and_check_reject_wrong_targets_without_recovery(
     })
 }
 
-fn profile_browser_tree(harness: &LiveHarness) -> CaseOutcome<BTreeMap<i32, String>> {
+pub(crate) fn profile_browser_tree(harness: &LiveHarness) -> CaseOutcome<BTreeMap<i32, String>> {
     let records: Vec<ProcessRecord> = process_snapshot()?
         .into_iter()
         .filter(|record| !record.defunct)

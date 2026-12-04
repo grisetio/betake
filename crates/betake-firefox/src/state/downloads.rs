@@ -149,12 +149,28 @@ impl Downloads {
             .all(|download| matches!(self.finished.get(&download.slot), Some(Some(_))))
     }
 
+    pub fn ended(&self, taken: &[Pending]) -> bool {
+        taken
+            .iter()
+            .any(|download| download.session != self.session)
+    }
+
     pub fn collect(&mut self, taken: Pending) -> Collected {
+        self.collected(taken, false)
+    }
+
+    pub fn collect_lost(&mut self, taken: Pending) -> Collected {
+        self.collected(taken, true)
+    }
+
+    fn collected(&mut self, taken: Pending, lost: bool) -> Collected {
         if self.awaited.get(&taken.handle) == Some(&taken.slot) {
             self.awaited.remove(&taken.handle);
         }
         let current = taken.session == self.session;
+        let alive = current && !lost;
         let outcome = match self.finished.remove(&taken.slot).flatten() {
+            None if !alive => Outcome::Failed(DownloadFailure::Failed),
             None => Outcome::Failed(DownloadFailure::Unfinished),
             Some(_) if !current => Outcome::Failed(DownloadFailure::Failed),
             Some(Finished {
@@ -177,7 +193,7 @@ impl Downloads {
             filename: taken.filename,
             declared: taken.declared,
             outcome,
-            discard: current.then_some(Command::DownloadDiscard {
+            discard: alive.then_some(Command::DownloadDiscard {
                 download: taken.handle,
             }),
         }
@@ -190,5 +206,73 @@ impl Downloads {
         self.pending.clear();
         self.awaited.clear();
         self.session = Session(self.session.0 + 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn started(downloads: &mut Downloads, tab: &TabId, handle: &str) {
+        let announced = downloads.started(
+            tab,
+            DownloadHandle::new(handle),
+            "report.csv".to_owned(),
+            "text/csv".to_owned(),
+        );
+        assert!(matches!(announced, Started::Announced(_)));
+    }
+
+    #[test]
+    fn a_download_the_browser_lost_before_it_finished_failed_and_is_not_discarded() {
+        let tab = TabId::new("tab-1");
+        let mut downloads = Downloads::default();
+        started(&mut downloads, &tab, "1");
+        started(&mut downloads, &tab, "2");
+        downloads.finished(
+            &DownloadHandle::new("1"),
+            Finished {
+                path: Some("/d/download-1".to_owned()),
+                failure: None,
+            },
+        );
+        let mut taken = downloads.take(&tab).into_iter();
+
+        let stored = downloads.collect_lost(taken.next().unwrap());
+        let unfinished = downloads.collect_lost(taken.next().unwrap());
+
+        assert_eq!(
+            Outcome::Stored {
+                path: "/d/download-1".to_owned()
+            },
+            stored.outcome
+        );
+        assert_eq!(None, stored.discard);
+        assert_eq!(
+            Collected {
+                filename: "report.csv".to_owned(),
+                declared: "text/csv".to_owned(),
+                outcome: Outcome::Failed(DownloadFailure::Failed),
+                discard: None,
+            },
+            unfinished
+        );
+    }
+
+    #[test]
+    fn a_take_from_an_ended_session_is_known_before_its_downloads_finish() {
+        let tab = TabId::new("tab-1");
+        let mut downloads = Downloads::default();
+        started(&mut downloads, &tab, "1");
+        let taken = downloads.take(&tab);
+        assert!(!downloads.ended(&taken));
+
+        downloads.reset();
+
+        assert!(downloads.ended(&taken));
+        assert!(!downloads.all_finished(&taken));
+        let collected = downloads.collect(taken.into_iter().next().unwrap());
+        assert_eq!(Outcome::Failed(DownloadFailure::Failed), collected.outcome);
+        assert_eq!(None, collected.discard);
     }
 }

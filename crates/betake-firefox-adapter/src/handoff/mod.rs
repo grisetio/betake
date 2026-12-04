@@ -310,6 +310,7 @@ impl Adapter {
         if !self.is_active_channel_for(browser, channel) {
             return;
         }
+        self.activity.notify_waiters();
         let closing = self.detach_streams(
             |stream_browser, _, stream_channel| {
                 stream_browser == browser && Rc::ptr_eq(stream_channel, channel)

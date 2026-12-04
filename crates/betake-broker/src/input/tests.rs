@@ -400,6 +400,42 @@ fn a_late_download_is_held_for_the_next_result_or_page_wait_download() {
 }
 
 #[test]
+fn a_late_download_lost_with_the_browser_wakes_wait_download_with_a_failed_download() {
+    let agent = session("agent");
+    let script = script(
+        "late-lost",
+        vec![
+            json!({"operation": "get_url", "result": "https://example.com/",
+                   "send": [{"event": "download_started", "data": {"tab_id": "tab-1"}}]}),
+            json!({"operation": "take_downloads", "arguments": {"timeout_ms": 600_000},
+                   "error": {"kind": "failed", "code": "browser_crashed", "detail": "gone"}}),
+            json!({"operation": "get_url", "result": "https://example.com/", "repeat": true}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let read = ask(&broker, agent, "r1", Command::PageGetUrl { tab: None }).await;
+        let mut late = succeeded(&read).get("late_downloads").cloned();
+        if late.is_none() {
+            let waited = ask(&broker, agent, "r2", Command::PageWaitDownload).await;
+            late = succeeded(&waited).get("late_downloads").cloned();
+        }
+        let Some(Wire::Array(late)) = late else {
+            panic!("no late download: {late:?}");
+        };
+        let [Wire::Object(entry)] = late.as_slice() else {
+            panic!("{late:?}");
+        };
+        assert_eq!(vec!["name", "type", "error", "tab_id"], keys(entry));
+        assert_eq!("download", text(entry, "name"));
+        assert_eq!("application/octet-stream", text(entry, "type"));
+        assert_eq!("failed", text(entry, "error"));
+        assert_eq!("tab-1", text(entry, "tab_id"));
+        let after = ask(&broker, agent, "r3", Command::PageGetUrl { tab: None }).await;
+        assert!(succeeded(&after).get("late_downloads").is_none());
+    });
+}
+
+#[test]
 fn an_upload_of_betakes_own_state_is_refused_before_the_page_sees_it() {
     let agent = session("agent");
     let script = script("upload", vec![page()]);

@@ -100,6 +100,7 @@ pub fn driver_prefs() -> Prefs {
     prefs.set("browser.aboutwelcome.enabled", false);
     prefs.set("browser.startup.page", 0);
     prefs.set("browser.sessionstore.resume_from_crash", false);
+    prefs.set("browser.startup.couldRestoreSession.count", -1);
     prefs.set("browser.tabs.warnOnClose", false);
     prefs.set("browser.warnOnQuit", false);
     prefs.set("toolkit.startup.max_resumed_crashes", -1);

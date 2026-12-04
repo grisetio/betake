@@ -35,6 +35,18 @@ mod ci_tier1 {
         fs::read(repository_root().join("boundary/cli/skill.md")).unwrap()
     }
 
+    fn license_files() -> Vec<PathBuf> {
+        let root = repository_root();
+        let mut texts: Vec<PathBuf> = fs::read_dir(root.join("licenses"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        texts.sort();
+        let mut files = vec![root.join("LICENSE")];
+        files.extend(texts);
+        files
+    }
+
     fn mismatch_log() -> String {
         format!(
             "error: hash mismatch in fixed-output derivation '/nix/store/q-betake-tailnet-0.1.0-go-modules-r4.drv':\n         specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n            got:    {GOT}\nerror: Cannot build '/nix/store/p-betake-tailnet-0.1.0.drv'.\n"
@@ -217,8 +229,18 @@ mod ci_tier1 {
             out
         }
 
+        fn betake_output(&self, binaries: &[&str]) -> PathBuf {
+            let out = self.output("betake", binaries);
+            let shipped = out.join("share/licenses/betake");
+            fs::create_dir_all(&shipped).unwrap();
+            for license in license_files() {
+                fs::copy(&license, shipped.join(license.file_name().unwrap())).unwrap();
+            }
+            out
+        }
+
         fn package_output(&self) -> PathBuf {
-            self.output("betake", &[WORKSPACE_BINARY])
+            self.betake_output(&[WORKSPACE_BINARY])
         }
 
         fn helper_output(&self) -> PathBuf {
@@ -246,7 +268,7 @@ mod ci_tier1 {
         }
 
         fn helper_build_fails_with(&self, log: &str) {
-            let betake = self.output("betake", &[]);
+            let betake = self.betake_output(&[]);
             let log_path = self.root.join("log");
             fs::write(&log_path, log).unwrap();
             let outputs = format!(
@@ -307,7 +329,7 @@ mod ci_tier1 {
                 2,
                 "package: pass the betake-tailnet output after the package output, then the package's skill output, or no argument to build them\n".to_owned()
             ),
-            scratch.package(&[&scratch.output("betake", &[])])
+            scratch.package(&[&scratch.betake_output(&[])])
         );
     }
 
@@ -323,7 +345,7 @@ mod ci_tier1 {
                     missing.display()
                 )
             ),
-            scratch.package(&[&scratch.output("betake", &[]), &missing])
+            scratch.package(&[&scratch.betake_output(&[]), &missing])
         );
     }
 
@@ -335,7 +357,7 @@ mod ci_tier1 {
                 2,
                 "package: pass the package's skill output after the betake-tailnet output, or no argument to build them\n".to_owned()
             ),
-            scratch.package(&[&scratch.output("betake", &[]), &scratch.output("tailnet", &[])])
+            scratch.package(&[&scratch.betake_output(&[]), &scratch.output("tailnet", &[])])
         );
     }
 
@@ -353,7 +375,7 @@ mod ci_tier1 {
                 )
             ),
             scratch.package(&[
-                &scratch.output("betake", &[]),
+                &scratch.betake_output(&[]),
                 &scratch.output("tailnet", &[]),
                 &regular
             ])
@@ -429,7 +451,7 @@ mod ci_tier1 {
     fn a_build_only_binary_in_the_package_is_named() {
         let scratch = Scratch::new();
         scratch.metadata(&[WORKSPACE_BINARY, BUILD_ONLY_BINARY]);
-        let out = scratch.output("betake", &[WORKSPACE_BINARY, BUILD_ONLY_BINARY]);
+        let out = scratch.betake_output(&[WORKSPACE_BINARY, BUILD_ONLY_BINARY]);
         assert_eq!(
             (
                 1,
@@ -453,6 +475,51 @@ mod ci_tier1 {
                 &scratch.helper_output(),
                 &scratch.skill_output()
             ])
+        );
+    }
+
+    #[test]
+    fn a_license_text_the_package_lacks_or_changes_is_named() {
+        let scratch = Scratch::new();
+        let out = scratch.package_output();
+        let shipped = out.join("share/licenses/betake");
+        fs::remove_file(shipped.join("LICENSE")).unwrap();
+        fs::write(shipped.join("readability-Apache-2.0.txt"), b"changed\n").unwrap();
+        assert_eq!(
+            (
+                1,
+                format!(
+                    "package: {}/share/licenses/betake lacks or changes LICENSE licenses/readability-Apache-2.0.txt; make nix/package.nix install LICENSE and licenses/ there\n",
+                    out.display()
+                )
+            ),
+            scratch.package(&[&out, &scratch.helper_output(), &scratch.skill_output()])
+        );
+    }
+
+    #[test]
+    fn a_package_without_license_texts_names_each_one() {
+        let scratch = Scratch::new();
+        let out = scratch.output("betake", &[WORKSPACE_BINARY]);
+        let named: Vec<String> = license_files()
+            .iter()
+            .map(|path| {
+                path.strip_prefix(repository_root())
+                    .unwrap()
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            (
+                1,
+                format!(
+                    "package: {}/share/licenses/betake lacks or changes {}; make nix/package.nix install LICENSE and licenses/ there\n",
+                    out.display(),
+                    named.join(" ")
+                )
+            ),
+            scratch.package(&[&out, &scratch.helper_output(), &scratch.skill_output()])
         );
     }
 
@@ -671,7 +738,7 @@ mod ci_tier1 {
     #[test]
     fn a_linked_skill_output_names_each_file_beside_skill_md() {
         let scratch = Scratch::new();
-        let out = scratch.output("betake", &[]);
+        let out = scratch.betake_output(&[]);
         let skill = scratch.root.join("result-skill");
         symlink(scratch.skill_output(), &skill).unwrap();
         fs::create_dir(skill.join("notes")).unwrap();
@@ -865,7 +932,7 @@ mod ci_tier1 {
         assert_eq!(
             (0, String::new()),
             scratch.package(&[
-                &scratch.output("betake", &[]),
+                &scratch.betake_output(&[]),
                 &scratch.helper_output(),
                 &scratch.skill_output()
             ])

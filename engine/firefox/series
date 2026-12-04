@@ -5,3 +5,4 @@
 0005-Count-repeated-presses-on-synthesized-headless-mouse.patch
 0006-Capture-composited-headless-frames-for-a-chrome-list.patch
 0007-Refuse-Web-Serial-port-requests-without-touching-por.patch
+0008-Skip-the-blits-a-headless-widget-discards-when-MOZ_H.patch

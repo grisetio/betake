@@ -29,6 +29,9 @@ pub const CAPTURE_COLOURS: [(&str, [i64; 3]); 3] = [
     ("accept", [0x99, 0xFF, 0x99]),
     ("page", [0xFF, 0xFF, 0xFF]),
 ];
+pub const LOG_REPORT: &str = "log";
+pub const SKIPPED_BLITS_MARKER: &str = "skips blits the widget discards";
+pub const RESUMED_BLITS_MARKER: &str = "blits into the widget's draw target";
 pub const STOCK_CADENCE_FOLLOWS_THE_DISPLAY: &str = "a display is awake or its state is unknown, and stock headless Firefox then takes vsync from it, so it may reach the patched cadence";
 
 fn is_int(value: &Value, expected: i64) -> bool {
@@ -625,6 +628,66 @@ pub fn cadence_problems(report: &Value) -> CaseOutcome<Vec<String>> {
         ));
     }
     Ok(problems)
+}
+
+const GPU_PROCESS_LOG_PREFIX: &str = "[GPU ";
+
+fn missing_markers(report: &Value, markers: &[&str]) -> CaseOutcome<Vec<String>> {
+    let log = text(key(report, LOG_REPORT)?)?;
+    Ok(markers
+        .iter()
+        .filter(|marker| !log.contains(**marker))
+        .map(|marker| format!("the log lacks \"{marker}\""))
+        .collect())
+}
+
+pub fn discarded_blits_problems_with(
+    report: &Value,
+    gpu_process: bool,
+) -> CaseOutcome<Vec<String>> {
+    let mut problems = cadence_problems(report)?;
+    if gpu_process {
+        let log = text(key(report, LOG_REPORT)?)?;
+        let skipped_in_gpu = log.lines().any(|line| {
+            line.contains(GPU_PROCESS_LOG_PREFIX) && line.contains(SKIPPED_BLITS_MARKER)
+        });
+        if !skipped_in_gpu {
+            problems.push(format!(
+                "the GPU process log lacks \"{SKIPPED_BLITS_MARKER}\""
+            ));
+        }
+    } else {
+        problems.extend(missing_markers(report, &[SKIPPED_BLITS_MARKER])?);
+    }
+    Ok(problems)
+}
+
+pub fn discarded_blits_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    discarded_blits_problems_with(report, false)
+}
+
+pub fn gpu_discarded_blits_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    discarded_blits_problems_with(report, true)
+}
+
+pub fn capture_after_discarded_blits_problems_with(
+    report: &Value,
+    gpu_process: bool,
+) -> CaseOutcome<Vec<String>> {
+    let mut problems = frame_capture_problems_with(report, gpu_process)?;
+    problems.extend(missing_markers(
+        report,
+        &[SKIPPED_BLITS_MARKER, RESUMED_BLITS_MARKER],
+    )?);
+    Ok(problems)
+}
+
+pub fn capture_after_discarded_blits_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    capture_after_discarded_blits_problems_with(report, false)
+}
+
+pub fn gpu_capture_after_discarded_blits_problems(report: &Value) -> CaseOutcome<Vec<String>> {
+    capture_after_discarded_blits_problems_with(report, true)
 }
 
 pub fn held_button_steps() -> Vec<Value> {

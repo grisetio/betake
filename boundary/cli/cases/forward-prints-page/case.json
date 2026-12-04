@@ -1,6 +1,6 @@
 {
   "args": [
-    "back"
+    "forward"
   ],
   "connections": [
     [
@@ -37,7 +37,7 @@
         "receive": {
           "type": "request",
           "request_id": "<request-id>",
-          "operation": "page.back",
+          "operation": "page.forward",
           "arguments": {
             "timeout_ms": 30000,
             "queue_timeout_ms": 120000
@@ -52,7 +52,11 @@
             "type": "result",
             "request_id": "<request-id>",
             "status": "succeeded",
-            "result": {}
+            "result": {
+              "tab_id": "tab-1",
+              "final_url": "https://example.com/next",
+              "title": "Next page"
+            }
           }
         ]
       }

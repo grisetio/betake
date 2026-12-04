@@ -714,6 +714,7 @@ pub fn failure(
         &error.code,
         &error.detail,
         command.operation,
+        error.request_id.as_ref(),
     ));
     if let Some(trace) = shown_debug {
         render_debug(trace, streams);

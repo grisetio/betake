@@ -1,6 +1,6 @@
 queue_timeout: request waited longer than the two-minute queue deadline without starting
 Try:
-  betake request status REQUEST_ID
+  betake request status <request-id>
 debug	22222222-2222-4222-8222-222222222222
 debug	request	terminal	failed	queue_timeout
 debug	truncated

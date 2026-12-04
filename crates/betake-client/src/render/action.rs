@@ -397,7 +397,7 @@ pub(super) fn render(result: &Object, streams: &mut Streams) -> Rendered {
         streams.out(&text!("value: ", value, "\n"));
     }
     let typed_into = optional_text(get(result, "typed_into"))?;
-    if is_true(get(result, "replaced")) {
+    if is_true(get(result, "typed_into_replacement")) {
         streams.out(&match typed_into {
             None => Text::from(
                 "typed into the field the page gave focus to in place of the ref; it has no ref, run look to find it\n",

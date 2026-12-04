@@ -136,6 +136,52 @@ fn a_click_on_a_ref_drives_its_target_and_reports_a_still_page() {
 }
 
 #[test]
+fn typing_into_the_field_the_page_focused_instead_is_reported_under_its_own_key() {
+    let agent = session("agent");
+    let script = script(
+        "type",
+        vec![
+            json!({"operation": "capture", "repeat": true,
+                   "result": {"url": "https://example.com/", "document": {"entries": [
+                       {"kind": "node", "depth": 0, "role": "textbox", "name": "Field", "states": [],
+                        "target": "t1", "interactive": true},
+                       {"kind": "node", "depth": 0, "role": "textbox", "name": "Twin", "states": [],
+                        "target": "t2", "interactive": true}]}}}),
+            json!({"operation": "type_text", "result": "t2",
+                   "send": [{"event": "input_visible", "data": {"request_id": "$request_id"}}]}),
+            json!({"operation": "same_elements", "result": [1]}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
+        let typed = ask(
+            &broker,
+            agent,
+            "r2",
+            input(Input::Type {
+                reference: reference("@e1"),
+                text: "hello".to_owned(),
+            }),
+        )
+        .await;
+        let report = succeeded(&typed);
+        assert_eq!(
+            vec!["changed", "typed_into_replacement", "typed_into"],
+            keys(report)
+        );
+        assert_eq!(
+            Some(&Wire::Bool(true)),
+            report.get("typed_into_replacement")
+        );
+        assert_eq!("@e2", text(report, "typed_into"));
+    });
+    assert_eq!(
+        vec![json!({"tab_id": "tab-1", "text": "hello", "target": "t1"})],
+        asked_arguments(&script, "type_text")
+    );
+}
+
+#[test]
 fn a_dialog_the_click_opens_is_reported_and_answered_by_dialog_accept() {
     let agent = session("agent");
     let dialog = json!({"kind": "confirm", "message": "Delete it?", "default_value": ""});

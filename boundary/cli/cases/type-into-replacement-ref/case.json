@@ -59,7 +59,7 @@
             "result": {
               "changed": true,
               "value": "hello",
-              "replaced": true,
+              "typed_into_replacement": true,
               "typed_into": "@e12"
             }
           }
@@ -67,6 +67,5 @@
       }
     ]
   ],
-  "exit": 1,
-  "issue": 728
+  "exit": 0
 }

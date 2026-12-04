@@ -333,7 +333,7 @@ struct Drove {
     watched: Option<(types::Bounds, Bytes)>,
     nudged: bool,
     typed_value: Option<String>,
-    replaced: bool,
+    typed_into_replacement: bool,
     typed_into: Option<Ref>,
 }
 
@@ -1071,7 +1071,7 @@ impl Broker {
         if let Some(replacement) = &driven.replacement {
             let now = self.ref_now(spot, replacement).await?;
             let mut drove = acted.drove.borrow_mut();
-            drove.replaced = true;
+            drove.typed_into_replacement = true;
             drove.typed_into = now;
         }
         Ok(())
@@ -1213,8 +1213,8 @@ impl Broker {
         if let Some(value) = drove.typed_value {
             report.insert("value", text(value));
         }
-        if drove.replaced {
-            report.insert("replaced", Value::Bool(true));
+        if drove.typed_into_replacement {
+            report.insert("typed_into_replacement", Value::Bool(true));
         }
         if let Some(typed_into) = drove.typed_into {
             report.insert("typed_into", text(typed_into.to_string()));

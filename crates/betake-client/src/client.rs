@@ -6,6 +6,7 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 
 use betake_protocol::{
     CommandHello, DebugTrace, EncodeError, FrameDecoder, JsonString, Message, NonEmptyText, Object,
@@ -14,11 +15,11 @@ use betake_protocol::{
 };
 
 use crate::command::{ParsedCommand, Usage};
+use crate::install_config;
 use crate::text::{Text, text};
 use crate::violation::python_detail;
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
-const SOCKET_VARIABLE: &str = "BETAKE_SOCKET_PATH";
 const SESSION_VARIABLE: &str = "BETAKE_SESSION";
 const RANDOM_SOURCE: &str = "/dev/urandom";
 const NULL_DEVICE: &str = "/dev/null";
@@ -239,9 +240,7 @@ pub fn stderr_discarded() -> Option<bool> {
 }
 
 fn socket_path() -> Result<OsString, Unreachable> {
-    std::env::var_os(SOCKET_VARIABLE)
-        .filter(|value| !value.is_empty())
-        .ok_or(Unreachable::SocketPathUnset)
+    install_config::resolve_socket_path().ok_or(Unreachable::SocketPathUnset)
 }
 
 struct Exchange {
@@ -325,8 +324,11 @@ impl Exchange {
     }
 }
 
-pub fn dispatch(command: &ParsedCommand, usage: &Usage) -> Result<Succeeded, DispatchError> {
-    let path = socket_path()?;
+pub fn dispatch_to(
+    path: &Path,
+    command: &ParsedCommand,
+    usage: &Usage,
+) -> Result<Succeeded, DispatchError> {
     let hello = CommandHello {
         session: session(),
         skill_hash: usage.skill_hash.clone(),
@@ -337,7 +339,7 @@ pub fn dispatch(command: &ParsedCommand, usage: &Usage) -> Result<Succeeded, Dis
         request_sent: false,
     };
     let mut connection =
-        UnixStream::connect(&path).map_err(|error| Unreachable::of_connect(&error))?;
+        UnixStream::connect(path).map_err(|error| Unreachable::of_connect(&error))?;
     match exchange.run(&mut connection, command, &hello) {
         Ok(Ok(succeeded)) => Ok(succeeded),
         Ok(Err(failure)) => Err(DispatchError::Operation(Box::new(failure))),
@@ -351,6 +353,11 @@ pub fn dispatch(command: &ParsedCommand, usage: &Usage) -> Result<Succeeded, Dis
             Err(DispatchError::Local(Text::from(trouble.to_string())))
         }
     }
+}
+
+pub fn dispatch(command: &ParsedCommand, usage: &Usage) -> Result<Succeeded, DispatchError> {
+    let path = socket_path()?;
+    dispatch_to(Path::new(&path), command, usage)
 }
 
 #[cfg(test)]

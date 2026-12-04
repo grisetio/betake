@@ -157,6 +157,8 @@ dependencies = [
  "betake-protocol",
  "betake-registry",
  "libc",
+ "serde",
+ "serde_json",
  "thiserror",
  "unicode-general-category",
 ]

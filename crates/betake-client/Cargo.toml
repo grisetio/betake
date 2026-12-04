@@ -9,6 +9,8 @@ publish.workspace = true
 betake-protocol = { path = "../betake-protocol" }
 betake-registry = { path = "../betake-registry" }
 libc = "0.2"
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 unicode-general-category = "=0.6.0"
 

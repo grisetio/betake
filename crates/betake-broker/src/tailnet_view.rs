@@ -47,6 +47,8 @@ use crate::tasks::Tasks;
 #[cfg(test)]
 pub const MIN_ENCODED_BITRATE: i64 = 150_000;
 pub const TAILNET_STATE_FILE: &str = "tailscaled.state";
+pub const TAILNET_LOCK_FILE: &str = "node.lock";
+pub const SETUP_POLL: Span = Span::from_millis(1_000);
 pub const HELPER_STOP_WAIT: Duration = Duration::from_secs(5);
 pub const HELPER_ANSWER_WAIT: Duration = Duration::from_secs(10);
 const KEY_EXPIRY_WARNING_US: i64 = 14 * 86_400 * 1_000_000;
@@ -129,8 +131,18 @@ impl BitrateCaps {
 #[error("{0}")]
 pub struct UnsafeStateError(pub String);
 
-pub fn is_tailnet_configured(settings: &TailnetSettings) -> bool {
-    settings.state_dir.join(TAILNET_STATE_FILE).is_file()
+pub fn is_setup_finished(state_dir: &Path) -> bool {
+    if !state_dir.join(TAILNET_STATE_FILE).is_file() {
+        return false;
+    }
+    let lock = state_dir.join(TAILNET_LOCK_FILE);
+    match fs::symlink_metadata(&lock) {
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        Ok(metadata) if metadata.is_file() => {
+            fs::File::open(&lock).is_ok_and(|file| file.try_lock_shared().is_ok())
+        }
+        Ok(_) => false,
+    }
 }
 
 pub fn check_state_directory(path: &Path, uid: Option<u32>) -> Result<PathBuf, UnsafeStateError> {
@@ -398,6 +410,107 @@ impl HandoffView for TailnetNotSetUp {
 
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {})
+    }
+}
+
+struct AwaitedNode {
+    state_dir: PathBuf,
+    view: TailnetView,
+    clock: Clock,
+    set_up: Cell<bool>,
+}
+
+impl AwaitedNode {
+    fn set_up(&self) -> bool {
+        if !self.set_up.get() && is_setup_finished(&self.state_dir) {
+            self.set_up.set(true);
+            self.view.start();
+        }
+        self.set_up.get()
+    }
+
+    async fn wait_for_setup(&self) {
+        while !self.set_up() {
+            self.clock
+                .sleep_until(self.clock.monotonic().saturating_add(SETUP_POLL))
+                .await;
+        }
+    }
+}
+
+pub struct TailnetAwaitingSetup {
+    node: Rc<AwaitedNode>,
+    watch: Tasks,
+}
+
+impl TailnetAwaitingSetup {
+    pub fn new(state_dir: PathBuf, view: TailnetView, clock: Clock) -> Self {
+        Self {
+            node: Rc::new(AwaitedNode {
+                state_dir,
+                view,
+                clock,
+                set_up: Cell::new(false),
+            }),
+            watch: Tasks::default(),
+        }
+    }
+}
+
+impl HandoffView for TailnetAwaitingSetup {
+    fn start(&self) {
+        if self.node.set_up() {
+            return;
+        }
+        let node = Rc::clone(&self.node);
+        self.watch.spawn(async move { node.wait_for_setup().await });
+    }
+
+    fn refusal(&self) -> Option<&'static str> {
+        if self.node.set_up() {
+            self.node.view.refusal()
+        } else {
+            TailnetNotSetUp.refusal()
+        }
+    }
+
+    fn admit(
+        &self,
+        handoff: Rc<ActiveHandoff>,
+    ) -> BoxFuture<'_, Result<Option<String>, ViewError>> {
+        if self.node.set_up() {
+            self.node.view.admit(handoff)
+        } else {
+            Box::pin(async { Err(ViewError::Refused(NODE_NOT_SET_UP.to_owned())) })
+        }
+    }
+
+    fn entry(&self, handoff: &ActiveHandoff) -> ViewEntry {
+        if self.node.set_up() {
+            self.node.view.entry(handoff)
+        } else {
+            TailnetNotSetUp.entry(handoff)
+        }
+    }
+
+    fn status(&self) -> Object {
+        if self.node.set_up() {
+            self.node.view.status()
+        } else {
+            TailnetNotSetUp.status()
+        }
+    }
+
+    fn revoke(&self, handoff: &ActiveHandoff) -> BoxFuture<'_, ()> {
+        self.node.view.revoke(handoff)
+    }
+
+    fn close(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            self.watch.abort();
+            self.watch.drain().await;
+            self.node.view.close().await;
+        })
     }
 }
 

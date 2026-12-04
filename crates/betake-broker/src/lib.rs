@@ -68,7 +68,7 @@ use crate::recorder::Recorder;
 use crate::security::Security;
 pub use crate::settings::{Settings, SettingsError};
 use crate::socket::{Listening, SocketError};
-use crate::tailnet_view::{BitrateCaps, is_tailnet_configured, tailnet_spawner};
+use crate::tailnet_view::{BitrateCaps, is_setup_finished, tailnet_spawner};
 
 #[derive(Debug, Error)]
 pub enum ServeError {
@@ -135,12 +135,17 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
         }
     };
     let handoff_view = match &settings.tailnet {
-        Some(tailnet) if is_tailnet_configured(tailnet) => HandoffViewSetup::Tailnet {
+        Some(tailnet) if is_setup_finished(&tailnet.state_dir) => HandoffViewSetup::Tailnet {
             spawner: tailnet_spawner(tailnet),
             caps: BitrateCaps::PRODUCTION,
         },
         _ if settings.serve_view_on_loopback => HandoffViewSetup::Loopback,
-        _ => HandoffViewSetup::NotSetUp,
+        Some(tailnet) => HandoffViewSetup::TailnetAwaitingSetup {
+            spawner: tailnet_spawner(tailnet),
+            caps: BitrateCaps::PRODUCTION,
+            state_dir: tailnet.state_dir.clone(),
+        },
+        None => HandoffViewSetup::NotSetUp,
     };
     let machine_setup = match settings.identity {
         IdentitySource::Measured => Some(MachineSetup::new(data_dir, None, || {

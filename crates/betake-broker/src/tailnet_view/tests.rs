@@ -39,8 +39,9 @@ use crate::security::Security;
 use crate::tailnet_view::{
     BitrateCaps, HelperConnection, HelperProcess, HelperSpawner, MIN_ENCODED_BITRATE,
     NODE_KEY_EXPIRED, NODE_NEEDS_LOGIN, NODE_NEEDS_SETUP, NODE_NOT_SET_UP, NODE_OFFLINE,
-    NODE_TAGGED, NodeReport, NodeState, STATE_UNSAFE, SpawnError, TailnetNotSetUp, TailnetView,
-    check_state_directory, helper_spawner,
+    NODE_TAGGED, NodeReport, NodeState, SETUP_POLL, STATE_UNSAFE, SpawnError, TAILNET_LOCK_FILE,
+    TAILNET_STATE_FILE, TailnetNotSetUp, TailnetView, check_state_directory, helper_spawner,
+    is_setup_finished,
 };
 use crate::usage::ClientUsage;
 
@@ -1407,4 +1408,210 @@ fn helper_disconnect_during_stuck_forward_input_clears_forwarding_for_take_back(
 
         view.close().await;
     });
+}
+
+async fn answered(broker: &Rc<Broker>, id: &str, operation: Operation, command: Command) -> Wire {
+    let slot = broker.request_slot().await.expect("slot");
+    let agent = SessionId::for_session(Some(&SessionValue::new("agent").expect("session")));
+    let id = RequestId::new(&JsonString::from(id)).expect("id");
+    let Submitted { mut progress, .. } = broker
+        .submit(
+            agent,
+            &id,
+            Admitted::Ready {
+                operation,
+                command,
+                queue_deadline: betake_core::Deadline::new(broker.clock.monotonic(), 60_000),
+                execution_timeout_ms: Some(15_000),
+            },
+            ClientUsage::default(),
+            slot,
+        )
+        .expect("submit");
+    let recorded: Rc<Recorded> = progress
+        .wait_for(|progress| progress.terminal().is_some())
+        .await
+        .expect("terminal")
+        .terminal()
+        .cloned()
+        .expect("terminal");
+    match &recorded.terminal.outcome {
+        Outcome::Succeeded(result) => Wire::Object(result.clone()),
+        Outcome::Failed(error) => Wire::String(error.detail.text().clone()),
+    }
+}
+
+fn field(answer: &Wire, key: &str) -> Option<String> {
+    let Wire::Object(object) = answer else {
+        panic!("expected a result, got {answer:?}");
+    };
+    match object.get(key) {
+        Some(Wire::String(value)) => value.to_utf8(),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_broker_started_before_setup_serves_the_view_once_setup_finishes() {
+    let directory =
+        std::env::temp_dir().join(format!("betake-tailnet-awaiting-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let state_dir = directory.join("tailnet");
+    std::fs::create_dir_all(&state_dir).expect("scratch");
+    std::fs::write(
+        directory.join("script-1.json"),
+        json!({"replies": [
+            {"operation": "start", "result": null},
+            {"operation": "create_tab", "result": {"tab_id": "tab-1", "url": SIGN_IN_URL, "title": "Sign in"}},
+            {"operation": "get_url", "result": SIGN_IN_URL},
+            {"operation": "stop", "result": null}
+        ]})
+        .to_string(),
+    )
+    .expect("script");
+    let clock = Clock::controllable();
+    let recorder = Recorder::open(
+        &directory.join("journal"),
+        random_uuid().expect("uuid"),
+        clock.wall(),
+    )
+    .expect("journal");
+    let helper_slot = Rc::new(RefCell::new(None));
+    let setup = BrowserSetup {
+        stores: crate::broker::ArtifactStores::default(),
+        launcher: Some(Launcher {
+            command: crate::fake_adapter::launches(&directory),
+            config: None,
+        }),
+        security: Security::new(&directory, None),
+        policy: SupervisionPolicy::default(),
+        start_browser: false,
+        classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+        account_sites: Vec::new(),
+        handoff_view: HandoffViewSetup::TailnetAwaitingSetup {
+            spawner: in_process_spawner(Rc::clone(&helper_slot)),
+            caps: BitrateCaps::PRODUCTION,
+            state_dir: state_dir.clone(),
+        },
+        machine_setup: None,
+        search_engines: Vec::new(),
+        harness_control: false,
+        lab: crate::lab::LabSettings::signed_in_only(),
+    };
+    let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
+    run_local(async {
+        broker.start_housekeeping();
+        let controls = Rc::clone(broker.clock.controls().expect("controls"));
+        let poll = SETUP_POLL.as_micros();
+        let advance = || async {
+            controls
+                .answer(ClockCommand::Advance {
+                    us: betake_protocol::ClockStep::new(poll).expect("step"),
+                })
+                .await;
+        };
+
+        let before = answered(&broker, "vs-1", Operation::ViewStatus, Command::ViewStatus).await;
+        assert_eq!(Some("not_set_up".to_owned()), field(&before, "node"));
+
+        let setup_lock =
+            std::fs::File::create(state_dir.join(TAILNET_LOCK_FILE)).expect("lock file");
+        setup_lock.lock().expect("setup holds the node");
+        std::fs::write(state_dir.join(TAILNET_STATE_FILE), "{}").expect("state");
+        advance().await;
+        let during = answered(&broker, "vs-2", Operation::ViewStatus, Command::ViewStatus).await;
+        assert_eq!(Some("not_set_up".to_owned()), field(&during, "node"));
+        assert!(helper_slot.borrow().is_none());
+
+        drop(setup_lock);
+        advance().await;
+        wait_until(|| helper_slot.borrow().is_some()).await;
+        let mut helper = helper_slot.borrow_mut().take().expect("helper");
+        helper
+            .send(
+                &WireObject::new()
+                    .with("type", "node")
+                    .with("state", "running")
+                    .with("tagged", false),
+            )
+            .await;
+        helper
+            .send(&WireObject::new().with("type", "ready").with("host", HOST))
+            .await;
+        wait_until(|| {
+            matches!(
+                broker.handoffs.view_status().get("host"),
+                Some(Wire::String(value)) if value.to_utf8().as_deref() == Some(HOST)
+            )
+        })
+        .await;
+
+        let after = answered(&broker, "vs-3", Operation::ViewStatus, Command::ViewStatus).await;
+        assert_eq!(Some("running".to_owned()), field(&after, "node"));
+        assert_eq!(Some(HOST.to_owned()), field(&after, "host"));
+        assert_eq!(None, field(&after, "unavailable"));
+
+        answered(
+            &broker,
+            "t-1",
+            Operation::TabNew,
+            Command::TabNew {
+                private: false,
+                url: None,
+            },
+        )
+        .await;
+        let (started, ()) = tokio::join!(
+            answered(
+                &broker,
+                "h-1",
+                Operation::TabHandoff,
+                Command::TabHandoff {
+                    tab: None,
+                    reason: JsonString::from("Sign in with your password"),
+                    timeout_ms: betake_protocol::Integer::from(60_000_i64),
+                },
+            ),
+            async {
+                let open = helper.expect_message("open").await;
+                let Some(WireJson::String(token)) = open.get("handoff") else {
+                    panic!("open names no handoff: {open:?}");
+                };
+                let link = format!("https://{HOST}/h/{token}/");
+                helper
+                    .send(
+                        &WireObject::new()
+                            .with("type", "opened")
+                            .with("handoff", token.as_str())
+                            .with("link", link.as_str()),
+                    )
+                    .await;
+            }
+        );
+        let link = field(&started, "link").expect("a tailnet link");
+        assert!(link.starts_with(&format!("https://{HOST}/h/")), "{link}");
+
+        broker.stop().await;
+    });
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn setup_is_finished_once_the_node_has_state_and_setup_no_longer_holds_it() {
+    let directory =
+        std::env::temp_dir().join(format!("betake-tailnet-finished-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("scratch");
+    assert!(!is_setup_finished(&directory));
+    std::fs::write(directory.join(TAILNET_STATE_FILE), "{}").expect("state");
+    assert!(is_setup_finished(&directory));
+    let setup_lock = std::fs::File::create(directory.join(TAILNET_LOCK_FILE)).expect("lock file");
+    setup_lock.lock().expect("setup holds the node");
+    assert!(!is_setup_finished(&directory));
+    drop(setup_lock);
+    assert!(is_setup_finished(&directory));
+    std::fs::remove_file(directory.join(TAILNET_LOCK_FILE)).expect("remove lock");
+    std::fs::create_dir(directory.join(TAILNET_LOCK_FILE)).expect("lock directory");
+    assert!(!is_setup_finished(&directory));
+    let _ = std::fs::remove_dir_all(&directory);
 }

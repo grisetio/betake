@@ -2,7 +2,8 @@ use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
 use betake_classifier::{
-    CONTENT_RULES, ChallengeKind, ChallengeOutcome, Classification, PageClass, PageSignals, Zone,
+    CONTENT_RULES, ChallengeKind, ChallengeOutcome, Classification, PageClass, PageSignals,
+    RuleName, Zone,
 };
 
 use crate::deadline::Deadline;
@@ -198,6 +199,12 @@ fn is_consent_wall(classification: &Classification) -> bool {
                     && rule.zone == Zone::Url
             })
         })
+}
+
+fn is_frame_rule(name: RuleName) -> bool {
+    CONTENT_RULES
+        .iter()
+        .any(|rule| rule.name == name && rule.zone == Zone::Frame)
 }
 
 const fn is_waitable(kind: Option<ChallengeKind>) -> bool {
@@ -560,7 +567,7 @@ impl Journey {
         let still_flagged = watch
             .strongest
             .rule
-            .is_some_and(|rule| current.flags.contains(&rule));
+            .is_some_and(|rule| current.flags.contains(&rule) && !is_frame_rule(rule));
         if clears_challenge(current.page_class) && !still_flagged {
             let outcome = if watch.clicked {
                 ChallengeOutcome::ClearedByClick
@@ -879,6 +886,19 @@ impl Journey {
                     Err(failure) => return self.failed(failure, run),
                 };
                 let waitable = is_waitable(landing.challenge_kind);
+                let left_recorded_page = matches!(
+                    self.route,
+                    Route::SettleChallenge {
+                        landing: Some(_),
+                        ..
+                    }
+                ) && matches!(
+                    (
+                        run.world.classifier.document_key(&url),
+                        run.world.classifier.document_key(&visit.page.url),
+                    ),
+                    (Some(current), Some(expected)) if current != expected
+                );
                 let watch = Watch {
                     url,
                     strongest: landing,
@@ -887,6 +907,8 @@ impl Journey {
                 };
                 if waitable {
                     self.read(visit, Purpose::Challenge(watch), run)
+                } else if left_recorded_page {
+                    self.settled(visit, None, false, run)
                 } else {
                     self.unwatch(visit, watch, ChallengeOutcome::Unresolved, run)
                 }
@@ -989,19 +1011,19 @@ impl<E, F> Navigation<E, F> {
             calls: 0,
         };
         let progress = match &journey.route {
-            Route::SettleChallenge { tab, page } => {
-                let tab = *tab;
-                let page = (**page).clone();
-                let load = run.world.loads.landed(tab);
-                journey.read(
-                    Visit {
-                        tab,
-                        page,
-                        walled: false,
-                    },
-                    Purpose::Landing { load },
-                    &mut run,
-                )
+            Route::SettleChallenge { tab, page, landing } => {
+                let visit = Visit {
+                    tab: *tab,
+                    page: (**page).clone(),
+                    walled: false,
+                };
+                match landing.as_deref().cloned() {
+                    Some(landing) => journey.resolve(visit, landing, &mut run),
+                    None => {
+                        let load = run.world.loads.landed(visit.tab);
+                        journey.read(visit, Purpose::Landing { load }, &mut run)
+                    }
+                }
             }
             Route::Open { .. }
             | Route::Reload { .. }
@@ -1061,5 +1083,211 @@ impl<E, F> Navigation<E, F> {
             progress,
             effects: run.effects,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use betake_classifier::{
+        AbckState, ChallengeKind, ChallengeOutcome, Classification, PageClass, PageClassifier,
+        PageSignals, RuleName, Vendor,
+    };
+
+    use super::{Answer, Ask, Effect, Ending, Event, Navigation, Page, Progress, Route};
+    use crate::ids::TabId;
+    use crate::navigation::{Moment, PageLoadLog, World};
+    use crate::site_pacing::SitePacer;
+    use crate::time::{Monotonic, Wall};
+    use betake_values::CanonicalUrl;
+
+    fn tab() -> TabId {
+        TabId::numbered(NonZeroU64::MIN)
+    }
+
+    fn moment() -> Moment {
+        Moment {
+            monotonic: Monotonic::from_micros(0),
+            wall: Wall::from_micros(1_772_366_400_000_000),
+        }
+    }
+
+    fn non_waitable_challenge() -> Classification {
+        let mut classification = Classification::unclassified();
+        classification.page_class = PageClass::Challenge;
+        classification.vendor = Some(Vendor::Perimeterx);
+        classification.rule = Some(RuleName::PerimeterxUrl);
+        classification.challenge_kind = Some(ChallengeKind::Puzzle);
+        classification
+    }
+
+    #[test]
+    fn a_post_navigation_redirect_onto_a_non_waitable_challenge_still_unwatches_as_unresolved() {
+        let classifier = PageClassifier::load().unwrap();
+        let mut pacer = SitePacer::new(Vec::<String>::new());
+        let mut loads = PageLoadLog::new();
+        let mut world = World {
+            pacer: &mut pacer,
+            loads: &mut loads,
+            classifier: &classifier,
+        };
+        let started = Navigation::<(), ()>::begin(
+            Route::Open {
+                tab: tab(),
+                url: CanonicalUrl::parse("https://shop.example.com/").unwrap(),
+            },
+            None,
+            moment(),
+            &mut world,
+        );
+        let Progress::Running(nav) = started.progress else {
+            panic!("expected running navigation");
+        };
+        let [
+            Effect::Ask {
+                call,
+                ask: Ask::Navigate { .. },
+            },
+        ] = started.effects.as_slice()
+        else {
+            panic!("{:?}", started.effects);
+        };
+        let stepped = nav.step(
+            Event::Answer {
+                call: *call,
+                answer: Answer::Navigated(Ok(Page {
+                    url: "https://shop.example.com/".to_owned(),
+                    title: "Shop".to_owned(),
+                })),
+            },
+            moment(),
+            &mut world,
+        );
+        let Progress::Running(nav) = stepped.progress else {
+            panic!("expected signals read");
+        };
+        let [
+            Effect::Ask {
+                call,
+                ask: Ask::ReadSignals { .. },
+            },
+        ] = stepped.effects.as_slice()
+        else {
+            panic!("{:?}", stepped.effects);
+        };
+        let stepped = nav.step(
+            Event::Answer {
+                call: *call,
+                answer: Answer::Signals(Some(PageSignals {
+                    url: "https://shop.example.com/px/captcha".to_owned(),
+                    title: "Access to this page has been denied".to_owned(),
+                    status: Some(403),
+                    frame_urls: Vec::new(),
+                    shown_frame_urls: Vec::new(),
+                    cookie_names: Vec::new(),
+                    abck_state: AbckState::Absent,
+                    body_prefix: String::new(),
+                    body_length: 0,
+                    link_count: 0,
+                    control_count: 0,
+                    content_type: "text/html".to_owned(),
+                })),
+            },
+            moment(),
+            &mut world,
+        );
+        let Progress::Running(nav) = stepped.progress else {
+            panic!("expected challenge url check");
+        };
+        let [
+            Effect::Ask {
+                call,
+                ask: Ask::Url { .. },
+            },
+        ] = stepped.effects.as_slice()
+        else {
+            panic!("{:?}", stepped.effects);
+        };
+        let stepped = nav.step(
+            Event::Answer {
+                call: *call,
+                answer: Answer::Url(Ok("https://shop.example.com/px/captcha".to_owned())),
+            },
+            moment(),
+            &mut world,
+        );
+        assert!(matches!(stepped.progress, Progress::Running(_)));
+        assert!(
+            matches!(
+                stepped.effects.as_slice(),
+                [
+                    Effect::SaveBreaker { site, .. },
+                    Effect::Ask {
+                        ask: Ask::Url { .. },
+                        ..
+                    }
+                ] if site == "example.com"
+            ),
+            "{:?}",
+            stepped.effects
+        );
+        let resolution = world
+            .loads
+            .take_resolution_since(tab(), 0)
+            .expect("unresolved resolution recorded");
+        assert_eq!(resolution.outcome, ChallengeOutcome::Unresolved);
+    }
+
+    #[test]
+    fn a_recorder_clear_whose_tab_left_a_non_waitable_challenge_settles_without_unresolved() {
+        let classifier = PageClassifier::load().unwrap();
+        let mut pacer = SitePacer::new(Vec::<String>::new());
+        let mut loads = PageLoadLog::new();
+        let mut world = World {
+            pacer: &mut pacer,
+            loads: &mut loads,
+            classifier: &classifier,
+        };
+        let mark = world.loads.resolution_mark();
+        let started = Navigation::<(), ()>::begin(
+            Route::SettleChallenge {
+                tab: tab(),
+                page: Box::new(Page {
+                    url: "https://shop.example.com/px/captcha".to_owned(),
+                    title: String::new(),
+                }),
+                landing: Some(Box::new(non_waitable_challenge())),
+            },
+            None,
+            moment(),
+            &mut world,
+        );
+        let Progress::Running(nav) = started.progress else {
+            panic!("expected challenge url check");
+        };
+        let [
+            Effect::Ask {
+                call,
+                ask: Ask::Url { .. },
+            },
+        ] = started.effects.as_slice()
+        else {
+            panic!("{:?}", started.effects);
+        };
+        let stepped = nav.step(
+            Event::Answer {
+                call: *call,
+                answer: Answer::Url(Ok("https://shop.example.com/home".to_owned())),
+            },
+            moment(),
+            &mut world,
+        );
+        assert!(matches!(
+            stepped.progress,
+            Progress::Ended(Ending::Reached(_))
+        ));
+        assert!(stepped.effects.is_empty(), "{:?}", stepped.effects);
+        assert!(world.loads.take_resolution_since(tab(), mark).is_none());
     }
 }

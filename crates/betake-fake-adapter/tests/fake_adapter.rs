@@ -10,7 +10,7 @@ use serde_json::Value;
 
 const FAKE_ADAPTER: &str = env!("CARGO_BIN_EXE_betake-fake-adapter");
 const HELLO: &str =
-    r#"{"type":"hello","protocol":{"name":"betake-adapter","major":2,"minors":[0]}}"#;
+    r#"{"type":"hello","protocol":{"name":"betake-adapter","major":3,"minors":[0]}}"#;
 const PNG: &str = "89504e470d0a1a0a";
 const SCRIPT: &str = r#"{
   "welcome": {"engine": {"name": "fake", "version": "1"}, "capabilities": ["core", "view", "frame_stream"]},
@@ -161,7 +161,7 @@ fn a_script_answers_requests_sends_events_on_cue_and_records_them() {
     assert_eq!(
         shown(&output.stdout),
         [
-            r#"{"type":"welcome","protocol":{"name":"betake-adapter","major":2,"minor":0},"engine":{"name":"fake","version":"1"},"capabilities":["core","view","frame_stream"]}"#,
+            r#"{"type":"welcome","protocol":{"name":"betake-adapter","major":3,"minor":0},"engine":{"name":"fake","version":"1"},"capabilities":["core","view","frame_stream"]}"#,
             r#"{"type":"event","event":"launch_configuration","data":{"configuration":null}}"#,
             r#"{"type":"event","event":"page_loaded","data":{"tab_id":"tab-1","load":{"url":"https://example.test/","status":200}}}"#,
             r#"{"type":"result","request_id":1,"status":"succeeded","result":{"tab_id":"tab-1","url":"https://example.test/","title":"Example"}}"#,
@@ -174,7 +174,7 @@ fn a_script_answers_requests_sends_events_on_cue_and_records_them() {
     assert_eq!(
         record,
         [
-            r#"{"received": {"type": "hello", "protocol": {"name": "betake-adapter", "major": 2, "minors": [0]}}, "attachments_hex": []}"#,
+            r#"{"received": {"type": "hello", "protocol": {"name": "betake-adapter", "major": 3, "minors": [0]}}, "attachments_hex": []}"#,
             r#"{"received": {"type": "request", "request_id": 1, "operation": "create_tab", "deadline_ms": 30000, "arguments": {"url": "https://example.test/", "tab_id": null, "jar": null}}, "attachments_hex": []}"#,
             r#"{"received": {"type": "request", "request_id": 2, "operation": "capture_view", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1", "target": null, "marks": ["e1"], "media": [], "region": null}}, "attachments_hex": []}"#,
             r#"{"received": {"type": "request", "request_id": 3, "operation": "stream_frames_open", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1"}}, "attachments_hex": []}"#,
@@ -368,22 +368,22 @@ fn only_a_hello_with_a_shared_major_and_minor_is_welcomed() {
     let script = r#"{"welcome": {"minors": [0, 1, 3]}}"#;
     let cases = [
         (
-            r#"{"type":"hello","protocol":{"name":"betake-adapter","major":2,"minors":[3,1,7]}}"#,
+            r#"{"type":"hello","protocol":{"name":"betake-adapter","major":3,"minors":[3,1,7]}}"#,
             Some(0),
-            r#"{"type":"welcome","protocol":{"name":"betake-adapter","major":2,"minor":3},"engine":{"name":"fake","version":"0"},"capabilities":["core"]}"#,
+            r#"{"type":"welcome","protocol":{"name":"betake-adapter","major":3,"minor":3},"engine":{"name":"fake","version":"0"},"capabilities":["core"]}"#,
         ),
         (
             r#"{"type":"hello","protocol":{"name":"betake-adapter","major":1,"minors":[0]}}"#,
             Some(1),
-            r#"{"type":"refused","error":{"code":"incompatible_protocol","detail":"the fake adapter speaks major 2"}}"#,
+            r#"{"type":"refused","error":{"code":"incompatible_protocol","detail":"the fake adapter speaks major 3"}}"#,
         ),
         (
-            r#"{"type":"hello","protocol":{"name":"betake-adapter","major":2,"minors":[5]}}"#,
+            r#"{"type":"hello","protocol":{"name":"betake-adapter","major":3,"minors":[5]}}"#,
             Some(1),
-            r#"{"type":"refused","error":{"code":"incompatible_protocol","detail":"the fake adapter speaks major 2"}}"#,
+            r#"{"type":"refused","error":{"code":"incompatible_protocol","detail":"the fake adapter speaks major 3"}}"#,
         ),
         (
-            r#"{"type":"hello","protocol":{"name":"other","major":2,"minors":[0]}}"#,
+            r#"{"type":"hello","protocol":{"name":"other","major":3,"minors":[0]}}"#,
             Some(1),
             r#"{"type":"violation","reason":"invalid_handshake","detail":"expected a hello for betake-adapter"}"#,
         ),

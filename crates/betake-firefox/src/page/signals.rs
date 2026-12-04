@@ -5,11 +5,12 @@ use betake_adapter_protocol::types::{AbckState, AdapterError, PageLoad, PageSign
 use betake_core::python::url::{UrlError, urlparse, urlunparse};
 use betake_page::fnmatchcase;
 
+use super::area::{Area, Offset, PAGE_ORIGIN, area_of, intersect, viewport_box};
 use super::fault::{Fault, Step};
-use super::reply::{field, int, list, mapping, text};
+use super::reply::{field, int, is_true, list, mapping, number, text};
 use super::target::TOP_FRAME;
 use super::{Host, Page};
-use crate::scripts::PAGE_SIGNALS_SOURCE;
+use crate::scripts::{PAGE_SIGNALS_SOURCE, SHOWN_FRAMES_SOURCE, VIEWPORT_SCRIPT};
 use crate::wire::command::{AbckCookie, Command};
 use crate::wire::event::Event;
 use crate::wire::ids::TabHandle;
@@ -17,6 +18,8 @@ use crate::wire::json::{Json, Object};
 
 pub const BODY_PREFIX_LIMIT: u64 = 8192;
 pub const MAX_PENDING_LOADS_PER_TAB: usize = 16;
+const SHOWN_FRAME_MIN_SIDE: f64 = 32.0;
+const SHOWN_FRAME_LIMIT: usize = 16;
 pub const ABCK_COOKIE: &str = "_abck";
 pub const PROTECTION_COOKIE_PATTERNS: [&str; 10] = [
     "_abck",
@@ -139,6 +142,7 @@ fn status_only_signals(load: &PageLoad) -> PageSignals {
         title: String::new(),
         status: load.status,
         frame_urls: Vec::new(),
+        shown_frame_urls: Vec::new(),
         cookie_names: Vec::new(),
         abck_state: AbckState::Absent,
         body_prefix: String::new(),
@@ -267,10 +271,16 @@ impl<H: Host> Page<'_, H> {
         let (url, page, frames, cookies) = (url?, page?, frames?, cookies?);
         let fields = page_fields(&page)?;
         let (cookie_names, abck_state) = protection_cookies(&cookies)?;
+        let shown = self.shown_frames().await?;
         Ok(PageSignals {
             url,
             title: fields.title,
             status: load.and_then(|load| load.status),
+            shown_frame_urls: frames
+                .iter()
+                .filter(|(frame, _)| shown.contains(frame))
+                .map(|(_, url)| url.clone())
+                .collect(),
             frame_urls: frames.into_iter().map(|(_, url)| url).collect(),
             cookie_names,
             abck_state,
@@ -280,6 +290,62 @@ impl<H: Host> Page<'_, H> {
             control_count: fields.controls,
             content_type: fields.content_type,
         })
+    }
+
+    async fn shown_frames(&mut self) -> Step<Vec<i64>> {
+        let viewport = match self.run(TOP_FRAME, VIEWPORT_SCRIPT, Json::Null, None).await {
+            Ok(viewport) => viewport,
+            Err(fault) if fault.passes() => return Err(fault),
+            Err(_) => return Ok(Vec::new()),
+        };
+        let Ok(viewport) = viewport_box(&viewport) else {
+            return Ok(Vec::new());
+        };
+        let mut shown = Vec::new();
+        let mut pending: VecDeque<(i64, Area, Offset)> =
+            VecDeque::from([(TOP_FRAME, viewport, PAGE_ORIGIN)]);
+        while let Some((frame, clip, offset)) = pending.pop_front() {
+            let holders = match self.run(frame, SHOWN_FRAMES_SOURCE, Json::Null, None).await {
+                Ok(holders) => holders,
+                Err(fault) if fault.passes() => return Err(fault),
+                Err(_) => continue,
+            };
+            for holder in list(&holders).unwrap_or_default() {
+                if shown.len() >= SHOWN_FRAME_LIMIT {
+                    return Ok(shown);
+                }
+                let Some(fields) = list(holder).filter(|fields| fields.len() == 8) else {
+                    continue;
+                };
+                let (Some(child), Some(local), Some(left), Some(top)) = (
+                    fields.first().and_then(int),
+                    fields.get(1..5).and_then(area_of),
+                    fields.get(5).and_then(number),
+                    fields.get(6).and_then(number),
+                ) else {
+                    continue;
+                };
+                if !fields.get(7).is_some_and(is_true) {
+                    continue;
+                }
+                let Some(seen) = intersect(Some(local.shifted(offset)), clip) else {
+                    continue;
+                };
+                if seen.width < SHOWN_FRAME_MIN_SIDE || seen.height < SHOWN_FRAME_MIN_SIDE {
+                    continue;
+                }
+                shown.push(child);
+                pending.push_back((
+                    child,
+                    seen,
+                    Offset {
+                        x: offset.x + left,
+                        y: offset.y + top,
+                    },
+                ));
+            }
+        }
+        Ok(shown)
     }
 
     fn cookie_request(&self) -> Command {

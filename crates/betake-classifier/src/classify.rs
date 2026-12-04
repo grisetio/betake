@@ -23,6 +23,7 @@ pub struct PageSignals {
     pub title: String,
     pub status: Option<u16>,
     pub frame_urls: Vec<String>,
+    pub shown_frame_urls: Vec<String>,
     pub cookie_names: Vec<String>,
     pub abck_state: AbckState,
     pub body_prefix: String,
@@ -114,8 +115,8 @@ impl PageClassifier {
             .collect();
         let decisive: Vec<&ContentRule> = matched
             .iter()
+            .filter(|compiled| compiled.rule.page_class.is_some() && confirmed(compiled, signals))
             .map(|compiled| &compiled.rule)
-            .filter(|rule| rule.page_class.is_some() && confirmed(rule, signals))
             .collect();
         let flags: Vec<RuleName> = matched
             .iter()
@@ -256,7 +257,19 @@ pub fn interstitial_shaped(signals: &PageSignals) -> bool {
         && HTML_CONTENT_TYPES.contains(&signals.content_type.as_str())
 }
 
-fn confirmed(rule: &ContentRule, signals: &PageSignals) -> bool {
+fn shows_frame(compiled: &CompiledRule, signals: &PageSignals) -> bool {
+    signals
+        .shown_frame_urls
+        .iter()
+        .filter(|url| **url != signals.url)
+        .any(|url| compiled.pattern.is_match(url))
+}
+
+fn confirmed(compiled: &CompiledRule, signals: &PageSignals) -> bool {
+    let rule = &compiled.rule;
+    if rule.zone == Zone::Frame && !shows_frame(compiled, signals) {
+        return false;
+    }
     if rule.evidence() == Evidence::Vendor || !rule.page_class.is_some_and(PageClass::is_suspect) {
         return true;
     }

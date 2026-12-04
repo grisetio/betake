@@ -833,6 +833,7 @@ impl Broker {
                 Route::SettleChallenge {
                     tab,
                     page: Box::new(page),
+                    landing: None,
                 },
                 TabKind::SignedIn,
                 link,
@@ -843,7 +844,13 @@ impl Broker {
         Ok(reached.page)
     }
 
-    pub async fn record_page_loads(&self, session: SessionId, base: &Context, link: &EngineLink) {
+    pub async fn record_page_loads(
+        &self,
+        session: SessionId,
+        base: &Context,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+    ) {
         let owned: BTreeSet<TabId> = self
             .tabs
             .borrow()
@@ -860,52 +867,80 @@ impl Broker {
             .clock
             .monotonic()
             .saturating_add(betake_core::Span::from_micros(RECORDING_LIMIT_US));
-        let recorded = async {
-            let mut progress = begun.progress;
-            let mut effects = begun.effects;
-            let mut reading: Option<(betake_core::navigation::CallId, Asked<'_>)> = None;
-            loop {
-                for effect in effects.drain(..) {
-                    match effect {
-                        RecordingEffect::Read {
-                            call: id,
-                            tab,
-                            load,
-                        } => {
-                            let read: Asked<'_> = Box::pin(async move {
-                                let read = call(
-                                    link,
-                                    ops::ReadPageSignals {
-                                        tab_id: engine_tab(tab),
-                                        load: engine_load(&load),
-                                    },
-                                    None,
-                                )
-                                .await;
-                                Answer::Signals(read.ok().map(signals))
-                            });
-                            reading = Some((id, read));
+        let mut progress = begun.progress;
+        let mut effects = begun.effects;
+        let mut reading: Option<(betake_core::navigation::CallId, Asked<'_>)> = None;
+        let mut clearing = None;
+        loop {
+            for effect in effects.drain(..) {
+                match effect {
+                    RecordingEffect::Read {
+                        call: id,
+                        tab,
+                        load,
+                    } => {
+                        let read: Asked<'_> = Box::pin(async move {
+                            let read = call(
+                                link,
+                                ops::ReadPageSignals {
+                                    tab_id: engine_tab(tab),
+                                    load: engine_load(&load),
+                                },
+                                None,
+                            )
+                            .await;
+                            Answer::Signals(read.ok().map(signals))
+                        });
+                        reading = Some((id, read));
+                    }
+                    RecordingEffect::ClearChallenge {
+                        call: id,
+                        tab,
+                        page,
+                        landing,
+                    } => {
+                        clearing = Some((
+                            id,
+                            Route::SettleChallenge {
+                                tab,
+                                page: Box::new(page),
+                                landing: Some(Box::new(landing)),
+                            },
+                        ));
+                    }
+                    RecordingEffect::Abandon(id) => {
+                        if reading.as_ref().is_some_and(|(asking, _)| *asking == id) {
+                            reading = None;
                         }
-                        RecordingEffect::Abandon(id) => {
-                            if reading.as_ref().is_some_and(|(asking, _)| *asking == id) {
-                                reading = None;
-                            }
-                        }
-                        RecordingEffect::SaveBreaker { site, breaker } => {
-                            self.save_breaker(&site, breaker);
-                        }
-                        RecordingEffect::Append(row) => {
-                            let launch = self.pacing.borrow().launch_config.clone();
-                            if let Some(load) = page_load_row(&row, &launch) {
-                                self.append(base.clone(), Kind::PageLoad(load));
-                            }
+                    }
+                    RecordingEffect::SaveBreaker { site, breaker } => {
+                        self.save_breaker(&site, breaker);
+                    }
+                    RecordingEffect::Append(row) => {
+                        let launch = self.pacing.borrow().launch_config.clone();
+                        if let Some(load) = page_load_row(&row, &launch) {
+                            self.append(base.clone(), Kind::PageLoad(load));
                         }
                     }
                 }
-                let recording = match progress {
-                    RecordingProgress::Done => return,
-                    RecordingProgress::Running(recording) => recording,
-                };
+            }
+            let recording = match progress {
+                RecordingProgress::Done => return,
+                RecordingProgress::Running(recording) => recording,
+            };
+            let event = if let Some((id, route)) = clearing.take() {
+                let _ = self
+                    .navigate(
+                        session,
+                        route,
+                        TabKind::SignedIn,
+                        link,
+                        deadline,
+                        Some(base),
+                    )
+                    .await;
+                RecordingEvent::Cleared { call: id }
+            } else {
                 let wake_at = recording.wake_at();
                 let answered = async {
                     match reading.as_mut() {
@@ -919,23 +954,23 @@ impl Broker {
                         None => pending().await,
                     }
                 };
-                let event = match first(answered, woken).await {
+                match first(answered, first(woken, self.clock.sleep_until(limit))).await {
                     First::Left((id, Answer::Signals(signals))) => {
                         reading = None;
                         RecordingEvent::Signals { call: id, signals }
                     }
-                    First::Left(_) | First::Right(()) => RecordingEvent::Tick,
-                };
-                let now = self.moment();
-                let stepped = {
-                    let mut pacing = self.pacing.borrow_mut();
-                    recording.step(event, now, &mut pacing.world())
-                };
-                progress = stepped.progress;
-                effects = stepped.effects;
-            }
-        };
-        let _ = first(recorded, self.clock.sleep_until(limit)).await;
+                    First::Left(_) | First::Right(First::Left(())) => RecordingEvent::Tick,
+                    First::Right(First::Right(())) => return,
+                }
+            };
+            let now = self.moment();
+            let stepped = {
+                let mut pacing = self.pacing.borrow_mut();
+                recording.step(event, now, &mut pacing.world())
+            };
+            progress = stepped.progress;
+            effects = stepped.effects;
+        }
     }
 }
 

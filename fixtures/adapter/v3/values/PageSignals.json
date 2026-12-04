@@ -7,6 +7,7 @@
         "title": "text",
         "status": null,
         "frame_urls": [],
+        "shown_frame_urls": [],
         "cookie_names": [],
         "abck_state": "absent",
         "body_prefix": "text",
@@ -23,6 +24,10 @@
         "title": "é ✓",
         "status": 0,
         "frame_urls": [
+          "text",
+          "é ✓"
+        ],
+        "shown_frame_urls": [
           "text",
           "é ✓"
         ],
@@ -45,6 +50,7 @@
         "title": "text",
         "status": 7,
         "frame_urls": [],
+        "shown_frame_urls": [],
         "cookie_names": [],
         "abck_state": "invalid",
         "body_prefix": "text",
@@ -61,6 +67,10 @@
         "title": "é ✓",
         "status": null,
         "frame_urls": [
+          "text",
+          "é ✓"
+        ],
+        "shown_frame_urls": [
           "text",
           "é ✓"
         ],

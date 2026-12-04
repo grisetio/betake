@@ -18,12 +18,7 @@ pub enum ChallengeOutcome {
 
 pub const fn opens_breaker(page_class: PageClass, outcome: Option<ChallengeOutcome>) -> bool {
     match page_class {
-        PageClass::Challenge => match outcome {
-            None | Some(ChallengeOutcome::Unresolved) => true,
-            Some(ChallengeOutcome::ClearedAutomatically | ChallengeOutcome::ClearedByClick) => {
-                false
-            }
-        },
+        PageClass::Challenge => matches!(outcome, Some(ChallengeOutcome::Unresolved)),
         PageClass::Blocked => true,
         PageClass::Ok
         | PageClass::Consent

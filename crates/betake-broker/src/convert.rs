@@ -26,6 +26,7 @@ pub fn signals(signals: types::PageSignals) -> PageSignals {
         title: signals.title,
         status: status(signals.status),
         frame_urls: signals.frame_urls,
+        shown_frame_urls: signals.shown_frame_urls,
         cookie_names: signals.cookie_names,
         abck_state: match signals.abck_state {
             types::AbckState::Absent => AbckState::Absent,

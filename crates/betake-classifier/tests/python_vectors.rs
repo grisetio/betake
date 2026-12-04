@@ -179,6 +179,7 @@ impl<'record> Page<'record> {
                 None => status.is_null().then_some(None)?,
             },
             frame_urls: self.texts("frame_urls")?,
+            shown_frame_urls: self.texts("frame_urls")?,
             cookie_names: self
                 .list("cookie_names")?
                 .iter()

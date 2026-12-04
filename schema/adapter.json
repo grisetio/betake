@@ -1,6 +1,6 @@
 {
   "name": "betake-adapter",
-  "version": {"major": 2, "minors": [0]},
+  "version": {"major": 3, "minors": [0]},
   "doc": "The seam between the broker core and one browser engine's adapter process. The broker starts the adapter as a child process and speaks this protocol over the child's standard input and output; standard error carries the adapter's own log. One adapter process serves one engine.",
 
   "frame": {
@@ -151,7 +151,7 @@
     "ShownFile": {"kind": "struct", "fields": [["url", "string"], ["media_type", "string"], ["file_name", "string"], ["size", {"option": "int"}]]},
 
     "AbckState": {"kind": "enum", "values": ["absent", "valid", "invalid", "unknown"]},
-    "PageSignals": {"kind": "struct", "fields": [["url", "string"], ["title", "string"], ["status", {"option": "int"}], ["frame_urls", {"list": "string"}], ["cookie_names", {"list": "string"}], ["abck_state", "AbckState"], ["body_prefix", "string"], ["body_length", "int"], ["link_count", "int"], ["control_count", "int"], ["content_type", "string"]]},
+    "PageSignals": {"kind": "struct", "fields": [["url", "string"], ["title", "string"], ["status", {"option": "int"}], ["frame_urls", {"list": "string"}], ["shown_frame_urls", {"list": "string"}], ["cookie_names", {"list": "string"}], ["abck_state", "AbckState"], ["body_prefix", "string"], ["body_length", "int"], ["link_count", "int"], ["control_count", "int"], ["content_type", "string"]]},
 
     "PointerButton": {"kind": "enum", "values": ["left", "middle", "right"]},
     "PanPhase": {"kind": "enum", "values": ["begin", "update", "end"]},

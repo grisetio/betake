@@ -104,7 +104,7 @@ fn data_paths_parse_and_print_as_python_does() {
 }
 
 #[test]
-fn wire_uploads_are_checked_and_decoded_as_python_does() {
+fn wire_uploads_are_refused_unless_their_content_decodes_within_the_limit() {
     let vectors = fixture("uploads.json").unwrap();
     let Some(Value::Object(valid)) = vectors.get("wire_valid") else {
         panic!("no valid wire upload");
@@ -130,38 +130,26 @@ fn wire_uploads_are_checked_and_decoded_as_python_does() {
             "{change:?}"
         );
     }
-    for entry in objects(&vectors, "wire_content_lengths").unwrap() {
-        let length = integer(entry, "length").unwrap();
-        let accepted = with("content", Value::String("A".repeat(length).as_str().into())).is_some();
-        assert_eq!(
-            entry.get("accepted"),
-            Some(&Value::Bool(accepted)),
-            "{length}"
-        );
-    }
     let decoded = |content: &str| {
-        with("content", Value::String(content.into()))
-            .unwrap()
-            .decode()
-            .map_err(|error| error.to_string())
+        with("content", Value::String(content.into())).map(|upload| upload.content().to_vec())
     };
+    let refused = |entry: &Object| entry.get("refused") == Some(&Value::Bool(true));
     for entry in objects(&vectors, "decode").unwrap() {
         let content = text(entry, "content").unwrap();
-        let expected = text(entry, "decoded_hex").ok_or_else(|| text(entry, "error").unwrap());
+        let expected = (!refused(entry)).then(|| text(entry, "decoded_hex").unwrap());
         assert_eq!(
             expected,
-            decoded(&content).map(|file| hex(file.content())),
+            decoded(&content).map(|bytes| hex(&bytes)),
             "{content:?}"
         );
     }
     for entry in objects(&vectors, "decode_repeats").unwrap() {
         let repeat = integer(entry, "repeat").unwrap();
         let content = "A".repeat(repeat) + &text(entry, "suffix").unwrap();
-        let expected =
-            integer(entry, "decoded_length").ok_or_else(|| text(entry, "error").unwrap());
+        let expected = (!refused(entry)).then(|| integer(entry, "decoded_length").unwrap());
         assert_eq!(
             expected,
-            decoded(&content).map(|file| file.content().len()),
+            decoded(&content).map(|bytes| bytes.len()),
             "{repeat}"
         );
     }

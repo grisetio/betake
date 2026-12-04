@@ -9,7 +9,6 @@ pub use data_path::{
     DataPath, DataPathError, KeyProblem, PathIndex, PathKey, PathStep, format_path,
 };
 pub use upload::{
-    UPLOAD_MAX_BYTES, UPLOAD_MAX_NAME_BYTES, Upload, UploadContentError, UploadError, UploadFile,
-    WireUpload, is_within,
+    UPLOAD_MAX_BYTES, UPLOAD_MAX_NAME_BYTES, Upload, UploadError, WireUpload, is_within,
 };
 pub use web_address::{CanonicalUrl, UrlRefusal, WebScheme};

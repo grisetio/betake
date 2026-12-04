@@ -626,12 +626,9 @@ impl Broker {
         if protected {
             return Err(InputRefusal::OwnState.into());
         }
-        let decoded = file
-            .decode()
-            .map_err(|error| RequestFailure::InvalidUpload(error.to_string()))?;
         Ok(types::UploadFile {
-            name: String::from_utf16_lossy(decoded.name()),
-            content: Bytes::copy_from_slice(decoded.content()),
+            name: String::from_utf16_lossy(file.name()),
+            content: Bytes::copy_from_slice(file.content()),
         })
     }
 

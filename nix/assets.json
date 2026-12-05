@@ -1,0 +1,23 @@
+{
+  "addons": {
+    "ublock-origin": {
+      "id": "uBlock0@raymondhill.net",
+      "version": "1.75.0",
+      "url": "https://addons.mozilla.org/firefox/downloads/file/5034826/ublock_origin-1.75.0.xpi",
+      "sha256": "5b74415860456370644bd80f16125e865b0e6c356bb5dfcfb84069967eaa5287"
+    },
+    "consent-o-matic": {
+      "id": "gdpr@cavi.au.dk",
+      "version": "1.1.5",
+      "url": "https://addons.mozilla.org/firefox/downloads/file/4515369/consent_o_matic-1.1.5.xpi",
+      "sha256": "a2119abc329638d6e7af1ab4e5548a348465e02eec11de08dee0af84919923dc"
+    }
+  },
+  "filter_lists": {
+    "curben-phishing": {
+      "commit": "2726973b1dc9c5c5b41e61b594bda2300aa5ce2c",
+      "url": "https://raw.githubusercontent.com/curbengh/phishing-filter/2726973b1dc9c5c5b41e61b594bda2300aa5ce2c/phishing-filter.txt",
+      "sha256": "8c9ae542638323caa5ef8c0b4fe1e532bdad80c99203caf87eb7eebb7147a0bc"
+    }
+  }
+}

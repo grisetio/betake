@@ -47,6 +47,31 @@ pub fn probe_page(probe_script: &str) -> String {
     )
 }
 
+fn release_series(version: &str) -> Option<(&str, &str, bool)> {
+    let (digits, esr) = match version.strip_suffix("esr") {
+        Some(prefix) => (prefix, true),
+        None => (version, false),
+    };
+    let mut parts = digits.split('.');
+    let major = parts
+        .next()
+        .filter(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))?;
+    let minor = parts
+        .next()
+        .filter(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))?;
+    if parts.any(|part| part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit())) {
+        return None;
+    }
+    Some((major, minor, esr))
+}
+
+fn same_release_series(mozilla: &str, patched: &str) -> bool {
+    match (release_series(mozilla), release_series(patched)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
 pub fn mozilla_app(patched: &Path, environ: &Environ) -> Result<PathBuf, EngineError> {
     let Some(mozilla) = environ
         .get(MOZILLA_APP_ENV)
@@ -57,7 +82,10 @@ pub fn mozilla_app(patched: &Path, environ: &Environ) -> Result<PathBuf, EngineE
             "set {MOZILLA_APP_ENV} to {MOZILLA_BUILD}"
         )));
     };
-    if read_release(&mozilla)?.version != read_release(patched)?.version {
+    if !same_release_series(
+        &read_release(&mozilla)?.version,
+        &read_release(patched)?.version,
+    ) {
         return Err(EngineError::Setup(format!(
             "{MOZILLA_APP_ENV} is not Mozilla's build of the patched release"
         )));
@@ -706,5 +734,18 @@ mod tests {
             json!(base.join("run-2").join("profile").display().to_string()),
             config["profile_dir"]
         );
+    }
+
+    #[test]
+    fn mozilla_comparison_matches_same_major_minor_release_line() {
+        assert!(super::same_release_series("161.0", "161.0"));
+        assert!(super::same_release_series("161.0", "161.0.1"));
+        assert!(super::same_release_series("161.0.1", "161.0.2"));
+        assert!(super::same_release_series("153.8.0esr", "153.8.1esr"));
+        assert!(!super::same_release_series("160.0", "161.0.1"));
+        assert!(!super::same_release_series("161.1", "161.0.1"));
+        assert!(!super::same_release_series("161.0esr", "161.0.1"));
+        assert!(!super::same_release_series("161", "161.0"));
+        assert!(!super::same_release_series("", "161.0"));
     }
 }

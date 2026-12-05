@@ -305,11 +305,14 @@ with its license, source repository, pinned version, and local changes.
   to https://www.mozilla.org/media/MPL/2.0/index.txt
 - Pinned version: the tag and commit in `engine/firefox/REVISION`, at first
   `FIREFOX_159_0_RELEASE` (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`).
-  Mozilla's add-on-devel build of 160.0 used for comparison was built from
-  the pinned commit. `build.sh mozilla` fetches its
-  `target.dmg` from task `OEDGWKQyTMSCXx0R5FdW9g`
+  Mozilla's task graph for 161.0.1 (group `P6MA_-MITXqOYp40IFERZg`) builds
+  add-on-devel for Linux x86-64 only, so the comparison build is Mozilla's
+  add-on-devel build of 161.0, built from `FIREFOX_161_0_RELEASE`
+  (`9c70d5d48c866afc2e581d6b7ff6de98a1371d99`), 23 commits before the pinned
+  one. Its `application.ini` reports version 161.0. `build.sh mozilla` fetches
+  its `target.dmg` from task `YUWsg2JqT-i-N3ZNtYGYoA`
   (`build-macosx64-aarch64-add-on-devel/opt`, indexed as
-  `gecko.v2.mozilla-release.revision.2887d9de….firefox.macosx64-aarch64-add-on-devel`),
+  `gecko.v2.mozilla-release.revision.9c70d5d4….firefox.macosx64-aarch64-add-on-devel`),
   checks the hash recorded in `engine/firefox/MOZILLA_BUILD`, and unpacks the
   app with 7-Zip without mounting the image. `devenv.nix` fetches and unpacks
   the same image through Nix for the dev shell. The image's SHA-512 matches that
@@ -334,16 +337,16 @@ with its license, source repository, pinned version, and local changes.
   mozconfig of the pinned release, which Mozilla builds without PGO or LTO.
   It omits Mozilla's API keys, the JS shell and `--enable-rust-simd`.
 - `engine/firefox/mozconfig.shippable` adds the optimization of Mozilla's
-  `build-macosx64-aarch64-shippable/opt` task for 160.0: cross-language
+  `build-macosx64-aarch64-shippable/opt` task for 161.0.1: cross-language
   ThinLTO, `--enable-profile-use=cross` and `--enable-rust-simd`. It links
   with lld instead of ld64, because configure does not recognize Apple's
   current linker. `build.sh profile` fetches that task's PGO profile from task
-  `arBuuAedTgWrotxwtlES9w` (`generate-profile-macosx64-aarch64-shippable/opt`)
+  `S6LtBbE9RUuU7oC0oohWpw` (`generate-profile-macosx64-aarch64-shippable/opt`)
   and checks the hash recorded in `engine/firefox/PGO_PROFILE`. The profile is
   not stored in the repository.
 - `engine/firefox/LINUX_PGO_PROFILE` pins the profile of Mozilla's
-  `build-linux64-aarch64-shippable/opt` task for 160.0, which Mozilla builds
-  with the x86-64 profile from task `dRRnDxMKQ3-FPOlXeY_FWA`
+  `build-linux64-aarch64-shippable/opt` task for 161.0.1, which Mozilla builds
+  with the x86-64 profile from task `dsnkpkKsQdiSPduj37T4jQ`
   (`generate-profile-linux64-shippable/opt`), cross-language ThinLTO and
   `--enable-profile-use=cross`. Linux packaging reads it instead of
   `PGO_PROFILE`. The profile is not stored in the repository.

@@ -26,6 +26,7 @@ use crate::install::launchd::{
 };
 use crate::install::uninstall::{UninstallOptions, execute_uninstall};
 use crate::run::{FAILURE_STATUS, USAGE_STATUS, print};
+use crate::skill_cmd::NIX_STORE_PREFIX;
 
 pub const INSTALL_COMMAND: &str = "install";
 pub const MAX_SOCKET_PATH_BYTES: usize = 100;
@@ -36,7 +37,6 @@ pub(crate) const REQUIRED_BINARIES: [&str; 3] = [
     "betake-security-watch",
 ];
 pub(crate) const OPTIONAL_TAILNET_BINARY: &str = "betake-tailnet";
-const NIX_STORE: &str = "/nix/store";
 const MANAGED_ENV_VARS: [&str; 4] = [
     "BETAKE_SOCKET_PATH",
     "BETAKE_DATA_DIR",
@@ -87,7 +87,7 @@ pub enum InstallError {
     )]
     ExternallyManagedEnv { vars: String, command: &'static str },
     #[error(
-        "betake is managed by your Nix or Home Manager configuration ({} links into {NIX_STORE}); change that configuration instead of running betake {command}",
+        "betake is managed by your Nix or Home Manager configuration ({} links into {NIX_STORE_PREFIX}); change that configuration instead of running betake {command}",
         .path.display()
     )]
     ExternallyManagedConfig {
@@ -419,9 +419,12 @@ fn managed_env_vars(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<&'static str>
         .collect()
 }
 
-fn links_into_nix_store(path: &Path) -> bool {
+pub(crate) fn links_into_nix_store(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
-        && fs::read_link(path).is_ok_and(|target| target.starts_with(NIX_STORE))
+        && fs::canonicalize(path)
+            .ok()
+            .or_else(|| fs::read_link(path).ok())
+            .is_some_and(|target| target.starts_with(NIX_STORE_PREFIX))
 }
 
 pub(crate) fn remove_file_if_present(path: &Path) -> Result<bool, InstallError> {

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use betake_cli::{GUIDANCE, SKILL_DESCRIPTION, parse_command, render_skill};
-use betake_protocol::Value;
-use betake_registry::{Installed, Operation, RECOVERY_RULES, RecoveryTag, error_recovery_tags};
+use betake_protocol::{StableWarningCode, Value};
+use betake_registry::{Installed, Operation, RecoveryTag, error_recovery_tags};
 
 const CHROME_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
 const WEBKIT_VARIABLE: &str = "BETAKE_WEBKIT_DIR";
@@ -382,11 +382,7 @@ fn the_skill_says_what_a_new_profile_and_a_pending_update_ask_of_the_agent() {
     for wording in [NEW_PROFILE, PENDING_UPDATE] {
         assert_eq!(1, skill.matches(wording).count(), "{wording}");
     }
-    assert!(
-        RECOVERY_RULES
-            .iter()
-            .any(|rule| rule.code == "security_update_pending")
-    );
+    assert!(PENDING_UPDATE.contains(StableWarningCode::SecurityUpdatePending.as_str()));
 }
 
 #[test]

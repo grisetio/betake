@@ -4,9 +4,9 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use betake_cli::{GUIDANCE, parse_command, render_skill};
+use betake_cli::{GUIDANCE, SKILL_DESCRIPTION, parse_command, render_skill};
 use betake_protocol::Value;
-use betake_registry::{Installed, Operation};
+use betake_registry::{Installed, Operation, RECOVERY_RULES, RecoveryTag, error_recovery_tags};
 
 const CHROME_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
 const WEBKIT_VARIABLE: &str = "BETAKE_WEBKIT_DIR";
@@ -20,6 +20,16 @@ const LAB_OPEN_SUMMARY: &str = "      Open an HTTP or HTTPS URL of the user's ow
 const TAB_SELECT_SYNTAX: &str = "  betake tab select TAB_ID\n";
 const ONLY_SIGNED_IN: &str = "Only on signed-in tabs (firefox).";
 const OWN_SIGNED_IN: &str = "Uses its own signed-in tabs (firefox).";
+const UNCLEARED_PUZZLE: &str = "A puzzle it does not clear ends the command with challenge_needs_human: give it to the person with handoff and never try it yourself";
+const PUZZLE_HANDOFF: &str =
+    "or a puzzle betake did not clear, do all you can around it, then run handoff once, unasked";
+const PENDING_UPDATE: &str = "On a security_update_pending warning, tell the user a browser update is pending and keep going.";
+const NEW_PROFILE: &str =
+    "A new profile has none, so expect a site to ask for a sign-in and hand that step off.";
+const PAGE_WIDGETS: &str = "The page's own widgets and custom controls, such as sliders, croppers, configurators, and maps, take more.";
+const VISUAL_COMMANDS: &[&str] = &["drag", "match", "orient"];
+const CHALLENGE_WORDS: &[&str] = &["challenge", "puzzle", "bot check", "captcha"];
+const ACCOUNT_FLOWS: &[&str] = &["sign-ins", "sign-ups", "verification codes", "bot checks"];
 const NOT_INSTALLED: &str = "betake: error: lab open needs a lab engine, which this installation does not have; on a signed-in tab, run betake tab new [URL] [--private]\n";
 
 struct Broker {
@@ -334,6 +344,81 @@ fn the_skill_lists_exactly_the_available_commands_and_engines() {
             "{variables:?}"
         );
     }
+}
+
+fn guidance_sentences(skill: &str) -> Option<Vec<String>> {
+    let (_, body) = skill.split_once("# Betake\n\n")?;
+    let (guidance, _) = body.split_once("```text\n")?;
+    Some(
+        guidance
+            .split("\n\n")
+            .flat_map(|paragraph| paragraph.split(". "))
+            .map(str::to_lowercase)
+            .collect(),
+    )
+}
+
+fn names_command(sentence: &str, command: &str) -> bool {
+    sentence
+        .split(|character: char| !character.is_alphanumeric())
+        .any(|word| word == command)
+}
+
+#[test]
+fn the_skill_gives_an_uncleared_puzzle_to_the_person_and_keeps_visual_commands_for_page_content() {
+    for variables in [NO_LAB_ENGINE, CHROME, CHROME_AND_WEBKIT] {
+        let skill = render_skill(installed(variables));
+        for wording in [UNCLEARED_PUZZLE, PUZZLE_HANDOFF, PAGE_WIDGETS] {
+            assert_eq!(1, skill.matches(wording).count(), "{wording}");
+        }
+        let visual: Vec<String> = guidance_sentences(&skill)
+            .unwrap()
+            .into_iter()
+            .filter(|sentence| {
+                VISUAL_COMMANDS
+                    .iter()
+                    .any(|command| names_command(sentence, command))
+            })
+            .collect();
+        assert!(!visual.is_empty(), "{variables:?}");
+        for sentence in visual {
+            for word in CHALLENGE_WORDS {
+                assert!(!sentence.contains(word), "{sentence}");
+            }
+        }
+    }
+    assert_eq!(
+        &[RecoveryTag::HandOff],
+        error_recovery_tags("challenge_needs_human", None)
+    );
+}
+
+#[test]
+fn the_skill_says_what_a_new_profile_and_a_pending_update_ask_of_the_agent() {
+    let skill = render_skill(Installed::SIGNED_IN);
+    for wording in [NEW_PROFILE, PENDING_UPDATE] {
+        assert_eq!(1, skill.matches(wording).count(), "{wording}");
+    }
+    assert!(
+        RECOVERY_RULES
+            .iter()
+            .any(|rule| rule.code == "security_update_pending")
+    );
+}
+
+#[test]
+fn the_skill_description_is_one_sentence_that_covers_account_flows() {
+    for flow in ACCOUNT_FLOWS {
+        assert!(SKILL_DESCRIPTION.contains(flow), "{flow}");
+    }
+    assert_eq!(
+        Some(SKILL_DESCRIPTION.len() - 1),
+        SKILL_DESCRIPTION.find('.')
+    );
+    assert!(
+        render_skill(Installed::SIGNED_IN)
+            .contains(&format!("\ndescription: {SKILL_DESCRIPTION}\n---\n"))
+    );
 }
 
 #[test]

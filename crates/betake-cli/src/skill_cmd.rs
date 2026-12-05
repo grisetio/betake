@@ -11,7 +11,7 @@ use crate::skill::render_skill;
 
 pub const SKILL_COMMAND: &str = "skill";
 pub const AGENT_SKILL_ROOTS: [&str; 2] = [".claude", ".codex"];
-const NIX_STORE_PREFIX: &str = "/nix/store";
+pub(crate) const NIX_STORE_PREFIX: &str = "/nix/store";
 pub const SKILL_HELP: &str = "Usage:\n  betake skill [--out PATH] [--install]\n  betake help [COMMAND...]\n\nMaintenance commands:\n  betake skill [--out PATH] [--install]\n      Render SKILL.md to stdout, write it atomically to PATH, or install it into detected agent skill directories under HOME.\n";
 
 static WRITE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);

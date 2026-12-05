@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::doctor::{DOCTOR_COMMAND, run_doctor};
 use crate::help::{help_topic, render_help};
+use crate::install::uninstall::{UNINSTALL_COMMAND, run_uninstall};
 use crate::install::{INSTALL_COMMAND, run_install};
 use crate::parse::{ParsedCommand, UsageError, parse_command};
 use crate::skill::render_skill;
@@ -124,6 +125,9 @@ pub fn run(arguments: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> 
         if first == INSTALL_COMMAND {
             return run_install(rest, out, err);
         }
+        if first == UNINSTALL_COMMAND {
+            return run_uninstall(rest, out, err);
+        }
         if first == DOCTOR_COMMAND {
             return run_doctor(rest, installed, out, err);
         }
@@ -187,7 +191,11 @@ mod tests {
             assert!(out.contains("betake skill [--out PATH] [--install]"));
         }
 
-        for (topic, expected) in [("install", "betake install"), ("doctor", "betake doctor")] {
+        for (topic, expected) in [
+            ("install", "betake install"),
+            ("uninstall", "betake uninstall [--purge]"),
+            ("doctor", "betake doctor"),
+        ] {
             for args in [vec!["help", topic], vec![topic, "--help"]] {
                 let (status, out, err) = invoke(&args);
                 assert_eq!(0, status, "{args:?}");

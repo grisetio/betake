@@ -1,0 +1,7 @@
+{
+  "args": [
+    "uninstall",
+    "--bogus"
+  ],
+  "exit": 2
+}

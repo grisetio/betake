@@ -1,0 +1,7 @@
+Usage:
+  betake uninstall [--purge] [--no-service]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake uninstall [--purge] [--no-service]
+      Unload and remove the LaunchAgents, install.json, and the SKILL.md files that betake skill --install wrote, keeping the profile; --purge also deletes the profile, the downloaded browser and add-ons, and the runtime directory.

@@ -85,5 +85,10 @@
           value = packagesFor system;
         }) systems
       );
+
+      homeManagerModules = rec {
+        betake = import ./nix/home-manager.nix { inherit self; };
+        default = betake;
+      };
     };
 }

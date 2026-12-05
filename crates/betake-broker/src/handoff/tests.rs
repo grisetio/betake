@@ -11,6 +11,7 @@ use betake_core::browser::IDLE_STOP;
 use betake_core::handoff::adapter::{
     FocusedField, ForwardedInput, HistoryDirection, LoginRole, WindowRoom, WindowSize,
 };
+use betake_core::handoff::message::MAX_PASTE_CHARS;
 use betake_core::handoff::window::ViewerArea;
 use betake_core::handoff_machine::{ViewAccess, ViewEntry, ViewFallback};
 use betake_core::navigation::Direction;
@@ -36,7 +37,7 @@ use crate::engine::{Launcher, StreamItem};
 use crate::handoff::driver::{
     BoxFuture, HandoffDriver, StreamHandle, VIEWER_GRACE_SPAN, WindowFit,
 };
-use crate::handoff::loopback::LoopbackView;
+use crate::handoff::loopback::{LoopbackView, MESSAGE_BYTES};
 use crate::handoff::{ActiveHandoff, HandoffView, ViewError, handoff_site};
 use crate::identity::random_uuid;
 use crate::recorder::Recorder;
@@ -1333,6 +1334,10 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
         viewer_a
             .send_text(r#"{"type":"history","direction":"back"}"#)
             .await;
+        let longest_paste = "\u{1F511}".repeat(MAX_PASTE_CHARS);
+        viewer_a
+            .send_text(&json!({"type": "paste", "text": longest_paste}).to_string())
+            .await;
         viewer_a.send_masked(true, 0, 9, b"sync").await;
         loop {
             let (sync_op, sync_body) = viewer_a.recv_frame().await.expect("sync pong");
@@ -1340,12 +1345,14 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
                 break;
             }
         }
+        let pasted = DriverCall::Input(tab, format!("paste:{longest_paste}"));
         for _ in 0..64 {
-            if fake
-                .calls
-                .borrow()
-                .contains(&DriverCall::History(tab, HistoryDirection::Back))
-            {
+            let forwarded = {
+                let calls = fake.calls.borrow();
+                calls.contains(&DriverCall::History(tab, HistoryDirection::Back))
+                    && calls.contains(&pasted)
+            };
+            if forwarded {
                 break;
             }
             tokio::task::yield_now().await;
@@ -1373,7 +1380,7 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
             .expect("oversize");
         let _ = oversize.recv_json().await;
         oversize
-            .send_masked(true, 0, 1, &vec![b'a'; 17 * 1024])
+            .send_masked(true, 0, 1, &vec![b'a'; MESSAGE_BYTES + 1])
             .await;
         assert_eq!(1009, oversize.recv_close_code().await);
 
@@ -1403,6 +1410,7 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
 
         let calls = fake.calls.borrow();
         assert!(calls.contains(&DriverCall::Input(tab, "tap:12:34".to_owned())));
+        assert!(calls.contains(&pasted));
         assert!(calls.contains(&DriverCall::Input(tab, "key:Shift:true".to_owned())));
         assert!(calls.contains(&DriverCall::Input(tab, "key:Shift:false".to_owned())));
         assert!(calls.contains(&DriverCall::History(tab, HistoryDirection::Back)));

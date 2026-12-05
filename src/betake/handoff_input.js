@@ -18,7 +18,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   const textLinePx = 28;
   const fieldMarginPx = 12;
   const maxTypedChars = 2048;
-  const maxPastedChars = 2048;
+  const maxPastedChars = 32768;
   const unpastedControls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g;
   const loneSurrogate = /[\ud800-\udfff]/u;
   const noticeMs = 6000;

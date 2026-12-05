@@ -4,7 +4,7 @@ betake is a real Firefox that AI agents drive in the background, headless, from 
 
 An agent searches, reads pages, fills forms, and downloads files with it. When a step needs you, such as a password or a code sent to your phone, the agent hands you the tab as a link and takes it back when you are done.
 
-- **License:** Fair Source, under the Functional Source License (FSL-1.1-ALv2). Each release becomes Apache-2.0 two years after it is published.
+- **License:** Fair Source, under the Functional Source License ([FSL-1.1-ALv2](LICENSE)). Each release becomes Apache-2.0 two years after it is published.
 - **Platform:** macOS on Apple Silicon (`aarch64-darwin`), with or without Nix. Linux support is in progress.
 
 ## Set up with an agent

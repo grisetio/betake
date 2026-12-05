@@ -113,10 +113,9 @@ pub enum InstallError {
     #[error("cannot remove {}: {source}", .path.display())]
     Remove { path: PathBuf, source: io::Error },
     #[error(
-        "cannot remove {}: {source}; run chmod -RN {} && chmod -R u+rwx {} and betake uninstall --purge again",
+        "cannot remove {}: {source}; run chmod -R u+rwx {quoted} && /bin/chmod -RN {quoted} and betake uninstall --purge again",
         .path.display(),
-        .path.display(),
-        .path.display()
+        quoted = uninstall::shell_word(.path)
     )]
     Purge { path: PathBuf, source: io::Error },
     #[error(transparent)]

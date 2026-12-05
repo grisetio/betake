@@ -103,13 +103,14 @@ The flake in this repository exports the Home Manager module `homeManagerModules
    (cd "$dir" && shasum -a 256 --ignore-missing -c SHA256SUMS)
    mkdir -p "$dir/unpacked" "$(dirname "$dest")"
    tar -xf "$dir"/*firefox*aarch64-darwin*.tar.* -C "$dir/unpacked"
-   app="$(find "$dir/unpacked" -maxdepth 2 -name Firefox.app -print -quit)"
+   app="$(find "$dir/unpacked" -maxdepth 3 -name '*.app' -type d -print -quit)"
+   test -n "$app"
    rm -rf "$dest" && mv "$(dirname "$app")" "$dest"
    rm -rf "$dir"
    ls "$dest"
    ```
 
-   Stop if `shasum` does not print `OK` for the archive. The last command prints `Firefox.app`. Then point the module at that directory instead of the Nix build:
+   Stop if `shasum` does not print `OK` for the archive or if no `.app` bundle is found. The last command prints the browser bundle (for example `Nightly.app`). Then point the module at that directory instead of the Nix build:
 
    ```nix
    { config, inputs, ... }:
@@ -297,5 +298,6 @@ Path B: **For the person:** set `programs.betake.enable = false;`, or remove the
 
 ```sh
 chmod -R u+rwx ~/.local/share/betake
-rm -rf ~/.local/share/betake ~/.local/state/betake
+/bin/chmod -RN ~/.local/share/betake
+rm -rf ~/.local/share/betake ~/.local/state/betake ~/Library/Caches/betake
 ```

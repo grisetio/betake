@@ -3,6 +3,7 @@ use std::fs::{self, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use betake_client::install_config::InstallConfig;
 
@@ -23,6 +24,12 @@ pub const UNINSTALL_COMMAND: &str = "uninstall";
 pub const UNINSTALL_HELP: &str = "Usage:\n  betake uninstall [--purge] [--no-service]\n  betake help [COMMAND...]\n\nMaintenance commands:\n  betake uninstall [--purge] [--no-service]\n      Unload and remove the LaunchAgents, install.json, and the SKILL.md files that betake skill --install wrote, keeping the profile; --purge also deletes the profile, the downloaded browser and add-ons, and the runtime directory.\n";
 const OWNER_ACCESS: u32 = 0o700;
 const SHELL_SAFE: &str = "/._-+@%:,=";
+const OPTIONAL_LAB_BINARIES: [&str; 4] = [
+    "betake-chrome-adapter",
+    "betake-webkit-adapter",
+    "betake-lab-init",
+    "betake-lab-proxy",
+];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UninstallOptions {
@@ -74,7 +81,11 @@ fn remove_agent_skills(home: &Path, lines: &mut Vec<String>) -> Result<(), Insta
 }
 
 fn grant_owner_access(dir: &Path) -> io::Result<()> {
-    let mode = fs::symlink_metadata(dir)?.permissions().mode();
+    let meta = fs::symlink_metadata(dir)?;
+    if !meta.file_type().is_dir() {
+        return Ok(());
+    }
+    let mode = meta.permissions().mode();
     fs::set_permissions(dir, Permissions::from_mode(mode | OWNER_ACCESS))?;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -83,6 +94,14 @@ fn grant_owner_access(dir: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn strip_macos_acls(dir: &Path) {
+    if cfg!(target_os = "macos")
+        && fs::symlink_metadata(dir).is_ok_and(|meta| meta.file_type().is_dir())
+    {
+        let _ = Command::new("/bin/chmod").arg("-RN").arg(dir).status();
+    }
 }
 
 fn purge_dir(path: &Path) -> Result<bool, InstallError> {
@@ -94,16 +113,16 @@ fn purge_dir(path: &Path) -> Result<bool, InstallError> {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            grant_owner_access(path)
-                .and_then(|()| fs::remove_dir_all(path))
-                .map_err(purge_error)?;
+            grant_owner_access(path).map_err(purge_error)?;
+            strip_macos_acls(path);
+            fs::remove_dir_all(path).map_err(purge_error)?;
             Ok(true)
         }
         Err(source) => Err(purge_error(source)),
     }
 }
 
-fn shell_word(path: &Path) -> String {
+pub(crate) fn shell_word(path: &Path) -> String {
     let text = path.display().to_string();
     if !text.is_empty()
         && text
@@ -119,6 +138,7 @@ fn program_lines(bin_dir: &Path) -> Vec<String> {
     let (in_store, loose): (Vec<PathBuf>, Vec<PathBuf>) = std::iter::once("betake")
         .chain(REQUIRED_BINARIES)
         .chain([OPTIONAL_TAILNET_BINARY])
+        .chain(OPTIONAL_LAB_BINARIES)
         .map(|name| bin_dir.join(name))
         .filter(|path| fs::symlink_metadata(path).is_ok())
         .partition(|path| {
@@ -437,5 +457,78 @@ mod tests {
             r"'/Users/it'\''s me/bin/betake'",
             shell_word(Path::new("/Users/it's me/bin/betake"))
         );
+    }
+
+    #[test]
+    fn purge_error_quotes_paths_with_spaces_and_orders_chmod_steps() {
+        let error = super::InstallError::Purge {
+            path: PathBuf::from("/Users/a/Library/Application Support/betake"),
+            source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"),
+        };
+        let message = error.to_string();
+        assert!(
+            message.contains(
+                "run chmod -R u+rwx '/Users/a/Library/Application Support/betake' && /bin/chmod -RN '/Users/a/Library/Application Support/betake'"
+            ),
+            "unexpected purge error: {message}"
+        );
+    }
+
+    #[test]
+    fn program_lines_includes_shipped_lab_binaries_when_present() {
+        let root = scratch("lab-bins");
+        let bin_dir = root.join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        for name in [
+            "betake",
+            "betake-broker",
+            "betake-chrome-adapter",
+            "betake-lab-proxy",
+        ] {
+            fs::write(bin_dir.join(name), b"").unwrap();
+        }
+        let lines = super::program_lines(&bin_dir);
+        assert_eq!(1, lines.len());
+        assert!(lines[0].contains("betake-chrome-adapter"));
+        assert!(lines[0].contains("betake-lab-proxy"));
+        assert!(!lines[0].contains("betake-webkit-adapter"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn grant_owner_access_does_not_follow_top_level_symlink() {
+        let root = scratch("symlink-guard");
+        let target = root.join("target");
+        fs::create_dir_all(&target).unwrap();
+        fs::set_permissions(&target, Permissions::from_mode(0o500)).unwrap();
+        let link = root.join("link");
+        symlink(&target, &link).unwrap();
+
+        super::grant_owner_access(&link).unwrap();
+
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(0o500, mode);
+        fs::set_permissions(&target, Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn purge_dir_clears_macos_deny_delete_acl() {
+        let root = scratch("macos-acl");
+        let locked = root.join("profile");
+        let child = locked.join("Library");
+        fs::create_dir_all(&child).unwrap();
+        fs::write(child.join("state"), b"x").unwrap();
+        let status = std::process::Command::new("/bin/chmod")
+            .args(["+a", "everyone deny delete"])
+            .arg(&child)
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        assert!(super::purge_dir(&locked).unwrap());
+        assert!(!locked.exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

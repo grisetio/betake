@@ -85,10 +85,8 @@ The flake in this repository exports the Home Manager module `homeManagerModules
 
    ```nix
    # flake.nix
-   inputs.betake.url = "git+ssh://git@github.com/grisetio/betake.git";
+   inputs.betake.url = "github:grisetio/betake";
    ```
-
-   The repository is private, so the input fetches it over SSH with the person's GitHub key. If their `nix.conf` already has an `access-tokens` entry for GitHub, `github:grisetio/betake` works too.
 
    Then enable the module in their Home Manager configuration:
 

@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: ci/release-macos [--out-dir DIR] [--package-out DIR --tailnet-out DIR --skill-out DIR] [--version VERSION]
+
+Packages the macOS arm64 release tarball (betake-<version>-aarch64-darwin.tar.gz)
+containing all 8 shipped Rust binaries, betake-tailnet, SKILL.md, LICENSE (when present),
+UPSTREAM.md, and licenses/, alongside SHA256SUMS.
+EOF
+}
+
+repo_root=$(CDPATH="" cd -- "$(dirname "$0")/.." && pwd)
+out_dir="$repo_root/dist"
+package_out=""
+tailnet_out=""
+skill_out=""
+version=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --out-dir)
+      [ "$#" -ge 2 ] || { echo "ci/release-macos: --out-dir requires a value" >&2; exit 2; }
+      out_dir=$2
+      shift 2
+      ;;
+    --package-out)
+      [ "$#" -ge 2 ] || { echo "ci/release-macos: --package-out requires a value" >&2; exit 2; }
+      package_out=$2
+      shift 2
+      ;;
+    --tailnet-out)
+      [ "$#" -ge 2 ] || { echo "ci/release-macos: --tailnet-out requires a value" >&2; exit 2; }
+      tailnet_out=$2
+      shift 2
+      ;;
+    --skill-out)
+      [ "$#" -ge 2 ] || { echo "ci/release-macos: --skill-out requires a value" >&2; exit 2; }
+      skill_out=$2
+      shift 2
+      ;;
+    --version)
+      [ "$#" -ge 2 ] || { echo "ci/release-macos: --version requires a value" >&2; exit 2; }
+      version=$2
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ci/release-macos: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [ -z "$version" ]; then
+  version=$(awk -F'"' '/^\[workspace\.package\]/{in_pkg=1; next} /^\[/{in_pkg=0} in_pkg && /^version[[:space:]]*=/{print $2; exit}' "$repo_root/Cargo.toml")
+fi
+if [ -z "$version" ]; then
+  echo "ci/release-macos: could not determine workspace version from Cargo.toml" >&2
+  exit 1
+fi
+
+nix_build() {
+  nix --extra-experimental-features 'nix-command flakes' build \
+    --option allow-import-from-derivation false \
+    --no-link "$@"
+}
+
+if [ -z "$package_out" ] && [ -z "$tailnet_out" ] && [ -z "$skill_out" ]; then
+  outputs=$(
+    cd "$repo_root" &&
+      nix_build --json '.#default^out,skill' |
+      jq -er '.[0].outputs | select((.out | type == "string") and (.skill | type == "string")) | "\(.out) \(.skill)"'
+  )
+  read -r package_out skill_out <<<"$outputs"
+  tailnet_out=$(cd "$repo_root" && nix_build --print-out-paths .#betake-tailnet)
+elif [ -z "$package_out" ] || [ -z "$tailnet_out" ] || [ -z "$skill_out" ]; then
+  echo "ci/release-macos: pass all of --package-out, --tailnet-out, and --skill-out together, or none to build with nix" >&2
+  exit 2
+fi
+
+shipped_binaries=(
+  betake
+  betake-broker
+  betake-chrome-adapter
+  betake-firefox-adapter
+  betake-lab-init
+  betake-lab-proxy
+  betake-security-watch
+  betake-webkit-adapter
+)
+
+for binary in "${shipped_binaries[@]}"; do
+  if [ ! -x "$package_out/bin/$binary" ]; then
+    echo "ci/release-macos: missing executable $package_out/bin/$binary" >&2
+    exit 1
+  fi
+done
+
+if [ ! -x "$tailnet_out/bin/betake-tailnet" ]; then
+  echo "ci/release-macos: missing executable $tailnet_out/bin/betake-tailnet" >&2
+  exit 1
+fi
+
+if [ ! -f "$skill_out/SKILL.md" ]; then
+  echo "ci/release-macos: missing $skill_out/SKILL.md" >&2
+  exit 1
+fi
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+prefix="betake-${version}-aarch64-darwin"
+stage="$scratch/$prefix"
+mkdir -p "$stage/bin"
+
+for binary in "${shipped_binaries[@]}"; do
+  install -m 0755 "$package_out/bin/$binary" "$stage/bin/$binary"
+done
+install -m 0755 "$tailnet_out/bin/betake-tailnet" "$stage/bin/betake-tailnet"
+install -m 0644 "$skill_out/SKILL.md" "$stage/SKILL.md"
+
+if [ -f "$repo_root/LICENSE" ]; then
+  install -m 0644 "$repo_root/LICENSE" "$stage/LICENSE"
+fi
+if [ -f "$repo_root/UPSTREAM.md" ]; then
+  install -m 0644 "$repo_root/UPSTREAM.md" "$stage/UPSTREAM.md"
+fi
+if [ -d "$repo_root/licenses" ]; then
+  mkdir -p "$stage/licenses"
+  for license_file in "$repo_root/licenses/"*; do
+    [ -f "$license_file" ] || continue
+    install -m 0644 "$license_file" "$stage/licenses/$(basename "$license_file")"
+  done
+fi
+
+mkdir -p "$out_dir"
+tarball_name="${prefix}.tar.gz"
+tarball_path="$out_dir/$tarball_name"
+
+COPYFILE_DISABLE=1 tar -czf "$tarball_path" -C "$scratch" "$prefix"
+
+checksums_path="$out_dir/SHA256SUMS"
+if command -v shasum >/dev/null 2>&1; then
+  (cd "$out_dir" && shasum -a 256 "$tarball_name" > SHA256SUMS)
+else
+  (cd "$out_dir" && sha256sum "$tarball_name" > SHA256SUMS)
+fi
+
+printf '%s\n%s\n' "$tarball_path" "$checksums_path"

@@ -1,4 +1,6 @@
+mod clock;
 mod help;
+mod install;
 mod parse;
 mod run;
 mod skill;

@@ -8,6 +8,7 @@ use betake_values::UploadError;
 use sha2::{Digest, Sha256};
 
 use crate::help::{help_topic, render_help};
+use crate::install::{INSTALL_COMMAND, run_install};
 use crate::parse::{ParsedCommand, UsageError, parse_command};
 use crate::skill::render_skill;
 use crate::skill_cmd::{SKILL_COMMAND, run_skill};
@@ -115,10 +116,13 @@ pub fn run(arguments: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> 
             Err(error) => refuse(err, &error),
         };
     }
-    if let Some((first, rest)) = tokens.split_first()
-        && first == SKILL_COMMAND
-    {
-        return run_skill(rest, installed, out, err);
+    if let Some((first, rest)) = tokens.split_first() {
+        if first == SKILL_COMMAND {
+            return run_skill(rest, installed, out, err);
+        }
+        if first == INSTALL_COMMAND {
+            return run_install(rest, out, err);
+        }
     }
     match parse_command(&tokens, installed) {
         Ok(parsed) => match usage(installed) {

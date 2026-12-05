@@ -422,8 +422,7 @@ impl Fetch for PublicFetch {
 mod tests {
     use super::{
         Environment, Fetch, FetchError, MAX_RESPONSE_BYTES, PublicFetch, bypasses_proxy, config,
-        first_certificates, hashed_name, illegal_header_value, root_certificates,
-        root_certificates_from,
+        first_certificates, hashed_name, illegal_header_value, root_certificates_from,
     };
     use crate::crash::Crash;
     use crate::proxy::{ProxySettings, SystemProxies};
@@ -1410,6 +1409,6 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_without_a_named_certificate_file_trusts_the_system_bundle() {
-        assert!(!root_certificates(&certificate_environment(None)).is_empty());
+        assert!(!super::root_certificates(&certificate_environment(None)).is_empty());
     }
 }

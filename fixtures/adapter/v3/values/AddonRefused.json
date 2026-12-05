@@ -1,0 +1,19 @@
+{
+  "type": "AddonRefused",
+  "cases": [
+    {
+      "value": {
+        "cause": "file_missing",
+        "detail": "the add-on at /addons/ublock is missing"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "cause": "invalid_addon",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

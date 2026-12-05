@@ -11,7 +11,9 @@ mod release;
 mod report;
 mod ublock;
 
-pub use addons::{Addons, addon_id, addon_manifest, addon_policy_arguments, enabled_addons};
+pub use addons::{
+    AddonError, Addons, addon_id, addon_manifest, addon_policy_arguments, enabled_addons,
+};
 pub use configuration::{
     BROWSER_MODE, Browser, BrowserMode, LaunchConfiguration, launch_configuration,
 };

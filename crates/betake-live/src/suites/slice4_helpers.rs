@@ -242,6 +242,7 @@ pub fn code_of(error: &AdapterError) -> Option<&'static str> {
         AdapterError::DriverFailure(failure) => Some(failure.code.as_str()),
         AdapterError::NavigationFailed(_)
         | AdapterError::LaunchFailed(_)
+        | AdapterError::AddonRefused(_)
         | AdapterError::MachineSetupFailed(_)
         | AdapterError::ObservationFailed(_)
         | AdapterError::UnsupportedCodec

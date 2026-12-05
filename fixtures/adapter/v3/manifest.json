@@ -16,6 +16,7 @@
     "messages/results.json",
     "values/AbckState.json",
     "values/AdapterError.json",
+    "values/AddonRefused.json",
     "values/AttributeInspection.json",
     "values/AttributeMissing.json",
     "values/Box.json",

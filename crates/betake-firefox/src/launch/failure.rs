@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use rustix::io::Errno;
 
+use super::addons::AddonError;
+
 macro_rules! launch_failure_causes {
     ($($variant:ident => $name:literal,)+) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,6 +29,7 @@ launch_failure_causes! {
     ReadOnlyFilesystem => "read_only_filesystem",
     PermissionDenied => "permission_denied",
     FileMissing => "file_missing",
+    InvalidAddon => "invalid_addon",
     NoSpace => "no_space",
     ResourcesExhausted => "resources_exhausted",
     AddressInUse => "address_in_use",
@@ -90,11 +93,8 @@ pub enum LaunchError {
         #[source]
         source: Option<Box<LaunchError>>,
     },
-    #[error("'{python_type}' object has no attribute '{attribute}'")]
-    MissingAttribute {
-        python_type: &'static str,
-        attribute: &'static str,
-    },
+    #[error(transparent)]
+    Addon(#[from] AddonError),
 }
 
 impl LaunchError {
@@ -152,7 +152,7 @@ pub fn classify_launch_failure(error: &LaunchError) -> LaunchFailureCause {
             Some(Link::Launch(LaunchError::Failed { source, .. })) => {
                 source.as_deref().map(Link::Launch)
             }
-            Some(Link::Launch(LaunchError::MissingAttribute { .. })) => None,
+            Some(Link::Launch(LaunchError::Addon(addon))) => return addon.cause(),
             Some(
                 Link::Launch(LaunchError::Os(os) | LaunchError::OsAt { source: os, .. })
                 | Link::Os(os),
@@ -169,7 +169,7 @@ pub fn classify_launch_failure(error: &LaunchError) -> LaunchFailureCause {
     fallback
 }
 
-fn os_cause(error: &io::Error) -> Option<LaunchFailureCause> {
+pub(super) fn os_cause(error: &io::Error) -> Option<LaunchFailureCause> {
     match error.raw_os_error() {
         Some(number) => errno_cause(number),
         None => kind_cause(error.kind()),

@@ -18,18 +18,6 @@ pub enum Json {
 }
 
 impl Json {
-    pub const fn python_type(&self) -> &'static str {
-        match self {
-            Self::Null => "NoneType",
-            Self::Bool(_) => "bool",
-            Self::Integer(_) => "int",
-            Self::Float(_) => "float",
-            Self::Text(_) => "str",
-            Self::Array(_) => "list",
-            Self::Object(_) => "dict",
-        }
-    }
-
     pub fn is_truthy(&self) -> bool {
         match self {
             Self::Null => false,

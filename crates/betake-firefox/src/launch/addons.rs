@@ -3,14 +3,68 @@ use std::path::{Path, PathBuf};
 
 use betake_protocol::JsonString;
 
-use super::failure::LaunchError;
+use super::failure::{LaunchError, LaunchFailureCause, os_cause};
 use super::policies::PolicyArgument;
 use super::ublock::{UBLOCK_ID, shipped_filter_lists};
 use crate::python_json::{self, Json};
 
 const MANIFEST: &str = "manifest.json";
 const SETTINGS_KEYS: [&str; 2] = ["browser_specific_settings", "applications"];
-const MANIFEST_LOOKUP: &str = "get";
+
+#[derive(Debug, thiserror::Error)]
+pub enum AddonError {
+    #[error("the add-on at {} is missing", .0.display())]
+    Missing(PathBuf),
+    #[error("the add-on at {} is not a directory", .0.display())]
+    NotADirectory(PathBuf),
+    #[error("the add-on at {} has no manifest.json", .0.display())]
+    NoManifest(PathBuf),
+    #[error("the add-on at {} cannot be read: {source}", .path.display())]
+    Unreadable {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("the manifest.json of the add-on at {} cannot be read: {source}", .path.display())]
+    ManifestUnreadable {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("the manifest.json of the add-on at {} is not JSON", .0.display())]
+    NotJson(PathBuf),
+    #[error("the manifest.json of the add-on at {} is not a JSON object", .0.display())]
+    NotAnObject(PathBuf),
+    #[error("the manifest.json of the add-on at {} names no Gecko ID", .0.display())]
+    NoGeckoId(PathBuf),
+    #[error(
+        "the add-ons at {} and {} share the Gecko ID {id}",
+        .first.display(),
+        .second.display()
+    )]
+    SharedId {
+        id: String,
+        first: PathBuf,
+        second: PathBuf,
+    },
+}
+
+impl AddonError {
+    pub fn cause(&self) -> LaunchFailureCause {
+        match self {
+            Self::Missing(_) => LaunchFailureCause::FileMissing,
+            Self::Unreadable { source, .. } | Self::ManifestUnreadable { source, .. } => {
+                os_cause(source).unwrap_or(LaunchFailureCause::InvalidAddon)
+            }
+            Self::NotADirectory(_)
+            | Self::NoManifest(_)
+            | Self::NotJson(_)
+            | Self::NotAnObject(_)
+            | Self::NoGeckoId(_)
+            | Self::SharedId { .. } => LaunchFailureCause::InvalidAddon,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Addons {
@@ -54,25 +108,18 @@ pub fn addon_manifest(addon_path: &Path) -> PathBuf {
     addon_path.join(MANIFEST)
 }
 
-pub fn addon_id(addon_path: &Path, manifest: io::Result<Vec<u8>>) -> Result<String, LaunchError> {
-    let nameless = || format!("the add-on at {} names no Gecko ID", addon_path.display());
-    let manifest = manifest.map_err(|error| LaunchError::failed_by(nameless(), error))?;
-    let manifest = match python_json::loads(&manifest) {
+pub fn addon_id(addon_path: &Path, manifest: &[u8]) -> Result<String, AddonError> {
+    let manifest = match python_json::loads(manifest) {
         Some(manifest @ Json::Object(_)) => manifest,
-        Some(other) => {
-            return Err(LaunchError::MissingAttribute {
-                python_type: other.python_type(),
-                attribute: MANIFEST_LOOKUP,
-            });
-        }
-        None => return Err(LaunchError::failed(nameless())),
+        Some(_) => return Err(AddonError::NotAnObject(addon_path.to_path_buf())),
+        None => return Err(AddonError::NotJson(addon_path.to_path_buf())),
     };
     let [first, second] = SETTINGS_KEYS.map(|key| manifest.member(key));
     first
         .filter(|settings| settings.is_truthy())
         .or(second)
         .and_then(gecko_id)
-        .ok_or_else(|| LaunchError::failed(nameless()))
+        .ok_or_else(|| AddonError::NoGeckoId(addon_path.to_path_buf()))
 }
 
 fn gecko_id(settings: &Json) -> Option<String> {
@@ -83,15 +130,17 @@ fn gecko_id(settings: &Json) -> Option<String> {
 }
 
 pub fn enabled_addons(
-    manifests: impl IntoIterator<Item = (PathBuf, io::Result<Vec<u8>>)>,
-) -> Result<Addons, LaunchError> {
+    manifests: impl IntoIterator<Item = (PathBuf, Result<Vec<u8>, AddonError>)>,
+) -> Result<Addons, AddonError> {
     let mut addons = Addons::default();
     for (addon_path, manifest) in manifests {
-        let id = addon_id(&addon_path, manifest)?;
-        if addons.get(&id).is_some() {
-            return Err(LaunchError::failed(format!(
-                "two add-ons share the Gecko ID {id}"
-            )));
+        let id = addon_id(&addon_path, &manifest?)?;
+        if let Some(first) = addons.get(&id) {
+            return Err(AddonError::SharedId {
+                id,
+                first: first.to_path_buf(),
+                second: addon_path,
+            });
         }
         addons.enabled.push((id, addon_path));
     }

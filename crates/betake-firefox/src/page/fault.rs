@@ -33,6 +33,7 @@ impl From<AdapterError> for Fault {
             | AdapterError::DriverFailure(_)
             | AdapterError::NavigationFailed(_)
             | AdapterError::LaunchFailed(_)
+            | AdapterError::AddonRefused(_)
             | AdapterError::MachineSetupFailed(_)
             | AdapterError::ObservationFailed(_)
             | AdapterError::UnsupportedCodec

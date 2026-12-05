@@ -3,6 +3,7 @@
     "read_only_filesystem",
     "permission_denied",
     "file_missing",
+    "invalid_addon",
     "no_space",
     "resources_exhausted",
     "address_in_use",

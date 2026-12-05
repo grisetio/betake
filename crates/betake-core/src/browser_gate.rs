@@ -59,6 +59,14 @@ pub enum GateError {
         failures: NonZeroU32,
     },
     #[error(
+        "the browser cannot start ({cause}): {detail}; \
+         the user must fix the add-ons BETAKE_ADDON_PATHS names before browsing works"
+    )]
+    AddonRefused {
+        cause: LaunchFailureCause,
+        detail: String,
+    },
+    #[error(
         "the browser is waiting for a security update to Firefox {newest} because {reason}; \
          retry in about {SECURITY_RETRY_MINUTES} minutes"
     )]
@@ -80,7 +88,7 @@ impl GateError {
         match self {
             Self::NotRunning => ErrorCode::NotRunning,
             Self::Restarting { .. } => ErrorCode::BrowserUnavailable,
-            Self::CannotStart { .. } => ErrorCode::BrowserCannotStart,
+            Self::CannotStart { .. } | Self::AddonRefused { .. } => ErrorCode::BrowserCannotStart,
             Self::SecurityUpdatePending { .. } => ErrorCode::SecurityUpdatePending,
             Self::TransitionConflict | Self::ChangedDuringRequest => ErrorCode::BrowserStateChanged,
             Self::ProfileInUse => ErrorCode::ProfileInUse,

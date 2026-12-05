@@ -2,9 +2,9 @@ use std::num::NonZeroU64;
 
 use betake_adapter_protocol::Operation;
 use betake_adapter_protocol::types::{
-    AdapterError, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed, LaunchFailureCause,
-    MachineSetupFailed, NavigationFailed, NavigationFailureReason, PlainFailure, SanitizedCause,
-    Unexpected,
+    AdapterError, AddonRefused, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed,
+    LaunchFailureCause, MachineSetupFailed, NavigationFailed, NavigationFailureReason,
+    PlainFailure, SanitizedCause, Unexpected,
 };
 use betake_firefox::launch::{
     LaunchError, LaunchFailureCause as FirefoxLaunchCause, Refusal, classify_launch_failure,
@@ -54,6 +54,11 @@ pub enum Failure {
     TabNotDescribed,
     #[error("{detail}")]
     Launch {
+        cause: LaunchFailureCause,
+        detail: String,
+    },
+    #[error("{detail}")]
+    AddonRefused {
         cause: LaunchFailureCause,
         detail: String,
     },
@@ -108,6 +113,7 @@ fn display_adapter_error(error: &AdapterError) -> String {
             )
         }
         AdapterError::LaunchFailed(failure) => failure.detail.clone(),
+        AdapterError::AddonRefused(failure) => failure.detail.clone(),
         AdapterError::MachineSetupFailed(failure) => failure.detail.clone(),
         AdapterError::ObservationFailed(_) => "observation failed".to_owned(),
         AdapterError::UnsupportedCodec => "unsupported codec".to_owned(),
@@ -147,6 +153,7 @@ impl Failure {
             }
             AdapterError::NavigationFailed(_)
             | AdapterError::LaunchFailed(_)
+            | AdapterError::AddonRefused(_)
             | AdapterError::MachineSetupFailed(_) => false,
             AdapterError::ObservationFailed(_)
             | AdapterError::UnsupportedCodec
@@ -205,6 +212,7 @@ impl Failure {
             | Self::NoDialog
             | Self::TabIdInUse
             | Self::Launch { .. }
+            | Self::AddonRefused { .. }
             | Self::ProfileInUse(_)
             | Self::IdentityIncompatible(_)
             | Self::MachineSetup(_)
@@ -228,6 +236,7 @@ pub fn launch_cause(cause: FirefoxLaunchCause) -> LaunchFailureCause {
         FirefoxLaunchCause::ReadOnlyFilesystem => LaunchFailureCause::ReadOnlyFilesystem,
         FirefoxLaunchCause::PermissionDenied => LaunchFailureCause::PermissionDenied,
         FirefoxLaunchCause::FileMissing => LaunchFailureCause::FileMissing,
+        FirefoxLaunchCause::InvalidAddon => LaunchFailureCause::InvalidAddon,
         FirefoxLaunchCause::NoSpace => LaunchFailureCause::NoSpace,
         FirefoxLaunchCause::ResourcesExhausted => LaunchFailureCause::ResourcesExhausted,
         FirefoxLaunchCause::AddressInUse => LaunchFailureCause::AddressInUse,
@@ -270,10 +279,11 @@ pub fn from_launch_error(error: &LaunchError) -> Failure {
             cause: LaunchFailureCause::Timeout,
             detail: UNEXPECTED_FAILURE_DETAIL.to_owned(),
         },
-        LaunchError::Os(_)
-        | LaunchError::OsAt { .. }
-        | LaunchError::Failed { .. }
-        | LaunchError::MissingAttribute { .. } => {
+        LaunchError::Addon(addon) => Failure::AddonRefused {
+            cause: launch_cause(addon.cause()),
+            detail: addon.to_string(),
+        },
+        LaunchError::Os(_) | LaunchError::OsAt { .. } | LaunchError::Failed { .. } => {
             let cause = classify_launch_failure(error);
             if cause == FirefoxLaunchCause::Unclassified {
                 Failure::BrowserCrashed(UNEXPECTED_FAILURE_DETAIL.to_owned())
@@ -375,6 +385,9 @@ impl From<Failure> for AdapterError {
             Failure::Extension(error) => return extension_error(error.outcome()),
             Failure::Launch { cause, .. } => {
                 return Self::LaunchFailed(LaunchFailed { cause, detail });
+            }
+            Failure::AddonRefused { cause, .. } => {
+                return Self::AddonRefused(AddonRefused { cause, detail });
             }
             Failure::MachineSetup(_) => {
                 return Self::MachineSetupFailed(MachineSetupFailed { detail });
@@ -501,8 +514,10 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use betake_adapter_protocol::types::{AdapterError, LaunchFailed, LaunchFailureCause};
-    use betake_firefox::launch::LaunchError;
+    use betake_adapter_protocol::types::{
+        AdapterError, AddonRefused, LaunchFailed, LaunchFailureCause,
+    };
+    use betake_firefox::launch::{AddonError, LaunchError};
 
     use super::{Failure, UNEXPECTED_FAILURE_DETAIL, from_launch_error};
 
@@ -525,15 +540,28 @@ mod tests {
             "detail lacked missing path: {detail}"
         );
         assert_ne!(detail, UNEXPECTED_FAILURE_DETAIL);
+    }
 
-        let wrapped = LaunchError::failed_by(
-            "the add-on at /tmp/missing-addon names no Gecko ID".to_owned(),
-            io::Error::from(io::ErrorKind::NotFound),
-        );
-        let Failure::Launch { cause, detail } = from_launch_error(&wrapped) else {
-            panic!("expected launch failure");
+    #[test]
+    fn a_refused_add_on_is_sent_as_addon_refused_with_its_cause() {
+        let missing = PathBuf::from("/tmp/missing-addon");
+        let error = LaunchError::Addon(AddonError::Missing(missing));
+        let AdapterError::AddonRefused(AddonRefused { cause, detail }) =
+            AdapterError::from(from_launch_error(&error))
+        else {
+            panic!("expected addon_refused");
         };
         assert_eq!(cause, LaunchFailureCause::FileMissing);
-        assert!(detail.contains("/tmp/missing-addon"), "{detail}");
+        assert_eq!(detail, "the add-on at /tmp/missing-addon is missing");
+
+        let shared = LaunchError::Addon(AddonError::SharedId {
+            id: "one@a.invalid".to_owned(),
+            first: PathBuf::from("/addons/a"),
+            second: PathBuf::from("/addons/b"),
+        });
+        let Failure::AddonRefused { cause, .. } = from_launch_error(&shared) else {
+            panic!("expected an add-on refusal");
+        };
+        assert_eq!(cause, LaunchFailureCause::InvalidAddon);
     }
 }

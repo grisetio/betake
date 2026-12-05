@@ -103,7 +103,7 @@ pub fn check_patched_build(
         | LaunchError::Refused { .. }
         | LaunchError::TimedOut
         | LaunchError::Failed { .. }
-        | LaunchError::MissingAttribute { .. } => PatchedBuildError::Missing {
+        | LaunchError::Addon(_) => PatchedBuildError::Missing {
             browser_dir: browser_dir.to_path_buf(),
             source: error,
         },
@@ -149,7 +149,7 @@ fn python_os_error(error: &LaunchError) -> String {
         | LaunchError::Refused { .. }
         | LaunchError::TimedOut
         | LaunchError::Failed { .. }
-        | LaunchError::MissingAttribute { .. } => error.to_string(),
+        | LaunchError::Addon(_) => error.to_string(),
     }
 }
 

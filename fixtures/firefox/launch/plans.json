@@ -10060,7 +10060,7 @@
       },
       "environ": {},
       "error": {
-        "detail": "the add-on at $ROOT/addons/missing names no Gecko ID",
+        "detail": "the add-on at $ROOT/addons/missing is missing",
         "cause": "file_missing"
       }
     },
@@ -10087,8 +10087,8 @@
       },
       "environ": {},
       "error": {
-        "detail": "the add-on at $ROOT/addons/broken names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addons/broken is not JSON",
+        "cause": "invalid_addon"
       }
     },
     {
@@ -10114,8 +10114,8 @@
       },
       "environ": {},
       "error": {
-        "detail": "the add-on at $ROOT/addons/anonymous names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addons/anonymous names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
@@ -10141,8 +10141,8 @@
       },
       "environ": {},
       "error": {
-        "detail": "the add-on at $ROOT/addons/empty names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addons/empty names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
@@ -10168,8 +10168,8 @@
       },
       "environ": {},
       "error": {
-        "detail": "the add-on at $ROOT/addons/number names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addons/number names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
@@ -10195,8 +10195,8 @@
       },
       "environ": {},
       "error": {
-        "detail": "the add-on at $ROOT/addons/listed names no Gecko ID",
-        "cause": "unclassified"
+        "detail": "the manifest.json of the add-on at $ROOT/addons/listed names no Gecko ID",
+        "cause": "invalid_addon"
       }
     },
     {
@@ -10225,8 +10225,8 @@
       },
       "environ": {},
       "error": {
-        "detail": "two add-ons share the Gecko ID uBlock0@raymondhill.net",
-        "cause": "unclassified"
+        "detail": "the add-ons at $ROOT/addons/ublock and $ROOT/addons/twin share the Gecko ID uBlock0@raymondhill.net",
+        "cause": "invalid_addon"
       }
     },
     {

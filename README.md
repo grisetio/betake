@@ -36,25 +36,22 @@ betake doctor
 
 The archive holds one directory with the programs in `bin/`, and the `tar` command unpacks only those. Add `~/.local/bin` to `PATH` in your shell profile as well, so later shells find `betake`. `betake install` downloads the patched Firefox, uBlock Origin, Consent-O-Matic, and the phishing list, then registers the background services.
 
-With Nix, install the command from this repository's flake, build the browser and the add-ons from the same flake, and pass them to `betake install`:
+To remove betake later, run `betake uninstall`, or `betake uninstall --purge` to delete the profile, the browser, and the add-ons as well. It prints the command that removes the programs from `~/.local/bin`.
 
-```sh
-flake=github:grisetio/betake
-mkdir -p ~/.local/state/betake
-nix profile install "$flake#betake"
-nix build "$flake#betake-firefox" -o ~/.local/state/betake/nix-firefox
-nix build "$flake#betake-addons" -o ~/.local/state/betake/nix-addons
-betake install \
-  --firefox-dir ~/.local/state/betake/nix-firefox/Applications \
-  --addons-dir ~/.local/state/betake/nix-addons/addons \
-  --phishing-list ~/.local/state/betake/nix-addons/filter-lists/curben-phishing.txt
-betake skill --install
-betake doctor
+With Nix and Home Manager, declare betake in your configuration instead, then run `darwin-rebuild switch` or `home-manager switch`:
+
+```nix
+# flake.nix
+inputs.betake.url = "github:grisetio/betake";
+
+# Home Manager configuration
+imports = [ inputs.betake.homeManagerModules.default ];
+programs.betake.enable = true;
 ```
 
-The `-o` symlinks keep the builds safe from Nix's garbage collection. Without a binary cache, Nix compiles Firefox from source, which takes hours.
+`programs.betake` installs the programs, the patched Firefox, the add-ons, the LaunchAgents, the environment variables, and `SKILL.md` for Claude Code and Codex. The handoff view stays on this Mac by default. Set `programs.betake.handoff = "tailnet"` to open it over Tailscale. Without a binary cache that holds the patched Firefox, Nix compiles it from source, which takes hours. To use the release build instead, set `firefoxPackage = null` and point `firefoxDir` at the Firefox from the release archive.
 
-[docs/setup.md](docs/setup.md) has both paths in full, with the download check, handoff over Tailscale, the Home Manager alternative, the update, and the uninstall.
+[docs/setup.md](docs/setup.md) has both paths in full, with the download check, the release Firefox for Nix, handoff over Tailscale, the update, and the uninstall.
 
 ## Learn more
 

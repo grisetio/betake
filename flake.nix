@@ -16,6 +16,11 @@
         "x86_64-linux"
       ];
 
+      firefoxSystems = [
+        "aarch64-darwin"
+        "aarch64-linux"
+      ];
+
       packagesFor =
         system:
         let
@@ -24,12 +29,48 @@
             overlays = devenvOverlays;
           };
           betake = pkgs.callPackage ./nix/package.nix { };
+          betake-tailnet = pkgs.callPackage ./nix/tailnet.nix { };
+          betake-engine = pkgs.callPackage ./nix/engine.nix { inherit betake; };
+          assets = pkgs.callPackage ./nix/addons.nix { };
+          betake-firefox = pkgs.callPackage ./nix/firefox.nix { inherit betake-engine; };
         in
         {
-          inherit betake;
-          betake-tailnet = pkgs.callPackage ./nix/tailnet.nix { };
+          inherit betake betake-tailnet betake-engine;
+          inherit (assets) betake-addons;
           default = betake;
         }
+        // assets.addons
+        // assets.filterLists
+        // (
+          if builtins.elem system firefoxSystems then
+            {
+              inherit betake-firefox;
+              betake-bundle = pkgs.linkFarm "betake-bundle" [
+                {
+                  name = "betake";
+                  path = betake;
+                }
+                {
+                  name = "skill";
+                  path = betake.skill;
+                }
+                {
+                  name = "betake-tailnet";
+                  path = betake-tailnet;
+                }
+                {
+                  name = "firefox";
+                  path = betake-firefox;
+                }
+                {
+                  name = "addons";
+                  path = assets.betake-addons;
+                }
+              ];
+            }
+          else
+            { }
+        )
         // (
           if builtins.match ".*-linux" system == null then
             { }

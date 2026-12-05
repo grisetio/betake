@@ -120,11 +120,11 @@ package)
     fi
   done
   unshipped=""
-  for license in LICENSE licenses/*; do
+  while IFS= read -r license; do
     if ! cmp -s "$license" "$out/share/licenses/betake/${license##*/}"; then
       unshipped+=" $license"
     fi
-  done
+  done < <(printf '%s\n' LICENSE; LC_ALL=C printf '%s\n' licenses/* | LC_ALL=C sort)
   if [ -n "$unshipped" ]; then
     echo "package: $out/share/licenses/betake lacks or changes$unshipped; make nix/package.nix install LICENSE and licenses/ there" >&2
     status=1

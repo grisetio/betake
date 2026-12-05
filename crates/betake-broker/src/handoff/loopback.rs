@@ -858,8 +858,9 @@ impl ViewerSocket {
     }
 
     async fn receive(&self) -> Option<String> {
+        let mut fragmented: Option<Vec<u8>> = None;
         loop {
-            let (opcode, payload) = {
+            let (fin, opcode, payload) = {
                 let mut reader = self.reader.lock().await;
                 let mut prefix = [0_u8; 2];
                 if reader.read_exact(&mut prefix).await.is_err() {
@@ -867,9 +868,10 @@ impl ViewerSocket {
                 }
                 let first = prefix[0];
                 let second = prefix[1];
+                let fin = (first & 0x80) != 0;
                 let opcode = first & 0x0F;
                 let mut length = u64::from(second & 0x7F);
-                if (first & 0x70) != 0 || (first & 0x80) == 0 || (second & 0x80) == 0 {
+                if (first & 0x70) != 0 || (second & 0x80) == 0 || (opcode >= 0x8 && !fin) {
                     drop(reader);
                     self.close(CLOSE_PROTOCOL).await;
                     return None;
@@ -887,7 +889,15 @@ impl ViewerSocket {
                     }
                     length = u64::from_be_bytes(extended);
                 }
-                if length > MESSAGE_BYTES as u64 || (opcode >= 0x8 && length > 125) {
+                let accumulated = if opcode == 0x0 {
+                    fragmented.as_ref().map_or(0_u64, |buf| buf.len() as u64)
+                } else {
+                    0
+                };
+                if length > MESSAGE_BYTES as u64
+                    || accumulated.saturating_add(length) > MESSAGE_BYTES as u64
+                    || (opcode >= 0x8 && length > 125)
+                {
                     drop(reader);
                     self.close(CLOSE_TOO_BIG).await;
                     return None;
@@ -908,7 +918,7 @@ impl ViewerSocket {
                 for (index, byte) in payload.iter_mut().enumerate() {
                     *byte ^= mask[index % 4];
                 }
-                (opcode, payload)
+                (fin, opcode, payload)
             };
 
             if opcode == 0x8 {
@@ -922,11 +932,41 @@ impl ViewerSocket {
             if opcode == 0xA {
                 continue;
             }
-            if opcode != 0x1 {
-                self.close(CLOSE_UNSUPPORTED).await;
+            if opcode >= 0x8 {
+                self.close(CLOSE_PROTOCOL).await;
                 return None;
             }
-            match String::from_utf8(payload) {
+            let assembled = match opcode {
+                0x1 => {
+                    if fragmented.is_some() {
+                        self.close(CLOSE_PROTOCOL).await;
+                        return None;
+                    }
+                    if fin {
+                        payload
+                    } else {
+                        fragmented = Some(payload);
+                        continue;
+                    }
+                }
+                0x0 => {
+                    let Some(buffer) = fragmented.as_mut() else {
+                        self.close(CLOSE_PROTOCOL).await;
+                        return None;
+                    };
+                    buffer.extend_from_slice(&payload);
+                    if fin {
+                        fragmented.take().unwrap_or_default()
+                    } else {
+                        continue;
+                    }
+                }
+                _ => {
+                    self.close(CLOSE_UNSUPPORTED).await;
+                    return None;
+                }
+            };
+            match String::from_utf8(assembled) {
                 Ok(text) => return Some(text),
                 Err(_) => {
                     self.close(CLOSE_PROTOCOL).await;

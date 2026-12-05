@@ -1,4 +1,4 @@
-use betake_registry::{Engine, Installed, Operation};
+use betake_registry::{Engine, Installed, Operation, TabKind};
 
 use crate::help::render_overview;
 
@@ -71,15 +71,26 @@ fn either(items: &[&str]) -> String {
     }
 }
 
+fn engines_not_serving(engines: &[Engine], serves: impl Fn(Engine) -> bool) -> Vec<&'static str> {
+    let on_a_lab_tab = engines
+        .iter()
+        .any(|engine| engine.kind() == TabKind::Lab && serves(*engine));
+    if !on_a_lab_tab {
+        return Vec::new();
+    }
+    engines
+        .iter()
+        .filter(|engine| !serves(**engine))
+        .map(|engine| engine.name())
+        .collect()
+}
+
 fn unsupported_engines(operation: Operation, installed: Installed) -> Vec<&'static str> {
     if !operation.runs_on().available(installed) {
         return Vec::new();
     }
-    installed
-        .engines()
-        .filter(|engine| !operation.served_by(*engine))
-        .map(Engine::name)
-        .collect()
+    let engines: Vec<Engine> = installed.engines().collect();
+    engines_not_serving(&engines, |engine| operation.served_by(engine))
 }
 
 fn guidance(installed: Installed) -> String {
@@ -110,4 +121,39 @@ pub fn render_skill(installed: Installed) -> String {
     format!(
         "---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n\n# Betake\n\n{guidance}\n\n```text\n{help}```\n"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_registry::Engine;
+
+    use super::{GUIDANCE, QUALIFIED, engines_not_serving};
+
+    #[test]
+    fn each_qualified_phrase_appears_once_in_the_guidance() {
+        for (_, phrase) in QUALIFIED {
+            assert_eq!(1, GUIDANCE.matches(phrase).count(), "{phrase}");
+        }
+    }
+
+    #[test]
+    fn an_operation_no_lab_engine_serves_is_not_qualified() {
+        assert!(
+            engines_not_serving(Engine::ALL, |engine| engine == Engine::FirefoxPatched).is_empty()
+        );
+        assert!(engines_not_serving(Engine::ALL, |_| false).is_empty());
+    }
+
+    #[test]
+    fn an_operation_some_lab_engine_serves_names_the_engines_that_do_not() {
+        assert_eq!(
+            vec!["webkit"],
+            engines_not_serving(Engine::ALL, |engine| engine != Engine::WebKit)
+        );
+        assert_eq!(
+            vec!["firefox", "chrome"],
+            engines_not_serving(Engine::ALL, |engine| engine == Engine::WebKit)
+        );
+        assert!(engines_not_serving(Engine::ALL, |_| true).is_empty());
+    }
 }

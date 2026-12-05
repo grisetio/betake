@@ -20,25 +20,40 @@ Stop only at the steps the guide marks as mine, and finish by showing me what `b
 
 ## Quick start
 
-Without Nix, download the release binaries onto your `PATH` and let betake install the rest:
+Without Nix, download the release archive with the GitHub CLI, unpack its programs into `~/.local/bin`, and let betake install the rest:
 
 ```sh
+dir="$(mktemp -d)"
+gh release download --repo grisetio/betake --pattern 'betake-[0-9]*-aarch64-darwin.tar.gz' --dir "$dir"
 mkdir -p ~/.local/bin
-gh release download --repo grisetio/betake --pattern '*aarch64-darwin*' --dir ~/.local/bin
+tar -xzf "$dir"/betake-*.tar.gz -C ~/.local/bin --strip-components 2 '*/bin/*'
+export PATH="$HOME/.local/bin:$PATH"
 betake install
 betake skill --install
 betake doctor
 ```
 
-`betake install` downloads the patched Firefox, uBlock Origin, Consent-O-Matic, and the phishing list, then registers the background services.
+The archive holds one directory with the programs in `bin/`, and the `tar` command unpacks only those. Add `~/.local/bin` to `PATH` in your shell profile as well, so later shells find `betake`. `betake install` downloads the patched Firefox, uBlock Origin, Consent-O-Matic, and the phishing list, then registers the background services.
 
-With Nix, install the client from this repository's flake, then build `betake-firefox` and `betake-addons` from the same flake and pass their paths to `betake install`:
+With Nix, install the command from this repository's flake, build the browser and the add-ons from the same flake, and pass them to `betake install`:
 
 ```sh
-nix profile install github:grisetio/betake#betake
+flake=github:grisetio/betake
+mkdir -p ~/.local/state/betake
+nix profile install "$flake#betake"
+nix build "$flake#betake-firefox" -o ~/.local/state/betake/nix-firefox
+nix build "$flake#betake-addons" -o ~/.local/state/betake/nix-addons
+betake install \
+  --firefox-dir ~/.local/state/betake/nix-firefox/Applications \
+  --addons-dir ~/.local/state/betake/nix-addons/addons \
+  --phishing-list ~/.local/state/betake/nix-addons/filter-lists/curben-phishing.txt
+betake skill --install
+betake doctor
 ```
 
-[docs/setup.md](docs/setup.md) has the full commands for both paths, the Home Manager alternative, the update, and the uninstall.
+The `-o` symlinks keep the builds safe from Nix's garbage collection. Without a binary cache, Nix compiles Firefox from source, which takes hours.
+
+[docs/setup.md](docs/setup.md) has both paths in full, with the download check, handoff over Tailscale, the Home Manager alternative, the update, and the uninstall.
 
 ## Learn more
 

@@ -46,6 +46,21 @@
         }
         // cfg.extraEnvironment;
 
+        installConfig = {
+          format = 1;
+          socket_path = cfg.socketPath;
+          data_dir = cfg.dataDir;
+          runtime_dir = cfg.runtimeDir;
+          firefox_dir = cfg.firefoxDir;
+          firefox_release_line = cfg.releaseLine;
+          addon_paths = map (id: "${cfg.addonsPackage}/addons/${id}") addonIds;
+          phishing_list = "${cfg.addonsPackage}/filter-lists/curben-phishing.txt";
+          serve_view_on_loopback = cfg.handoff == "loopback";
+        }
+        // lib.optionalAttrs (cfg.handoff == "tailnet") {
+          tailnet_helper = lib.getExe cfg.tailnetPackage;
+        };
+
         brokerEnvironment = environment // {
           HOME = home;
           PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
@@ -192,12 +207,16 @@
 
           home.sessionVariables = environment;
 
-          home.file = lib.listToAttrs (
-            map (agent: {
-              name = "${skillDirectories.${agent}}/SKILL.md";
-              value.source = skillFile;
-            }) cfg.skills
-          );
+          home.file =
+            lib.listToAttrs (
+              map (agent: {
+                name = "${skillDirectories.${agent}}/SKILL.md";
+                value.source = skillFile;
+              }) cfg.skills
+            )
+            // {
+              "Library/Application Support/betake/install.json".text = builtins.toJSON installConfig + "\n";
+            };
 
           launchd.agents.betake-broker = {
             enable = true;

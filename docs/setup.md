@@ -13,6 +13,12 @@ uname -sm
 Continue only if this prints `Darwin arm64`. Other platforms are not supported yet, so stop and tell the person.
 
 ```sh
+sw_vers -productVersion
+```
+
+Continue only if the major version is 14 or higher. The programs need macOS 14 Sonoma or newer, so on an older macOS stop and tell the person to update it first.
+
+```sh
 command -v home-manager darwin-rebuild
 ```
 
@@ -67,20 +73,22 @@ If this prints a path, the person manages this Mac with Home Manager, alone or i
    - The broker gets `BETAKE_SERVE_VIEW_ON_LOOPBACK=1`, so a handed-over tab opens in a browser on this Mac with no further setup.
    - A timer runs the security watch, which compares the installed Firefox with Mozilla's newest release.
 
-   When `betake install` cannot go on, it prints one line that names the fix. A home directory with a long path needs `--socket-path` with a shorter path. If the line says that betake is already managed by environment, this Mac's configuration already declares the install: leave those variables set and skip this step.
+   When `betake install` cannot go on, it prints one line that names the fix. A home directory with a long path needs `--socket-path` with a shorter path. If the line says that betake is already managed by environment, or by the person's Nix or Home Manager configuration, that configuration already declares the install: leave it as it is and skip this step.
 
 Continue at [section 4](#4-install-the-agent-skill).
 
 ## 3. Path B: install with Home Manager
 
-The flake in this repository exports the Home Manager module `homeManagerModules.default`. Its `programs.betake` options declare the whole install: the programs, the patched Firefox, uBlock Origin, Consent-O-Matic and the phishing list, the LaunchAgents with the settings listed in path A, the broker's environment, and `SKILL.md` for Claude Code and Codex. This path never runs `betake install`, which refuses to run once the module sets that environment.
+The flake in this repository exports the Home Manager module `homeManagerModules.default`. Its `programs.betake` options declare the whole install: the programs, the patched Firefox, uBlock Origin, Consent-O-Matic and the phishing list, the LaunchAgents with the settings listed in path A, the broker's environment, and `SKILL.md` for Claude Code and Codex. It also writes `~/Library/Application Support/betake/install.json`, so `betake` finds the broker even when Home Manager does not manage the person's shell. This path never runs `betake install`, which refuses to run once the module manages the install.
 
 1. **For the person:** this changes their configuration repository, so find the flake that holds their Home Manager configuration, propose the edit, and let them review it. Add the input, and pass `inputs` to the Home Manager modules if the flake does not already, for example through `extraSpecialArgs`:
 
    ```nix
    # flake.nix
-   inputs.betake.url = "github:grisetio/betake";
+   inputs.betake.url = "git+ssh://git@github.com/grisetio/betake.git";
    ```
+
+   The repository is private, so the input fetches it over SSH with the person's GitHub key. If their `nix.conf` already has an `access-tokens` entry for GitHub, `github:grisetio/betake` works too.
 
    Then enable the module in their Home Manager configuration:
 
@@ -125,7 +133,7 @@ The flake in this repository exports the Home Manager module `homeManagerModules
 
 3. **For the person:** apply the configuration with the command they use for it, such as `darwin-rebuild switch --flake .` or `home-manager switch --flake .`.
 
-4. Open a new shell, so the environment that the module sets is in effect, and check the command.
+4. Open a new shell, so the programs that the module installs are on `PATH`, and check the command. The shell needs Home Manager's `hm-session-vars.sh` only for variables set through `extraEnvironment`.
 
    ```sh
    betake --version
@@ -245,7 +253,7 @@ The loopback view opens only in a browser on this Mac, and any program running o
    betake setup
    ```
 
-   It finds the data directory and the helper in `install.json` on path A, and in the environment that the module sets on path B.
+   It finds the data directory and the helper in `install.json`, which `betake install` writes on path A and the module writes on path B.
 
 3. Verify the view.
 
@@ -293,7 +301,7 @@ betake uninstall
 
 This stops and removes the background services, `install.json`, and the `SKILL.md` files that `betake skill --install` wrote. It keeps the profile, with its sign-ins, so a later install picks them up again. Run `betake uninstall --purge` instead to delete the profile, the downloaded browser, and the add-ons as well. Its last line is an `rm -f` command that removes the programs from `~/.local/bin`: run it to finish.
 
-Path B: **For the person:** set `programs.betake.enable = false;`, or remove the import and the input, and switch again. That removes the programs, the LaunchAgents, the environment, and the skill. `betake uninstall` refuses to run here, because the configuration owns the install. The profile stays in `~/.local/share/betake`. To remove the sign-ins too, delete it, and the release browser if step 2 of path B unpacked one. Firefox leaves some directories read-only, so make them writable first:
+Path B: **For the person:** set `programs.betake.enable = false;`, or remove the import and the input, and switch again. That removes the programs, the LaunchAgents, the environment, `install.json`, and the skill. `betake uninstall` refuses to run here, because the configuration owns the install. The profile stays in `~/.local/share/betake`. To remove the sign-ins too, delete it, and the release browser if step 2 of path B unpacked one. Firefox leaves some directories read-only, so make them writable first:
 
 ```sh
 chmod -R u+rwx ~/.local/share/betake

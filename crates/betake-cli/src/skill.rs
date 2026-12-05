@@ -1,12 +1,14 @@
-use betake_registry::{Engine, Installed, Operation};
+use betake_registry::{Engine, Installed, Operation, TabKind};
 
 use crate::help::render_overview;
 
 pub const SKILL_NAME: &str = "betake";
 pub const SKILL_DESCRIPTION: &str = "Use to search the internet, read pages, and act on sites that need the user's \
-    accounts; the user can take over a tab.";
-pub const GUIDANCE: &str = "betake is a real browser in the background, signed in to the user's accounts. Other \
-    agents cannot see your tabs.\n\n\
+    accounts, and before you say what you can do on a site, including sign-ins, sign-ups, \
+    verification codes, and bot checks; the user can take over a tab.";
+pub const GUIDANCE: &str = "betake is a real browser in the background that keeps the accounts the user has \
+    signed in to through it. A new profile has none, so expect a site to ask for a \
+    sign-in and hand that step off. Other agents cannot see your tabs.\n\n\
     To look something up, search, then fetch the best results together in one call. Open \
     a page only to act on it.\n\n\
     Use --private to see what a signed-out visitor sees, or to keep a site away from the \
@@ -28,25 +30,30 @@ pub const GUIDANCE: &str = "betake is a real browser in the background, signed i
     Points are pixels of the latest look's image, as each look says; use them only for \
     what no ref reaches, from a look taken since the page last changed. To read or hit \
     small detail, look --region with a box in plain-look pixels and point in the \
-    enlarged image; regions need no plain look between them. To line something up, as on \
-    sliders or croppers, drag --hold, check, correct with drag --by --hold, then drag \
-    --release. To choose which gap, slot or tile a part fits, match the part and look \
-    again at close scores. Calibrate a control that may not move one to one with drag \
-    --measure. To click sample symbols in order, look --region over them and the \
-    picture, then match --loose a snug box per sample; to turn a round part to fit its \
-    surroundings, orient it in a plain look. help COMMAND says more.\n\n\
-    betake dismisses cookie banners and clears routine bot checks itself. Each page load \
-    can still trip them, so get what you need from a page you already fetched, with \
-    another --find, before loading more from that site. Read every command's output \
-    whole, never through 2>/dev/null, tail or head: one that fails or warns prints why \
-    and what to run next together, and any can carry a late download. Never retry a site \
-    that blocked or challenged you before it reopens.\n\n\
+    enlarged image; regions need no plain look between them. The page's own widgets and \
+    custom controls, such as sliders, croppers, configurators, and maps, take more. To \
+    line something up, drag --hold, check, correct with drag --by --hold, then drag \
+    --release. Calibrate a control that may not move one to one with drag --measure. To \
+    choose where a part fits among similar places, match the part and look again at \
+    close scores, with --loose for copies shown turned, resized or recoloured. To turn a \
+    round part to fit its surroundings, orient it in a plain look. help COMMAND says \
+    more.\n\n\
+    betake dismisses cookie banners, waits out automatic bot checks, and answers \
+    single-click ones itself. A puzzle it does not clear ends the command with \
+    challenge_needs_human: give it to the person with handoff and never try it \
+    yourself, because a failed attempt puts the user's account at risk. Each page load \
+    can still trip a check, so get what you need from a page you already fetched, with \
+    another --find, before loading more from that site. Read every command's output whole, never through \
+    2>/dev/null, tail or head: one that fails or warns prints why and what to run next \
+    together, and any can carry a late download. On a security_update_pending warning, \
+    tell the user a browser update is pending and keep going. Never retry a site that \
+    blocked or challenged you before it reopens.\n\n\
     A request decides the steps it implies; take them without asking. When a step needs \
-    the person, such as a sign-in or a code sent to them, do all you can around it, then \
-    run handoff once, unasked. Give a REASON naming all that is left for them, such as a \
-    password they choose. They can click, type, and paste, but not use passkeys or \
-    browser pop-ups. Put its link in your reply and end your turn; run takeback only \
-    after they reply.";
+    the person, such as a sign-in, a code sent to them, or a puzzle betake did not \
+    clear, do all you can around it, then run handoff once, unasked. Give a REASON \
+    naming all that is left for them, such as a password they choose. They can click, \
+    type, and paste, but not use passkeys or browser pop-ups. Put its link in your reply \
+    and end your turn; run takeback only after they reply.";
 
 const QUALIFIED: &[(Operation, &str)] = &[
     (Operation::PageData, "run data"),
@@ -64,16 +71,26 @@ fn either(items: &[&str]) -> String {
     }
 }
 
-fn unsupported_engines(operation: Operation, installed: Installed) -> Vec<&'static str> {
-    let runs_on = operation.runs_on();
-    if !runs_on.available(installed) {
+fn engines_not_serving(engines: &[Engine], serves: impl Fn(Engine) -> bool) -> Vec<&'static str> {
+    let on_a_lab_tab = engines
+        .iter()
+        .any(|engine| engine.kind() == TabKind::Lab && serves(*engine));
+    if !on_a_lab_tab {
         return Vec::new();
     }
-    installed
-        .engines()
-        .filter(|engine| !runs_on.runs_on(*engine))
-        .map(Engine::name)
+    engines
+        .iter()
+        .filter(|engine| !serves(**engine))
+        .map(|engine| engine.name())
         .collect()
+}
+
+fn unsupported_engines(operation: Operation, installed: Installed) -> Vec<&'static str> {
+    if !operation.runs_on().available(installed) {
+        return Vec::new();
+    }
+    let engines: Vec<Engine> = installed.engines().collect();
+    engines_not_serving(&engines, |engine| operation.served_by(engine))
 }
 
 fn guidance(installed: Installed) -> String {
@@ -93,7 +110,7 @@ fn guidance(installed: Installed) -> String {
     }
     let lab_open = Operation::LabOpen.command().path.join(" ");
     guidance.push_str(&format!(
-        "\n\nLab tabs, from {lab_open}, are not signed in."
+        "\n\nLab tabs, from {lab_open}, are not signed in and run only the commands Tab kinds lists for them."
     ));
     guidance
 }
@@ -104,4 +121,39 @@ pub fn render_skill(installed: Installed) -> String {
     format!(
         "---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n\n# Betake\n\n{guidance}\n\n```text\n{help}```\n"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_registry::Engine;
+
+    use super::{GUIDANCE, QUALIFIED, engines_not_serving};
+
+    #[test]
+    fn each_qualified_phrase_appears_once_in_the_guidance() {
+        for (_, phrase) in QUALIFIED {
+            assert_eq!(1, GUIDANCE.matches(phrase).count(), "{phrase}");
+        }
+    }
+
+    #[test]
+    fn an_operation_no_lab_engine_serves_is_not_qualified() {
+        assert!(
+            engines_not_serving(Engine::ALL, |engine| engine == Engine::FirefoxPatched).is_empty()
+        );
+        assert!(engines_not_serving(Engine::ALL, |_| false).is_empty());
+    }
+
+    #[test]
+    fn an_operation_some_lab_engine_serves_names_the_engines_that_do_not() {
+        assert_eq!(
+            vec!["webkit"],
+            engines_not_serving(Engine::ALL, |engine| engine != Engine::WebKit)
+        );
+        assert_eq!(
+            vec!["firefox", "chrome"],
+            engines_not_serving(Engine::ALL, |engine| engine == Engine::WebKit)
+        );
+        assert!(engines_not_serving(Engine::ALL, |_| true).is_empty());
+    }
 }

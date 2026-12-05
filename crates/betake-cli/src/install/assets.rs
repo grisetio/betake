@@ -479,8 +479,11 @@ pub fn unpack_zip(name: &str, bytes: &[u8], dest: &Path) -> Result<(), AssetErro
 
 pub fn validate_addon_dir(dir: &Path) -> Result<String, AssetError> {
     let manifest_path = addon_manifest(dir);
-    let manifest = fs::read(&manifest_path);
-    addon_id(dir, manifest).map_err(|error| AssetError::Addon {
+    let manifest = fs::read(&manifest_path).map_err(|source| AssetError::Io {
+        path: manifest_path,
+        source,
+    })?;
+    addon_id(dir, &manifest).map_err(|error| AssetError::Addon {
         path: dir.to_path_buf(),
         detail: error.to_string(),
     })

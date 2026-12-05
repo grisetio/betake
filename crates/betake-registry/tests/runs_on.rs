@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 
 use betake_registry::{
-    Component, Engine, Installed, Missing, Operation, TabKind, TabUse, commands, dump,
+    Component, Engine, Installed, LAB_TAB_OPERATIONS, Missing, Operation, TabKind, TabUse,
+    commands, dump,
 };
 
 const CHROME_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
@@ -343,6 +344,45 @@ fn a_shared_command_runs_on_each_engine_that_has_what_it_needs() {
     assert_eq!(vec!["firefox"], engines(Operation::WebSearch));
     assert_eq!(vec!["firefox"], engines(Operation::TabHandoff));
     assert_eq!(Vec::<&str>::new(), engines(Operation::LogsList));
+}
+
+#[test]
+fn a_lab_engine_serves_only_what_lab_tabs_have_built() {
+    let served = |engine: Engine| -> Vec<&str> {
+        Operation::ALL
+            .iter()
+            .filter(|operation| operation.served_by(engine))
+            .map(|operation| operation.name())
+            .collect()
+    };
+    let lab = vec![
+        "page.open",
+        "page.back",
+        "page.forward",
+        "page.reload",
+        "page.get_url",
+        "page.get_title",
+        "tab.select",
+        "tab.close",
+        "lab.open",
+    ];
+    assert_eq!(lab, served(Engine::ChromeForTesting));
+    assert_eq!(lab, served(Engine::WebKit));
+    let signed_in: Vec<&str> = Operation::ALL
+        .iter()
+        .filter(|operation| operation.runs_on().runs_on(Engine::FirefoxPatched))
+        .map(|operation| operation.name())
+        .collect();
+    assert_eq!(signed_in, served(Engine::FirefoxPatched));
+    let mut on_existing_lab_tabs: Vec<&str> = LAB_TAB_OPERATIONS
+        .iter()
+        .map(|operation| operation.name())
+        .collect();
+    on_existing_lab_tabs.sort_unstable();
+    let mut expected = lab.clone();
+    expected.retain(|operation| *operation != "lab.open");
+    expected.sort_unstable();
+    assert_eq!(expected, on_existing_lab_tabs);
 }
 
 #[test]

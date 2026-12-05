@@ -1,13 +1,65 @@
 # betake
 
-[Product direction](docs/decisions.md)
+betake is a real Firefox that AI agents drive in the background, headless, from the command line. It keeps the accounts you sign in to, has no DRM, and blocks phishing with uBlock Origin's list in place of Google Safe Browsing.
 
-## Evidence
+An agent searches, reads pages, fills forms, and downloads files with it. When a step needs you, such as a password or a code sent to your phone, the agent hands you the tab as a link and takes it back when you are done.
 
-- [September 29 direction discussion](docs/research/v02-direction-discussion.md)
-- [October 3 engine assessment](docs/research/engine-matrix-2026-10.md)
-- [October 25 headless detectability](docs/research/headless-detection-2026-10.md)
+- **License:** Fair Source, under the Functional Source License ([FSL-1.1-ALv2](LICENSE)). Each release becomes Apache-2.0 two years after it is published.
+- **Platform:** macOS on Apple Silicon (`aarch64-darwin`), with or without Nix. Linux support is in progress.
 
-## Contributing
+## Set up with an agent
 
-Read [AGENTS.md](AGENTS.md) for repository boundaries and development rules. [UPSTREAM.md](UPSTREAM.md) records attribution for adapted code.
+Give this prompt to Claude Code, Codex, or another coding agent on the Mac:
+
+```text
+Set up betake on this Mac by following https://github.com/grisetio/betake/blob/main/docs/setup.md from start to finish.
+Stop only at the steps the guide marks as mine, and finish by showing me what `betake doctor` printed.
+```
+
+[docs/setup.md](docs/setup.md) is written for that agent. It covers the install, the agent skill, a separate tab space for each agent session, and the checks that prove the install works.
+
+## Quick start
+
+Without Nix, download the release archive with the GitHub CLI, unpack its programs into `~/.local/bin`, and let betake install the rest:
+
+```sh
+dir="$(mktemp -d)"
+gh release download --repo grisetio/betake --pattern 'betake-[0-9]*-aarch64-darwin.tar.gz' --dir "$dir"
+mkdir -p ~/.local/bin
+tar -xzf "$dir"/betake-*.tar.gz -C ~/.local/bin --strip-components 2 '*/bin/*'
+rm -rf "$dir"
+export PATH="$HOME/.local/bin:$PATH"
+betake install
+betake skill --install
+betake doctor
+```
+
+The archive holds one directory with the programs in `bin/`, and the `tar` command unpacks only those. Add `~/.local/bin` to `PATH` in your shell profile as well, so later shells find `betake`. `betake install` downloads the patched Firefox, uBlock Origin, Consent-O-Matic, and the phishing list, then registers the background services.
+
+With Nix, install the command from this repository's flake, build the browser and the add-ons from the same flake, and pass them to `betake install`:
+
+```sh
+flake=github:grisetio/betake
+mkdir -p ~/.local/state/betake
+nix profile install "$flake#betake"
+nix build "$flake#betake-firefox" -o ~/.local/state/betake/nix-firefox
+nix build "$flake#betake-addons" -o ~/.local/state/betake/nix-addons
+betake install \
+  --firefox-dir ~/.local/state/betake/nix-firefox/Applications \
+  --addons-dir ~/.local/state/betake/nix-addons/addons \
+  --phishing-list ~/.local/state/betake/nix-addons/filter-lists/curben-phishing.txt
+betake skill --install
+betake doctor
+```
+
+The `-o` symlinks keep the builds safe from Nix's garbage collection. Without a binary cache, Nix compiles Firefox from source, which takes hours.
+
+[docs/setup.md](docs/setup.md) has both paths in full, with the download check, handoff over Tailscale, the Home Manager alternative, the update, and the uninstall.
+
+## Learn more
+
+- [docs/setup.md](docs/setup.md): install, verify, update, and uninstall.
+- [docs/decisions.md](docs/decisions.md): why betake is built as it is, including the choice of Firefox, no DRM, and no Safe Browsing.
+- [docs/research/README.md](docs/research/README.md): the dated evidence behind those decisions.
+- [AGENTS.md](AGENTS.md): repository boundaries and development rules for contributors and their agents.
+- [UPSTREAM.md](UPSTREAM.md): attribution for adapted code and the add-ons betake runs.

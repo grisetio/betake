@@ -155,53 +155,6 @@ fn listed(path: &[String], maintenance: bool, installed: Installed) -> Vec<&'sta
         .collect()
 }
 
-fn paths<'a>(commands: impl IntoIterator<Item = &'a &'a Command>) -> String {
-    distinct(commands.into_iter().map(|command| command.path.join(" "))).join(", ")
-}
-
-fn tab_kind_lines(listed: &[&Command], installed: Installed) -> Vec<String> {
-    if !installed.has_lab_engine() {
-        return Vec::new();
-    }
-    let mut lines = vec![String::new(), "Tab kinds:".to_owned()];
-    for kind in TabKind::ALL {
-        let only: Vec<&&Command> = listed
-            .iter()
-            .filter(|command| command.runs_on().tab.kinds() == [*kind])
-            .collect();
-        if only.is_empty() {
-            continue;
-        }
-        let engines: Vec<&str> = installed
-            .engines()
-            .filter(|engine| engine.kind() == *kind)
-            .map(|engine| engine.name())
-            .collect();
-        lines.push(format!(
-            "  {} ({}) only: {}",
-            kind.name(),
-            engines.join(", "),
-            paths(only)
-        ));
-    }
-    for engine in installed.engines() {
-        let lacking: Vec<&&Command> = listed
-            .iter()
-            .filter(|command| {
-                let runs_on = command.runs_on();
-                runs_on.tab.kinds().len() > 1
-                    && runs_on.tab.kinds().contains(&engine.kind())
-                    && !runs_on.runs_on(engine)
-            })
-            .collect();
-        if !lacking.is_empty() {
-            lines.push(format!("  not on {}: {}", engine.name(), paths(lacking)));
-        }
-    }
-    lines.push("  Every other command works on both kinds.".to_owned());
-    lines
-}
-
 fn engine_names(engines: impl IntoIterator<Item = Engine>) -> String {
     engines
         .into_iter()
@@ -210,11 +163,57 @@ fn engine_names(engines: impl IntoIterator<Item = Engine>) -> String {
         .join(", ")
 }
 
-fn lacking_engines(command: &Command, installed: Installed) -> Vec<Engine> {
-    let runs_on = command.runs_on();
+fn tab_kind_lines(listed: &[&Command], installed: Installed) -> Vec<String> {
+    if !installed.has_lab_engine() {
+        return Vec::new();
+    }
+    let served = |engine: Engine| {
+        distinct(
+            listed
+                .iter()
+                .filter(|command| command.operation.served_by(engine))
+                .map(|command| command.path.join(" ")),
+        )
+    };
+    let on_tabs = distinct(installed.engines().flat_map(served));
+    let mut groups: Vec<(TabKind, Vec<String>, Vec<Engine>)> = Vec::new();
+    for engine in installed.engines() {
+        let served = served(engine);
+        match groups
+            .iter_mut()
+            .find(|(kind, paths, _)| *kind == engine.kind() && *paths == served)
+        {
+            Some((_, _, engines)) => engines.push(engine),
+            None => groups.push((engine.kind(), served, vec![engine])),
+        }
+    }
+    let mut lines = vec![String::new(), "Tab kinds:".to_owned()];
+    for (kind, served, engines) in groups {
+        let lacking: Vec<&str> = on_tabs
+            .iter()
+            .filter(|path| !served.contains(path))
+            .map(String::as_str)
+            .collect();
+        let commands = match lacking.as_slice() {
+            [] => "every command".to_owned(),
+            lacking if lacking.len() < served.len() => {
+                format!("every command but {}", lacking.join(", "))
+            }
+            _ => format!("only {}", served.join(", ")),
+        };
+        lines.push(format!(
+            "  {} ({}): {commands}",
+            kind.name(),
+            engine_names(engines)
+        ));
+    }
+    lines
+}
+
+fn serving_engines(command: &Command, installed: Installed) -> Vec<Engine> {
     installed
         .engines()
-        .filter(|engine| runs_on.tab.kinds().contains(&engine.kind()) && !runs_on.runs_on(*engine))
+        .filter(|engine| command.operation.served_by(*engine))
         .collect()
 }
 
@@ -223,9 +222,15 @@ fn tab_kind_note(command: &Command, installed: Installed) -> Option<String> {
         return None;
     }
     let runs_on = command.runs_on();
+    let serving = serving_engines(command, installed);
+    let served_kinds: Vec<TabKind> = TabKind::ALL
+        .iter()
+        .copied()
+        .filter(|kind| serving.iter().any(|engine| engine.kind() == *kind))
+        .collect();
     let mut sentences = Vec::new();
-    if let [kind] = runs_on.tab.kinds() {
-        let engines = engine_names(runs_on.engines(installed));
+    if let [kind] = served_kinds.as_slice() {
+        let engines = engine_names(serving.iter().copied());
         let mut sentence = match runs_on.tab {
             TabUse::OwnTabs(_) => format!("Uses its own {} tabs ({engines})", kind.name()),
             TabUse::Opens(_) => format!("Opens a {} tab ({engines})", kind.name()),
@@ -246,7 +251,10 @@ fn tab_kind_note(command: &Command, installed: Installed) -> Option<String> {
         }
         sentences.push(format!("{sentence}."));
     }
-    let lacking = lacking_engines(command, installed);
+    let lacking: Vec<Engine> = installed
+        .engines()
+        .filter(|engine| !serving.contains(engine) && served_kinds.contains(&engine.kind()))
+        .collect();
     if !lacking.is_empty() {
         sentences.push(format!("Not on {} tabs.", engine_names(lacking)));
     }

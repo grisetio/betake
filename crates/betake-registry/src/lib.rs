@@ -29,4 +29,4 @@ pub use recovery::{
     RECOVERY_RULES, RecoveryRule, RecoveryTag, WARNING_RULES, WarningRule, error_recovery_tags,
     warning_recovery_tags,
 };
-pub use runs_on::{Missing, RunsOn, TabUse};
+pub use runs_on::{LAB_TAB_OPERATIONS, Missing, RunsOn, TabUse};

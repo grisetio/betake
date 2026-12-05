@@ -2,7 +2,7 @@
 
 ## Repository
 
-Build the standalone `betake` broker and CLI, including the agent skill generated from the command registry. Keep Pi configuration, Home Manager wiring, subagent policy, and deployment in nix-hosts.
+Build the standalone `betake` broker and CLI, including the agent skill generated from the command registry. Keep here what every installation reuses: the packaging, the Firefox build recipes, and the setup guide for a machine outside nix-hosts. Keep one host's wiring and agent policy in nix-hosts: Pi configuration, Home Manager wiring, subagent policy, and that host's deployment.
 
 ## Agent experience
 
@@ -30,6 +30,7 @@ Measure a change by the turns and output an agent spends to finish its task.
 | `schema/` | Adapter protocol schema, the driver seam as data that the Rust codecs are tested against | |
 | `fixtures/` | Recorded inputs for tests, and the pages, add-ons and probes the live suite loads | |
 | `licenses/` | License texts for the code `UPSTREAM.md` records | |
+| `docs/setup.md` | Setup guide that an agent follows to install betake on a person's Mac, linked from `README.md` | |
 | `docs/decisions/` | Dated product and safety decisions, one file per area; [the index](docs/decisions.md) gives each area in one line | |
 | `docs/research/` | Dated evidence reports; [the index](docs/research/README.md) gives each one's finding and status | |
 

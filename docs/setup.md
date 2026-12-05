@@ -104,8 +104,7 @@ The flake in this repository exports the Home Manager module `homeManagerModules
    mkdir -p "$dir/unpacked" "$(dirname "$dest")"
    tar -xf "$dir"/*firefox*aarch64-darwin*.tar.* -C "$dir/unpacked"
    app="$(find "$dir/unpacked" -maxdepth 3 -name '*.app' -type d -print -quit)"
-   test -n "$app"
-   rm -rf "$dest" && mv "$(dirname "$app")" "$dest"
+   test -n "$app" && rm -rf "$dest" && mv "$(dirname "$app")" "$dest"
    rm -rf "$dir"
    ls "$dest"
    ```

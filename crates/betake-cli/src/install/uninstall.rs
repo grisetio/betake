@@ -3,7 +3,7 @@ use std::fs::{self, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use betake_client::install_config::InstallConfig;
 
@@ -100,7 +100,13 @@ fn strip_macos_acls(dir: &Path) {
     if cfg!(target_os = "macos")
         && fs::symlink_metadata(dir).is_ok_and(|meta| meta.file_type().is_dir())
     {
-        let _ = Command::new("/bin/chmod").arg("-RN").arg(dir).status();
+        let _ = Command::new("/bin/chmod")
+            .arg("-RN")
+            .arg(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
 }
 

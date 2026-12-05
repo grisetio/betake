@@ -1,0 +1,7 @@
+Usage:
+  betake doctor
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake doctor
+      Check betake binaries, configuration, patched Firefox manifest, add-ons, broker liveness, security watch state, and agent skill installation.

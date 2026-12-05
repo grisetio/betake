@@ -1,0 +1,7 @@
+{
+  "args": [
+    "doctor",
+    "--bogus"
+  ],
+  "exit": 2
+}

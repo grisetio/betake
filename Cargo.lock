@@ -143,11 +143,18 @@ name = "betake-cli"
 version = "0.1.0"
 dependencies = [
  "betake-client",
+ "betake-firefox",
+ "betake-installation",
  "betake-protocol",
  "betake-registry",
+ "betake-security-watch",
  "betake-values",
+ "flate2",
+ "rustix",
+ "rustls",
  "sha2",
  "thiserror",
+ "ureq",
 ]
 
 [[package]]
@@ -157,6 +164,8 @@ dependencies = [
  "betake-protocol",
  "betake-registry",
  "libc",
+ "serde",
+ "serde_json",
  "thiserror",
  "unicode-general-category",
 ]

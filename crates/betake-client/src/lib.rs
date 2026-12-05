@@ -1,5 +1,6 @@
 mod client;
 mod command;
+pub mod install_config;
 mod json;
 mod number;
 mod python;
@@ -12,7 +13,7 @@ mod violation;
 
 use betake_registry::Operation;
 
-use crate::client::DispatchError;
+pub use crate::client::{DispatchError, dispatch_to};
 pub use crate::command::{ParsedCommand, Usage};
 use crate::streams::Streams;
 use crate::text::{Text, text};

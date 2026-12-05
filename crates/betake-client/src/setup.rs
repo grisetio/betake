@@ -5,12 +5,12 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::Command;
 
 use crate::client::strerror;
+use crate::install_config;
 use crate::streams::Streams;
 use crate::text::{Text, text};
 
 const SESSION_VARIABLE: &str = "BETAKE_SESSION";
 const HELPER_VARIABLE: &str = "BETAKE_TAILNET_HELPER";
-const DATA_DIR_VARIABLE: &str = "BETAKE_DATA_DIR";
 const STATE_NAME: &str = "tailnet";
 const SIGNAL_STATUS_BASE: i32 = 256;
 
@@ -60,7 +60,10 @@ pub fn view_setup(streams: &mut Streams) -> u8 {
         );
         return refusal(streams, &reason, REFUSED);
     }
-    let (Some(helper), Some(data_dir)) = (set(HELPER_VARIABLE), set(DATA_DIR_VARIABLE)) else {
+    let (Some(helper), Some(data_dir)) = (
+        install_config::resolve_tailnet_helper(),
+        install_config::resolve_data_dir(),
+    ) else {
         let reason = text!(
             "No tailnet helper is configured, so the live view cannot open and handoff gives no link. Set ",
             HELPER_VARIABLE,

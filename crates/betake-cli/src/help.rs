@@ -2,18 +2,35 @@ use betake_registry::{
     Command, CommonOption, Engine, Installed, Operation, Shape, TabKind, TabUse, commands,
 };
 
+use crate::doctor::{DOCTOR_COMMAND, DOCTOR_HELP};
+use crate::install::{INSTALL_COMMAND, INSTALL_HELP};
 use crate::parse::{UsageError, kinds, starts, unavailable};
+use crate::skill_cmd::{SKILL_COMMAND, SKILL_HELP};
 
 pub const HELP_COMMAND: &str = "help";
 const HELP_FLAGS: [&str; 2] = ["-h", "--help"];
 const HELP_SYNTAX: &str = "betake help [COMMAND...]";
 const SEPARATOR: &str = "--";
 
+fn local_help(topic: &str) -> Option<&'static str> {
+    match topic {
+        SKILL_COMMAND => Some(SKILL_HELP),
+        INSTALL_COMMAND => Some(INSTALL_HELP),
+        DOCTOR_COMMAND => Some(DOCTOR_HELP),
+        _ => None,
+    }
+}
+
 fn is_help_flag(token: &str) -> bool {
     HELP_FLAGS.contains(&token)
 }
 
 fn help_prefix(tokens: &[String]) -> Vec<String> {
+    if let Some(first) = tokens.first()
+        && local_help(first).is_some()
+    {
+        return vec![first.clone()];
+    }
     commands()
         .filter(|command| starts(tokens, command.path))
         .map(|command| command.path)
@@ -287,6 +304,11 @@ fn render(path: &[String], maintenance: bool, listed: &[&Command], installed: In
 }
 
 pub fn render_help(path: &[String], installed: Installed) -> Result<String, UsageError> {
+    if let [only] = path
+        && let Some(text) = local_help(only)
+    {
+        return Ok(text.to_owned());
+    }
     let maintenance = path.first().is_some_and(|root| is_maintenance_root(root));
     let listed = listed(path, maintenance, installed);
     if listed.is_empty() {

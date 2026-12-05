@@ -1,0 +1,7 @@
+{
+  "args": [
+    "install",
+    "--purge"
+  ],
+  "exit": 2
+}

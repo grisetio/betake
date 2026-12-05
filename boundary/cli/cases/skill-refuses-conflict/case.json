@@ -1,0 +1,9 @@
+{
+  "args": [
+    "skill",
+    "--out",
+    "/tmp/SKILL.md",
+    "--install"
+  ],
+  "exit": 2
+}

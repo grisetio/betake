@@ -1,0 +1,7 @@
+Usage:
+  betake skill [--out PATH] [--install]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake skill [--out PATH] [--install]
+      Render SKILL.md to stdout, write it atomically to PATH, or install it into detected agent skill directories under HOME.

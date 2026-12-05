@@ -23,7 +23,7 @@ use betake_security_watch::version::{
 use crate::install::assets::{ValidatedFirefox, validate_addon_dir, validate_patched_firefox};
 use crate::install::{
     MAX_SOCKET_PATH_BYTES, OPTIONAL_TAILNET_BINARY, REQUIRED_BINARIES, is_executable_file,
-    resolve_bin_dir,
+    links_into_nix_store, resolve_bin_dir,
 };
 use crate::run::{FAILURE_STATUS, USAGE_STATUS, print, skill_usage};
 use crate::skill::render_skill;
@@ -147,11 +147,12 @@ struct ResolvedConfig {
     config_error: Option<String>,
     loaded_from_file: bool,
     uses_env_config: bool,
+    managed_config_file: bool,
 }
 
 impl ResolvedConfig {
     fn suggest_install(&self) -> bool {
-        !self.uses_env_config
+        !self.uses_env_config && !self.managed_config_file
     }
 }
 
@@ -247,6 +248,7 @@ fn resolve_config(env: &dyn Fn(&str) -> Option<OsString>) -> ResolvedConfig {
     let uses_env_config = ENV_CONFIG_VARS
         .iter()
         .any(|name| non_empty_env(env, name).is_some());
+    let managed_config_file = config_file.as_deref().is_some_and(links_into_nix_store);
     let tailnet_helper = resolve_path_field(
         env,
         "BETAKE_TAILNET_HELPER",
@@ -279,6 +281,7 @@ fn resolve_config(env: &dyn Fn(&str) -> Option<OsString>) -> ResolvedConfig {
         config_error,
         loaded_from_file: file_config.is_some(),
         uses_env_config,
+        managed_config_file,
     }
 }
 
@@ -1343,6 +1346,45 @@ mod tests {
 
         fs::set_permissions(&ro_store, Permissions::from_mode(0o755)).unwrap();
         fs::set_permissions(&ro_skill, Permissions::from_mode(0o644)).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn store_linked_install_json_without_env_vars_never_suggests_betake_install() {
+        use std::os::unix::fs::symlink;
+
+        let root = scratch("store-config");
+        let home = root.join("home");
+        let bin_dir = root.join("bin");
+        for bin in [
+            "betake-broker",
+            "betake-firefox-adapter",
+            "betake-security-watch",
+        ] {
+            make_executable(&bin_dir.join(bin));
+        }
+
+        let config_path = home.join("Library/Application Support/betake/install.json");
+        fs::create_dir_all(config_path.parent().unwrap()).unwrap();
+        symlink("/nix/store/fake-hm-betake-install.json", &config_path).unwrap();
+
+        let mut vars: HashMap<&str, OsString> = HashMap::new();
+        vars.insert("HOME", OsString::from(&home));
+        let env = |name: &str| vars.get(name).cloned();
+        let now = Date::new(2026, 12, 5).unwrap().midnight_utc();
+
+        let report = evaluate_doctor(&env, &bin_dir, Installed::SIGNED_IN, now);
+        assert!(!report.healthy());
+        for check in &report.checks {
+            if let Some(fix) = &check.fix {
+                assert!(
+                    !fix.contains("betake install"),
+                    "store-managed check {} should not suggest betake install: {fix}",
+                    check.name
+                );
+            }
+        }
+
         fs::remove_dir_all(&root).unwrap();
     }
 }

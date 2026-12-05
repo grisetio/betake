@@ -454,6 +454,38 @@ mod tests {
     }
 
     #[test]
+    fn uninstall_refuses_install_config_linked_into_nix_store_without_touching_files() {
+        let root = scratch("nix-store-config");
+        let (home, paths) = installed_home(&root);
+        fs::remove_file(&paths.config_path).unwrap();
+        symlink(
+            "/nix/store/00000000000000000000000000000000-home-manager-files/Library/Application Support/betake/install.json",
+            &paths.config_path,
+        )
+        .unwrap();
+        let mut vars: HashMap<&str, OsString> = HashMap::new();
+        vars.insert("HOME", OsString::from(&home));
+
+        let (status, out, err) = uninstall(&["--purge", "--no-service"], &vars, &root);
+
+        assert_eq!(1, status);
+        assert_eq!("", out);
+        assert_eq!(
+            format!(
+                "betake: betake is managed by your Nix or Home Manager configuration ({} links into /nix/store); change that configuration instead of running betake uninstall\n",
+                paths.config_path.display()
+            ),
+            err
+        );
+        assert!(fs::symlink_metadata(&paths.config_path).is_ok());
+        assert!(broker_plist_path(&home).exists());
+        assert!(paths.data_dir.exists());
+        assert!(paths.assets_dir.exists());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn shell_word_quotes_only_paths_that_need_it() {
         assert_eq!(
             "/Users/a/.local/bin/betake",

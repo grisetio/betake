@@ -130,6 +130,23 @@ done
 install -m 0755 "$tailnet_out/bin/betake-tailnet" "$stage/bin/betake-tailnet"
 install -m 0644 "$skill_out/SKILL.md" "$stage/SKILL.md"
 
+foreign_libraries=0
+for binary in "$stage/bin/"*; do
+  libraries=$(otool -L "$binary" | sed -n $'s/^\t\\(.*\\) (compatibility version [^)]*)$/\\1/p')
+  while IFS= read -r library; do
+    case "$library" in
+      "" | /usr/lib/* | /System/Library/*) ;;
+      *)
+        echo "ci/release-macos: $(basename "$binary") links $library, which a Mac without Nix or Homebrew lacks; link only /usr/lib or /System/Library" >&2
+        foreign_libraries=1
+        ;;
+    esac
+  done <<<"$libraries"
+done
+if [ "$foreign_libraries" -ne 0 ]; then
+  exit 1
+fi
+
 if [ -f "$repo_root/LICENSE" ]; then
   install -m 0644 "$repo_root/LICENSE" "$stage/LICENSE"
 fi

@@ -13,4 +13,10 @@
   darwin = [
     "/usr/lib/libSystem.B.dylib"
   ];
+  tailnetDarwin = [
+    "/usr/lib/libSystem.B.dylib"
+    "/usr/lib/libresolv.9.dylib"
+    "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+    "/System/Library/Frameworks/Security.framework/Versions/A/Security"
+  ];
 }

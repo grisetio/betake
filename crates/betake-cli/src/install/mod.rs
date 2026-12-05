@@ -26,6 +26,7 @@ use crate::install::launchd::{
 };
 use crate::install::uninstall::{UninstallOptions, execute_uninstall};
 use crate::run::{FAILURE_STATUS, USAGE_STATUS, print};
+use crate::skill_cmd::NIX_STORE_PREFIX;
 
 pub const INSTALL_COMMAND: &str = "install";
 pub const MAX_SOCKET_PATH_BYTES: usize = 100;
@@ -85,6 +86,14 @@ pub enum InstallError {
         "betake is already managed by environment ({vars}); unset those variables or manage this installation through your system configuration instead of betake {command}"
     )]
     ExternallyManagedEnv { vars: String, command: &'static str },
+    #[error(
+        "betake is managed by your Nix or Home Manager configuration ({} links into {NIX_STORE_PREFIX}); change that configuration instead of running betake {command}",
+        .path.display()
+    )]
+    ExternallyManagedConfig {
+        path: PathBuf,
+        command: &'static str,
+    },
     #[error(
         "another broker is already listening at {} without a betake-managed {BROKER_LABEL} LaunchAgent; stop that broker or pass --socket-path PATH",
         .socket_path.display()
@@ -410,6 +419,14 @@ fn managed_env_vars(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<&'static str>
         .collect()
 }
 
+pub(crate) fn links_into_nix_store(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+        && fs::canonicalize(path)
+            .ok()
+            .or_else(|| fs::read_link(path).ok())
+            .is_some_and(|target| target.starts_with(NIX_STORE_PREFIX))
+}
+
 pub(crate) fn remove_file_if_present(path: &Path) -> Result<bool, InstallError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),
@@ -647,7 +664,14 @@ pub(crate) fn install_paths_from_env(
     let home = env("HOME")
         .filter(|value| !value.is_empty())
         .ok_or(InstallError::HomeUnset { command })?;
-    Ok(InstallPaths::for_home(Path::new(&home)))
+    let paths = InstallPaths::for_home(Path::new(&home));
+    if links_into_nix_store(&paths.config_path) {
+        return Err(InstallError::ExternallyManagedConfig {
+            path: paths.config_path,
+            command,
+        });
+    }
+    Ok(paths)
 }
 
 pub(crate) fn report(
@@ -691,9 +715,9 @@ mod tests {
     use betake_firefox::launch::Platform;
 
     use super::{
-        InstallArgError, InstallError, InstallOptions, InstallPaths, OPTIONAL_TAILNET_BINARY,
-        REQUIRED_BINARIES, execute_install, parse_install_args, resolve_bin_dir_from,
-        run_install_with,
+        INSTALL_COMMAND, InstallArgError, InstallError, InstallOptions, InstallPaths,
+        OPTIONAL_TAILNET_BINARY, REQUIRED_BINARIES, execute_install, install_paths_from_env,
+        parse_install_args, resolve_bin_dir_from, run_install_with,
     };
     use crate::install::assets::{AssetError, Downloader};
 
@@ -1085,6 +1109,62 @@ mod tests {
         ));
 
         drop(listener);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn install_refuses_install_config_linked_into_nix_store_but_accepts_regular_file() {
+        let root = scratch("nix-store-config");
+        let home = root.join("home");
+        let paths = InstallPaths::for_home(&home);
+        fs::create_dir_all(paths.config_path.parent().unwrap()).unwrap();
+        symlink(
+            "/nix/store/00000000000000000000000000000000-home-manager-files/Library/Application Support/betake/install.json",
+            &paths.config_path,
+        )
+        .unwrap();
+        let bin_dir = root.join("bin");
+        populate_required_binaries(&bin_dir);
+        let mut downloader = UnusedDownloader;
+        let mut vars: HashMap<&str, OsString> = HashMap::new();
+        vars.insert("HOME", OsString::from(&home));
+        let env = |name: &str| vars.get(name).cloned();
+
+        for args in [
+            vec!["--no-service".to_owned()],
+            vec![
+                "--uninstall".to_owned(),
+                "--purge".to_owned(),
+                "--no-service".to_owned(),
+            ],
+        ] {
+            let mut out = Vec::new();
+            let mut err = Vec::new();
+            let status =
+                run_install_with(&args, &env, &bin_dir, &mut downloader, &mut out, &mut err);
+            assert_eq!(1, status);
+            assert!(out.is_empty());
+            assert_eq!(
+                format!(
+                    "betake: betake is managed by your Nix or Home Manager configuration ({} links into /nix/store); change that configuration instead of running betake install\n",
+                    paths.config_path.display()
+                ),
+                String::from_utf8(err).unwrap()
+            );
+            assert!(fs::symlink_metadata(&paths.config_path).is_ok());
+        }
+
+        fs::remove_file(&paths.config_path).unwrap();
+        let elsewhere = root.join("install.json");
+        fs::write(&elsewhere, "{}").unwrap();
+        symlink(&elsewhere, &paths.config_path).unwrap();
+        assert!(install_paths_from_env(&env, INSTALL_COMMAND).is_ok());
+
+        fs::remove_file(&paths.config_path).unwrap();
+        fs::write(&paths.config_path, "{}").unwrap();
+        let resolved = install_paths_from_env(&env, INSTALL_COMMAND).unwrap();
+        assert_eq!(paths.config_path, resolved.config_path);
+
         fs::remove_dir_all(&root).unwrap();
     }
 

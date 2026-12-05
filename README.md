@@ -12,7 +12,7 @@ An agent searches, reads pages, fills forms, and downloads files with it. When a
 Give this prompt to Claude Code, Codex, or another coding agent on the Mac:
 
 ```text
-Set up betake on this Mac by following https://github.com/grisetio/betake/blob/main/docs/setup.md from start to finish.
+Set up betake on this Mac by reading docs/setup.md from the grisetio/betake repository with `gh api repos/grisetio/betake/contents/docs/setup.md -H 'Accept: application/vnd.github.raw+json'` (or from a local clone) and following it from start to finish.
 Stop only at the steps the guide marks as mine, and finish by showing me what `betake doctor` printed.
 ```
 
@@ -42,7 +42,7 @@ With Nix and Home Manager, declare betake in your configuration instead, then ru
 
 ```nix
 # flake.nix
-inputs.betake.url = "github:grisetio/betake";
+inputs.betake.url = "git+ssh://git@github.com/grisetio/betake.git";
 
 # Home Manager configuration
 imports = [ inputs.betake.homeManagerModules.default ];

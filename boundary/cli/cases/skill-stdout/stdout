@@ -1,0 +1,134 @@
+---
+name: betake
+description: Use to search the internet, read pages, and act on sites that need the user's accounts; the user can take over a tab.
+---
+
+# Betake
+
+betake is a real browser in the background, signed in to the user's accounts. Other agents cannot see your tabs.
+
+To look something up, search, then fetch the best results together in one call. Open a page only to act on it.
+
+Use --private to see what a signed-out visitor sees, or to keep a site away from the user's accounts; private tabs share their own cookie jar, emptied when the last closes. Private is not anonymous: sites still see the user's address and device and can link the visit to them.
+
+read shows the page as text with refs such as @e1 on its links, buttons, and form controls, while find returns only matching elements, with refs; pass a ref to any element command. Element actions report what they changed, so read again only for content you have not seen. betake reports each download with the path of the saved file, on the command that started it or as a late download on a later command. If an action's download is not reported, run wait --download, not a folder listing, a wait for text, or the action again.
+
+When meaning is visual, such as canvases, charts, colours, layout, or controls without names, run look first and view the image it saves. When an exact number matters and the image does not show it, run data: charts and configurators often draw from JSON. Skip data when the image already answered. To keep or inspect a picture itself, save its ref.
+
+Points are pixels of the latest look's image, as each look says; use them only for what no ref reaches, from a look taken since the page last changed. To read or hit small detail, look --region with a box in plain-look pixels and point in the enlarged image; regions need no plain look between them. To line something up, as on sliders or croppers, drag --hold, check, correct with drag --by --hold, then drag --release. To choose which gap, slot or tile a part fits, match the part and look again at close scores. Calibrate a control that may not move one to one with drag --measure. To click sample symbols in order, look --region over them and the picture, then match --loose a snug box per sample; to turn a round part to fit its surroundings, orient it in a plain look. help COMMAND says more.
+
+betake dismisses cookie banners and clears routine bot checks itself. Each page load can still trip them, so get what you need from a page you already fetched, with another --find, before loading more from that site. Read every command's output whole, never through 2>/dev/null, tail or head: one that fails or warns prints why and what to run next together, and any can carry a late download. Never retry a site that blocked or challenged you before it reopens.
+
+A request decides the steps it implies; take them without asking. When a step needs the person, such as a sign-in or a code sent to them, do all you can around it, then run handoff once, unasked. Give a REASON naming all that is left for them, such as a password they choose. They can click, type, and paste, but not use passkeys or browser pop-ups. Put its link in your reply and end your turn; run takeback only after they reply.
+
+```text
+Usage:
+  betake COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake search QUERY [--limit N] [--private]
+      Search the web; lists title, URL, and snippet per result. --private searches in a private tab.
+  betake fetch URL [URL...] [--from N] [--find PATTERN] [--private] [--full]
+      Read up to eight pages in parallel; each returns at most 12 KB of main content, and a longer page ends with the command that continues it. For specific facts, --find PATTERN returns only the lines around those matching PATTERN, a case-insensitive regular expression such as 'price|cost', or the page itself when no line matches. --private reads through private tabs.
+  betake open URL [--tab TAB_ID]
+      Open an HTTP or HTTPS URL in the current tab.
+  betake back [--tab TAB_ID]
+      Go back in the current tab.
+  betake forward [--tab TAB_ID]
+      Go forward in the current tab.
+  betake reload [--tab TAB_ID]
+      Reload the current tab.
+  betake read [@REF] [--full] [--tab TAB_ID]
+      Read the page, a PDF, or a ref as text, with refs on its links, buttons, form controls, and the named images and figures that save keeps.
+  betake snapshot [-i] [@REF] [--full] [--tab TAB_ID]
+      Show the accessibility tree of the page or a ref; -i keeps interactive elements.
+  betake look [@REF] [--region X,Y,W,H] [--tab TAB_ID]
+      Save an image of the page or a ref, print its path, and list its visible refs with boxes in its pixels. --region X,Y,W,H enlarges that box of the latest plain look.
+  betake match X,Y,W,H [X,Y,W,H...] [--in X,Y,W,H] [--loose] [--tab TAB_ID]
+      Rank where each box X,Y,W,H of the latest look reappears, by outline not colour, within --in X,Y,W,H or the whole look; --loose allows turned, resized or recoloured copies.
+  betake measure X,Y,W,H [--tab TAB_ID]
+      Report how box X,Y,W,H's content shifted and turned since the previous look showing it, in latest-look pixels and degrees clockwise.
+  betake orient X,Y,W,H [--tab TAB_ID]
+      Rank clockwise turns that make the round part in box X,Y,W,H continue the picture around it.
+  betake save [@REF] [--tab TAB_ID]
+      Save the media a ref shows, or with no ref the file the tab shows, such as a PDF, in its original form; print its path, type, and size.
+  betake data [SOURCE] [--find PATTERN] [--path PATH] [--full] [--tab TAB_ID]
+      List the JSON the page received and the data it embeds, with each source's size and top-level keys; sends no request. --find PATTERN, as in fetch, lists matching keys and values in context; SOURCE prints one source, or its value at --path.
+  betake find role ROLE [--name NAME] [--limit N] [--with-url] [--full] [--tab TAB_ID]
+      Find elements by accessibility role; --name matches whole names, and --with-url adds link targets.
+  betake find label LABEL [--limit N] [--full] [--tab TAB_ID]
+      Find elements by label.
+  betake find text TEXT [--limit N] [--full] [--tab TAB_ID]
+      Find elements by literal text; lists the text around each match.
+  betake click [@REF] [--at X,Y] [--tab TAB_ID]
+      Click a ref, or --at X,Y in pixels of the latest look of that ref or else the page.
+  betake hover @REF [--tab TAB_ID]
+      Hover over a ref.
+  betake check @REF [--tab TAB_ID]
+      Check a checkbox or radio button.
+  betake uncheck @REF [--tab TAB_ID]
+      Uncheck a checkbox.
+  betake fill @REF TEXT [--tab TAB_ID]
+      Replace a field's value; give dates and times as 2026-11-02T14:30.
+  betake type @REF TEXT [--tab TAB_ID]
+      Type after a field's current value, a key at a time; --timeout defaults to 10s plus 0.3s per character.
+  betake press [@REF] KEY [--tab TAB_ID]
+      Press a key, such as Enter, on a ref or else the focused element.
+  betake drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] [--release] [--measure X,Y,W,H] [--tab TAB_ID]
+      Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y or --by DX,DY, in latest-look pixels. --hold keeps the button down for later drag --to or --by steps until drag --release. --measure X,Y,W,H reports that box's shift and turn.
+  betake select @REF VALUE [--tab TAB_ID]
+      Choose an option in a select control.
+  betake scroll [@REF] DIRECTION PIXELS [--tab TAB_ID]
+      Scroll the page or a ref.
+  betake upload @REF FILE [--tab TAB_ID]
+      Give a file input, or the control that opens its file chooser, the file at FILE.
+  betake dialog accept [TEXT] [--tab TAB_ID]
+      Accept the dialog an action left open; TEXT answers a prompt in place of its default.
+  betake dialog dismiss [--tab TAB_ID]
+      Dismiss the dialog an action left open.
+  betake wait @REF [--state visible|hidden] [--tab TAB_ID]
+      Wait until a ref is visible or hidden.
+  betake wait --url GLOB [--tab TAB_ID]
+      Wait until the URL matches a glob.
+  betake wait --text TEXT [--tab TAB_ID]
+      Wait until literal text appears.
+  betake wait --download
+      Wait for a download an earlier action started and print where it was saved.
+  betake get url [--tab TAB_ID]
+      Get the current URL.
+  betake get title [--tab TAB_ID]
+      Get the current title.
+  betake get text @REF [--full] [--tab TAB_ID]
+      Get a ref's rendered text.
+  betake get value @REF [--tab TAB_ID]
+      Get a field's current value.
+  betake get attribute @REF NAME [--tab TAB_ID]
+      Get a ref's attribute.
+  betake tab list [--full]
+      List your tabs and mark the current and private ones.
+  betake tab new [URL] [--private]
+      Open a new current tab; you can hold eight. --private opens a private tab, which stays private until closed.
+  betake tab select TAB_ID
+      Make a tab current.
+  betake tab close TAB_ID
+      Close a tab; closing the last leaves a blank one.
+  betake handoff REASON [--tab TAB_ID]
+      Give the tab to the person and print at once its link, or why the view cannot open; REASON says what to do in at most 200 characters. It ends at takeback, at --timeout (60 minutes by default) or if the tab closes.
+  betake takeback [--tab TAB_ID]
+      Take a handed-over tab back once the person has replied, and print how its handoff ended.
+  betake logs [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]
+      List sanitized operational records newest first.
+  betake logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]
+      Export sanitized operational records as JSON Lines.
+  betake request status REQUEST_ID
+      Get the final outcome of an earlier request.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started. Not on logs, logs export, request status.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON. Not on logs export.
+  --debug  Print a request trace to stderr. Not on logs, logs export.
+
+Durations use ms, s, m, or h units.
+```

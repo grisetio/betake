@@ -1,0 +1,10 @@
+{
+  "args": [
+    "install",
+    "--firefox-dir",
+    "/a",
+    "--release",
+    "v0.1.0"
+  ],
+  "exit": 2
+}

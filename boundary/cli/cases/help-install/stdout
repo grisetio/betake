@@ -1,0 +1,8 @@
+Usage:
+  betake install [--firefox-dir PATH | --firefox-archive PATH | --release TAG] [--addons-dir PATH] [--phishing-list PATH] [--socket-path PATH] [--tailnet] [--no-service]
+  betake install --uninstall [--purge] [--no-service]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake install [OPTIONS]
+      Provision patched Firefox, add-ons, phishing list, install.json, and macOS LaunchAgents (loopback handoff by default; pass --tailnet for Tailscale handoff).

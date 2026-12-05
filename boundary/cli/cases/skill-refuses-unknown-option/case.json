@@ -1,0 +1,7 @@
+{
+  "args": [
+    "skill",
+    "--bogus"
+  ],
+  "exit": 2
+}

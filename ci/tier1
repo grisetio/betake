@@ -119,6 +119,16 @@ package)
       status=1
     fi
   done
+  unshipped=""
+  while IFS= read -r license; do
+    if ! cmp -s "$license" "$out/share/licenses/betake/${license##*/}"; then
+      unshipped+=" $license"
+    fi
+  done < <(printf '%s\n' LICENSE; LC_ALL=C printf '%s\n' licenses/* | LC_ALL=C sort)
+  if [ -n "$unshipped" ]; then
+    echo "package: $out/share/licenses/betake lacks or changes$unshipped; make nix/package.nix install LICENSE and licenses/ there" >&2
+    status=1
+  fi
   helper="$tailnet/bin/betake-tailnet"
   if [ ! -x "$helper" ]; then
     echo "package: $tailnet/bin lacks betake-tailnet; make nix/tailnet.nix build and install cmd/betake-tailnet" >&2

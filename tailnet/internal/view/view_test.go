@@ -303,6 +303,20 @@ func sendInputs(t *testing.T, client *viewtest.Client, count int) {
 	}
 }
 
+func pastesTheLongestText(t *testing.T, client *viewtest.Client, broker *viewtest.Broker) {
+	t.Helper()
+	paste, err := json.Marshal(map[string]string{"type": "paste", "text": strings.Repeat("\U0001F511", view.MaxPasteChars)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Send(string(paste)); err != nil {
+		t.Fatal(err)
+	}
+	if message := broker.Await(t, "input"); message["message"] != string(paste) || message["handoff"] != handoffID {
+		t.Fatalf("a paste of %d bytes arrived as %d bytes", len(paste), len(fmt.Sprint(message["message"])))
+	}
+}
+
 func watchedWebRTC(t *testing.T, f *fixture) *viewtest.Client {
 	t.Helper()
 	return watchedAs(t, f, "")
@@ -337,6 +351,7 @@ func TestWebRTCViewerReceivesUnitsStillsAndSendsInputInOrder(t *testing.T) {
 	}
 	sendInputs(t, client, 50)
 	awaitInputs(t, f.broker, 50)
+	pastesTheLongestText(t, client, f.broker)
 	if err := client.RTC.Control.SendText(`{"type":"report","composites":3}`); err != nil {
 		t.Fatal(err)
 	}
@@ -416,6 +431,7 @@ func TestBlockedWebRTCFallsBackAndTellsOnlyTheBroker(t *testing.T) {
 	}
 	sendInputs(t, client, 50)
 	awaitInputs(t, f.broker, 50)
+	pastesTheLongestText(t, client, f.broker)
 	jpeg := append([]byte{0xff, 0xd8, 0xff, 0xe0}, bytes.Repeat([]byte{1}, 64)...)
 	f.media(handoffID, json.RawMessage(`{"type":"frame","codec":"jpeg","width":640,"height":480}`), jpeg)
 	select {

@@ -11,6 +11,7 @@ use betake_core::browser::IDLE_STOP;
 use betake_core::handoff::adapter::{
     FocusedField, ForwardedInput, HistoryDirection, LoginRole, WindowRoom, WindowSize,
 };
+use betake_core::handoff::message::MAX_PASTE_CHARS;
 use betake_core::handoff::window::ViewerArea;
 use betake_core::handoff_machine::{ViewAccess, ViewEntry, ViewFallback};
 use betake_core::navigation::Direction;
@@ -36,7 +37,7 @@ use crate::engine::{Launcher, StreamItem};
 use crate::handoff::driver::{
     BoxFuture, HandoffDriver, StreamHandle, VIEWER_GRACE_SPAN, WindowFit,
 };
-use crate::handoff::loopback::LoopbackView;
+use crate::handoff::loopback::{LoopbackView, MESSAGE_BYTES};
 use crate::handoff::{ActiveHandoff, HandoffView, ViewError, handoff_site};
 use crate::identity::random_uuid;
 use crate::recorder::Recorder;
@@ -1333,6 +1334,21 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
         viewer_a
             .send_text(r#"{"type":"history","direction":"back"}"#)
             .await;
+        let longest_paste = "\u{1F511}".repeat(MAX_PASTE_CHARS);
+        let paste_json = json!({"type": "paste", "text": longest_paste}).to_string();
+        let paste_bytes = paste_json.as_bytes();
+        let split_at = 65_536;
+        let first_part = paste_bytes.get(..split_at).expect("first paste fragment");
+        let rest_part = paste_bytes.get(split_at..).expect("rest paste fragment");
+        viewer_a.send_masked(false, 0, 1, first_part).await;
+        viewer_a.send_masked(true, 0, 9, b"mid").await;
+        loop {
+            let (mid_op, mid_body) = viewer_a.recv_frame().await.expect("mid pong");
+            if mid_op == 10 && mid_body.as_slice() == b"mid" {
+                break;
+            }
+        }
+        viewer_a.send_masked(true, 0, 0, rest_part).await;
         viewer_a.send_masked(true, 0, 9, b"sync").await;
         loop {
             let (sync_op, sync_body) = viewer_a.recv_frame().await.expect("sync pong");
@@ -1340,12 +1356,14 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
                 break;
             }
         }
+        let pasted = DriverCall::Input(tab, format!("paste:{longest_paste}"));
         for _ in 0..64 {
-            if fake
-                .calls
-                .borrow()
-                .contains(&DriverCall::History(tab, HistoryDirection::Back))
-            {
+            let forwarded = {
+                let calls = fake.calls.borrow();
+                calls.contains(&DriverCall::History(tab, HistoryDirection::Back))
+                    && calls.contains(&pasted)
+            };
+            if forwarded {
                 break;
             }
             tokio::task::yield_now().await;
@@ -1373,9 +1391,36 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
             .expect("oversize");
         let _ = oversize.recv_json().await;
         oversize
-            .send_masked(true, 0, 1, &vec![b'a'; 17 * 1024])
+            .send_masked(true, 0, 1, &vec![b'a'; MESSAGE_BYTES + 1])
             .await;
         assert_eq!(1009, oversize.recv_close_code().await);
+
+        let (mut fragmented_oversize, _) = WsClient::connect(authority, &ws_path, None)
+            .await
+            .expect("fragmented oversize");
+        let _ = fragmented_oversize.recv_json().await;
+        let half = (MESSAGE_BYTES / 2) + 1;
+        fragmented_oversize
+            .send_masked(false, 0, 1, &vec![b'a'; half])
+            .await;
+        fragmented_oversize
+            .send_masked(true, 0, 0, &vec![b'b'; half])
+            .await;
+        assert_eq!(1009, fragmented_oversize.recv_close_code().await);
+
+        let (mut stray_cont, _) = WsClient::connect(authority, &ws_path, None)
+            .await
+            .expect("stray continuation");
+        let _ = stray_cont.recv_json().await;
+        stray_cont.send_masked(true, 0, 0, b"stray").await;
+        assert_eq!(1002, stray_cont.recv_close_code().await);
+
+        let (mut frag_control, _) = WsClient::connect(authority, &ws_path, None)
+            .await
+            .expect("fragmented control");
+        let _ = frag_control.recv_json().await;
+        frag_control.send_masked(false, 0, 9, b"ping").await;
+        assert_eq!(1002, frag_control.recv_close_code().await);
 
         let (mut unmasked, _) = WsClient::connect(authority, &ws_path, None)
             .await
@@ -1403,6 +1448,7 @@ fn loopback_websocket_handles_frames_replacement_input_limits_and_window_fit() {
 
         let calls = fake.calls.borrow();
         assert!(calls.contains(&DriverCall::Input(tab, "tap:12:34".to_owned())));
+        assert!(calls.contains(&pasted));
         assert!(calls.contains(&DriverCall::Input(tab, "key:Shift:true".to_owned())));
         assert!(calls.contains(&DriverCall::Input(tab, "key:Shift:false".to_owned())));
         assert!(calls.contains(&DriverCall::History(tab, HistoryDirection::Back)));

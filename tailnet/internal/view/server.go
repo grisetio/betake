@@ -24,8 +24,9 @@ const (
 	ConnectBound     = 10 * time.Second
 	RestartAfter     = 2 * time.Second
 	StillChunkBytes  = 64 << 10
-	messageBytes     = 16 << 10
-	signalBytes      = 64 << 10
+	MaxPasteChars    = 32 << 10
+	messageBytes     = 4*MaxPasteChars + 16<<10
+	signalBytes      = messageBytes + 64<<10
 	answerTimeout    = 10 * time.Second
 	pathInterval     = 2 * time.Second
 	pathQueryTimeout = 2 * time.Second

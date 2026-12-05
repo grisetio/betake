@@ -84,6 +84,8 @@ rustPlatform.buildRustPackage {
     fileset = lib.fileset.unions [
       ../Cargo.toml
       ../Cargo.lock
+      ../LICENSE
+      ../licenses
       ../crates
       ../fixtures/firefox/scripts
       ../fixtures/lab-adapter/scripts
@@ -118,6 +120,7 @@ rustPlatform.buildRustPackage {
     mkdir -p "$skill"
     "$out"/bin/betake-skill > "$skill"/SKILL.md
     rm "$out"/bin/betake-skill
+    install -Dm644 -t "$out"/share/licenses/betake LICENSE licenses/*
   '';
 
   doInstallCheck = true;

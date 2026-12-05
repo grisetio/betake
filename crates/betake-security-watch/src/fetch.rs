@@ -35,9 +35,12 @@ const URI: &str = "uri";
 const TRANSFER_ENCODING: &str = "transfer-encoding";
 const CONTENT_LENGTH: &str = "content-length";
 #[cfg(target_os = "macos")]
-const DEFAULT_CERT_FILE: &str = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt";
+const DEFAULT_CERT_FILES: &[&str] = &[
+    "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt",
+    "/etc/ssl/cert.pem",
+];
 #[cfg(not(target_os = "macos"))]
-const DEFAULT_CERT_FILE: &str = "/etc/ssl/certs/ca-certificates.crt";
+const DEFAULT_CERT_FILES: &[&str] = &["/etc/ssl/certs/ca-certificates.crt"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum FetchError {
@@ -113,15 +116,32 @@ fn certificates_in(pem: &[u8], into: &mut Vec<Certificate<'static>>) {
     }
 }
 
-fn root_certificates(environment: &Environment) -> Vec<Certificate<'static>> {
+fn first_certificates(candidates: &[&Path]) -> Vec<Certificate<'static>> {
     let mut certificates = Vec::new();
-    let file = environment
-        .cert_file
-        .clone()
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_CERT_FILE));
-    if let Ok(pem) = std::fs::read(file) {
-        certificates_in(&pem, &mut certificates);
+    for candidate in candidates {
+        if let Ok(pem) = std::fs::read(candidate) {
+            certificates_in(&pem, &mut certificates);
+        }
+        if !certificates.is_empty() {
+            break;
+        }
     }
+    certificates
+}
+
+fn root_certificates(environment: &Environment) -> Vec<Certificate<'static>> {
+    let defaults: Vec<&Path> = DEFAULT_CERT_FILES.iter().map(Path::new).collect();
+    root_certificates_from(environment, &defaults)
+}
+
+fn root_certificates_from(
+    environment: &Environment,
+    defaults: &[&Path],
+) -> Vec<Certificate<'static>> {
+    let mut certificates = match &environment.cert_file {
+        Some(file) => first_certificates(&[file.as_path()]),
+        None => first_certificates(defaults),
+    };
     let directories = environment.cert_directory.clone().unwrap_or_default();
     for directory in directories.split(':').filter(|part| !part.is_empty()) {
         let Ok(entries) = std::fs::read_dir(Path::new(directory)) else {
@@ -402,7 +422,7 @@ impl Fetch for PublicFetch {
 mod tests {
     use super::{
         Environment, Fetch, FetchError, MAX_RESPONSE_BYTES, PublicFetch, bypasses_proxy, config,
-        hashed_name, illegal_header_value,
+        first_certificates, hashed_name, illegal_header_value, root_certificates_from,
     };
     use crate::crash::Crash;
     use crate::proxy::{ProxySettings, SystemProxies};
@@ -414,7 +434,7 @@ mod tests {
     use std::ffi::{OsStr, OsString};
     use std::io::{ErrorKind, Read, Write};
     use std::net::{TcpListener, TcpStream};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
     use std::time::Duration;
@@ -1347,5 +1367,48 @@ mod tests {
         assert!(hashed_name(OsStr::new("5ad8a5d6.0")));
         assert!(!hashed_name(OsStr::new("ca-bundle.crt")));
         assert!(!hashed_name(OsStr::new("5AD8A5D6.0")));
+    }
+
+    fn certificate_environment(cert_file: Option<PathBuf>) -> Environment {
+        Environment {
+            proxies: ProxySettings::Environment {
+                https: None,
+                no_proxy: None,
+            },
+            cert_file,
+            cert_directory: None,
+        }
+    }
+
+    #[test]
+    fn the_first_default_bundle_that_holds_certificates_is_the_only_one_read() {
+        let missing = tls_fixture("missing.pem");
+        let key_only = tls_fixture("key.pem");
+        let bundle = tls_fixture("certificate.pem");
+        let defaults: [&Path; 4] = [&missing, &key_only, &bundle, &bundle];
+        assert_eq!(
+            1,
+            root_certificates_from(&certificate_environment(None), &defaults).len()
+        );
+        assert!(first_certificates(&[&missing, &key_only]).is_empty());
+    }
+
+    #[test]
+    fn a_named_certificate_file_replaces_the_default_bundles() {
+        let bundle = tls_fixture("certificate.pem");
+        let defaults: [&Path; 1] = [&bundle];
+        assert!(
+            root_certificates_from(
+                &certificate_environment(Some(tls_fixture("key.pem"))),
+                &defaults
+            )
+            .is_empty()
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_without_a_named_certificate_file_trusts_the_system_bundle() {
+        assert!(!super::root_certificates(&certificate_environment(None)).is_empty());
     }
 }

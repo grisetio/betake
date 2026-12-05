@@ -8,7 +8,7 @@ use super::window::ViewerArea;
 
 pub const POINTER_COORDINATE_LIMIT: f64 = 100_000.0;
 pub const MAX_TEXT_CHARS: usize = 2_048;
-pub const MAX_PASTE_CHARS: usize = 2_048;
+pub const MAX_PASTE_CHARS: usize = 32_768;
 pub const MAX_FILL_CHARS: usize = 1_024;
 pub const MAX_CLICKS: i64 = 3;
 pub const MAX_KEY_STROKES: i64 = 256;

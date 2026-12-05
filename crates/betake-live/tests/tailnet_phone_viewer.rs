@@ -550,8 +550,8 @@ mod tailnet_phone_viewer {
     fn test_a_paste_reaches_the_broker_as_one_paste_with_its_line_breaks() {
         let Some(mut c) = case() else { return };
         c.phone.click("#keyboard").must();
-        let text = "first line\r\nsecond\tline\n";
-        assert!(!c.phone.paste(&utf16(text), None).must());
+        let text = format!("first line\r\nsecond\tline\n{}", "\u{1F511}".repeat(4_096));
+        assert!(!c.phone.paste(&utf16(&text), None).must());
         assert!(
             c.phone
                 .key_event("keydown", "v", &[("metaKey", true)])
@@ -589,9 +589,9 @@ mod tailnet_phone_viewer {
     fn test_a_refused_or_lost_paste_is_told_to_the_person_and_never_sent() {
         let Some(mut c) = case() else { return };
         c.phone.click("#keyboard").must();
-        assert!(!c.phone.paste(&utf16(&"x".repeat(2049)), None).must());
+        assert!(!c.phone.paste(&utf16(&"x".repeat(32_769)), None).must());
         assert_eq!(
-            Some("Not pasted: a paste can hold at most 2,048 characters.".to_owned()),
+            Some("Not pasted: a paste can hold at most 32,768 characters.".to_owned()),
             c.phone.notice().must()
         );
         let mut lone = utf16("lone");

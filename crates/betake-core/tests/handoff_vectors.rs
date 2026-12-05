@@ -10,7 +10,7 @@ mod vectors {
         FAST_POINTER_GAP_MS, MAX_PATH_SPAN_MS, Pressed, Step, answers_press, moves_focus, next_step,
     };
     use betake_core::handoff::message::{
-        MAX_CLICKS, MAX_FILL_CHARS, MAX_KEY_STROKES, MAX_PASTE_CHARS, MAX_PATH_POINTS,
+        Field, MAX_CLICKS, MAX_FILL_CHARS, MAX_KEY_STROKES, MAX_PASTE_CHARS, MAX_PATH_POINTS,
         MAX_TEXT_CHARS, NAMED_KEYS, POINTER_COORDINATE_LIMIT, PasteMiss, Refusal, ViewerInput,
         ViewerMessage, field_message, paste_miss_message,
     };
@@ -332,6 +332,53 @@ mod vectors {
                 "{name}: loopback {loopback:?}"
             );
         }
+    }
+
+    fn paste_payload(text: &str, chord: &str) -> String {
+        format!(r#"{{"type": "paste", "text": "{text}"{chord}}}"#)
+    }
+
+    fn pasted(payload: &str) -> Result<(String, bool), Result<PasteMiss, Refusal>> {
+        let input = ViewerInput::parse(payload);
+        let loopback = ViewerMessage::parse(payload);
+        assert_eq!(input.clone().map(ViewerMessage::Input), loopback);
+        match input {
+            Ok(ViewerInput::Paste { text, chord }) => Ok((text.as_str().to_owned(), chord)),
+            Ok(ViewerInput::PasteMissed(miss)) => Err(Ok(miss)),
+            Ok(other) => unreachable!("{other:?}"),
+            Err(refusal) => Err(Err(refusal)),
+        }
+    }
+
+    #[test]
+    fn a_paste_is_forwarded_up_to_its_character_bound_and_missed_past_it() {
+        const KEY: &str = "\u{1F511}";
+        const ESCAPED_KEY: &str = r"\ud83d\udd11";
+        for (unit, escaped) in [("x", "x"), (KEY, ESCAPED_KEY)] {
+            assert_eq!(
+                Ok((unit.repeat(MAX_PASTE_CHARS), false)),
+                pasted(&paste_payload(&escaped.repeat(MAX_PASTE_CHARS), "")),
+                "{unit}"
+            );
+            assert_eq!(
+                Err(Ok(PasteMiss::TooLong)),
+                pasted(&paste_payload(&escaped.repeat(MAX_PASTE_CHARS + 1), "")),
+                "{unit}"
+            );
+        }
+        let over = "x".repeat(MAX_PASTE_CHARS + 1);
+        assert_eq!(
+            Err(Ok(PasteMiss::TooLong)),
+            pasted(&paste_payload(&r"\u0000".repeat(MAX_PASTE_CHARS + 1), ""))
+        );
+        assert_eq!(
+            Err(Ok(PasteMiss::TooLong)),
+            pasted(&paste_payload(&over, r#", "chord": true"#))
+        );
+        assert_eq!(
+            Err(Err(Refusal::Invalid(Field::Chord))),
+            pasted(&paste_payload(&over, r#", "chord": null"#))
+        );
     }
 
     fn rect(value: &Value) -> Option<Rect> {

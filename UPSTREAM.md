@@ -3,6 +3,10 @@
 This repository records every copied or adapted upstream code segment here,
 with its license, source repository, pinned version, and local changes.
 
+The Nix package installs `LICENSE` and every text in `licenses/` under
+`share/licenses/betake/` in its output, and `ci/tier1 package` fails when one
+is missing or differs.
+
 ## cavi-au/Consent-O-Matic OneTrust rule and add-on
 
 - Source repository: https://github.com/cavi-au/Consent-O-Matic

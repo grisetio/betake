@@ -104,6 +104,17 @@ const fn signed_in(tab: TabUse, needs: &'static [Capability]) -> RunsOn {
     }
 }
 
+pub const LAB_TAB_OPERATIONS: [Operation; 8] = [
+    Operation::PageOpen,
+    Operation::PageReload,
+    Operation::PageBack,
+    Operation::PageForward,
+    Operation::PageGetUrl,
+    Operation::PageGetTitle,
+    Operation::TabSelect,
+    Operation::TabClose,
+];
+
 const CORE: &[Capability] = &[Capability::Core];
 const OBSERVE: &[Capability] = &[Capability::Observe];
 const BROWSE: &[Capability] = &[Capability::Core, Capability::Observe];
@@ -112,6 +123,17 @@ const LOOKED: &[Capability] = &[Capability::View];
 const INPUT: &[Capability] = &[Capability::Observe, Capability::Input];
 
 impl Operation {
+    pub fn served_by(self, engine: Engine) -> bool {
+        let runs_on = self.runs_on();
+        let built = match runs_on.tab {
+            TabUse::Existing(_) => {
+                engine.kind() != TabKind::Lab || LAB_TAB_OPERATIONS.contains(&self)
+            }
+            TabUse::NoTab | TabUse::OwnTabs(_) | TabUse::Opens(_) => true,
+        };
+        built && runs_on.runs_on(engine)
+    }
+
     pub const fn runs_on(self) -> RunsOn {
         match self {
             Self::WebSearch | Self::WebFetch => {

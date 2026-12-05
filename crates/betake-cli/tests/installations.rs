@@ -20,7 +20,6 @@ const LAB_OPEN_SUMMARY: &str = "      Open an HTTP or HTTPS URL of the user's ow
 const TAB_SELECT_SYNTAX: &str = "  betake tab select TAB_ID\n";
 const ONLY_SIGNED_IN: &str = "Only on signed-in tabs (firefox).";
 const OWN_SIGNED_IN: &str = "Uses its own signed-in tabs (firefox).";
-const NOT_ON_WEBKIT: &str = "Not on webkit tabs.";
 const NOT_INSTALLED: &str = "betake: error: lab open needs a lab engine, which this installation does not have; on a signed-in tab, run betake tab new [URL] [--private]\n";
 
 struct Broker {
@@ -120,18 +119,15 @@ fn expected_help(variables: &[&str]) -> Option<String> {
         1 => help_with_lab(
             "chrome",
             &[
-                "signed-in (firefox) only: search, fetch, tab new, handoff, takeback",
-                "lab (chrome) only: lab open",
-                "Every other command works on both kinds.",
+                "signed-in (firefox): every command but lab open",
+                "lab (chrome): only open, back, forward, reload, get url, get title, tab select, tab close, lab open",
             ],
         ),
         _ => help_with_lab(
             "chrome|webkit",
             &[
-                "signed-in (firefox) only: search, fetch, tab new, handoff, takeback",
-                "lab (chrome, webkit) only: lab open",
-                "not on webkit: save, data",
-                "Every other command works on both kinds.",
+                "signed-in (firefox): every command but lab open",
+                "lab (chrome, webkit): only open, back, forward, reload, get url, get title, tab select, tab close, lab open",
             ],
         ),
     }
@@ -187,22 +183,22 @@ fn command_help_names_the_tabs_a_command_runs_on_only_when_a_lab_engine_is_insta
             arguments: &["help", "data"],
             recorded: "help-data",
             next_entry: OPTIONS_HEADING,
-            chrome_note: None,
-            both_note: Some(NOT_ON_WEBKIT),
+            chrome_note: Some(ONLY_SIGNED_IN),
+            both_note: Some(ONLY_SIGNED_IN),
         },
         HelpCase {
             arguments: &["data", "--help"],
             recorded: "help-data",
             next_entry: OPTIONS_HEADING,
-            chrome_note: None,
-            both_note: Some(NOT_ON_WEBKIT),
+            chrome_note: Some(ONLY_SIGNED_IN),
+            both_note: Some(ONLY_SIGNED_IN),
         },
         HelpCase {
             arguments: &["help", "save"],
             recorded: "help-save",
             next_entry: OPTIONS_HEADING,
-            chrome_note: None,
-            both_note: Some(NOT_ON_WEBKIT),
+            chrome_note: Some(ONLY_SIGNED_IN),
+            both_note: Some(ONLY_SIGNED_IN),
         },
         HelpCase {
             arguments: &["help", "handoff"],
@@ -250,6 +246,13 @@ fn command_help_names_the_tabs_a_command_runs_on_only_when_a_lab_engine_is_insta
             arguments: &["help", "read"],
             recorded: "help-read",
             next_entry: OPTIONS_HEADING,
+            chrome_note: Some(ONLY_SIGNED_IN),
+            both_note: Some(ONLY_SIGNED_IN),
+        },
+        HelpCase {
+            arguments: &["help", "open"],
+            recorded: "help-open",
+            next_entry: OPTIONS_HEADING,
             chrome_note: None,
             both_note: None,
         },
@@ -285,37 +288,29 @@ fn command_help_names_the_tabs_a_command_runs_on_only_when_a_lab_engine_is_insta
 }
 
 fn expected_guidance(variables: &[&str]) -> String {
-    let inline: &[(&str, &str)] = match variables.len() {
+    let lab_engines = match variables.len() {
         0 => return GUIDANCE.to_owned(),
-        1 => &[
-            (
-                "run handoff once, unasked.",
-                "run handoff once, unasked (not on a chrome tab).",
-            ),
-            (
-                "run takeback only after they reply.",
-                "run takeback only after they reply (not on a chrome tab).",
-            ),
-        ],
-        _ => &[
-            ("run data:", "run data (not on a webkit tab):"),
-            ("save its ref.", "save its ref (not on a webkit tab)."),
-            (
-                "run handoff once, unasked.",
-                "run handoff once, unasked (not on a chrome or webkit tab).",
-            ),
-            (
-                "run takeback only after they reply.",
-                "run takeback only after they reply (not on a chrome or webkit tab).",
-            ),
-        ],
+        1 => "chrome",
+        _ => "chrome or webkit",
     };
     let mut guidance = GUIDANCE.to_owned();
-    for (plain, qualified) in inline {
-        assert_eq!(1, guidance.matches(plain).count(), "{plain}");
-        guidance = guidance.replacen(plain, qualified, 1);
+    for (phrase, rest) in [
+        ("run data", ":"),
+        ("save its ref", "."),
+        ("run handoff once, unasked", "."),
+        ("run takeback only after they reply", "."),
+    ] {
+        let plain = format!("{phrase}{rest}");
+        assert_eq!(1, guidance.matches(&plain).count(), "{plain}");
+        guidance = guidance.replacen(
+            &plain,
+            &format!("{phrase} (not on a {lab_engines} tab){rest}"),
+            1,
+        );
     }
-    format!("{guidance}\n\nLab tabs, from lab open, are not signed in.")
+    format!(
+        "{guidance}\n\nLab tabs, from lab open, are not signed in and run only the commands Tab kinds lists for them."
+    )
 }
 
 #[test]

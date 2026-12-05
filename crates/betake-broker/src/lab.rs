@@ -16,7 +16,7 @@ use betake_adapter_protocol::types::EngineInfo;
 use betake_adapter_protocol::{Event, StreamId, ops};
 use betake_core::{Deadline, ErrorCode, Monotonic, SessionId, Span, TabLimit, TabSpace};
 use betake_lab_targets::{MalformedEntry, TargetSet};
-use betake_registry::{Component, Engine, Installed, Operation, TabKind};
+use betake_registry::{Component, Engine, Installed, LAB_TAB_OPERATIONS, Operation, TabKind};
 use thiserror::Error;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
@@ -118,17 +118,6 @@ pub enum LabFailure {
 fn command_words(operation: Operation) -> String {
     format!("betake {}", operation.command().path.join(" "))
 }
-
-pub const LAB_TAB_OPERATIONS: [Operation; 8] = [
-    Operation::PageOpen,
-    Operation::PageReload,
-    Operation::PageBack,
-    Operation::PageForward,
-    Operation::PageGetUrl,
-    Operation::PageGetTitle,
-    Operation::TabSelect,
-    Operation::TabClose,
-];
 
 fn lab_commands() -> String {
     LAB_TAB_OPERATIONS

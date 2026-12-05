@@ -65,13 +65,12 @@ fn either(items: &[&str]) -> String {
 }
 
 fn unsupported_engines(operation: Operation, installed: Installed) -> Vec<&'static str> {
-    let runs_on = operation.runs_on();
-    if !runs_on.available(installed) {
+    if !operation.runs_on().available(installed) {
         return Vec::new();
     }
     installed
         .engines()
-        .filter(|engine| !runs_on.runs_on(*engine))
+        .filter(|engine| !operation.served_by(*engine))
         .map(Engine::name)
         .collect()
 }
@@ -93,7 +92,7 @@ fn guidance(installed: Installed) -> String {
     }
     let lab_open = Operation::LabOpen.command().path.join(" ");
     guidance.push_str(&format!(
-        "\n\nLab tabs, from {lab_open}, are not signed in."
+        "\n\nLab tabs, from {lab_open}, are not signed in and run only the commands Tab kinds lists for them."
     ));
     guidance
 }

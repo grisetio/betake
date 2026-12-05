@@ -229,7 +229,7 @@ The loopback view opens only in a browser on this Mac, and any program running o
 
    It reports the `tailnet` mode, the node's state, and when its key expires. Until the person has signed in, it reports the node as `not_set_up`.
 
-To go back to the loopback view, run `betake install` again without `--tailnet`.
+To go back to the loopback view, run `betake install` again with the options you used in section 2 or 3, without `--tailnet`.
 
 ## 8. Update
 

@@ -27,6 +27,7 @@ dir="$(mktemp -d)"
 gh release download --repo grisetio/betake --pattern 'betake-[0-9]*-aarch64-darwin.tar.gz' --dir "$dir"
 mkdir -p ~/.local/bin
 tar -xzf "$dir"/betake-*.tar.gz -C ~/.local/bin --strip-components 2 '*/bin/*'
+rm -rf "$dir"
 export PATH="$HOME/.local/bin:$PATH"
 betake install
 betake skill --install

@@ -1,53 +1,75 @@
 { self }:
 {
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+  _file = ./home-manager.nix;
+  key = "betake-home-manager";
+  imports = [
+    (
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
 
-let
-  cfg = config.programs.betake;
-  home = config.home.homeDirectory;
-  flakePackages = self.packages.${pkgs.stdenv.hostPlatform.system} or { };
-  flakePackage =
-    name:
-    flakePackages.${name}
-      or (throw "betake: the flake builds no ${name} for ${pkgs.stdenv.hostPlatform.system}; set programs.betake options to packages for this system");
-  assets = lib.importJSON ./assets.json;
-  addonIds = map (name: assets.addons.${name}.id) [
-    "ublock-origin"
-    "consent-o-matic"
-  ];
-  skillDirectories = {
-    claude = ".claude/skills/betake";
-    codex = ".codex/skills/betake";
-  };
+      let
+        cfg = config.programs.betake;
+        home = config.home.homeDirectory;
+        flakePackages = self.packages.${pkgs.stdenv.hostPlatform.system} or { };
+        flakePackage =
+          name:
+          flakePackages.${name}
+            or (throw "betake: the flake builds no ${name} for ${pkgs.stdenv.hostPlatform.system}; set programs.betake options to packages for this system");
+        assets = lib.importJSON ./assets.json;
+        addonIds = map (name: assets.addons.${name}.id) [
+          "ublock-origin"
+          "consent-o-matic"
+        ];
+        skillDirectories = {
+          claude = ".claude/skills/betake";
+          codex = ".codex/skills/betake";
+        };
 
-  environment = {
-    BETAKE_DATA_DIR = cfg.dataDir;
-    BETAKE_RUNTIME_DIR = cfg.runtimeDir;
-    BETAKE_SOCKET_PATH = cfg.socketPath;
-    BETAKE_ADDON_PATHS = lib.concatMapStringsSep ":" (id: "${cfg.addonsPackage}/addons/${id}") addonIds;
-    BETAKE_FIREFOX_PATCHED_BROWSER_DIR = cfg.firefoxDir;
-    BETAKE_FIREFOX_RELEASE_LINE = cfg.releaseLine;
-    BETAKE_UBLOCK_PHISHING_LIST = "${cfg.addonsPackage}/filter-lists/curben-phishing.txt";
-  }
-  // lib.optionalAttrs (cfg.handoff == "tailnet") {
-    BETAKE_TAILNET_HELPER = lib.getExe cfg.tailnetPackage;
-  }
-  // cfg.extraEnvironment;
+        environment = {
+          BETAKE_DATA_DIR = cfg.dataDir;
+          BETAKE_RUNTIME_DIR = cfg.runtimeDir;
+          BETAKE_SOCKET_PATH = cfg.socketPath;
+          BETAKE_ADDON_PATHS = lib.concatMapStringsSep ":" (id: "${cfg.addonsPackage}/addons/${id}") addonIds;
+          BETAKE_FIREFOX_PATCHED_BROWSER_DIR = cfg.firefoxDir;
+          BETAKE_FIREFOX_RELEASE_LINE = cfg.releaseLine;
+          BETAKE_UBLOCK_PHISHING_LIST = "${cfg.addonsPackage}/filter-lists/curben-phishing.txt";
+        }
+        // lib.optionalAttrs (cfg.handoff == "loopback") {
+          BETAKE_SERVE_VIEW_ON_LOOPBACK = "1";
+        }
+        // lib.optionalAttrs (cfg.handoff == "tailnet") {
+          BETAKE_TAILNET_HELPER = lib.getExe cfg.tailnetPackage;
+        }
+        // cfg.extraEnvironment;
 
-  brokerEnvironment =
-    environment
-    // lib.optionalAttrs (cfg.handoff == "loopback") {
-      BETAKE_SERVE_VIEW_ON_LOOPBACK = "1";
-    }
-    // {
-      HOME = home;
-      PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
-    };
-in
+        brokerEnvironment = environment // {
+          HOME = home;
+          PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+        };
+
+        labVariables = [
+          "BETAKE_CHROME_FOR_TESTING_DIR"
+          "BETAKE_WEBKIT_DIR"
+          "BETAKE_LIGHTHOUSE_DIR"
+        ];
+        activeLabEnv = lib.listToAttrs (
+          map (name: {
+            inherit name;
+            value = "1";
+          }) (builtins.filter (name: (environment.${name} or "") != "") labVariables)
+        );
+        skillFile =
+          if activeLabEnv == { } && (cfg.package ? skill) then
+            "${cfg.package.skill}/SKILL.md"
+          else
+            pkgs.runCommand "betake-skill.md" activeLabEnv ''
+              "${cfg.package}/bin/betake" skill > "$out"
+            '';
+      in
 {
   options.programs.betake = {
     enable = lib.mkEnableOption "betake headless Firefox broker and CLI";
@@ -155,11 +177,13 @@ in
         message = "programs.betake supports macOS only: it runs the broker as a launchd agent, and no systemd service is wired for Linux yet.";
       }
       {
-        assertion = cfg.firefoxDir != "";
+        assertion = !pkgs.stdenv.hostPlatform.isDarwin || cfg.firefoxDir != "";
         message = "programs.betake.firefoxDir is empty: set firefoxPackage, or set firefoxDir to the directory that holds the patched Firefox application.";
       }
       {
-        assertion = config.launchd.agents.betake-broker.config.ProcessType == "Interactive";
+        assertion =
+          !pkgs.stdenv.hostPlatform.isDarwin
+          || (config.launchd.agents.betake-broker.config.ProcessType or null) == "Interactive";
         message = "betake-broker must keep ProcessType = Interactive: it sets the browser's timer latency tier (betake#307).";
       }
     ];
@@ -171,7 +195,7 @@ in
     home.file = lib.listToAttrs (
       map (agent: {
         name = "${skillDirectories.${agent}}/SKILL.md";
-        value.source = "${cfg.package.skill}/SKILL.md";
+        value.source = skillFile;
       }) cfg.skills
     );
 
@@ -206,4 +230,7 @@ in
       };
     };
   };
+}
+    )
+  ];
 }

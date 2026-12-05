@@ -8,17 +8,17 @@ Some steps need the person: a sign-in, a code sent to their phone or mailbox, or
 
 Only the agent taking the tab back, a timeout or the tab closing ends a handoff; the view has no control that ends it. The viewing browser's own Back and Forward step the tab's history.
 
-## Served only on the tailnet (2026-11-18, user)
+## Served on the tailnet, or on loopback without Tailscale (2026-11-18, 2026-12-05, user)
 
-The view is served only by betake's own tailnet node, because the agent cannot know which device the person will open the link on.
+The view for a remote person is served only by betake's own tailnet node, because the agent cannot know which device the person will open the link on. A person who has not set up Tailscale can set `BETAKE_SERVE_VIEW_ON_LOOPBACK` to take handoffs in a browser on the same machine; a finished tailnet setup still serves the view.
 
 ## No second factor on the view (2026-11-12, user)
 
 The agent can already act on the page through betake, so a passkey gate against it protected little and made the person verify at every handoff. Accepted risk: an agent holding the link could drive a tab whose site betake has paused.
 
-## Why the view checks Host and Origin, and nothing listens on loopback (2026-10-29, 2026-10-31)
+## Why the view checks Host and Origin, and what listens on loopback (2026-10-29, 2026-10-31, 2026-12-05, user)
 
-The Host check keeps a rebound DNS name from reaching the view, and the Origin check keeps another site the user visits from hijacking its stream. Every local process can reach a loopback port, so neither a browser driver nor the view listens on one outside the live test suite.
+The Host check keeps a rebound DNS name from reaching the view, and the Origin check keeps another site the user visits from hijacking its stream. Every local process can reach a loopback port, so no browser driver listens on one outside the live test suite, and the view listens on one only when the person chose loopback handoff. Accepted risk: on that setup, a local process that learns the link can reach the view.
 
 ## The node's name stays neutral (2026-11-09)
 

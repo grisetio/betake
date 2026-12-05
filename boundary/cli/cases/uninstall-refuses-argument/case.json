@@ -1,0 +1,7 @@
+{
+  "args": [
+    "uninstall",
+    "extra"
+  ],
+  "exit": 2
+}

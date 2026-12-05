@@ -1,5 +1,6 @@
 pub mod assets;
 pub mod launchd;
+pub mod uninstall;
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, Permissions};
@@ -22,8 +23,8 @@ use crate::install::assets::{
 use crate::install::launchd::{
     BROKER_LABEL, BrokerPlistConfig, LaunchdError, SECURITY_WATCH_LABEL, SecurityWatchPlistConfig,
     bootout_agent, broker_log_path, broker_plist_path, install_and_reload, security_watch_log_path,
-    security_watch_plist_path,
 };
+use crate::install::uninstall::{UninstallOptions, execute_uninstall};
 use crate::run::{FAILURE_STATUS, USAGE_STATUS, print};
 
 pub const INSTALL_COMMAND: &str = "install";
@@ -78,19 +79,19 @@ pub enum InstallArgError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum InstallError {
-    #[error("HOME is not set; set HOME and run betake install again")]
-    HomeUnset,
+    #[error("HOME is not set; set HOME and run betake {command} again")]
+    HomeUnset { command: &'static str },
     #[error(
-        "betake is already managed by environment ({vars}); unset those variables or manage this installation through your system configuration instead of betake install"
+        "betake is already managed by environment ({vars}); unset those variables or manage this installation through your system configuration instead of betake {command}"
     )]
-    ExternallyManagedEnv { vars: String },
+    ExternallyManagedEnv { vars: String, command: &'static str },
     #[error(
         "another broker is already listening at {} without a betake-managed {BROKER_LABEL} LaunchAgent; stop that broker or pass --socket-path PATH",
         .socket_path.display()
     )]
     ExternalBrokerListening { socket_path: PathBuf },
     #[error(
-        "another broker is already listening at {} without a betake-managed {BROKER_LABEL} LaunchAgent; stop that broker before running betake install --uninstall",
+        "another broker is already listening at {} without a betake-managed {BROKER_LABEL} LaunchAgent; stop that broker before running betake uninstall",
         .socket_path.display()
     )]
     ExternalBrokerListeningForUninstall { socket_path: PathBuf },
@@ -111,6 +112,12 @@ pub enum InstallError {
     Directory { path: PathBuf, source: io::Error },
     #[error("cannot remove {}: {source}", .path.display())]
     Remove { path: PathBuf, source: io::Error },
+    #[error(
+        "cannot remove {}: {source}; run chmod -R u+rwx {quoted} && /bin/chmod -RN {quoted} and betake uninstall --purge again",
+        .path.display(),
+        quoted = uninstall::shell_word(.path)
+    )]
+    Purge { path: PathBuf, source: io::Error },
     #[error(transparent)]
     Asset(#[from] AssetError),
     #[error(transparent)]
@@ -379,7 +386,7 @@ fn ensure_parent_dir_for_socket(
     ensure_private_dir(parent)
 }
 
-fn is_our_broker_plist(home: &Path) -> bool {
+pub(crate) fn is_our_broker_plist(home: &Path) -> bool {
     let plist = broker_plist_path(home);
     let Ok(meta) = fs::symlink_metadata(&plist) else {
         return false;
@@ -391,7 +398,7 @@ fn is_our_broker_plist(home: &Path) -> bool {
         .is_ok_and(|content| content.contains(&format!("<string>{BROKER_LABEL}</string>")))
 }
 
-fn socket_is_listening(path: &Path) -> bool {
+pub(crate) fn socket_is_listening(path: &Path) -> bool {
     UnixStream::connect(path).is_ok()
 }
 
@@ -403,7 +410,7 @@ fn managed_env_vars(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<&'static str>
         .collect()
 }
 
-fn remove_file_if_present(path: &Path) -> Result<bool, InstallError> {
+pub(crate) fn remove_file_if_present(path: &Path) -> Result<bool, InstallError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -414,75 +421,6 @@ fn remove_file_if_present(path: &Path) -> Result<bool, InstallError> {
     }
 }
 
-fn remove_dir_if_present(path: &Path) -> Result<bool, InstallError> {
-    match fs::remove_dir_all(path) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(source) => Err(InstallError::Remove {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
-}
-
-pub fn execute_uninstall(
-    options: &InstallOptions,
-    paths: &InstallPaths,
-) -> Result<String, InstallError> {
-    let mut candidate_sockets = vec![paths.socket_path.clone()];
-    if let Ok(config) = InstallConfig::read(&paths.config_path) {
-        let configured = PathBuf::from(config.socket_path);
-        if configured != paths.socket_path {
-            candidate_sockets.push(configured);
-        }
-    }
-    if !is_our_broker_plist(&paths.home) {
-        for socket_path in candidate_sockets {
-            if socket_is_listening(&socket_path) {
-                return Err(InstallError::ExternalBrokerListeningForUninstall { socket_path });
-            }
-        }
-    }
-
-    let mut lines = Vec::new();
-    if cfg!(target_os = "macos") && !options.no_service {
-        bootout_agent(BROKER_LABEL);
-        bootout_agent(SECURITY_WATCH_LABEL);
-        lines.push("unloaded launchd agents".to_owned());
-    }
-    for plist in [
-        broker_plist_path(&paths.home),
-        security_watch_plist_path(&paths.home),
-    ] {
-        if remove_file_if_present(&plist)? {
-            lines.push(format!("removed {}", plist.display()));
-        }
-    }
-    if remove_file_if_present(&paths.config_path)? {
-        lines.push(format!("removed {}", paths.config_path.display()));
-    }
-    if options.purge {
-        for dir in [
-            paths.data_dir.clone(),
-            paths
-                .runtime_dir
-                .parent()
-                .map_or_else(|| paths.runtime_dir.clone(), Path::to_path_buf),
-            paths.support_dir.clone(),
-        ] {
-            if remove_dir_if_present(&dir)? {
-                lines.push(format!("purged {}", dir.display()));
-            }
-        }
-    } else {
-        lines.push(format!(
-            "kept profile data at {} (pass --purge to remove)",
-            paths.data_dir.display()
-        ));
-    }
-    Ok(format!("{}\n", lines.join("\n")))
-}
-
 pub fn execute_install(
     options: &InstallOptions,
     paths: &InstallPaths,
@@ -490,7 +428,14 @@ pub fn execute_install(
     downloader: &mut dyn Downloader,
 ) -> Result<String, InstallError> {
     if options.uninstall {
-        return execute_uninstall(options, paths);
+        return execute_uninstall(
+            UninstallOptions {
+                purge: options.purge,
+                no_service: options.no_service,
+            },
+            paths,
+            bin_dir,
+        );
     }
 
     let socket_path = match &options.socket_path {
@@ -683,20 +628,34 @@ pub fn run_install_with(
             return USAGE_STATUS;
         }
     };
+    let outcome = install_paths_from_env(env, INSTALL_COMMAND)
+        .and_then(|paths| execute_install(&options, &paths, bin_dir, downloader));
+    report(outcome, out, err)
+}
+
+pub(crate) fn install_paths_from_env(
+    env: &dyn Fn(&str) -> Option<OsString>,
+    command: &'static str,
+) -> Result<InstallPaths, InstallError> {
     let managed = managed_env_vars(env);
     if !managed.is_empty() {
-        let error = InstallError::ExternallyManagedEnv {
+        return Err(InstallError::ExternallyManagedEnv {
             vars: managed.join(", "),
-        };
-        let _ = writeln!(err, "betake: {error}");
-        return FAILURE_STATUS;
+            command,
+        });
     }
-    let Some(home) = env("HOME").filter(|value| !value.is_empty()) else {
-        let _ = writeln!(err, "betake: {}", InstallError::HomeUnset);
-        return FAILURE_STATUS;
-    };
-    let paths = InstallPaths::for_home(Path::new(&home));
-    match execute_install(&options, &paths, bin_dir, downloader) {
+    let home = env("HOME")
+        .filter(|value| !value.is_empty())
+        .ok_or(InstallError::HomeUnset { command })?;
+    Ok(InstallPaths::for_home(Path::new(&home)))
+}
+
+pub(crate) fn report(
+    outcome: Result<String, InstallError>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    match outcome {
         Ok(summary) => print(out, &summary),
         Err(error) => {
             let _ = writeln!(err, "betake: {error}");

@@ -2,7 +2,7 @@
 
 This guide is written for an AI coding agent that sets up betake on a person's Mac. Run the steps in order. A step marked **For the person** needs them: say what you need, then wait for their reply.
 
-betake has three parts: the `betake` command that agents run, a broker that runs in the background as a LaunchAgent, and a patched Firefox that the broker starts when an agent needs a page. `betake install` sets up the last two.
+betake has three parts: the `betake` command that agents run, a broker that runs in the background as a LaunchAgent, and a patched Firefox that the broker starts when an agent needs a page. `betake install` or the Home Manager module sets up the last two.
 
 ## 1. Check the machine
 
@@ -13,10 +13,10 @@ uname -sm
 Continue only if this prints `Darwin arm64`. Other platforms are not supported yet, so stop and tell the person.
 
 ```sh
-command -v nix
+command -v home-manager darwin-rebuild
 ```
 
-If this prints a path, follow [path B](#3-path-b-install-with-nix). Otherwise follow [path A](#2-path-a-install-without-nix). On a Mac whose configuration is managed by Nix, ask the person which they prefer before you choose.
+If this prints a path, the person manages this Mac with Home Manager, alone or inside nix-darwin: ask them whether to declare betake in that configuration, which is [path B](#3-path-b-install-with-home-manager), or to install it on its own, which is [path A](#2-path-a-install-without-nix). Otherwise follow path A. Path A needs no Nix, so it also suits a Mac that has Nix but no Home Manager.
 
 ## 2. Path A: install without Nix
 
@@ -71,42 +71,67 @@ If this prints a path, follow [path B](#3-path-b-install-with-nix). Otherwise fo
 
 Continue at [section 4](#4-install-the-agent-skill).
 
-## 3. Path B: install with Nix
+## 3. Path B: install with Home Manager
 
-Path B uses these packages, which the flake in this repository builds for `aarch64-darwin`:
+The flake in this repository exports the Home Manager module `homeManagerModules.default`. Its `programs.betake` options declare the whole install: the programs, the patched Firefox, uBlock Origin, Consent-O-Matic and the phishing list, the LaunchAgents with the settings listed in path A, the broker's environment, and `SKILL.md` for Claude Code and Codex. This path never runs `betake install`, which refuses to run once the module sets that environment.
 
-- `betake`: the command, the broker, and the other programs.
-- `betake-firefox`: the patched browser, as an app in `Applications`.
-- `betake-addons`: uBlock Origin and Consent-O-Matic, unpacked in `addons`, and the phishing list, `filter-lists/curben-phishing.txt`.
-- `betake-tailnet`: the helper for handoff over Tailscale, used only in section 7.
+1. **For the person:** this changes their configuration repository, so find the flake that holds their Home Manager configuration, propose the edit, and let them review it. Add the input, and pass `inputs` to the Home Manager modules if the flake does not already, for example through `extraSpecialArgs`:
 
-1. Install the command and build the rest.
+   ```nix
+   # flake.nix
+   inputs.betake.url = "github:grisetio/betake";
+   ```
+
+   Then enable the module in their Home Manager configuration:
+
+   ```nix
+   { inputs, ... }:
+   {
+     imports = [ inputs.betake.homeManagerModules.default ];
+     programs.betake.enable = true;
+   }
+   ```
+
+   The defaults serve a handed-over tab on this Mac (`handoff = "loopback"`) and install the skill for both agents (`skills = [ "claude" "codex" ]`). Set `handoff = "tailnet"` only through [section 7](#7-optional-handoff-from-another-device).
+
+2. Choose where the browser comes from. By default, `firefoxPackage` builds the patched Firefox with Nix, which compiles it from source unless a binary cache the person uses already holds this build. That takes hours, so tell the person before they switch. To skip it, download the release build of the browser and unpack it outside the Nix store. This needs the GitHub CLI, signed in as in step 1 of path A:
 
    ```sh
-   flake=github:grisetio/betake
-   mkdir -p ~/.local/state/betake
-   nix profile install "$flake#betake"
-   nix build "$flake#betake-firefox" -o ~/.local/state/betake/nix-firefox
-   nix build "$flake#betake-addons" -o ~/.local/state/betake/nix-addons
+   dest="$HOME/.local/state/betake/firefox"
+   dir="$(mktemp -d)"
+   gh release download --repo grisetio/betake --pattern '*firefox*aarch64-darwin*.tar.*' --pattern SHA256SUMS --dir "$dir"
+   (cd "$dir" && shasum -a 256 --ignore-missing -c SHA256SUMS)
+   mkdir -p "$dir/unpacked" "$(dirname "$dest")"
+   tar -xf "$dir"/*firefox*aarch64-darwin*.tar.* -C "$dir/unpacked"
+   app="$(find "$dir/unpacked" -maxdepth 3 -name '*.app' -type d -print -quit)"
+   test -n "$app" && rm -rf "$dest" && mv "$(dirname "$app")" "$dest"
+   rm -rf "$dir"
+   ls "$dest"
+   ```
+
+   Stop if `shasum` does not print `OK` for the archive or if no `.app` bundle is found. The last command prints the browser bundle (for example `Nightly.app`). Then point the module at that directory instead of the Nix build:
+
+   ```nix
+   { config, inputs, ... }:
+   {
+     imports = [ inputs.betake.homeManagerModules.default ];
+     programs.betake = {
+       enable = true;
+       firefoxPackage = null;
+       firefoxDir = "${config.home.homeDirectory}/.local/state/betake/firefox";
+     };
+   }
+   ```
+
+3. **For the person:** apply the configuration with the command they use for it, such as `darwin-rebuild switch --flake .` or `home-manager switch --flake .`.
+
+4. Open a new shell, so the environment that the module sets is in effect, and check the command.
+
+   ```sh
    betake --version
    ```
 
-   Each `-o` leaves a symlink that Nix treats as a garbage-collection root, so `nix-collect-garbage` never deletes the browser or the add-ons while betake uses them. Keep both symlinks for as long as betake is installed.
-
-   Nix compiles Firefox from source unless a binary cache the person uses already holds this build. That takes hours, so tell the person before you start and run the build in the background. To skip it, leave out that `nix build` and the `--firefox-dir` option of the next step: `betake install` then downloads the release build with `gh`, as in path A.
-
-2. Point the install at those builds, so it downloads nothing.
-
-   ```sh
-   betake install \
-     --firefox-dir ~/.local/state/betake/nix-firefox/Applications \
-     --addons-dir ~/.local/state/betake/nix-addons/addons \
-     --phishing-list ~/.local/state/betake/nix-addons/filter-lists/curben-phishing.txt
-   ```
-
-   The LaunchAgents, `install.json`, and the one-line refusals are the same as in path A.
-
-On a Mac managed by Home Manager, declare this in the person's configuration instead of running `betake install`: the four packages, the LaunchAgents with the settings listed in path A, and the broker's environment. [environment.rs](../crates/betake-installation/src/environment.rs) names every variable the broker reads. `betake install` refuses to run where that environment is already set. **For the person:** this changes their configuration repository, so propose the change and let them apply it.
+   The command prints `betake` and the version.
 
 ## 4. Install the agent skill
 
@@ -123,6 +148,8 @@ betake skill --out /path/to/skills/betake/SKILL.md
 ```
 
 Run this step again after each update.
+
+On path B, `programs.betake.skills` already installs the skill, so this command prints only `skipped` lines. Skip this section unless an agent keeps its skills elsewhere, and then use `--out`.
 
 ## 5. Give each agent session its own tabs
 
@@ -201,17 +228,16 @@ The profile starts with no accounts. The person signs in to a site the first tim
 
 The loopback view opens only in a browser on this Mac, and any program running on this Mac can reach it. To open a handed-over tab from a phone or another computer, betake can serve the view on the person's Tailscale network instead. The switch takes three steps.
 
-1. Run the install again with `--tailnet`, added to the options you used in section 2 or 3.
+1. Serve the view on the tailnet.
+   - Path A: run the install again with `--tailnet`. It needs `betake-tailnet`, which the release archive puts beside `betake`.
 
-   ```sh
-   betake install --tailnet
-   ```
+     ```sh
+     betake install --tailnet
+     ```
 
-   This rewrites the broker's LaunchAgent without `BETAKE_SERVE_VIEW_ON_LOOPBACK` and restarts the broker, which then waits for the person to sign in. It needs `betake-tailnet` beside `betake`. The release archive ships it in `bin/`, so path A already has it. On path B, add it to the profile first:
+   - Path B: **For the person:** set `programs.betake.handoff = "tailnet";` in their configuration and switch again.
 
-   ```sh
-   nix profile install github:grisetio/betake#betake-tailnet
-   ```
+   Either way, the broker restarts without `BETAKE_SERVE_VIEW_ON_LOOPBACK` and waits for the person to sign in.
 
 2. **For the person:** run this once in a terminal they open themselves on this Mac, never inside an agent session. It asks them to sign in to Tailscale, and it refuses to run where `BETAKE_SESSION` is set or where no person is typing.
 
@@ -219,7 +245,7 @@ The loopback view opens only in a browser on this Mac, and any program running o
    betake setup
    ```
 
-   It takes the data directory and the helper from `install.json`, so it needs no environment variable.
+   It finds the data directory and the helper in `install.json` on path A, and in the environment that the module sets on path B.
 
 3. Verify the view.
 
@@ -229,42 +255,48 @@ The loopback view opens only in a browser on this Mac, and any program running o
 
    It reports the `tailnet` mode, the node's state, and when its key expires. Until the person has signed in, it reports the node as `not_set_up`.
 
-To go back to the loopback view, run `betake install` again with the options you used in section 2 or 3, without `--tailnet`.
+To go back to the loopback view, run `betake install` without `--tailnet` on path A, or set `handoff = "loopback"` and switch on path B.
 
 ## 8. Update
 
-1. Replace the programs.
-   - Path A: repeat step 2 of path A.
-   - Path B: run `nix profile upgrade betake`, and upgrade `betake-tailnet` as well if section 7 added it. Then repeat the two `nix build` commands of path B. They move the garbage-collection roots to the new builds.
-2. Run `betake install` again with the same options as the first time, so the browser, the add-ons, and the LaunchAgents match the new programs. The profile stays.
-   - Path A: a plain `betake install` keeps the Firefox it already unpacked. Name the release to replace it:
+Path A:
 
-     ```sh
-     betake install --release "$(gh release view --repo grisetio/betake --json tagName --jq .tagName)"
-     ```
+1. Repeat step 2 of path A to replace the programs.
+2. Run `betake install` again with the same options as the first time, so the browser, the add-ons, and the LaunchAgents match the new programs. The profile stays. A plain `betake install` keeps the Firefox it already unpacked, so name the release to replace it:
 
-   - Path B: the same command as in path B picks up the new builds.
+   ```sh
+   betake install --release "$(gh release view --repo grisetio/betake --json tagName --jq .tagName)"
+   ```
+
 3. Run `betake skill --install` and `betake doctor`.
+
+Path B:
+
+1. **For the person:** update the input in their configuration repository and switch again:
+
+   ```sh
+   nix flake update betake
+   ```
+
+   If they set `firefoxPackage = null`, repeat step 2 of path B first, so the browser matches the new programs.
+2. Run `betake doctor`.
 
 When a command prints a `security_update_pending` warning, a newer Firefox security release is waiting. Browsing keeps working. Update as above.
 
 ## 9. Uninstall
 
+Path A:
+
 ```sh
-betake install --uninstall
+betake uninstall
 ```
 
-This stops and removes the background services and `install.json`. It keeps the profile, with its sign-ins, so a later install picks them up again. Add `--purge` to delete the profile, the downloaded browser, and the add-ons as well.
+This stops and removes the background services, `install.json`, and the `SKILL.md` files that `betake skill --install` wrote. It keeps the profile, with its sign-ins, so a later install picks them up again. Run `betake uninstall --purge` instead to delete the profile, the downloaded browser, and the add-ons as well. Its last line is an `rm -f` command that removes the programs from `~/.local/bin`: run it to finish.
 
-Then remove the programs.
+Path B: **For the person:** set `programs.betake.enable = false;`, or remove the import and the input, and switch again. That removes the programs, the LaunchAgents, the environment, and the skill. `betake uninstall` refuses to run here, because the configuration owns the install. The profile stays in `~/.local/share/betake`. To remove the sign-ins too, delete it, and the release browser if step 2 of path B unpacked one. Firefox leaves some directories read-only, so make them writable first:
 
-- Path A: delete the `betake` programs from `~/.local/bin`.
-- Path B: remove the profile entries and the garbage-collection roots, so Nix can delete the builds.
-
-  ```sh
-  nix profile remove betake
-  rm -f ~/.local/state/betake/nix-firefox ~/.local/state/betake/nix-addons
-  rmdir ~/.local/state/betake
-  ```
-
-  If section 7 added `betake-tailnet`, run `nix profile remove betake-tailnet` too.
+```sh
+chmod -R u+rwx ~/.local/share/betake
+/bin/chmod -RN ~/.local/share/betake
+rm -rf ~/.local/share/betake ~/.local/state/betake ~/Library/Caches/betake
+```

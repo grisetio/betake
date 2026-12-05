@@ -2,6 +2,7 @@ use betake_registry::{
     Command, CommonOption, Engine, Installed, Operation, Shape, TabKind, TabUse, commands,
 };
 
+use crate::doctor::{DOCTOR_COMMAND, DOCTOR_HELP};
 use crate::install::{INSTALL_COMMAND, INSTALL_HELP};
 use crate::parse::{UsageError, kinds, starts, unavailable};
 use crate::skill_cmd::{SKILL_COMMAND, SKILL_HELP};
@@ -15,6 +16,7 @@ fn local_help(topic: &str) -> Option<&'static str> {
     match topic {
         SKILL_COMMAND => Some(SKILL_HELP),
         INSTALL_COMMAND => Some(INSTALL_HELP),
+        DOCTOR_COMMAND => Some(DOCTOR_HELP),
         _ => None,
     }
 }

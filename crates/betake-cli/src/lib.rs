@@ -1,4 +1,5 @@
 mod clock;
+mod doctor;
 mod help;
 mod install;
 mod parse;

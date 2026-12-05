@@ -7,6 +7,7 @@ use betake_registry::Installed;
 use betake_values::UploadError;
 use sha2::{Digest, Sha256};
 
+use crate::doctor::{DOCTOR_COMMAND, run_doctor};
 use crate::help::{help_topic, render_help};
 use crate::install::{INSTALL_COMMAND, run_install};
 use crate::parse::{ParsedCommand, UsageError, parse_command};
@@ -78,7 +79,7 @@ fn refuse(err: &mut dyn Write, error: &UsageError) -> u8 {
     }
 }
 
-fn usage(installed: Installed) -> Option<Usage> {
+pub(crate) fn skill_usage(installed: Installed) -> Option<Usage> {
     let digest = Sha256::digest(render_skill(installed).as_bytes());
     let hex: String = digest
         .iter()
@@ -123,9 +124,12 @@ pub fn run(arguments: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> 
         if first == INSTALL_COMMAND {
             return run_install(rest, out, err);
         }
+        if first == DOCTOR_COMMAND {
+            return run_doctor(rest, installed, out, err);
+        }
     }
     match parse_command(&tokens, installed) {
-        Ok(parsed) => match usage(installed) {
+        Ok(parsed) => match skill_usage(installed) {
             Some(usage) => betake_client::run(&client_command(parsed), &usage),
             None => FAILURE_STATUS,
         },
@@ -181,6 +185,15 @@ mod tests {
             assert_eq!(0, status, "{args:?}");
             assert_eq!("", err, "{args:?}");
             assert!(out.contains("betake skill [--out PATH] [--install]"));
+        }
+
+        for (topic, expected) in [("install", "betake install"), ("doctor", "betake doctor")] {
+            for args in [vec!["help", topic], vec![topic, "--help"]] {
+                let (status, out, err) = invoke(&args);
+                assert_eq!(0, status, "{args:?}");
+                assert_eq!("", err, "{args:?}");
+                assert!(out.contains(expected));
+            }
         }
     }
 }

@@ -26,7 +26,11 @@ const MAX_DOWNLOAD_BYTES: u64 = 128 << 20;
 const MAX_UNPACKED_BYTES: u64 = 256 << 20;
 const SHA256_STAMP_FILE: &str = ".betake-sha256";
 const RELEASE_REPO: &str = "grisetio/betake";
-const FIREFOX_RELEASE_PATTERN: &str = "*firefox*aarch64-darwin*";
+const FIREFOX_RELEASE_PATTERNS: [&str; 3] = [
+    "*firefox*aarch64-darwin*.tar.gz",
+    "*firefox*aarch64-darwin*.tar.zst",
+    "SHA256SUMS",
+];
 
 const CERT_BUNDLE_PATHS: [&str; 3] = [
     "/etc/ssl/cert.pem",
@@ -509,25 +513,6 @@ pub fn discover_addons(spec: &Path) -> Result<Vec<PathBuf>, AssetError> {
             return Ok(found);
         }
     }
-    if let Some(raw) = spec.to_str()
-        && raw.contains(':')
-    {
-        let mut found = Vec::new();
-        for part in raw.split(':') {
-            if part.is_empty() {
-                return Err(AssetError::Addon {
-                    path: spec.to_path_buf(),
-                    detail: "empty entry in colon-separated add-on paths".to_owned(),
-                });
-            }
-            let dir = PathBuf::from(part);
-            let _ = validate_addon_dir(&dir)?;
-            found.push(dir);
-        }
-        if !found.is_empty() {
-            return Ok(found);
-        }
-    }
     Err(AssetError::Addon {
         path: spec.to_path_buf(),
         detail: "no unpacked add-ons with manifest.json found".to_owned(),
@@ -746,6 +731,100 @@ fn find_unpacked_firefox_root(staging: &Path) -> PathBuf {
     staging.to_path_buf()
 }
 
+fn is_firefox_archive(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(".tar.gz") || name.ends_with(".tar.zst"))
+}
+
+fn select_firefox_archive(download_dir: &Path) -> Option<PathBuf> {
+    let mut matches: Vec<PathBuf> = fs::read_dir(download_dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| is_firefox_archive(path))
+        .collect();
+    matches.sort();
+    matches.into_iter().next()
+}
+
+fn sha256_file_hex(path: &Path) -> Result<String, AssetError> {
+    let mut file = fs::File::open(path).map_err(|source| AssetError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer).map_err(|source| AssetError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        if count == 0 {
+            break;
+        }
+        if let Some(chunk) = buffer.get(..count) {
+            hasher.update(chunk);
+        }
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    Ok(hex)
+}
+
+fn parse_sha256sum_for(contents: &str, file_name: &str) -> Option<String> {
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((hash, rest)) = trimmed.split_once(char::is_whitespace) else {
+            continue;
+        };
+        if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            continue;
+        }
+        let entry = rest.trim_start();
+        let entry = entry.strip_prefix('*').unwrap_or(entry);
+        let entry = entry.strip_prefix("./").unwrap_or(entry);
+        if entry == file_name {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn verify_release_archive_checksum(download_dir: &Path, archive: &Path) -> Result<(), AssetError> {
+    let sums_path = download_dir.join("SHA256SUMS");
+    if !sums_path.is_file() {
+        return Ok(());
+    }
+    let contents = fs::read_to_string(&sums_path).map_err(|source| AssetError::Io {
+        path: sums_path,
+        source,
+    })?;
+    let Some(file_name) = archive.file_name().and_then(|name| name.to_str()) else {
+        return Ok(());
+    };
+    let Some(expected) = parse_sha256sum_for(&contents, file_name) else {
+        return Ok(());
+    };
+    let actual = sha256_file_hex(archive)?;
+    if actual != expected {
+        return Err(AssetError::ChecksumMismatch {
+            name: file_name.to_owned(),
+            expected,
+            actual,
+        });
+    }
+    Ok(())
+}
+
 pub fn download_firefox_from_release(
     release_tag: Option<&str>,
     assets_dir: &Path,
@@ -764,24 +843,19 @@ pub fn download_firefox_from_release(
         .arg("download")
         .arg("--repo")
         .arg(RELEASE_REPO)
-        .arg("--pattern")
-        .arg(FIREFOX_RELEASE_PATTERN)
         .arg("--dir")
         .arg(&download_dir)
         .stdin(Stdio::null());
+    for pattern in FIREFOX_RELEASE_PATTERNS {
+        command.arg("--pattern").arg(pattern);
+    }
     if let Some(tag) = release_tag {
         command.arg(tag);
     }
 
     let result = command.output();
     let archive = match result {
-        Ok(output) if output.status.success() => fs::read_dir(&download_dir)
-            .ok()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .find(|path| path.is_file()),
+        Ok(output) if output.status.success() => select_firefox_archive(&download_dir),
         Ok(_) | Err(_) => None,
     };
 
@@ -792,7 +866,8 @@ pub fn download_firefox_from_release(
         )));
     };
 
-    let unpacked = unpack_firefox_archive(&archive, assets_dir, line);
+    let unpacked = verify_release_archive_checksum(&download_dir, &archive)
+        .and_then(|()| unpack_firefox_archive(&archive, assets_dir, line));
     let _ = fs::remove_dir_all(&download_dir);
     unpacked
 }
@@ -810,7 +885,8 @@ mod tests {
 
     use super::{
         AssetError, Downloader, PINNED_ADDONS, PINNED_PHISHING_LIST, discover_addons,
-        provision_phishing_list, sha256_hex, unpack_zip, verify_sha256,
+        provision_phishing_list, select_firefox_archive, sha256_hex, unpack_zip,
+        verify_release_archive_checksum, verify_sha256,
     };
 
     static SCRATCHES: AtomicUsize = AtomicUsize::new(0);
@@ -985,6 +1061,42 @@ mod tests {
         let installed_list =
             provision_phishing_list(&root.join("assets"), Some(&src_list), &mut fake).unwrap();
         assert_eq!(payload.as_slice(), fs::read(&installed_list).unwrap());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn release_archive_selection_ignores_checksum_files_and_verifies_sha256sums() {
+        let root = scratch("release-select");
+        let archive_name = "betake-firefox-145.0-aarch64-darwin.tar.gz";
+        let archive_path = root.join(archive_name);
+        let payload = b"fake firefox tarball payload";
+        fs::write(&archive_path, payload).unwrap();
+        fs::write(root.join(format!("{archive_name}.sha256")), b"deadbeef").unwrap();
+        fs::write(
+            root.join("SHA256SUMS"),
+            format!("{}  {archive_name}\n", sha256_hex(payload)),
+        )
+        .unwrap();
+
+        assert_eq!(Some(archive_path.clone()), select_firefox_archive(&root));
+        assert!(verify_release_archive_checksum(&root, &archive_path).is_ok());
+
+        fs::write(
+            root.join("SHA256SUMS"),
+            format!("{} *{archive_name}\n", "0".repeat(64)),
+        )
+        .unwrap();
+        assert!(matches!(
+            verify_release_archive_checksum(&root, &archive_path),
+            Err(AssetError::ChecksumMismatch { .. })
+        ));
+
+        fs::remove_file(root.join("SHA256SUMS")).unwrap();
+        assert!(verify_release_archive_checksum(&root, &archive_path).is_ok());
+
+        fs::remove_file(&archive_path).unwrap();
+        assert_eq!(None, select_firefox_archive(&root));
 
         fs::remove_dir_all(&root).unwrap();
     }

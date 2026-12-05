@@ -11,6 +11,7 @@ use crate::skill::render_skill;
 
 pub const SKILL_COMMAND: &str = "skill";
 pub const AGENT_SKILL_ROOTS: [&str; 2] = [".claude", ".codex"];
+const NIX_STORE_PREFIX: &str = "/nix/store";
 pub const SKILL_HELP: &str = "Usage:\n  betake skill [--out PATH] [--install]\n  betake help [COMMAND...]\n\nMaintenance commands:\n  betake skill [--out PATH] [--install]\n      Render SKILL.md to stdout, write it atomically to PATH, or install it into detected agent skill directories under HOME.\n";
 
 static WRITE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
@@ -93,6 +94,28 @@ pub fn detected_skill_targets(home: &Path) -> Vec<PathBuf> {
     targets
 }
 
+pub fn externally_managed_skill_target(path: &Path) -> Option<PathBuf> {
+    for (depth, ancestor) in path.ancestors().take(4).enumerate() {
+        let Ok(meta) = fs::symlink_metadata(ancestor) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            let target = fs::canonicalize(ancestor)
+                .ok()
+                .or_else(|| fs::read_link(ancestor).ok())?;
+            if target.starts_with(NIX_STORE_PREFIX)
+                || fs::metadata(&target)
+                    .is_ok_and(|target_meta| target_meta.permissions().readonly())
+            {
+                return Some(target);
+            }
+        } else if depth > 0 && meta.is_dir() && meta.permissions().readonly() {
+            return Some(ancestor.to_path_buf());
+        }
+    }
+    None
+}
+
 pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()
@@ -156,6 +179,14 @@ pub fn run_skill_with(
             let targets = detected_skill_targets(Path::new(&home));
             let mut written = String::new();
             for path in targets {
+                if let Some(target) = externally_managed_skill_target(&path) {
+                    written.push_str(&format!(
+                        "skipped {} (externally managed at {})\n",
+                        path.display(),
+                        target.display()
+                    ));
+                    continue;
+                }
                 if let Err(error) = write_atomic(&path, content.as_bytes()) {
                     let _ = writeln!(err, "betake: cannot write {}: {error}", path.display());
                     return FAILURE_STATUS;
@@ -306,6 +337,75 @@ mod tests {
             render_skill(Installed::SIGNED_IN),
             fs::read_to_string(&codex_skill).unwrap()
         );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn skill_install_skips_externally_managed_symlinks_and_writes_remaining_targets() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let root = scratch("install-managed");
+        let home = root.join("home");
+        let ro_store = root.join("ro-store");
+        fs::create_dir_all(&ro_store).unwrap();
+        let ro_skill = ro_store.join("SKILL.md");
+        fs::write(&ro_skill, "managed skill").unwrap();
+        fs::set_permissions(&ro_skill, fs::Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(&ro_store, fs::Permissions::from_mode(0o555)).unwrap();
+
+        let claude_skill = home.join(".claude/skills/betake/SKILL.md");
+        fs::create_dir_all(claude_skill.parent().unwrap()).unwrap();
+        symlink(&ro_skill, &claude_skill).unwrap();
+        fs::create_dir_all(home.join(".codex")).unwrap();
+
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let status = run_skill_with(
+            &["--install".to_owned()],
+            Installed::SIGNED_IN,
+            Some(OsString::from(&home)),
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(0, status, "stderr: {}", String::from_utf8_lossy(&err));
+        assert!(err.is_empty());
+        let stdout = String::from_utf8(out).unwrap();
+        assert!(stdout.contains("skipped "));
+        assert!(stdout.contains("externally managed"));
+        let codex_skill = home.join(".codex/skills/betake/SKILL.md");
+        assert!(stdout.contains(&codex_skill.display().to_string()));
+        assert_eq!("managed skill", fs::read_to_string(&claude_skill).unwrap());
+        assert_eq!(
+            render_skill(Installed::SIGNED_IN),
+            fs::read_to_string(&codex_skill).unwrap()
+        );
+
+        let nix_home = root.join("nix-home");
+        let nix_link = nix_home.join(".claude/skills/betake/SKILL.md");
+        fs::create_dir_all(nix_link.parent().unwrap()).unwrap();
+        symlink(
+            "/nix/store/00000000000000000000000000000000-betake/SKILL.md",
+            &nix_link,
+        )
+        .unwrap();
+        let mut out_nix = Vec::new();
+        let mut err_nix = Vec::new();
+        let status_nix = run_skill_with(
+            &["--install".to_owned()],
+            Installed::SIGNED_IN,
+            Some(OsString::from(&nix_home)),
+            &mut out_nix,
+            &mut err_nix,
+        );
+        assert_eq!(0, status_nix);
+        assert!(
+            String::from_utf8(out_nix)
+                .unwrap()
+                .contains("externally managed")
+        );
+
+        fs::set_permissions(&ro_store, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&ro_skill, fs::Permissions::from_mode(0o644)).unwrap();
         fs::remove_dir_all(&root).unwrap();
     }
 }

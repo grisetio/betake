@@ -2,7 +2,6 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use betake_client::install_config::{
@@ -21,20 +20,27 @@ use betake_security_watch::version::{
     FirefoxVersion as WatchFirefoxVersion, ReleaseLine as WatchReleaseLine,
 };
 
-use crate::install::MAX_SOCKET_PATH_BYTES;
 use crate::install::assets::{ValidatedFirefox, validate_addon_dir, validate_patched_firefox};
+use crate::install::{
+    MAX_SOCKET_PATH_BYTES, OPTIONAL_TAILNET_BINARY, REQUIRED_BINARIES, is_executable_file,
+    resolve_bin_dir,
+};
 use crate::run::{FAILURE_STATUS, USAGE_STATUS, print, skill_usage};
 use crate::skill::render_skill;
-use crate::skill_cmd::{AGENT_SKILL_ROOTS, skill_file_in};
+use crate::skill_cmd::{AGENT_SKILL_ROOTS, externally_managed_skill_target, skill_file_in};
 
 pub const DOCTOR_COMMAND: &str = "doctor";
-const REQUIRED_BINARIES: [&str; 3] = [
-    "betake-broker",
-    "betake-firefox-adapter",
-    "betake-security-watch",
-];
-const OPTIONAL_TAILNET_BINARY: &str = "betake-tailnet";
 const STALE_WATCH_SPAN: Span = Span::hours(24);
+const ENV_CONFIG_VARS: [&str; 8] = [
+    "BETAKE_SOCKET_PATH",
+    "BETAKE_DATA_DIR",
+    "BETAKE_RUNTIME_DIR",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+    "BETAKE_ADDON_PATHS",
+    "BETAKE_UBLOCK_PHISHING_LIST",
+    "BETAKE_TAILNET_HELPER",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK",
+];
 
 pub const DOCTOR_HELP: &str = "Usage:\n  betake doctor\n  betake help [COMMAND...]\n\nMaintenance commands:\n  betake doctor\n      Check betake binaries, configuration, patched Firefox manifest, add-ons, broker liveness, security watch state, and agent skill installation.\n";
 
@@ -135,10 +141,18 @@ struct ResolvedConfig {
     addon_paths: Vec<PathBuf>,
     disable_addons: bool,
     phishing_list: Option<PathBuf>,
-    loopback: bool,
+    tailnet_helper: Option<PathBuf>,
+    loopback: Option<bool>,
     config_file: Option<PathBuf>,
     config_error: Option<String>,
     loaded_from_file: bool,
+    uses_env_config: bool,
+}
+
+impl ResolvedConfig {
+    fn suggest_install(&self) -> bool {
+        !self.uses_env_config
+    }
 }
 
 fn non_empty_env(env: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<OsString> {
@@ -230,12 +244,24 @@ fn resolve_config(env: &dyn Fn(&str) -> Option<OsString>) -> ResolvedConfig {
             .as_ref()
             .and_then(|cfg| cfg.phishing_list.as_deref()),
     );
-    let loopback = match env_present(env, "BETAKE_SERVE_VIEW_ON_LOOPBACK") {
-        Some(Some(value)) => value == "1",
-        Some(None) => false,
-        None => file_config
+    let uses_env_config = ENV_CONFIG_VARS
+        .iter()
+        .any(|name| non_empty_env(env, name).is_some());
+    let tailnet_helper = resolve_path_field(
+        env,
+        "BETAKE_TAILNET_HELPER",
+        file_config
             .as_ref()
-            .is_none_or(|cfg| cfg.serve_view_on_loopback),
+            .and_then(|cfg| cfg.tailnet_helper.as_deref()),
+    );
+    let loopback = match env_present(env, "BETAKE_SERVE_VIEW_ON_LOOPBACK") {
+        Some(Some(value)) => Some(value == "1"),
+        Some(None) => Some(false),
+        None => match &file_config {
+            Some(cfg) => Some(cfg.serve_view_on_loopback),
+            None if uses_env_config => Some(false),
+            None => None,
+        },
     };
 
     ResolvedConfig {
@@ -247,27 +273,21 @@ fn resolve_config(env: &dyn Fn(&str) -> Option<OsString>) -> ResolvedConfig {
         addon_paths,
         disable_addons,
         phishing_list,
+        tailnet_helper,
         loopback,
         config_file,
         config_error,
         loaded_from_file: file_config.is_some(),
+        uses_env_config,
     }
 }
 
-fn is_executable_file(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
-fn check_binaries(bin_dir: &Path, loopback: bool) -> CheckResult {
-    let mut missing: Vec<&str> = REQUIRED_BINARIES
+fn check_binaries(bin_dir: &Path, resolved: &ResolvedConfig) -> CheckResult {
+    let missing: Vec<&str> = REQUIRED_BINARIES
         .iter()
         .copied()
         .filter(|name| !is_executable_file(&bin_dir.join(name)))
         .collect();
-    let has_tailnet = is_executable_file(&bin_dir.join(OPTIONAL_TAILNET_BINARY));
-    if !loopback && !has_tailnet {
-        missing.push(OPTIONAL_TAILNET_BINARY);
-    }
     if !missing.is_empty() {
         return CheckResult::fail(
             "binaries",
@@ -279,24 +299,91 @@ fn check_binaries(bin_dir: &Path, loopback: bool) -> CheckResult {
             ),
         );
     }
-    let tailnet_note = if has_tailnet {
-        format!(", {OPTIONAL_TAILNET_BINARY}")
-    } else {
-        format!(" ({OPTIONAL_TAILNET_BINARY} absent, optional for loopback)")
-    };
-    CheckResult::ok(
-        "binaries",
-        format!("{}{tailnet_note}", REQUIRED_BINARIES.join(", ")),
-    )
+
+    let tailnet_required = resolved.loopback == Some(false);
+    match &resolved.tailnet_helper {
+        Some(helper_path) => {
+            if is_executable_file(helper_path) {
+                return CheckResult::ok(
+                    "binaries",
+                    format!(
+                        "{}, {OPTIONAL_TAILNET_BINARY} ({})",
+                        REQUIRED_BINARIES.join(", "),
+                        helper_path.display()
+                    ),
+                );
+            }
+            if tailnet_required {
+                let fix = if resolved.suggest_install() {
+                    "reinstall betake with betake-tailnet and run betake install --tailnet"
+                } else {
+                    "set BETAKE_TAILNET_HELPER to an executable betake-tailnet binary"
+                };
+                return CheckResult::fail(
+                    "binaries",
+                    format!(
+                        "configured {OPTIONAL_TAILNET_BINARY} not executable at {}",
+                        helper_path.display()
+                    ),
+                    fix,
+                );
+            }
+            CheckResult::ok(
+                "binaries",
+                format!(
+                    "{} ({OPTIONAL_TAILNET_BINARY} absent at {}, optional for loopback)",
+                    REQUIRED_BINARIES.join(", "),
+                    helper_path.display()
+                ),
+            )
+        }
+        None => {
+            if is_executable_file(&bin_dir.join(OPTIONAL_TAILNET_BINARY)) {
+                return CheckResult::ok(
+                    "binaries",
+                    format!(
+                        "{}, {OPTIONAL_TAILNET_BINARY}",
+                        REQUIRED_BINARIES.join(", ")
+                    ),
+                );
+            }
+            if tailnet_required {
+                let fix = if resolved.suggest_install() {
+                    format!(
+                        "reinstall betake so {OPTIONAL_TAILNET_BINARY} sits beside betake in {}",
+                        bin_dir.display()
+                    )
+                } else {
+                    "set BETAKE_TAILNET_HELPER to an executable betake-tailnet binary (or set BETAKE_SERVE_VIEW_ON_LOOPBACK=1)".to_owned()
+                };
+                return CheckResult::fail(
+                    "binaries",
+                    format!(
+                        "missing {OPTIONAL_TAILNET_BINARY} (not configured via BETAKE_TAILNET_HELPER and not in {})",
+                        bin_dir.display()
+                    ),
+                    fix,
+                );
+            }
+            CheckResult::ok(
+                "binaries",
+                format!(
+                    "{} ({OPTIONAL_TAILNET_BINARY} absent, optional for loopback)",
+                    REQUIRED_BINARIES.join(", ")
+                ),
+            )
+        }
+    }
 }
 
 fn check_config(resolved: &ResolvedConfig) -> CheckResult {
     if let Some(error) = &resolved.config_error {
-        return CheckResult::fail(
-            "config",
-            error.clone(),
-            "run betake install to regenerate install.json",
-        );
+        let fix = if resolved.suggest_install() {
+            "run betake install to regenerate install.json"
+        } else {
+            "fix or remove the unreadable install.json"
+        };
+        return CheckResult::fail("config", error.clone(), fix);
     }
     let mut missing = Vec::new();
     if resolved.socket_path.is_none() {
@@ -312,27 +399,38 @@ fn check_config(resolved: &ResolvedConfig) -> CheckResult {
         missing.push("firefox_dir");
     }
     if !missing.is_empty() {
-        return CheckResult::fail(
-            "config",
-            format!("missing {}", missing.join(", ")),
-            "run betake install (or set BETAKE_SOCKET_PATH, BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR, BETAKE_FIREFOX_PATCHED_BROWSER_DIR)",
-        );
+        let fix = if resolved.suggest_install() {
+            "run betake install (or set BETAKE_SOCKET_PATH, BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR, BETAKE_FIREFOX_PATCHED_BROWSER_DIR)"
+        } else {
+            "set the missing environment variables (BETAKE_SOCKET_PATH, BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR, BETAKE_FIREFOX_PATCHED_BROWSER_DIR)"
+        };
+        return CheckResult::fail("config", format!("missing {}", missing.join(", ")), fix);
     }
     if let Some(socket) = &resolved.socket_path {
         let len = socket.as_os_str().as_bytes().len();
         if len > MAX_SOCKET_PATH_BYTES {
+            let fix = if resolved.suggest_install() {
+                "run betake install --socket-path PATH with a shorter path"
+            } else {
+                "set BETAKE_SOCKET_PATH to a shorter path"
+            };
             return CheckResult::fail(
                 "config",
                 format!(
                     "socket_path {} is {len} bytes (limit {MAX_SOCKET_PATH_BYTES})",
                     socket.display()
                 ),
-                "set BETAKE_SOCKET_PATH to a shorter path",
+                fix,
             );
         }
     }
-    let source = match (&resolved.config_file, resolved.loaded_from_file) {
-        (Some(path), true) => format!("install.json ({})", path.display()),
+    let source = match (
+        &resolved.config_file,
+        resolved.loaded_from_file,
+        resolved.uses_env_config,
+    ) {
+        (Some(path), true, false) => format!("install.json ({})", path.display()),
+        (Some(path), true, true) => format!("environment + install.json ({})", path.display()),
         _ => "environment".to_owned(),
     };
     let socket_shown = resolved
@@ -359,12 +457,13 @@ fn parse_release_line(text: &str) -> Option<(ReleaseLine, WatchReleaseLine)> {
 
 fn check_firefox(resolved: &ResolvedConfig) -> (CheckResult, Option<ValidatedFirefox>) {
     let Some(firefox_dir) = &resolved.firefox_dir else {
+        let fix = if resolved.suggest_install() {
+            "run betake install --firefox-dir PATH"
+        } else {
+            "set BETAKE_FIREFOX_PATCHED_BROWSER_DIR to a patched Firefox build"
+        };
         return (
-            CheckResult::fail(
-                "firefox",
-                "firefox_dir is not configured",
-                "run betake install --firefox-dir PATH",
-            ),
+            CheckResult::fail("firefox", "firefox_dir is not configured", fix),
             None,
         );
     };
@@ -391,14 +490,14 @@ fn check_firefox(resolved: &ResolvedConfig) -> (CheckResult, Option<ValidatedFir
             ),
             Some(validated),
         ),
-        Err(error) => (
-            CheckResult::fail(
-                "firefox",
-                error.to_string(),
-                "run betake install --firefox-dir PATH with a patched Firefox build",
-            ),
-            None,
-        ),
+        Err(error) => {
+            let fix = if resolved.suggest_install() {
+                "run betake install --firefox-dir PATH with a patched Firefox build"
+            } else {
+                "point BETAKE_FIREFOX_PATCHED_BROWSER_DIR to a valid patched Firefox build"
+            };
+            (CheckResult::fail("firefox", error.to_string(), fix), None)
+        }
     }
 }
 
@@ -425,11 +524,12 @@ fn check_addons(resolved: &ResolvedConfig) -> CheckResult {
         },
     }
     if !problems.is_empty() {
-        return CheckResult::fail(
-            "addons",
-            problems.join("; "),
-            "run betake install to provision add-ons and phishing-filter.txt",
-        );
+        let fix = if resolved.suggest_install() {
+            "run betake install to provision add-ons and phishing-filter.txt"
+        } else {
+            "check BETAKE_ADDON_PATHS and BETAKE_UBLOCK_PHISHING_LIST"
+        };
+        return CheckResult::fail("addons", problems.join("; "), fix);
     }
     let list_shown = resolved
         .phishing_list
@@ -477,11 +577,12 @@ fn first_report_line(result: &Object) -> Option<String> {
 
 fn check_broker(resolved: &ResolvedConfig, installed: Installed) -> CheckResult {
     let Some(socket_path) = &resolved.socket_path else {
-        return CheckResult::fail(
-            "broker",
-            "socket_path is not configured",
-            "run betake install",
-        );
+        let fix = if resolved.suggest_install() {
+            "run betake install"
+        } else {
+            "set BETAKE_SOCKET_PATH"
+        };
+        return CheckResult::fail("broker", "socket_path is not configured", fix);
     };
     let Some(usage) = skill_usage(installed) else {
         return CheckResult::fail("broker", "could not compute skill hash", "reinstall betake");
@@ -489,11 +590,12 @@ fn check_broker(resolved: &ResolvedConfig, installed: Installed) -> CheckResult 
     let view = match probe_operation(socket_path, Operation::ViewStatus, &usage) {
         Ok(result) => result,
         Err(DispatchError::Local(reason)) => {
-            return CheckResult::fail(
-                "broker",
-                String::from_utf16_lossy(reason.units()),
-                "start betake-broker or run betake install",
-            );
+            let fix = if resolved.suggest_install() {
+                "start betake-broker or run betake install"
+            } else {
+                "start or restart betake-broker"
+            };
+            return CheckResult::fail("broker", String::from_utf16_lossy(reason.units()), fix);
         }
         Err(DispatchError::Operation(failure)) => {
             return CheckResult::fail(
@@ -549,10 +651,15 @@ fn check_security_watch(
     now: Instant,
 ) -> CheckResult {
     let Some(data_dir) = &resolved.data_dir else {
+        let fix = if resolved.suggest_install() {
+            "run betake install"
+        } else {
+            "set BETAKE_DATA_DIR"
+        };
         return CheckResult::warn(
             "security-watch",
             "missing (data_dir is not configured)",
-            "run betake install",
+            fix,
         );
     };
     let watch_bin = bin_dir.join("betake-security-watch");
@@ -604,13 +711,18 @@ fn check_security_watch(
                 .newest
                 .as_ref()
                 .map_or_else(|| "unknown".to_owned(), ToString::to_string);
+            let fix = if resolved.suggest_install() {
+                "update patched Firefox and run betake install"
+            } else {
+                "update your patched Firefox build and restart betake-broker"
+            };
             return CheckResult::fail(
                 "security-watch",
                 format!(
                     "warning: running {}, newest {newest} ({reason_text})",
                     standing.running
                 ),
-                "update patched Firefox and run betake install",
+                fix,
             );
         }
         let checked = standing
@@ -668,21 +780,57 @@ fn check_skill(home: Option<&Path>, installed: Installed) -> CheckResult {
     let expected = render_skill(installed);
     let mut up_to_date = Vec::new();
     let mut outdated = Vec::new();
+    let mut external_outdated = Vec::new();
     for root in AGENT_SKILL_ROOTS {
         let path = skill_file_in(home, root);
-        if let Ok(existing) = fs::read_to_string(&path) {
-            if existing == expected {
-                up_to_date.push(path.display().to_string());
-            } else {
-                outdated.push(path.display().to_string());
+        let externally_managed = externally_managed_skill_target(&path).is_some();
+        match fs::read_to_string(&path) {
+            Ok(existing) if existing == expected => {
+                if externally_managed {
+                    up_to_date.push(format!("{} (externally managed)", path.display()));
+                } else {
+                    up_to_date.push(path.display().to_string());
+                }
             }
+            Ok(_) => {
+                if externally_managed {
+                    external_outdated.push(path.display().to_string());
+                } else {
+                    outdated.push(path.display().to_string());
+                }
+            }
+            Err(_) if externally_managed => {
+                external_outdated.push(path.display().to_string());
+            }
+            Err(_) => {}
         }
+    }
+    if !outdated.is_empty() && !external_outdated.is_empty() {
+        return CheckResult::warn(
+            "skill",
+            format!(
+                "outdated at {} (externally managed: {})",
+                outdated.join(", "),
+                external_outdated.join(", ")
+            ),
+            "run betake skill --install (and rebuild your system configuration for externally managed paths)",
+        );
     }
     if !outdated.is_empty() {
         return CheckResult::warn(
             "skill",
             format!("outdated at {}", outdated.join(", ")),
             "run betake skill --install",
+        );
+    }
+    if !external_outdated.is_empty() {
+        return CheckResult::warn(
+            "skill",
+            format!(
+                "externally managed and outdated at {}",
+                external_outdated.join(", ")
+            ),
+            "rebuild your system configuration to update the managed skill",
         );
     }
     if !up_to_date.is_empty() {
@@ -703,7 +851,7 @@ pub fn evaluate_doctor(
 ) -> DoctorReport {
     let resolved = resolve_config(env);
     let home = non_empty_env(env, "HOME").map(PathBuf::from);
-    let binaries = check_binaries(bin_dir, resolved.loopback);
+    let binaries = check_binaries(bin_dir, &resolved);
     let config = check_config(&resolved);
     let (firefox, validated) = check_firefox(&resolved);
     let addons = check_addons(&resolved);
@@ -749,10 +897,7 @@ pub fn run_doctor(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let bin_dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
+    let bin_dir = resolve_bin_dir();
     run_doctor_with(
         tokens,
         &|name| std::env::var_os(name),
@@ -969,8 +1114,6 @@ mod tests {
         let config_path = default_config_path_with(env).unwrap();
         InstallConfig {
             format: INSTALL_CONFIG_FORMAT,
-            version: "0.1.0".to_owned(),
-            installed_at: "2026-12-05T00:00:00Z".to_owned(),
             socket_path: socket_path.display().to_string(),
             data_dir: data_dir.display().to_string(),
             runtime_dir: runtime_dir.display().to_string(),
@@ -980,7 +1123,6 @@ mod tests {
             phishing_list: Some(phishing.display().to_string()),
             serve_view_on_loopback: true,
             tailnet_helper: None,
-            release_tag: None,
         }
         .write(&config_path)
         .unwrap();
@@ -1110,6 +1252,97 @@ mod tests {
         assert_eq!(CheckStatus::Warn, outdated_skill.status);
         assert!(outdated_skill.detail.contains("outdated"));
 
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn env_managed_host_checks_resolved_tailnet_helper_and_never_suggests_betake_install() {
+        use std::os::unix::fs::symlink;
+
+        let root = scratch("env-managed");
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let bin_dir = root.join("bin");
+        for bin in [
+            "betake-broker",
+            "betake-firefox-adapter",
+            "betake-security-watch",
+        ] {
+            make_executable(&bin_dir.join(bin));
+        }
+        let external_tailnet = root.join("separate-store/bin/betake-tailnet");
+        make_executable(&external_tailnet);
+
+        let ro_store = root.join("ro-store");
+        fs::create_dir_all(&ro_store).unwrap();
+        let ro_skill = ro_store.join("SKILL.md");
+        fs::write(&ro_skill, "outdated nix skill").unwrap();
+        fs::set_permissions(&ro_skill, Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(&ro_store, Permissions::from_mode(0o555)).unwrap();
+        let managed_skill_link = home.join(".claude/skills/betake/SKILL.md");
+        fs::create_dir_all(managed_skill_link.parent().unwrap()).unwrap();
+        symlink(&ro_skill, &managed_skill_link).unwrap();
+
+        let now = Date::new(2026, 12, 5).unwrap().midnight_utc();
+
+        let mut vars: HashMap<&str, OsString> = HashMap::new();
+        vars.insert("HOME", OsString::from(&home));
+        vars.insert(
+            "BETAKE_SOCKET_PATH",
+            OsString::from(root.join("missing.sock")),
+        );
+        let env_missing_tailnet = |name: &str| vars.get(name).cloned();
+        let report_missing =
+            evaluate_doctor(&env_missing_tailnet, &bin_dir, Installed::SIGNED_IN, now);
+        let bin_check = report_missing
+            .checks
+            .iter()
+            .find(|check| check.name == "binaries")
+            .unwrap();
+        assert_eq!(CheckStatus::Fail, bin_check.status);
+        assert!(bin_check.detail.contains("betake-tailnet"));
+        for check in &report_missing.checks {
+            if let Some(fix) = &check.fix {
+                assert!(
+                    !fix.contains("betake install"),
+                    "env-managed check {} should not suggest betake install: {fix}",
+                    check.name
+                );
+            }
+        }
+        let skill_check = report_missing
+            .checks
+            .iter()
+            .find(|check| check.name == "skill")
+            .unwrap();
+        assert_eq!(CheckStatus::Warn, skill_check.status);
+        assert!(skill_check.detail.contains("externally managed"));
+        assert!(
+            !skill_check
+                .fix
+                .as_deref()
+                .unwrap_or("")
+                .contains("betake skill --install")
+        );
+
+        vars.insert("BETAKE_TAILNET_HELPER", OsString::from(&external_tailnet));
+        let env_with_tailnet = |name: &str| vars.get(name).cloned();
+        let report_with_helper =
+            evaluate_doctor(&env_with_tailnet, &bin_dir, Installed::SIGNED_IN, now);
+        let bin_ok = report_with_helper
+            .checks
+            .iter()
+            .find(|check| check.name == "binaries")
+            .unwrap();
+        assert_eq!(CheckStatus::Ok, bin_ok.status);
+        assert!(
+            bin_ok
+                .detail
+                .contains(&external_tailnet.display().to_string())
+        );
+
+        fs::set_permissions(&ro_store, Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&ro_skill, Permissions::from_mode(0o644)).unwrap();
         fs::remove_dir_all(&root).unwrap();
     }
 }

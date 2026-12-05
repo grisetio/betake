@@ -12,7 +12,6 @@ const SOCKET_VARIABLE: &str = "BETAKE_SOCKET_PATH";
 const DATA_DIR_VARIABLE: &str = "BETAKE_DATA_DIR";
 const TAILNET_HELPER_VARIABLE: &str = "BETAKE_TAILNET_HELPER";
 const HOME_VARIABLE: &str = "HOME";
-const XDG_CONFIG_HOME_VARIABLE: &str = "XDG_CONFIG_HOME";
 const DIRECTORY_MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
 
@@ -42,8 +41,6 @@ fn default_release_line() -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstallConfig {
     pub format: u32,
-    pub version: String,
-    pub installed_at: String,
     pub socket_path: String,
     pub data_dir: String,
     pub runtime_dir: String,
@@ -59,8 +56,6 @@ pub struct InstallConfig {
     pub serve_view_on_loopback: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tailnet_helper: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_tag: Option<String>,
 }
 
 impl InstallConfig {
@@ -143,30 +138,16 @@ fn ensure_private_dir(path: &Path) -> io::Result<()> {
     }
 }
 
-pub fn config_path_for(home: &Path, xdg_config_home: Option<&Path>, macos: bool) -> PathBuf {
-    if macos {
-        return home
-            .join("Library")
-            .join("Application Support")
-            .join("betake")
-            .join("install.json");
-    }
-    if let Some(xdg) = xdg_config_home.filter(|path| !path.as_os_str().is_empty()) {
-        return xdg.join("betake").join("install.json");
-    }
-    home.join(".config").join("betake").join("install.json")
+pub fn config_path_for(home: &Path) -> PathBuf {
+    home.join("Library")
+        .join("Application Support")
+        .join("betake")
+        .join("install.json")
 }
 
 pub fn default_config_path_with(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        let home = env(HOME_VARIABLE).filter(|value| !value.is_empty())?;
-        return Some(config_path_for(Path::new(&home), None, true));
-    }
-    if let Some(xdg) = env(XDG_CONFIG_HOME_VARIABLE).filter(|value| !value.is_empty()) {
-        return Some(config_path_for(Path::new(""), Some(Path::new(&xdg)), false));
-    }
     let home = env(HOME_VARIABLE).filter(|value| !value.is_empty())?;
-    Some(config_path_for(Path::new(&home), None, false))
+    Some(config_path_for(Path::new(&home)))
 }
 
 pub fn default_config_path() -> Option<PathBuf> {
@@ -250,8 +231,6 @@ mod tests {
     fn sample_config(root: &Path) -> InstallConfig {
         InstallConfig {
             format: INSTALL_CONFIG_FORMAT,
-            version: "0.1.0".to_owned(),
-            installed_at: "2026-12-05T00:00:00Z".to_owned(),
             socket_path: root.join("runtime/broker.sock").display().to_string(),
             data_dir: root.join("data").display().to_string(),
             runtime_dir: root.join("runtime").display().to_string(),
@@ -261,24 +240,15 @@ mod tests {
             phishing_list: Some(root.join("phishing-filter.txt").display().to_string()),
             serve_view_on_loopback: true,
             tailnet_helper: Some(root.join("bin/betake-tailnet").display().to_string()),
-            release_tag: None,
         }
     }
 
     #[test]
-    fn config_path_follows_platform_conventions() {
+    fn config_path_lives_under_application_support() {
         let home = Path::new("/Users/tester");
         assert_eq!(
             PathBuf::from("/Users/tester/Library/Application Support/betake/install.json"),
-            config_path_for(home, None, true)
-        );
-        assert_eq!(
-            PathBuf::from("/Users/tester/.config/betake/install.json"),
-            config_path_for(home, None, false)
-        );
-        assert_eq!(
-            PathBuf::from("/xdg/betake/install.json"),
-            config_path_for(home, Some(Path::new("/xdg")), false)
+            config_path_for(home)
         );
     }
 

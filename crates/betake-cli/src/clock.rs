@@ -15,7 +15,3 @@ pub fn monotonic_now() -> Instant {
 pub fn sleep(duration: Duration) {
     std::thread::sleep(duration);
 }
-
-pub fn wall_isoformat() -> String {
-    betake_security_watch::clock::now().isoformat()
-}

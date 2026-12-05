@@ -13,9 +13,7 @@ mod violation;
 
 use betake_registry::Operation;
 
-pub use crate::client::{
-    DispatchError, OperationFailure, Succeeded, Unreachable, dispatch, dispatch_to,
-};
+pub use crate::client::{DispatchError, dispatch_to};
 pub use crate::command::{ParsedCommand, Usage};
 use crate::streams::Streams;
 use crate::text::{Text, text};

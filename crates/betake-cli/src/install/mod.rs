@@ -6,6 +6,7 @@ use std::fs::{self, DirBuilder, Permissions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use betake_client::install_config::{
@@ -13,7 +14,6 @@ use betake_client::install_config::{
 };
 use betake_installation::ReleaseLine;
 
-use crate::clock;
 use crate::install::assets::{
     AssetError, Downloader, HttpsDownloader, discover_addons, download_firefox_from_release,
     provision_phishing_list, provision_pinned_addons, unpack_firefox_archive,
@@ -29,8 +29,20 @@ use crate::run::{FAILURE_STATUS, USAGE_STATUS, print};
 pub const INSTALL_COMMAND: &str = "install";
 pub const MAX_SOCKET_PATH_BYTES: usize = 100;
 const PRIVATE_DIR_MODE: u32 = 0o700;
+pub(crate) const REQUIRED_BINARIES: [&str; 3] = [
+    "betake-broker",
+    "betake-firefox-adapter",
+    "betake-security-watch",
+];
+pub(crate) const OPTIONAL_TAILNET_BINARY: &str = "betake-tailnet";
+const MANAGED_ENV_VARS: [&str; 4] = [
+    "BETAKE_SOCKET_PATH",
+    "BETAKE_DATA_DIR",
+    "BETAKE_RUNTIME_DIR",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+];
 
-pub const INSTALL_HELP: &str = "Usage:\n  betake install [--firefox-dir PATH | --firefox-archive PATH | --release TAG] [--addons-dir PATH] [--phishing-list PATH] [--tailnet] [--no-service]\n  betake install --uninstall [--purge] [--no-service]\n  betake help [COMMAND...]\n\nMaintenance commands:\n  betake install [OPTIONS]\n      Provision patched Firefox, add-ons, phishing list, install.json, and macOS LaunchAgents (loopback handoff by default; pass --tailnet for Tailscale handoff).\n";
+pub const INSTALL_HELP: &str = "Usage:\n  betake install [--firefox-dir PATH | --firefox-archive PATH | --release TAG] [--addons-dir PATH] [--phishing-list PATH] [--socket-path PATH] [--tailnet] [--no-service]\n  betake install --uninstall [--purge] [--no-service]\n  betake help [COMMAND...]\n\nMaintenance commands:\n  betake install [OPTIONS]\n      Provision patched Firefox, add-ons, phishing list, install.json, and macOS LaunchAgents (loopback handoff by default; pass --tailnet for Tailscale handoff).\n";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InstallOptions {
@@ -39,6 +51,7 @@ pub struct InstallOptions {
     pub release_tag: Option<String>,
     pub addons_dir: Option<PathBuf>,
     pub phishing_list: Option<PathBuf>,
+    pub socket_path: Option<PathBuf>,
     pub tailnet: bool,
     pub no_service: bool,
     pub uninstall: bool,
@@ -68,11 +81,27 @@ pub enum InstallError {
     #[error("HOME is not set; set HOME and run betake install again")]
     HomeUnset,
     #[error(
-        "socket path {} is {} bytes, exceeding the {MAX_SOCKET_PATH_BYTES}-byte macOS limit; set BETAKE_SOCKET_PATH to a shorter path",
+        "betake is already managed by environment ({vars}); unset those variables or manage this installation through your system configuration instead of betake install"
+    )]
+    ExternallyManagedEnv { vars: String },
+    #[error(
+        "another broker is already listening at {} without a betake-managed {BROKER_LABEL} LaunchAgent; stop that broker or pass --socket-path PATH",
+        .socket_path.display()
+    )]
+    ExternalBrokerListening { socket_path: PathBuf },
+    #[error(
+        "another broker is already listening at {} without a betake-managed {BROKER_LABEL} LaunchAgent; stop that broker before running betake install --uninstall",
+        .socket_path.display()
+    )]
+    ExternalBrokerListeningForUninstall { socket_path: PathBuf },
+    #[error(
+        "socket path {} is {} bytes, exceeding the {MAX_SOCKET_PATH_BYTES}-byte macOS limit; pass --socket-path PATH with a shorter path",
         .path.display(),
         .bytes
     )]
     SocketPathTooLong { path: PathBuf, bytes: usize },
+    #[error("cannot resolve path {}: {source}", .path.display())]
+    ResolvePath { path: PathBuf, source: io::Error },
     #[error("required binary {name} not found beside betake in {}", .bin_dir.display())]
     MissingBinary {
         name: &'static str,
@@ -101,22 +130,23 @@ pub struct InstallPaths {
 }
 
 impl InstallPaths {
-    pub fn for_home(home: &Path, xdg_config_home: Option<&Path>, macos: bool) -> Self {
+    pub fn for_home(home: &Path) -> Self {
         let data_dir = home.join(".local").join("share").join("betake");
-        let runtime_dir = if macos {
-            home.join("Library")
-                .join("Caches")
-                .join("betake")
-                .join("runtime")
-        } else {
-            home.join(".cache").join("betake").join("runtime")
-        };
+        let runtime_dir = home
+            .join("Library")
+            .join("Caches")
+            .join("betake")
+            .join("runtime");
         let socket_path = runtime_dir.join("broker.sock");
-        let config_path = config_path_for(home, xdg_config_home, macos);
+        let config_path = config_path_for(home);
         let support_dir = config_path
             .parent()
             .map(Path::to_path_buf)
-            .unwrap_or_else(|| home.join(".config").join("betake"));
+            .unwrap_or_else(|| {
+                home.join("Library")
+                    .join("Application Support")
+                    .join("betake")
+            });
         let assets_dir = support_dir.join("assets");
         Self {
             home: home.to_path_buf(),
@@ -165,6 +195,12 @@ pub fn parse_install_args(tokens: &[String]) -> Result<InstallOptions, InstallAr
                 }
                 options.phishing_list = Some(PathBuf::from(take_value(token, &mut rest)?));
             }
+            "--socket-path" => {
+                if options.socket_path.is_some() {
+                    return Err(InstallArgError::RepeatedOption(token.to_owned()));
+                }
+                options.socket_path = Some(PathBuf::from(take_value(token, &mut rest)?));
+            }
             "--tailnet" => {
                 if options.tailnet {
                     return Err(InstallArgError::RepeatedOption(token.to_owned()));
@@ -208,6 +244,7 @@ pub fn parse_install_args(tokens: &[String]) -> Result<InstallOptions, InstallAr
         && (firefox_sources > 0
             || options.addons_dir.is_some()
             || options.phishing_list.is_some()
+            || options.socket_path.is_some()
             || options.tailnet)
     {
         return Err(InstallArgError::UninstallConflict);
@@ -254,10 +291,116 @@ fn ensure_private_dir(path: &Path) -> Result<(), InstallError> {
     }
 }
 
+pub(crate) fn is_executable_file(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+fn has_all_required_binaries(dir: &Path) -> bool {
+    REQUIRED_BINARIES
+        .iter()
+        .all(|name| is_executable_file(&dir.join(name)))
+}
+
+pub(crate) fn resolve_bin_dir_from(exe: Option<&Path>) -> PathBuf {
+    let Some(exe) = exe else {
+        return PathBuf::from(".");
+    };
+    let direct_parent = exe.parent().map(Path::to_path_buf);
+    if let Some(dir) = &direct_parent
+        && has_all_required_binaries(dir)
+    {
+        return dir.clone();
+    }
+    let canonical_parent = fs::canonicalize(exe)
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    if let Some(dir) = &canonical_parent
+        && has_all_required_binaries(dir)
+    {
+        return dir.clone();
+    }
+    if let Some(dir) = &direct_parent
+        && is_executable_file(&dir.join("betake-broker"))
+    {
+        return dir.clone();
+    }
+    if let Some(dir) = &canonical_parent
+        && is_executable_file(&dir.join("betake-broker"))
+    {
+        return dir.clone();
+    }
+    direct_parent.unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub(crate) fn resolve_bin_dir() -> PathBuf {
+    let exe = std::env::current_exe().ok();
+    resolve_bin_dir_from(exe.as_deref())
+}
+
 fn sibling_executable(bin_dir: &Path, name: &str) -> Option<PathBuf> {
     let path = bin_dir.join(name);
-    let metadata = fs::metadata(&path).ok()?;
-    (metadata.is_file() && metadata.permissions().mode() & 0o111 != 0).then_some(path)
+    is_executable_file(&path).then_some(path)
+}
+
+fn require_sibling_binary(bin_dir: &Path, name: &'static str) -> Result<PathBuf, InstallError> {
+    sibling_executable(bin_dir, name).ok_or_else(|| InstallError::MissingBinary {
+        name,
+        bin_dir: bin_dir.to_path_buf(),
+    })
+}
+
+fn resolve_input_path(path: &Path) -> Result<PathBuf, InstallError> {
+    if let Ok(canonical) = fs::canonicalize(path) {
+        return Ok(canonical);
+    }
+    std::path::absolute(path).map_err(|source| InstallError::ResolvePath {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+fn resolve_socket_override(path: &Path) -> Result<PathBuf, InstallError> {
+    std::path::absolute(path).map_err(|source| InstallError::ResolvePath {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+fn ensure_parent_dir_for_socket(
+    socket_path: &Path,
+    default_runtime_dir: &Path,
+) -> Result<(), InstallError> {
+    let Some(parent) = socket_path.parent() else {
+        return Ok(());
+    };
+    if parent.as_os_str().is_empty() || parent == default_runtime_dir || parent.exists() {
+        return Ok(());
+    }
+    ensure_private_dir(parent)
+}
+
+fn is_our_broker_plist(home: &Path) -> bool {
+    let plist = broker_plist_path(home);
+    let Ok(meta) = fs::symlink_metadata(&plist) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    fs::read_to_string(&plist)
+        .is_ok_and(|content| content.contains(&format!("<string>{BROKER_LABEL}</string>")))
+}
+
+fn socket_is_listening(path: &Path) -> bool {
+    UnixStream::connect(path).is_ok()
+}
+
+fn managed_env_vars(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<&'static str> {
+    MANAGED_ENV_VARS
+        .iter()
+        .copied()
+        .filter(|name| env(name).is_some_and(|value| !value.is_empty()))
+        .collect()
 }
 
 fn remove_file_if_present(path: &Path) -> Result<bool, InstallError> {
@@ -286,6 +429,21 @@ pub fn execute_uninstall(
     options: &InstallOptions,
     paths: &InstallPaths,
 ) -> Result<String, InstallError> {
+    let mut candidate_sockets = vec![paths.socket_path.clone()];
+    if let Ok(config) = InstallConfig::read(&paths.config_path) {
+        let configured = PathBuf::from(config.socket_path);
+        if configured != paths.socket_path {
+            candidate_sockets.push(configured);
+        }
+    }
+    if !is_our_broker_plist(&paths.home) {
+        for socket_path in candidate_sockets {
+            if socket_is_listening(&socket_path) {
+                return Err(InstallError::ExternalBrokerListeningForUninstall { socket_path });
+            }
+        }
+    }
+
     let mut lines = Vec::new();
     if cfg!(target_os = "macos") && !options.no_service {
         bootout_agent(BROKER_LABEL);
@@ -335,27 +493,70 @@ pub fn execute_install(
         return execute_uninstall(options, paths);
     }
 
-    let socket_bytes = paths.socket_path.as_os_str().as_bytes().len();
+    let socket_path = match &options.socket_path {
+        Some(custom) => resolve_socket_override(custom)?,
+        None => paths.socket_path.clone(),
+    };
+    let socket_bytes = socket_path.as_os_str().as_bytes().len();
     if socket_bytes > MAX_SOCKET_PATH_BYTES {
         return Err(InstallError::SocketPathTooLong {
-            path: paths.socket_path.clone(),
+            path: socket_path,
             bytes: socket_bytes,
         });
     }
+    if socket_is_listening(&socket_path) && !is_our_broker_plist(&paths.home) {
+        return Err(InstallError::ExternalBrokerListening { socket_path });
+    }
+
+    let firefox_dir_input = options
+        .firefox_dir
+        .as_deref()
+        .map(resolve_input_path)
+        .transpose()?;
+    let firefox_archive_input = options
+        .firefox_archive
+        .as_deref()
+        .map(resolve_input_path)
+        .transpose()?;
+    let addons_dir_input = options
+        .addons_dir
+        .as_deref()
+        .map(resolve_input_path)
+        .transpose()?;
+    let phishing_list_input = options
+        .phishing_list
+        .as_deref()
+        .map(resolve_input_path)
+        .transpose()?;
+
+    let broker_bin = require_sibling_binary(bin_dir, "betake-broker")?;
+    let _adapter_bin = require_sibling_binary(bin_dir, "betake-firefox-adapter")?;
+    let watch_bin = require_sibling_binary(bin_dir, "betake-security-watch")?;
+    let tailnet_helper = if options.tailnet {
+        Some(require_sibling_binary(bin_dir, OPTIONAL_TAILNET_BINARY)?)
+    } else {
+        sibling_executable(bin_dir, OPTIONAL_TAILNET_BINARY)
+    };
 
     ensure_private_dir(&paths.data_dir)?;
     ensure_private_dir(&paths.runtime_dir)?;
+    ensure_parent_dir_for_socket(&socket_path, &paths.runtime_dir)?;
     ensure_private_dir(&paths.support_dir)?;
     fs::create_dir_all(&paths.assets_dir).map_err(|source| InstallError::Directory {
         path: paths.assets_dir.clone(),
         source,
     })?;
 
+    if cfg!(target_os = "macos") && !options.no_service {
+        bootout_agent(BROKER_LABEL);
+        bootout_agent(SECURITY_WATCH_LABEL);
+    }
+
     let release_line = ReleaseLine::Rapid;
-    let (firefox_dir, patched_release) = if let Some(dir) = &options.firefox_dir {
+    let (firefox_dir, patched_release) = if let Some(dir) = &firefox_dir_input {
         let release = validate_patched_firefox(dir, release_line)?;
         (dir.clone(), release)
-    } else if let Some(archive) = &options.firefox_archive {
+    } else if let Some(archive) = &firefox_archive_input {
         unpack_firefox_archive(archive, &paths.assets_dir, release_line)?
     } else {
         let existing_firefox = paths.assets_dir.join("firefox");
@@ -372,25 +573,22 @@ pub fn execute_install(
         }
     };
 
-    let addon_paths = match &options.addons_dir {
+    let addon_paths = match &addons_dir_input {
         Some(dir) => discover_addons(dir)?,
         None => provision_pinned_addons(&paths.assets_dir, downloader)?,
     };
 
     let phishing_list = provision_phishing_list(
         &paths.assets_dir,
-        options.phishing_list.as_deref(),
+        phishing_list_input.as_deref(),
         downloader,
     )?;
 
-    let tailnet_helper = sibling_executable(bin_dir, "betake-tailnet");
     let serve_view_on_loopback = !options.tailnet;
 
     let config = InstallConfig {
         format: INSTALL_CONFIG_FORMAT,
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-        installed_at: clock::wall_isoformat(),
-        socket_path: paths.socket_path.display().to_string(),
+        socket_path: socket_path.display().to_string(),
         data_dir: paths.data_dir.display().to_string(),
         runtime_dir: paths.runtime_dir.display().to_string(),
         firefox_dir: Some(firefox_dir.display().to_string()),
@@ -404,14 +602,13 @@ pub fn execute_install(
         tailnet_helper: tailnet_helper
             .as_ref()
             .map(|path| path.display().to_string()),
-        release_tag: options.release_tag.clone(),
     };
     config.write(&paths.config_path)?;
 
     let mut summary = vec![
         format!("installed betake {}", env!("CARGO_PKG_VERSION")),
         format!("config: {}", paths.config_path.display()),
-        format!("socket: {}", paths.socket_path.display()),
+        format!("socket: {}", socket_path.display()),
         format!("data: {}", paths.data_dir.display()),
         format!(
             "firefox: {} ({}) at {}",
@@ -432,22 +629,10 @@ pub fn execute_install(
     ];
 
     if !options.no_service {
-        let broker_bin = sibling_executable(bin_dir, "betake-broker").ok_or_else(|| {
-            InstallError::MissingBinary {
-                name: "betake-broker",
-                bin_dir: bin_dir.to_path_buf(),
-            }
-        })?;
-        let watch_bin = sibling_executable(bin_dir, "betake-security-watch").ok_or_else(|| {
-            InstallError::MissingBinary {
-                name: "betake-security-watch",
-                bin_dir: bin_dir.to_path_buf(),
-            }
-        })?;
         if cfg!(target_os = "macos") {
             let broker_plist = BrokerPlistConfig {
                 broker_bin,
-                socket_path: paths.socket_path.clone(),
+                socket_path,
                 data_dir: paths.data_dir.clone(),
                 runtime_dir: paths.runtime_dir.clone(),
                 firefox_dir,
@@ -485,8 +670,7 @@ pub fn execute_install(
 
 pub fn run_install_with(
     tokens: &[String],
-    home: Option<OsString>,
-    xdg_config_home: Option<OsString>,
+    env: &dyn Fn(&str) -> Option<OsString>,
     bin_dir: &Path,
     downloader: &mut dyn Downloader,
     out: &mut dyn Write,
@@ -499,14 +683,19 @@ pub fn run_install_with(
             return USAGE_STATUS;
         }
     };
-    let Some(home) = home.filter(|value| !value.is_empty()) else {
+    let managed = managed_env_vars(env);
+    if !managed.is_empty() {
+        let error = InstallError::ExternallyManagedEnv {
+            vars: managed.join(", "),
+        };
+        let _ = writeln!(err, "betake: {error}");
+        return FAILURE_STATUS;
+    }
+    let Some(home) = env("HOME").filter(|value| !value.is_empty()) else {
         let _ = writeln!(err, "betake: {}", InstallError::HomeUnset);
         return FAILURE_STATUS;
     };
-    let xdg = xdg_config_home
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from);
-    let paths = InstallPaths::for_home(Path::new(&home), xdg.as_deref(), cfg!(target_os = "macos"));
+    let paths = InstallPaths::for_home(Path::new(&home));
     match execute_install(&options, &paths, bin_dir, downloader) {
         Ok(summary) => print(out, &summary),
         Err(error) => {
@@ -517,15 +706,11 @@ pub fn run_install_with(
 }
 
 pub fn run_install(tokens: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    let bin_dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
+    let bin_dir = resolve_bin_dir();
     let mut downloader = HttpsDownloader::from_environment();
     run_install_with(
         tokens,
-        std::env::var_os("HOME"),
-        std::env::var_os("XDG_CONFIG_HOME"),
+        &|name| std::env::var_os(name),
         &bin_dir,
         &mut downloader,
         out,
@@ -535,9 +720,11 @@ pub fn run_install(tokens: &[String], out: &mut dyn Write, err: &mut dyn Write) 
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::ffi::OsString;
     use std::fs::{self, Permissions};
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::net::UnixListener;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -545,7 +732,8 @@ mod tests {
     use betake_firefox::launch::Platform;
 
     use super::{
-        InstallArgError, InstallOptions, InstallPaths, execute_install, parse_install_args,
+        InstallArgError, InstallError, InstallOptions, InstallPaths, OPTIONAL_TAILNET_BINARY,
+        REQUIRED_BINARIES, execute_install, parse_install_args, resolve_bin_dir_from,
         run_install_with,
     };
     use crate::install::assets::{AssetError, Downloader};
@@ -569,6 +757,18 @@ mod tests {
                 url: url.to_owned(),
                 detail: "network disabled in unit test".to_owned(),
             })
+        }
+    }
+
+    fn make_executable(path: &Path) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"#!/bin/sh\n").unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn populate_required_binaries(bin_dir: &Path) {
+        for name in REQUIRED_BINARIES {
+            make_executable(&bin_dir.join(name));
         }
     }
 
@@ -613,6 +813,13 @@ mod tests {
     fn install_args_validate_conflicts_and_flags() {
         assert_eq!(Ok(InstallOptions::default()), parse_install_args(&[]));
         assert_eq!(
+            Ok(InstallOptions {
+                socket_path: Some(PathBuf::from("/tmp/b.sock")),
+                ..InstallOptions::default()
+            }),
+            parse_install_args(&["--socket-path".to_owned(), "/tmp/b.sock".to_owned()])
+        );
+        assert_eq!(
             Err(InstallArgError::ConflictingFirefoxSource),
             parse_install_args(&[
                 "--firefox-dir".to_owned(),
@@ -629,6 +836,14 @@ mod tests {
             Err(InstallArgError::UninstallConflict),
             parse_install_args(&["--uninstall".to_owned(), "--tailnet".to_owned()])
         );
+        assert_eq!(
+            Err(InstallArgError::UninstallConflict),
+            parse_install_args(&[
+                "--uninstall".to_owned(),
+                "--socket-path".to_owned(),
+                "/tmp/b.sock".to_owned()
+            ])
+        );
     }
 
     #[test]
@@ -637,15 +852,18 @@ mod tests {
         let home = root.join("home");
         fs::create_dir_all(&home).unwrap();
         let bin_dir = root.join("bin");
-        fs::create_dir_all(&bin_dir).unwrap();
-        let helper = bin_dir.join("betake-tailnet");
-        fs::write(&helper, b"#!/bin/sh\n").unwrap();
-        fs::set_permissions(&helper, Permissions::from_mode(0o755)).unwrap();
+        populate_required_binaries(&bin_dir);
+        let helper = bin_dir.join(OPTIONAL_TAILNET_BINARY);
+        make_executable(&helper);
 
         let firefox_dir = create_fake_patched_firefox(&root);
         let addons_dir = create_fake_addons(&root);
         let phishing = root.join("phishing.txt");
         fs::write(&phishing, b"bad.invalid\n").unwrap();
+
+        let mut vars: HashMap<&str, OsString> = HashMap::new();
+        vars.insert("HOME", OsString::from(&home));
+        let env = |name: &str| vars.get(name).cloned();
 
         let mut out = Vec::new();
         let mut err = Vec::new();
@@ -653,15 +871,14 @@ mod tests {
         let status = run_install_with(
             &[
                 "--firefox-dir".to_owned(),
-                firefox_dir.display().to_string(),
+                firefox_dir.join("../firefox-build").display().to_string(),
                 "--addons-dir".to_owned(),
-                addons_dir.display().to_string(),
+                addons_dir.join("../addons-src").display().to_string(),
                 "--phishing-list".to_owned(),
                 phishing.display().to_string(),
                 "--no-service".to_owned(),
             ],
-            Some(OsString::from(&home)),
-            None,
+            &env,
             &bin_dir,
             &mut downloader,
             &mut out,
@@ -672,10 +889,27 @@ mod tests {
         assert!(summary.contains("handoff: loopback"));
         assert!(summary.contains("service: skipped (--no-service)"));
 
-        let paths = InstallPaths::for_home(&home, None, cfg!(target_os = "macos"));
+        let paths = InstallPaths::for_home(&home);
         let config = InstallConfig::read(&paths.config_path).unwrap();
         assert!(config.serve_view_on_loopback);
-        assert_eq!(Some(firefox_dir.display().to_string()), config.firefox_dir);
+        assert_eq!(
+            Some(
+                fs::canonicalize(&firefox_dir)
+                    .unwrap()
+                    .display()
+                    .to_string()
+            ),
+            config.firefox_dir
+        );
+        assert_eq!(
+            vec![
+                fs::canonicalize(addons_dir.join("ublock"))
+                    .unwrap()
+                    .display()
+                    .to_string()
+            ],
+            config.addon_paths
+        );
         assert_eq!(Some(helper.display().to_string()), config.tailnet_helper);
         assert_eq!(
             0o700,
@@ -694,8 +928,7 @@ mod tests {
         let mut err_uninstall = Vec::new();
         let status = run_install_with(
             &["--uninstall".to_owned(), "--no-service".to_owned()],
-            Some(OsString::from(&home)),
-            None,
+            &env,
             &bin_dir,
             &mut downloader,
             &mut out_uninstall,
@@ -713,8 +946,7 @@ mod tests {
                 "--purge".to_owned(),
                 "--no-service".to_owned(),
             ],
-            Some(OsString::from(&home)),
-            None,
+            &env,
             &bin_dir,
             &mut downloader,
             &mut out_purge,
@@ -727,10 +959,17 @@ mod tests {
     }
 
     #[test]
-    fn install_rejects_socket_path_longer_than_hundred_bytes() {
+    fn install_rejects_long_socket_path_and_accepts_socket_path_override() {
         let root = scratch("long-socket");
         let deep_home = root.join("a".repeat(80));
-        let paths = InstallPaths::for_home(&deep_home, None, true);
+        let paths = InstallPaths::for_home(&deep_home);
+        let bin_dir = root.join("bin");
+        populate_required_binaries(&bin_dir);
+        let firefox_dir = create_fake_patched_firefox(&root);
+        let addons_dir = create_fake_addons(&root);
+        let phishing = root.join("phishing.txt");
+        fs::write(&phishing, b"bad.invalid\n").unwrap();
+
         let mut downloader = UnusedDownloader;
         let err = execute_install(
             &InstallOptions {
@@ -738,11 +977,200 @@ mod tests {
                 ..InstallOptions::default()
             },
             &paths,
-            &root,
+            &bin_dir,
             &mut downloader,
         )
         .unwrap_err();
         assert!(err.to_string().contains("exceeding the 100-byte"));
+        assert!(err.to_string().contains("--socket-path PATH"));
+
+        let short_socket = root.join("s/b.sock");
+        let summary = execute_install(
+            &InstallOptions {
+                firefox_dir: Some(firefox_dir),
+                addons_dir: Some(addons_dir),
+                phishing_list: Some(phishing),
+                socket_path: Some(short_socket.clone()),
+                no_service: true,
+                ..InstallOptions::default()
+            },
+            &paths,
+            &bin_dir,
+            &mut downloader,
+        )
+        .unwrap();
+        assert!(summary.contains(&short_socket.display().to_string()));
+        let config = InstallConfig::read(&paths.config_path).unwrap();
+        assert_eq!(short_socket.display().to_string(), config.socket_path);
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn install_requires_binaries_before_downloading_or_writing_config() {
+        let root = scratch("missing-bins");
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let paths = InstallPaths::for_home(&home);
+        let bin_dir = root.join("bin");
+        make_executable(&bin_dir.join("betake-broker"));
+        make_executable(&bin_dir.join("betake-security-watch"));
+
+        let mut downloader = UnusedDownloader;
+        let err = execute_install(
+            &InstallOptions {
+                no_service: true,
+                ..InstallOptions::default()
+            },
+            &paths,
+            &bin_dir,
+            &mut downloader,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            InstallError::MissingBinary {
+                name: "betake-firefox-adapter",
+                ..
+            }
+        ));
+        assert!(!paths.config_path.exists());
+
+        make_executable(&bin_dir.join("betake-firefox-adapter"));
+        let err = execute_install(
+            &InstallOptions {
+                tailnet: true,
+                no_service: true,
+                ..InstallOptions::default()
+            },
+            &paths,
+            &bin_dir,
+            &mut downloader,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            InstallError::MissingBinary {
+                name: "betake-tailnet",
+                ..
+            }
+        ));
+        assert!(!paths.config_path.exists());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn install_and_uninstall_refuse_externally_managed_env_or_foreign_broker() {
+        let root = scratch("refuse-external");
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let bin_dir = root.join("bin");
+        populate_required_binaries(&bin_dir);
+        let mut downloader = UnusedDownloader;
+
+        let mut vars: HashMap<&str, OsString> = HashMap::new();
+        vars.insert("HOME", OsString::from(&home));
+        vars.insert("BETAKE_SOCKET_PATH", OsString::from("/tmp/hm.sock"));
+        let env = |name: &str| vars.get(name).cloned();
+
+        for args in [
+            vec!["--no-service".to_owned()],
+            vec![
+                "--uninstall".to_owned(),
+                "--purge".to_owned(),
+                "--no-service".to_owned(),
+            ],
+        ] {
+            let mut out = Vec::new();
+            let mut err = Vec::new();
+            let status =
+                run_install_with(&args, &env, &bin_dir, &mut downloader, &mut out, &mut err);
+            assert_eq!(1, status);
+            let stderr = String::from_utf8(err).unwrap();
+            assert!(stderr.contains("already managed by environment"));
+            assert!(stderr.contains("BETAKE_SOCKET_PATH"));
+        }
+
+        let paths = InstallPaths::for_home(&home);
+        fs::create_dir_all(paths.socket_path.parent().unwrap()).unwrap();
+        let listener = UnixListener::bind(&paths.socket_path).unwrap();
+
+        let err = execute_install(
+            &InstallOptions {
+                no_service: true,
+                ..InstallOptions::default()
+            },
+            &paths,
+            &bin_dir,
+            &mut downloader,
+        )
+        .unwrap_err();
+        assert!(matches!(err, InstallError::ExternalBrokerListening { .. }));
+
+        let err = execute_install(
+            &InstallOptions {
+                uninstall: true,
+                purge: true,
+                no_service: true,
+                ..InstallOptions::default()
+            },
+            &paths,
+            &bin_dir,
+            &mut downloader,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            InstallError::ExternalBrokerListeningForUninstall { .. }
+        ));
+
+        drop(listener);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn resolve_bin_dir_handles_nix_profile_symlinks_and_tarball_symlinks() {
+        let root = scratch("bin-dir");
+
+        let nix_store_bin = root.join("store-betake/bin");
+        populate_required_binaries(&nix_store_bin);
+        make_executable(&nix_store_bin.join("betake"));
+        let nix_tailnet_bin = root.join("store-tailnet/bin");
+        make_executable(&nix_tailnet_bin.join(OPTIONAL_TAILNET_BINARY));
+
+        let profile_bin = root.join("profile/bin");
+        fs::create_dir_all(&profile_bin).unwrap();
+        for name in [
+            "betake",
+            "betake-broker",
+            "betake-firefox-adapter",
+            "betake-security-watch",
+        ] {
+            symlink(nix_store_bin.join(name), profile_bin.join(name)).unwrap();
+        }
+        symlink(
+            nix_tailnet_bin.join(OPTIONAL_TAILNET_BINARY),
+            profile_bin.join(OPTIONAL_TAILNET_BINARY),
+        )
+        .unwrap();
+        assert_eq!(
+            profile_bin,
+            resolve_bin_dir_from(Some(&profile_bin.join("betake")))
+        );
+
+        let tarball_bin = root.join("opt/betake/bin");
+        populate_required_binaries(&tarball_bin);
+        make_executable(&tarball_bin.join("betake"));
+        let path_bin = root.join("usr-local/bin");
+        fs::create_dir_all(&path_bin).unwrap();
+        let symlinked_betake = path_bin.join("betake");
+        symlink(tarball_bin.join("betake"), &symlinked_betake).unwrap();
+        assert_eq!(
+            fs::canonicalize(&tarball_bin).unwrap(),
+            resolve_bin_dir_from(Some(&symlinked_betake))
+        );
+
         fs::remove_dir_all(&root).unwrap();
     }
 }

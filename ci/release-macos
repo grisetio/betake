@@ -56,6 +56,12 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+platform=$(uname -sm)
+if [ "$platform" != "Darwin arm64" ]; then
+  echo "ci/release-macos: expected Darwin arm64, got $platform" >&2
+  exit 1
+fi
+
 if [ -z "$version" ]; then
   version=$(awk -F'"' '/^\[workspace\.package\]/{in_pkg=1; next} /^\[/{in_pkg=0} in_pkg && /^version[[:space:]]*=/{print $2; exit}' "$repo_root/Cargo.toml")
 fi

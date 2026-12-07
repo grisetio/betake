@@ -579,6 +579,33 @@ fn render_capture_status(result: &Object, streams: &mut Streams) -> Rendered {
     }
 }
 
+fn render_capture_stopped(result: &Object, streams: &mut Streams) -> Rendered {
+    if boolean(get(result, "active")) != Some(false) {
+        return Err(Invalid::CaptureStatus);
+    }
+    streams.out(&Text::from("stopped\n"));
+    Ok(())
+}
+
+fn render_capture_purged(result: &Object, streams: &mut Streams) -> Rendered {
+    let purged = integer(get(result, "purged")).ok_or(Invalid::Field("purged"))?;
+    streams.out(&text!("purged ", purged, "\n"));
+    Ok(())
+}
+
+fn render_tab_closed(result: &Object, streams: &mut Streams) -> Rendered {
+    let current = result
+        .get("current_tab_id")
+        .ok_or(Invalid::Field("current_tab_id"))?;
+    if is_none(current) {
+        streams.out(&Text::from("current_tab_id: none\n"));
+    } else {
+        let current = string(current).ok_or(Invalid::Field("current_tab_id"))?;
+        streams.out(&text!("current_tab_id: ", current, "\n"));
+    }
+    lab::render(result, streams)
+}
+
 fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams) -> Rendered {
     let plain = command.operation.command().plain_result;
     match plain {
@@ -611,6 +638,9 @@ fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams)
         PlainResult::DetectionReport => reports::render_detection_report(result, streams),
         PlainResult::SecurityStatus => reports::render_security_status(result, streams),
         PlainResult::CaptureStatus => render_capture_status(result, streams),
+        PlainResult::CaptureStopped => render_capture_stopped(result, streams),
+        PlainResult::CapturePurged => render_capture_purged(result, streams),
+        PlainResult::TabClosed => render_tab_closed(result, streams),
         PlainResult::Field(field) => {
             let value = string(get(result, field)).ok_or(Invalid::Field(field))?;
             streams.out(&text!(value, "\n"));
@@ -720,4 +750,75 @@ pub fn failure(
         render_debug(trace, streams);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::io::{self, Write};
+    use std::rc::Rc;
+
+    use betake_protocol::{JsonString, Object, Value};
+
+    use super::{Invalid, render_tab_closed};
+    use crate::streams::Streams;
+
+    struct Captured(Rc<RefCell<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(data);
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn text(value: &str) -> Value {
+        Value::String(JsonString::from(value))
+    }
+
+    fn tab_closed(fields: Vec<(&str, Value)>) -> Result<String, Invalid> {
+        let mut result = Object::new();
+        for (name, value) in fields {
+            result.insert(name, value);
+        }
+        let written = Rc::new(RefCell::new(Vec::new()));
+        let mut streams = Streams::over(
+            Box::new(Captured(Rc::clone(&written))),
+            16,
+            false,
+            Box::new(io::sink()),
+            16,
+        );
+        render_tab_closed(&result, &mut streams)?;
+        assert!(streams.finish());
+        Ok(String::from_utf8(written.borrow().clone()).expect("UTF-8"))
+    }
+
+    #[test]
+    fn closing_a_lab_tab_still_shows_its_engine_and_blocked_hosts() {
+        let mut engine = Object::new();
+        engine.insert("name", text("chrome"));
+        engine.insert("version", text("158.0.8127.88"));
+        let shown = tab_closed(vec![
+            ("current_tab_id", Value::Null),
+            ("engine", Value::Object(engine)),
+            ("blocked", Value::Array(vec![text("ads.example:443")])),
+        ]);
+        assert_eq!(
+            Ok(
+                "current_tab_id: none\nengine: chrome 158.0.8127.88\nblocked: ads.example:443\n"
+                    .to_string()
+            ),
+            shown
+        );
+    }
+
+    #[test]
+    fn closing_a_tab_without_current_tab_id_is_invalid() {
+        assert_eq!(Err(Invalid::Field("current_tab_id")), tab_closed(vec![]));
+    }
 }

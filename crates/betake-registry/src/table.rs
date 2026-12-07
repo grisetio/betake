@@ -313,6 +313,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         summary: "Go back in the current tab.",
         kind: CommandKind::Action,
         audience: Audience::Model(acting(AfterHandoff::NeedsRefOrView)),
+        plain_result: PlainResult::Navigation,
         timeout: Some(Timeout::of(30_000)),
         ..MODEL_DEFAULTS
     },
@@ -325,6 +326,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             recovery_tags: &[RecoveryTag::GoForward],
             ..acting(AfterHandoff::NeedsRefOrView)
         }),
+        plain_result: PlainResult::Navigation,
         timeout: Some(Timeout::of(30_000)),
         ..MODEL_DEFAULTS
     },
@@ -334,6 +336,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         summary: "Reload the current tab.",
         kind: CommandKind::Action,
         audience: Audience::Model(acting(AfterHandoff::NeedsRefOrView)),
+        plain_result: PlainResult::Navigation,
         timeout: Some(Timeout::of(30_000)),
         ..MODEL_DEFAULTS
     },
@@ -979,6 +982,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             ValueType::Identifier,
         )],
         common_options: NO_TAB_OPTIONS,
+        plain_result: PlainResult::TabClosed,
         timeout: Some(Timeout::of(10_000)),
         ..MODEL_DEFAULTS
     },
@@ -1079,6 +1083,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             ValueType::Identifier,
         )],
         common_options: STATUS_OPTIONS,
+        plain_result: PlainResult::Field("status"),
         ..MODEL_DEFAULTS
     },
     Command {
@@ -1203,6 +1208,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         path: &["diagnostics", "capture", "stop"],
         summary: "Stop the active diagnostics capture.",
         kind: CommandKind::Action,
+        plain_result: PlainResult::CaptureStopped,
         timeout: Some(Timeout::of(10_000)),
         ..MAINTENANCE_DEFAULTS
     },
@@ -1211,6 +1217,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         path: &["diagnostics", "capture", "purge"],
         summary: "Purge stored diagnostics artifacts.",
         kind: CommandKind::Action,
+        plain_result: PlainResult::CapturePurged,
         timeout: Some(Timeout::of(10_000)),
         ..MAINTENANCE_DEFAULTS
     },

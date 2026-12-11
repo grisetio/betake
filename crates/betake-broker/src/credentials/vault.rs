@@ -38,11 +38,17 @@ pub struct Pending {
     pub item: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldNonce {
+    pub value: String,
+    pub active: bool,
+}
+
 pub struct VaultClient {
     socket: Option<PathBuf>,
     clock: Clock,
     asked: Cell<u64>,
-    pending: RefCell<HashMap<Pending, String>>,
+    pending: RefCell<HashMap<Pending, HeldNonce>>,
 }
 
 async fn exchange(socket: &PathBuf, line: &[u8]) -> Result<Vec<u8>, VaultError> {
@@ -106,12 +112,28 @@ impl VaultClient {
         }
     }
 
-    pub fn pending_nonce(&self, key: &Pending) -> Option<String> {
+    pub fn held_nonce(&self, key: &Pending) -> Option<HeldNonce> {
         self.pending.borrow().get(key).cloned()
     }
 
-    pub fn hold_nonce(&self, key: Pending, nonce: String) {
-        self.pending.borrow_mut().insert(key, nonce);
+    pub fn hold_pending_nonce(&self, key: Pending, value: String) {
+        self.pending.borrow_mut().insert(
+            key,
+            HeldNonce {
+                value,
+                active: false,
+            },
+        );
+    }
+
+    pub fn hold_active_nonce(&self, key: Pending, value: String) {
+        self.pending.borrow_mut().insert(
+            key,
+            HeldNonce {
+                value,
+                active: true,
+            },
+        );
     }
 
     pub fn release_nonce(&self, key: &Pending) {

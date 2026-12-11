@@ -927,7 +927,7 @@ fn needs_approval() -> Value {
 }
 
 #[test]
-fn a_retry_after_approval_and_later_fills_reuse_the_nonce_until_denied() {
+fn a_retry_after_approval_and_later_fills_reuse_the_nonce_and_retry_once_when_stale() {
     let script = fill_page("vault-approval-retry");
     let socket = socket_of(&script);
     let agent = session("agent");
@@ -947,9 +947,16 @@ fn a_retry_after_approval_and_later_fills_reuse_the_nonce_until_denied() {
                     resolved(&json!({"password": PASSWORD})),
                     listed(&bank_item()),
                     json!({"op": "resolve_fill", "reply": {"ok": false, "code": "denied",
-                           "message": "revoked"}}),
-                    listed(&bank_item()),
+                           "message": "lease exhausted"}}),
                     needs_approval(),
+                    listed(&bank_item()),
+                    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "denied",
+                           "message": "user denied"}}),
+                    listed(&bank_item()),
+                    resolved(&json!({"password": PASSWORD})),
+                    listed(&bank_item()),
+                    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "forbidden",
+                           "message": "policy forbids"}}),
                 ],
             );
             ask(&broker, agent, "r0", snapshot()).await;
@@ -959,24 +966,31 @@ fn a_retry_after_approval_and_later_fills_reuse_the_nonce_until_denied() {
             assert_eq!("filled", status(&approved));
             let again = ask(&broker, agent, "r3", fill("@e2", SecretKind::Password)).await;
             assert_eq!("filled", status(&again));
-            let revoked = ask(&broker, agent, "r4", fill("@e2", SecretKind::Password)).await;
-            assert_eq!("denied", status(&revoked));
-            let fresh = ask(&broker, agent, "r5", fill("@e2", SecretKind::Password)).await;
-            assert_eq!("needs_approval", status(&fresh));
+            let renewed = ask(&broker, agent, "r4", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("needs_approval", status(&renewed));
+            let denied = ask(&broker, agent, "r5", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("denied", status(&denied));
+            let fresh_ok = ask(&broker, agent, "r6", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("filled", status(&fresh_ok));
+            let forbidden = ask(&broker, agent, "r7", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("denied", status(&forbidden));
             let asked = asked.borrow();
             let nonces: Vec<&Value> = asked
                 .iter()
                 .filter(|request| request["op"] == "resolve_fill")
                 .map(|request| &request["nonce"])
                 .collect();
-            assert_eq!(5, nonces.len());
+            assert_eq!(8, nonces.len());
             assert_eq!(nonces[0], nonces[1]);
             assert_eq!(nonces[1], nonces[2]);
             assert_eq!(nonces[2], nonces[3]);
             assert_ne!(nonces[3], nonces[4]);
+            assert_eq!(nonces[4], nonces[5]);
+            assert_ne!(nonces[5], nonces[6]);
+            assert_eq!(nonces[6], nonces[7]);
         },
     );
-    assert_eq!(2, asked_arguments(&script, "fill_secret").len());
+    assert_eq!(3, asked_arguments(&script, "fill_secret").len());
 }
 
 #[test]

@@ -420,28 +420,57 @@ impl Broker {
 
     async fn resolve_once(
         &self,
-        key: Pending,
-        mut fields: Object,
+        key: &Pending,
+        fields: Object,
     ) -> Result<Result<Object, Outcome>, RequestFailure> {
-        let nonce = match self.vault.pending_nonce(&key) {
-            Some(pending) => pending,
-            None => nonce()?,
-        };
-        fields.insert("nonce", string(&nonce));
-        let answer = self.vault_answer("resolve_fill", fields).await;
-        let status = answer.as_ref().err().map(|outcome| outcome.status);
-        if matches!(
-            status,
-            None | Some(SignInStatus::NeedsApproval | SignInStatus::TotpMissing)
-        ) {
-            self.vault.hold_nonce(key, nonce);
-        } else if !matches!(
-            status,
-            Some(SignInStatus::VaultLocked | SignInStatus::VaultUnavailable)
-        ) {
-            self.vault.release_nonce(&key);
+        let mut held = self.vault.held_nonce(key);
+        let mut retried_stale_active = false;
+        loop {
+            let (nonce, was_active) = match held.take() {
+                Some(existing) => (existing.value, existing.active),
+                None => (nonce()?, false),
+            };
+            let mut request = fields.clone();
+            request.insert("nonce", string(&nonce));
+            match self.vault.ask("resolve_fill", request).await {
+                Ok(answer) if flag(&answer, "ok") => {
+                    self.vault.hold_active_nonce(key.clone(), nonce);
+                    return Ok(Ok(answer));
+                }
+                Ok(answer) => {
+                    let raw_code = word(&answer, "code");
+                    if was_active && !retried_stale_active && raw_code.as_deref() == Some("denied")
+                    {
+                        self.vault.release_nonce(key);
+                        retried_stale_active = true;
+                        continue;
+                    }
+                    let outcome = refusal(&answer);
+                    match outcome.status {
+                        SignInStatus::NeedsApproval => {
+                            self.vault.hold_pending_nonce(key.clone(), nonce);
+                        }
+                        SignInStatus::TotpMissing => {
+                            if was_active {
+                                self.vault.hold_active_nonce(key.clone(), nonce);
+                            } else {
+                                self.vault.hold_pending_nonce(key.clone(), nonce);
+                            }
+                        }
+                        SignInStatus::VaultLocked | SignInStatus::VaultUnavailable => {}
+                        SignInStatus::Filled
+                        | SignInStatus::Denied
+                        | SignInStatus::OriginMismatch
+                        | SignInStatus::NotSignIn
+                        | SignInStatus::AmbiguousItem => {
+                            self.vault.release_nonce(key);
+                        }
+                    }
+                    return Ok(Err(outcome));
+                }
+                Err(error) => return Ok(Err(unreachable_vault(error))),
+            }
         }
-        Ok(answer)
     }
 
     async fn vault_item(
@@ -479,7 +508,7 @@ impl Broker {
             origin: origins.top_origin.clone(),
             item: item.id.clone(),
         };
-        let answer = match self.resolve_once(key, fields).await? {
+        let answer = match self.resolve_once(&key, fields).await? {
             Ok(answer) => answer,
             Err(outcome) => return Ok(Err(outcome)),
         };
@@ -539,6 +568,7 @@ impl Broker {
         let same_item = word(&answer, "item_id").is_none_or(|id| id == item.id);
         let same_origin = word(&answer, "origin").is_none_or(|origin| origin == origins.top_origin);
         if !same_item || !same_origin {
+            self.vault.release_nonce(&key);
             return Ok(Err(Outcome::because(
                 SignInStatus::OriginMismatch,
                 ITEM_ELSEWHERE,

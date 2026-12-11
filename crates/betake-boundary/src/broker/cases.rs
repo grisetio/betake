@@ -11,11 +11,11 @@ pub const PLACES: [&str; 4] = ["data", "runtime", "run", "home"];
 pub const DEFAULT_TIMEOUT_SECONDS: f64 = 15.0;
 const MAX_TIMEOUT_SECONDS: f64 = 120.0;
 const CASE_KEYS: [&str; 4] = ["launch", "place", "steps", "timeout"];
-const LAUNCH_KEYS: [&str; 4] = ["clock", "adapter", "arguments", "environment"];
+const LAUNCH_KEYS: [&str; 5] = ["clock", "adapter", "arguments", "environment", "vault"];
 const PLACE_KEYS: [&str; 3] = ["text", "kind", "mode"];
-const ACTIONS: [&str; 10] = [
-    "send", "receive", "closed", "hang_up", "journal", "files", "adapter", "signal", "exit",
-    "output",
+const ACTIONS: [&str; 11] = [
+    "send", "receive", "closed", "hang_up", "journal", "files", "adapter", "vault", "signal",
+    "exit", "output",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +59,9 @@ pub enum Step {
     Adapter {
         launches: Option<Value>,
     },
+    Vault {
+        asked: Option<Value>,
+    },
     Signal {
         name: String,
     },
@@ -80,6 +83,7 @@ impl Step {
             Self::Journal { .. } => "journal",
             Self::Files { .. } => "files",
             Self::Adapter { .. } => "adapter",
+            Self::Vault { .. } => "vault",
             Self::Signal { .. } => "signal",
             Self::Exit { .. } => "exit",
             Self::Output { .. } => "output",
@@ -93,6 +97,7 @@ pub struct Case {
     pub directory: PathBuf,
     pub clock: bool,
     pub adapter: Vec<Value>,
+    pub vault: Option<Value>,
     pub place: Vec<(String, Placed)>,
     pub steps: Vec<Step>,
     pub timeout: f64,
@@ -107,6 +112,7 @@ impl Case {
             directory: PathBuf::new(),
             clock: false,
             adapter: Vec::new(),
+            vault: None,
             place: Vec::new(),
             steps,
             timeout: DEFAULT_TIMEOUT_SECONDS,
@@ -389,6 +395,23 @@ impl Reader {
                     }
                 }
             }
+            "vault" => {
+                if null(subject) {
+                    Step::Vault { asked: None }
+                } else {
+                    let asked = subject.and_then(Value::items).ok_or_else(|| {
+                        self.fail(format!(
+                            "{label}.vault must be null or the list of requests the vault received"
+                        ))
+                    })?;
+                    for (number, request) in asked.iter().enumerate() {
+                        self.mapping(Some(request), &format!("{label}.vault[{number}]"))?;
+                    }
+                    Step::Vault {
+                        asked: subject.cloned(),
+                    }
+                }
+            }
             "signal" => Step::Signal {
                 name: subject
                     .and_then(Value::as_str)
@@ -484,6 +507,12 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
                 .to_vec(),
         ));
     }
+    let vault = match launch_value.get("vault") {
+        None => None,
+        Some(script) => Some(Value::Object(
+            reader.mapping(Some(script), "launch.vault")?.to_vec(),
+        )),
+    };
     let arguments = match launch_value.get("arguments") {
         None => Some(Vec::new()),
         Some(arguments) => arguments.items().and_then(|items| {
@@ -539,6 +568,12 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
     let mut exited = false;
     for (number, step) in read.iter().enumerate() {
         exited = exited || matches!(step, Step::Exit { .. });
+        if matches!(step, Step::Vault { .. }) {
+            reader.require(
+                vault.is_some(),
+                format!("steps[{number}].vault needs launch.vault"),
+            )?;
+        }
         if matches!(step, Step::Adapter { .. }) {
             reader.require(
                 !adapter.is_empty() && exited,
@@ -557,6 +592,7 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
         directory,
         clock,
         adapter,
+        vault,
         place: placed,
         steps: read,
         timeout,

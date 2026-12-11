@@ -138,6 +138,23 @@ fn expectation(
             )?;
             Ok(Value::object([("adapter", pinned)]))
         }
+        (Step::Vault { .. }, (a, b)) => {
+            let (Observation::Vault(a), Observation::Vault(b)) = (a, b) else {
+                let shown = if matches!(a, Observation::Vault(_)) {
+                    b.shown()
+                } else {
+                    a.shown()
+                };
+                return Err(refuse(format!("{at}: {shown}")));
+            };
+            let pinned = template.value(
+                &recorded(a, &first.root),
+                &recorded(b, &second.root),
+                "vault",
+                at,
+            )?;
+            Ok(Value::object([("vault", pinned)]))
+        }
         (Step::Exit { .. }, (Observation::Status(a), Observation::Status(b))) => {
             if a != b {
                 return Err(refuse(format!("{at} saw {a} once and {b} once")));

@@ -24,6 +24,7 @@
     return style.display !== 'none' && style.visibility === 'visible'
       && element.getClientRects().length > 0 && rect.width >= 1 && rect.height >= 1;
   };
+  const fillable = (element) => visible(element) && !element.readOnly;
   const found = { username: null, password: null, totp: null, submit: null };
   for (const rule of rules) {
     if (found[rule.purpose]) continue;
@@ -33,9 +34,9 @@
     } catch (error) {
       element = null;
     }
-    if (element && visible(element)) found[rule.purpose] = element;
+    if (element && (rule.purpose === 'submit' ? visible : fillable)(element)) found[rule.purpose] = element;
   }
-  const fields = [...document.querySelectorAll('input, textarea')].filter(visible);
+  const fields = [...document.querySelectorAll('input, textarea')].filter(fillable);
   const textual = (element) => element.localName === 'textarea' || TEXT_TYPES.includes(typeOf(element));
   if (!found.password) {
     found.password = fields.find((element) => typeOf(element) === 'password'

@@ -296,6 +296,46 @@ fn login_fills_username_and_password_submits_and_reports_signed_in_without_value
 }
 
 #[test]
+fn a_password_step_without_a_username_field_fills_only_the_password_and_submits() {
+    let script = script(
+        "vault-password-step",
+        vec![
+            url(PAGE),
+            form(None, Some("p1"), None),
+            context("password", Some("https://bank.test/session"), Some("post")),
+            filled(),
+            json!({"operation": "click", "result": null}),
+            url("https://bank.test/home"),
+            form(None, None, None),
+        ],
+    );
+    let socket = socket_of(&script);
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (asked, _serving) = serve_vault(
+                &socket,
+                vec![
+                    listed(&bank_item()),
+                    resolved(&json!({"password": PASSWORD})),
+                ],
+            );
+            let recorded = run_with_clock(&broker, "r1", login(None), 2).await;
+            assert_eq!("signed_in", status(&recorded));
+            assert_no_secrets(&frame_text(&recorded));
+            assert_eq!(json!(["password"]), asked.borrow()[1]["fields"]);
+        },
+    );
+    let fills = asked_arguments(&script, "fill_secret");
+    assert_eq!(1, fills.len());
+    assert_eq!(json!("p1"), fills[0]["target"]);
+    assert_eq!(json!(true), fills[0]["password"]);
+    assert_eq!(json!("s1"), asked_arguments(&script, "click")[0]["target"]);
+}
+
+#[test]
 fn fill_redacts_the_filled_field_in_get_read_snapshot_look_and_the_journal() {
     let script = script(
         "vault-fill",

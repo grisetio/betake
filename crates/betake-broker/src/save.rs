@@ -21,6 +21,22 @@ use crate::observation::At;
 use crate::workspace::TabLoad;
 
 const DOCUMENT_KIND: &str = "document";
+const TEXT_TYPES: [&str; 6] = [
+    "application/json",
+    "application/xml",
+    "application/javascript",
+    "application/ecmascript",
+    "application/x-javascript",
+    "image/svg+xml",
+];
+
+fn textual(media_type: &str) -> bool {
+    let essence = lower(media_type.split(';').next().unwrap_or_default().trim());
+    essence.starts_with("text/")
+        || essence.ends_with("+xml")
+        || essence.ends_with("+json")
+        || TEXT_TYPES.contains(&essence.as_str())
+}
 
 fn core_media_kind(kind: types::MediaKind) -> MediaKind {
     match kind {
@@ -69,6 +85,14 @@ fn unsaved_document(state: types::ShownDocumentState) -> RequestFailure {
 }
 
 impl Broker {
+    fn scrubbed_content(&self, content: &[u8], media_type: &str) -> Vec<u8> {
+        if textual(media_type) {
+            self.secrets.borrow().scrub_bytes(content.to_vec())
+        } else {
+            content.to_vec()
+        }
+    }
+
     fn keep_saved(&self, content: &[u8], name: &str, kind: &str) -> Result<String, RequestFailure> {
         let artifact_name = name.parse::<ArtifactName>().map_err(|_| {
             RequestFailure::StorageUnavailable(format!("{kind} storage is unavailable"))
@@ -159,7 +183,8 @@ impl Broker {
                 DOWNLOAD_MAX_BYTES / (1024 * 1024)
             )));
         }
-        let path = self.keep_saved(&body.content, name.as_str(), "media")?;
+        let content = self.scrubbed_content(&body.content, &media_type);
+        let path = self.keep_saved(&content, name.as_str(), "media")?;
         let mut result = Object::new();
         result.insert("path", text(path));
         result.insert("name", text(name.as_str()));
@@ -167,7 +192,7 @@ impl Broker {
         result.insert(
             "size",
             Value::Integer(Integer::from(
-                u64::try_from(body.content.len()).unwrap_or(u64::MAX),
+                u64::try_from(content.len()).unwrap_or(u64::MAX),
             )),
         );
         result.insert("kind", text(kind.value()));
@@ -189,7 +214,8 @@ impl Broker {
         let (name, media_type) =
             document_file(&shown.url, &shown.file_name, body.declared_type.as_deref())
                 .map_err(|_| EngineFailure::Unexpected)?;
-        let path = self.keep_saved(&body.content, name.as_str(), DOCUMENT_KIND)?;
+        let content = self.scrubbed_content(&body.content, &media_type);
+        let path = self.keep_saved(&content, name.as_str(), DOCUMENT_KIND)?;
         let mut result = Object::new();
         result.insert("path", text(path));
         result.insert("name", text(name.as_str()));
@@ -197,7 +223,7 @@ impl Broker {
         result.insert(
             "size",
             Value::Integer(Integer::from(
-                u64::try_from(body.content.len()).unwrap_or(u64::MAX),
+                u64::try_from(content.len()).unwrap_or(u64::MAX),
             )),
         );
         result.insert("kind", text(DOCUMENT_KIND));
@@ -425,6 +451,71 @@ mod tests {
             assert!(source.contains("token=[redacted]"));
             assert!(source.contains("w=200"));
             assert!(!source.contains("secret123"));
+        });
+    }
+
+    #[test]
+    fn saved_text_and_svg_lose_learned_secrets_but_a_binary_file_keeps_its_bytes() {
+        let shown = |url: &str, declared: &str, content: &[u8]| {
+            json!({
+                "operation": "shown_document",
+                "result": {
+                    "url": url,
+                    "state": "kept",
+                    "body": {"content": 0, "declared_type": declared},
+                    "file_name": ""
+                },
+                "attachments_hex": [hex(content)]
+            })
+        };
+        let script = save_script(
+            "save-scrubbed",
+            vec![
+                shown(
+                    "https://bank.test/notes.txt",
+                    "text/plain; charset=utf-8",
+                    b"\xffpass: hunter2!\n",
+                ),
+                shown(
+                    "https://bank.test/badge.svg",
+                    "image/svg+xml",
+                    b"<svg><text>aHVudGVyMiE=</text></svg>",
+                ),
+                shown(
+                    "https://bank.test/report.pdf",
+                    "application/pdf",
+                    b"%PDF-1.7 hunter2!",
+                ),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            broker.secrets.borrow_mut().learn(["hunter2!"]);
+            let s = session("save-scrubbed");
+            let mut saved = Vec::new();
+            for id in ["t1", "t2", "t3"] {
+                let recorded = ask(
+                    &broker,
+                    s,
+                    id,
+                    Command::PageSave {
+                        tab: None,
+                        reference: None,
+                    },
+                )
+                .await;
+                let result = succeeded(&recorded);
+                let content = std::fs::read(text(result, "path")).expect("saved");
+                assert_eq!(
+                    Some(&Wire::Integer(
+                        u64::try_from(content.len()).expect("small").into()
+                    )),
+                    result.get("size")
+                );
+                saved.push(content);
+            }
+            assert_eq!(b"\xffpass: [REDACTED]\n".to_vec(), saved[0]);
+            assert_eq!(b"<svg><text>[REDACTED]</text></svg>".to_vec(), saved[1]);
+            assert_eq!(b"%PDF-1.7 hunter2!".to_vec(), saved[2]);
         });
     }
 

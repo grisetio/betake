@@ -139,7 +139,7 @@
     "Placement": {"kind": "struct", "fields": [["box", "Box"], ["view", "Point"], ["scrolled_within", "Point"], ["shown", "bool"]]},
     "Geometry": {"kind": "struct", "fields": [["scroll", "Point"], ["placements", {"list": {"option": "Placement"}}], ["viewport", {"option": "Point"}]]},
     "Clickable": {"kind": "struct", "fields": [["target", "ElementTarget"], ["box", "Box"], ["name", {"option": "string"}]]},
-    "View": {"kind": "struct", "fields": [["png", "bytes"], ["width", "int"], ["height", "int"], ["marks", {"list": {"option": "Box"}}], ["clickables", {"list": "Clickable"}], ["origin", "Point"], ["scroll", "Point"], ["media", {"list": {"option": "Box"}}]]},
+    "View": {"kind": "struct", "fields": [["png", "bytes"], ["width", "int"], ["height", "int"], ["marks", {"list": {"option": "Box"}}], ["clickables", {"list": "Clickable"}], ["origin", "Point"], ["scroll", "Point"], ["media", {"list": {"option": "Box"}}], ["redactions", {"list": "Box"}]]},
 
     "EmbeddedDataKind": {"kind": "enum", "values": ["json-ld", "json", "state"]},
     "JsonResponse": {"kind": "struct", "fields": [["sequence", "int"], ["url", "string"], ["size", "int"], ["content", "bytes"]]},
@@ -273,7 +273,7 @@
     "read_current_page_signals": {"capabilities": ["page_signals"], "arguments": [["tab_id", "string"]], "result": "PageSignals"},
     "click_challenge_checkbox": {"capabilities": ["page_signals"], "arguments": [["tab_id", "string"]], "result": "bool"},
 
-    "capture_view": {"capabilities": ["view"], "arguments": [["tab_id", "string"], ["target", {"option": "ElementTarget"}], ["marks", {"list": "ElementTarget"}], ["media", {"list": "ElementTarget"}], ["region", {"option": "Box"}]], "result": "View"},
+    "capture_view": {"capabilities": ["view"], "doc": "Redactions holds the visible part of every redact target inside the image, however small, covered or absorbed, and the whole image for one the driver cannot place.", "arguments": [["tab_id", "string"], ["target", {"option": "ElementTarget"}], ["marks", {"list": "ElementTarget"}], ["media", {"list": "ElementTarget"}], ["region", {"option": "Box"}], ["redact_targets", {"list": "ElementTarget"}]], "result": "View"},
     "capture_pixels": {"capabilities": ["view"], "arguments": [["tab_id", "string"], ["box", "Box"]], "result": {"option": "bytes"}},
 
     "click": {"capabilities": ["input"], "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["point", {"option": "Point"}]], "result": "unit"},

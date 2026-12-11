@@ -548,6 +548,7 @@ wire_struct! {
         origin: Point,
         scroll: Point,
         media: Vec<Option<Bounds>>,
+        redactions: Vec<Bounds>,
     }
 }
 

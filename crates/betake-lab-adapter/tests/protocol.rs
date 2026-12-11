@@ -2091,6 +2091,70 @@ async fn a_document_the_engine_replaces_is_reported_for_its_tab() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_filled_field_is_redacted_when_it_is_the_look_target_or_only_a_sliver_of_the_region() {
+    let (pipe, theirs) = tokio::io::duplex(1 << 20);
+    let (input, output) = tokio::io::split(theirs);
+    let backend = ViewAndInputBackend::default();
+    let served = tokio::spawn(serve(backend.clone(), input, output));
+    let mut lab = Lab {
+        session: BrokerSession::new(MINORS.to_vec()).unwrap(),
+        pipe,
+        backend: backend.0,
+        served,
+    };
+    lab.flush().await;
+    assert!(matches!(lab.next().await, FromAdapter::Welcomed(_)));
+    let mut lab = lab.start().await;
+    let filled = ElementTarget::new("0:main:e3").unwrap();
+    let side = |value: f64| FiniteF64::new(value).unwrap();
+    let area = |x: f64, y: f64, width: f64, height: f64| Bounds {
+        x: side(x),
+        y: side(y),
+        width: side(width),
+        height: side(height),
+    };
+
+    let (_, itself) = lab
+        .call(ops::CaptureView {
+            tab_id: tab(),
+            target: Some(filled.clone()),
+            marks: vec![filled.clone()],
+            media: Vec::new(),
+            region: None,
+            redact_targets: vec![filled.clone()],
+        })
+        .await;
+    assert_eq!(
+        vec![area(0.0, 0.0, 100.0, 40.0)],
+        itself.unwrap().redactions
+    );
+
+    let (_, sliver) = lab
+        .call(ops::CaptureView {
+            tab_id: tab(),
+            target: None,
+            marks: Vec::new(),
+            media: Vec::new(),
+            region: Some(area(108.0, 0.0, 50.0, 100.0)),
+            redact_targets: vec![filled.clone()],
+        })
+        .await;
+    assert_eq!(vec![area(0.0, 20.0, 2.0, 40.0)], sliver.unwrap().redactions);
+
+    let (_, elsewhere) = lab
+        .call(ops::CaptureView {
+            tab_id: tab(),
+            target: None,
+            marks: Vec::new(),
+            media: Vec::new(),
+            region: Some(area(300.0, 300.0, 50.0, 50.0)),
+            redact_targets: vec![filled],
+        })
+        .await;
+    assert!(elsewhere.unwrap().redactions.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn view_and_input_serve_pictures_emit_input_visible_before_results_and_track_held_drag() {
     let (pipe, theirs) = tokio::io::duplex(1 << 20);
     let (input, output) = tokio::io::split(theirs);
@@ -2113,6 +2177,7 @@ async fn view_and_input_serve_pictures_emit_input_visible_before_results_and_tra
             marks: vec![ElementTarget::new("0:main:e2").unwrap()],
             media: Vec::new(),
             region: None,
+            redact_targets: Vec::new(),
         })
         .await;
     assert!(events.is_empty());

@@ -482,7 +482,7 @@ fn a_look_is_stored_and_its_pixels_bound_match_and_measure() {
             json!({"operation": "capture_view",
                    "result": {"png": 0, "width": 16, "height": 16, "marks": [null],
                               "clickables": [], "origin": {"x": 0, "y": 0},
-                              "scroll": {"x": 0, "y": 0}, "media": []},
+                              "scroll": {"x": 0, "y": 0}, "media": [], "redactions": []},
                    "attachments_hex": [WHITE_PNG]}),
         ],
     );
@@ -600,7 +600,7 @@ fn looked(png: &str) -> Value {
     json!({"operation": "capture_view",
            "result": {"png": 0, "width": 32, "height": 32, "marks": [null],
                       "clickables": [], "origin": {"x": 0, "y": 0},
-                      "scroll": {"x": 0, "y": 0}, "media": []},
+                      "scroll": {"x": 0, "y": 0}, "media": [], "redactions": []},
            "attachments_hex": [png]})
 }
 

@@ -352,17 +352,8 @@ fn view_box(found: &types::Bounds) -> ViewBox {
     }
 }
 
-fn blacked_out(mut view: types::View, planned: usize) -> Result<types::View, RequestFailure> {
-    if view.marks.len() < planned {
-        return Err(EngineFailure::Unexpected.into());
-    }
-    let filled: Vec<ViewBox> = view
-        .marks
-        .split_off(planned)
-        .iter()
-        .flatten()
-        .map(view_box)
-        .collect();
+fn blacked_out(mut view: types::View) -> Result<types::View, RequestFailure> {
+    let filled: Vec<ViewBox> = view.redactions.iter().map(view_box).collect();
     if filled.is_empty() {
         return Ok(view);
     }
@@ -630,10 +621,9 @@ impl Broker {
             Err(failure) => return Err(failure),
         };
         let plan = LookPlan::from_survey(survey.as_ref().map(|survey| survey.page()));
-        let mut marks = crate::convert::engine_targets(&plan.mark_targets())
+        let marks = crate::convert::engine_targets(&plan.mark_targets())
             .ok_or(EngineFailure::Unexpected)?;
-        let planned_marks = marks.len();
-        marks.extend(self.secrets.borrow().filled_in(spot.tab));
+        let redact_targets = self.secrets.borrow().filled_in(spot.tab);
         let media = crate::convert::engine_targets(&plan.media_targets())
             .ok_or(EngineFailure::Unexpected)?;
         let engine = match target {
@@ -655,11 +645,12 @@ impl Broker {
                     marks,
                     media,
                     region,
+                    redact_targets,
                 },
             )
             .await?;
         let captured = plan
-            .after_capture(engine_view(blacked_out(view, planned_marks)?)?, scope)
+            .after_capture(engine_view(blacked_out(view)?)?, scope)
             .map_err(image_failure)?;
         let refs = match &survey {
             Some(survey) if captured.needs_attach() => {

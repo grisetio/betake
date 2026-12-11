@@ -1801,7 +1801,7 @@ fn returning_from_handoff_forgets_looks_and_only_a_whole_look_lifts_the_point_gu
             {"operation": "capture_view", "repeat": true,
              "result": {"png": 0, "width": 16, "height": 16, "marks": [null],
                         "clickables": [], "origin": {"x": 0, "y": 0},
-                        "scroll": {"x": 0, "y": 0}, "media": []},
+                        "scroll": {"x": 0, "y": 0}, "media": [], "redactions": []},
              "attachments_hex": [white]},
             {"operation": "get_url", "result": SIGN_IN_URL},
             {"operation": "get_url", "result": "https://accounts.example.com/home"},

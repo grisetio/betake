@@ -316,9 +316,10 @@ fn fill_redacts_the_filled_field_in_get_read_snapshot_look_and_the_journal() {
                  "placeholder": null, "shown_text": null}]}}),
             json!({"operation": "capture_view",
                    "result": {"png": 0, "width": 16, "height": 16,
-                              "marks": [null, null, null, {"x": 4, "y": 4, "width": 6, "height": 4}],
+                              "marks": [null, null, null],
                               "clickables": [], "origin": {"x": 0, "y": 0},
-                              "scroll": {"x": 0, "y": 0}, "media": []},
+                              "scroll": {"x": 0, "y": 0}, "media": [],
+                              "redactions": [{"x": 4, "y": 4, "width": 6, "height": 4}]},
                    "attachments_hex": [WHITE_PNG]}),
         ],
     );
@@ -434,11 +435,9 @@ fn fill_redacts_the_filled_field_in_get_read_snapshot_look_and_the_journal() {
             assert_eq!(json!(["password"]), asked.borrow()[1]["fields"]);
         },
     );
-    let marks = asked_arguments(&script, "capture_view")[0]["marks"].clone();
-    assert_eq!(
-        Some(&json!("p1")),
-        marks.as_array().and_then(|marks| marks.last())
-    );
+    let capture = asked_arguments(&script, "capture_view")[0].clone();
+    assert_eq!(json!(["p1"]), capture["redact_targets"]);
+    assert_eq!(Some(3), capture["marks"].as_array().map(Vec::len));
     let journal = std::fs::read_dir(script.directory().join("journal"))
         .into_iter()
         .flatten()

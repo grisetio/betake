@@ -275,6 +275,41 @@ async fn uncovered_box<B: Backend>(
         .map(|found| found.within(area)))
 }
 
+async fn redaction_box<B: Backend>(
+    runner: &Runner<'_, B>,
+    target: &Target,
+    area: Area,
+) -> Result<Option<Area>, Refusal> {
+    let whole = Some(area.within(area));
+    let raw = match runner
+        .run(target.frame, scripts::BOX, Value::Null, Some(target))
+        .await
+    {
+        Ok(raw) => raw,
+        Err(Ran::Refused(refusal)) => return Err(refusal),
+        Err(Ran::Stale | Ran::Gone) => return Ok(None),
+        Err(Ran::Thrown | Ran::Malformed) => return Ok(whole),
+    };
+    if raw.is_null() {
+        return Ok(None);
+    }
+    let Some(local) = raw.as_array().and_then(|sides| area_of(sides)) else {
+        return Ok(whole);
+    };
+    let placed = if target.frame == TOP_FRAME {
+        Some(local)
+    } else {
+        runner
+            .frame_offset(target.frame)
+            .await
+            .map(|(x, y)| local.shifted(Offset { x, y }))
+    };
+    Ok(match placed {
+        Some(placed) => intersect(Some(placed), area).map(|found| found.within(area)),
+        None => whole,
+    })
+}
+
 async fn clickables_in<B: Backend>(
     runner: &Runner<'_, B>,
     frame: u32,
@@ -464,6 +499,7 @@ pub(crate) async fn capture_view<B: Backend>(
     let target = call.target.as_ref().map(scoped).transpose()?;
     let marks = all_scoped(&call.marks)?;
     let media = all_scoped(&call.media)?;
+    let redact = all_scoped(&call.redact_targets)?;
     let region = call.region.as_ref().map(Area::from_bounds);
     let page = core.page(&call.tab_id)?;
     let runner = Runner::open(&core, &call.tab_id).await?;
@@ -518,6 +554,10 @@ pub(crate) async fn capture_view<B: Backend>(
     if let Some(region) = region {
         area = intersect(Some(pixel_aligned(target_box, region)), area)
             .ok_or(Refusal::NotFound("the region has no visible area"))?;
+    }
+    let mut redactions = Vec::with_capacity(redact.len());
+    for item in &redact {
+        redactions.extend(redaction_box(&runner, item, area).await?);
     }
     let mut boxes = Vec::with_capacity(marks.len());
     for mark in &marks {
@@ -678,6 +718,10 @@ pub(crate) async fn capture_view<B: Backend>(
         media: media_boxes
             .into_iter()
             .map(|found| found.map(Area::bounds).transpose())
+            .collect::<Result<_, _>>()?,
+        redactions: redactions
+            .into_iter()
+            .map(Area::bounds)
             .collect::<Result<_, _>>()?,
     })
 }

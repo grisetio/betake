@@ -433,6 +433,7 @@ pub async fn capture_view(
             &call.marks,
             &call.media,
             call.region.as_ref(),
+            &call.redact_targets,
         )
     })
 }

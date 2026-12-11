@@ -657,6 +657,7 @@ fn view_capture_reveals_target_with_wheel_scroll_and_frames_binary_attachments()
             marks: vec![],
             media: vec![],
             region: None,
+            redact_targets: Vec::new(),
         })
         .unwrap();
     assert_eq!(view.png, Bytes::from_static(PNG_BYTES));
@@ -995,6 +996,7 @@ fn stale_detached_browser_page_pdf_surrogate_deep_json_and_deadline_match_contra
             marks: vec![],
             media: vec![],
             region: None,
+            redact_targets: Vec::new(),
         })
         .unwrap();
     assert_eq!(pdf_view.png, Bytes::from_static(PNG_BYTES));
@@ -1075,6 +1077,7 @@ fn stranded_reveal_returns_driver_failure_wire_shape() {
             marks: vec![],
             media: vec![],
             region: None,
+            redact_targets: Vec::new(),
         }),
         Err(AdapterError::DriverFailure(DriverFailure {
             stage: DiagnosticStage::TargetValidation,

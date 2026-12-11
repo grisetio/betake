@@ -499,7 +499,7 @@ fn large_clickables(count: usize) -> Result<View, AdapterError> {
         },
     });
     let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
-    block_on(page.capture_view(None, &[], &[], None))
+    block_on(page.capture_view(None, &[], &[], None, &[]))
 }
 
 #[test]
@@ -510,4 +510,53 @@ fn clickables_whose_targets_pass_the_output_limit_are_refused() {
         too_many_targets(),
         refusal(large_clickables(fits + 1).unwrap_err())
     );
+}
+
+fn redacted_in(region: &Value) -> Result<View, AdapterError> {
+    let mut host = Replay::answering(move |key, _| match method(key) {
+        "page_image" => json!({"png": "cG5n", "width": 50, "height": 100}),
+        _ => match key["script"].as_str().unwrap() {
+            "LOOK_SETTLE_SCRIPT" => json!({"value": null}),
+            "VIEWPORT_SCRIPT" => json!({"value": [800, 600]}),
+            "SCROLL_SCRIPT" => json!({"value": [0, 0]}),
+            "SCALE_SOURCE" => json!({"value": 1}),
+            "BOX_SOURCE" => json!({"value": [10, 20, 100, 40]}),
+            "CLICKABLES_SOURCE" => {
+                json!({"value": {"found": [], "described": {"details": [], "absorbed": []}}})
+            }
+            "FRAME_BOXES_SOURCE" => json!({"value": []}),
+            script => panic!("{script}"),
+        },
+    });
+    let side = |name: &str| {
+        betake_adapter_protocol::FiniteF64::new(region[name].as_f64().unwrap()).unwrap()
+    };
+    let region = betake_adapter_protocol::types::Bounds {
+        x: side("x"),
+        y: side("y"),
+        width: side("width"),
+        height: side("height"),
+    };
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    block_on(page.capture_view(None, &[], &[], Some(&region), &[element()]))
+}
+
+#[test]
+fn a_filled_field_reaching_the_region_by_a_sliver_is_still_redacted() {
+    let sliver = redacted_in(&json!({"x": 108, "y": 0, "width": 50, "height": 100})).unwrap();
+    assert_eq!(
+        vec![[0.0, 20.0, 2.0, 40.0]],
+        sliver
+            .redactions
+            .iter()
+            .map(|found| [
+                found.x.get(),
+                found.y.get(),
+                found.width.get(),
+                found.height.get()
+            ])
+            .collect::<Vec<_>>()
+    );
+    let elsewhere = redacted_in(&json!({"x": 300, "y": 300, "width": 50, "height": 50})).unwrap();
+    assert!(elsewhere.redactions.is_empty());
 }

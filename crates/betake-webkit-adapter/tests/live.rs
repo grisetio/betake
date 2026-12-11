@@ -405,6 +405,7 @@ mod linux {
                 marks: Vec::new(),
                 media: Vec::new(),
                 region: None,
+                redact_targets: Vec::new(),
             })
             .await;
         let view = view.unwrap();

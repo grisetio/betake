@@ -1,4 +1,5 @@
 mod area;
+mod credentials;
 mod dialogs;
 mod documents;
 mod fault;
@@ -24,6 +25,7 @@ use crate::wire::command::Command;
 use crate::wire::ids::TabHandle;
 use crate::wire::json::Json;
 
+pub use credentials::{authenticator, cookies, passkey_add, passkey_used};
 pub use documents::{
     DATA_EMBEDDED_MAX_SCRIPTS, DATA_META_MAX_TAGS, PAGE_DATA_WAIT_MS, embedded_scripts, meta_tags,
 };

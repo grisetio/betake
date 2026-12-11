@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
-    Capability, Dialog, DownloadWait, Frame, HistoryDirection, JsonResponse, LaunchConfiguration,
-    LaunchFailed, LoadState, MediaBody, NavigationFailureReason, ShownDocument, ShownFile,
-    UploadFile, WindowRoom, WindowSize,
+    Capability, Cookie, Dialog, DownloadWait, Frame, HistoryDirection, JsonResponse,
+    LaunchConfiguration, LaunchFailed, LoadState, MediaBody, NavigationFailureReason,
+    PasskeyCredential, ShownDocument, ShownFile, UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::Value;
 
@@ -120,6 +120,22 @@ pub struct Evaluation {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DialogKey(pub u64);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PasskeyHandle(Arc<str>);
+
+impl PasskeyHandle {
+    pub fn new(key: &str) -> Self {
+        Self(Arc::from(key))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+const NO_PASSKEYS: &str = "this engine has no virtual authenticator";
+const NO_COOKIES: &str = "this engine does not read cookies";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DownloadKey(Arc<str>);
@@ -446,4 +462,34 @@ pub trait Backend: Send + Sync + 'static {
         drawn: bool,
         wait: Duration,
     ) -> impl Future<Output = Result<MediaArrival, Failure>> + Send;
+
+    fn add_passkey(
+        &self,
+        _page: PageKey,
+        _credential: &PasskeyCredential,
+    ) -> impl Future<Output = Result<PasskeyHandle, Failure>> + Send {
+        std::future::ready(Err(Failure::Engine(NO_PASSKEYS.to_owned())))
+    }
+
+    fn passkey_asserted(
+        &self,
+        _page: PageKey,
+        _handle: &PasskeyHandle,
+        _sign_count: i64,
+        _wait: Duration,
+    ) -> impl Future<Output = Result<bool, Failure>> + Send {
+        std::future::ready(Err(Failure::Engine(NO_PASSKEYS.to_owned())))
+    }
+
+    fn remove_passkey(
+        &self,
+        _page: PageKey,
+        _handle: PasskeyHandle,
+    ) -> impl Future<Output = Result<(), Failure>> + Send {
+        std::future::ready(Err(Failure::Engine(NO_PASSKEYS.to_owned())))
+    }
+
+    fn cookies(&self, _domain: &str) -> impl Future<Output = Result<Vec<Cookie>, Failure>> + Send {
+        std::future::ready(Err(Failure::Engine(NO_COOKIES.to_owned())))
+    }
 }

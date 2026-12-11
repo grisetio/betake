@@ -752,6 +752,26 @@ fn request_command(name: &str) -> Command {
             tab: tab(),
             size: None,
         },
+        "passkey-add" => Command::PasskeyAdd {
+            rp_id: "example.com".to_owned(),
+            credential_id: "Y3JlZA".to_owned(),
+            user_handle: "dXNlcg".to_owned(),
+            private_key: "a2V5".to_owned(),
+            sign_count: 0,
+            ttl_ms: 30_000,
+        },
+        "passkey-used" => Command::PasskeyUsed {
+            authenticator: "passkey-1".to_owned(),
+            credential_id: "Y3JlZA".to_owned(),
+            sign_count: 0,
+            wait_ms: 10_000,
+        },
+        "passkey-remove" => Command::PasskeyRemove {
+            authenticator: "passkey-1".to_owned(),
+        },
+        "cookies-read" => Command::CookiesRead {
+            domain: "example.com".to_owned(),
+        },
         _ => panic!("no command is written for the request vector {name}"),
     }
 }

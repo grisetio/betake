@@ -202,7 +202,10 @@ fn each_engine_has_its_kind_and_its_static_capabilities() {
             "handoff_input",
             "window",
             "private_jars",
-            "serial_input"
+            "serial_input",
+            "credentials",
+            "passkeys",
+            "cookies"
         ],
         capabilities(Engine::FirefoxPatched)
     );
@@ -219,7 +222,10 @@ fn each_engine_has_its_kind_and_its_static_capabilities() {
             "dialogs",
             "downloads",
             "frame_stream",
-            "window"
+            "window",
+            "credentials",
+            "passkeys",
+            "cookies"
         ],
         capabilities(Engine::ChromeForTesting)
     );

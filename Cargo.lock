@@ -113,6 +113,7 @@ dependencies = [
 name = "betake-chrome-adapter"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "betake-adapter-protocol",
  "betake-cdp",
  "betake-core",
@@ -174,6 +175,8 @@ dependencies = [
 name = "betake-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "betake-adapter-protocol",
  "betake-classifier",
  "betake-observation",
  "betake-protocol",

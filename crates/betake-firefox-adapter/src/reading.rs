@@ -201,6 +201,8 @@ macro_rules! page_operation {
     }};
 }
 
+pub(crate) use page_operation;
+
 pub async fn settle(
     adapter: Rc<Adapter>,
     request: Rc<Request>,

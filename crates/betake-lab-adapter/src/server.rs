@@ -19,7 +19,7 @@ use crate::input::VisibleInput;
 use crate::mirror::{Answer, Charge, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
-use crate::{files, input, lifecycle, media, observe, reads, view};
+use crate::{credentials, files, input, lifecycle, media, observe, reads, view};
 
 pub const SERVED: &[Capability] = &[
     Capability::Core,
@@ -34,6 +34,9 @@ pub const SERVED: &[Capability] = &[
     Capability::Downloads,
     Capability::FrameStream,
     Capability::Window,
+    Capability::Credentials,
+    Capability::Passkeys,
+    Capability::Cookies,
 ];
 
 const READ_BYTES: usize = 64 * 1024;
@@ -433,6 +436,23 @@ impl<B: Backend> Server<B> {
             Received::StreamControl(incoming) => self.unserved(incoming),
             Received::ForwardInput(incoming) => self.unserved(incoming),
             Received::FocusedField(incoming) => self.unserved(incoming),
+            Received::FieldContext(incoming) => self.run(incoming, credentials::field_context),
+            Received::FillSecret(incoming) => self.run_input(incoming, credentials::fill_secret),
+            Received::SignInForm(incoming) => self.run(incoming, credentials::sign_in_form),
+            Received::PresentPasskey(incoming) => {
+                if B::CAPABILITIES.contains(&Capability::Passkeys) {
+                    self.run_input(incoming, credentials::present_passkey);
+                } else {
+                    self.unserved(incoming);
+                }
+            }
+            Received::ReadCookies(incoming) => {
+                if B::CAPABILITIES.contains(&Capability::Cookies) {
+                    self.run(incoming, credentials::read_cookies);
+                } else {
+                    self.unserved(incoming);
+                }
+            }
         }
     }
 

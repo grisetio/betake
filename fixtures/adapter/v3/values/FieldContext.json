@@ -1,0 +1,33 @@
+{
+  "type": "FieldContext",
+  "cases": [
+    {
+      "value": {
+        "top_origin": "https://example.com",
+        "frame_origin": "https://example.com",
+        "sandboxed": false,
+        "form_action_origin": "https://example.com",
+        "form_method": "post",
+        "input_type": "password",
+        "autocomplete": "current-password",
+        "visible": true,
+        "unoccluded": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "top_origin": null,
+        "frame_origin": null,
+        "sandboxed": true,
+        "form_action_origin": null,
+        "form_method": null,
+        "input_type": "text",
+        "autocomplete": "",
+        "visible": false,
+        "unoccluded": false
+      },
+      "attachments_hex": []
+    }
+  ]
+}

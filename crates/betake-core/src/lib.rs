@@ -10,6 +10,7 @@ pub mod capability;
 pub mod capability_set;
 pub mod challenge_kind;
 pub mod command;
+pub mod credentials;
 pub mod custody;
 pub mod date_keys;
 pub mod deadline;

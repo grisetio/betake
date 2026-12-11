@@ -222,6 +222,7 @@ const betakePageModule = (() => {
         frame,
         parent,
         url: context.currentWindowGlobal?.documentURI?.spec ?? null,
+        sandboxed: context.sandboxFlags !== 0,
       });
       for (const child of context.children) {
         visit(child, frame);

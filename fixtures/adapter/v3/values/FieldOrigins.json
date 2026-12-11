@@ -1,0 +1,13 @@
+{
+  "type": "FieldOrigins",
+  "cases": [
+    {
+      "value": {
+        "top_origin": "https://example.com",
+        "frame_origin": "https://login.example.com",
+        "form_action_origin": "https://login.example.com"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

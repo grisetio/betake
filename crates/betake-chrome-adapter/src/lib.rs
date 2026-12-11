@@ -7,6 +7,7 @@ mod frames;
 mod loads;
 mod media;
 mod page;
+mod passkeys;
 mod pin;
 
 pub use backend::ChromeBackend;

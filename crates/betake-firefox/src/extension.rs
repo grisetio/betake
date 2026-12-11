@@ -46,6 +46,8 @@ files! {
     "field_schema.json"
     "field_parent.js"
     "field_actor.sys.mjs"
+    "credentials_schema.json"
+    "credentials_parent.js"
     "input.js"
     "clickable.js"
     "input_content.js"

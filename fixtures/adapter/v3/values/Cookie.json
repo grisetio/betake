@@ -1,0 +1,29 @@
+{
+  "type": "Cookie",
+  "cases": [
+    {
+      "value": {
+        "name": "session",
+        "value": "abc",
+        "domain": ".example.com",
+        "path": "/",
+        "expires": 1765410300.5,
+        "secure": true,
+        "http_only": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "name": "pref",
+        "value": "",
+        "domain": "example.com",
+        "path": "/app",
+        "expires": null,
+        "secure": false,
+        "http_only": false
+      },
+      "attachments_hex": []
+    }
+  ]
+}

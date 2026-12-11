@@ -6,8 +6,8 @@ use betake_core::python::base64::{Alphabet, b64decode_strict};
 use betake_page::region_zoom;
 
 use super::area::{
-    Area, Offset, PAGE_ORIGIN, VIEWPORT_ORIGIN, area_of, intersect, pixel_aligned, scroll_point,
-    viewport_box,
+    Area, Offset, PAGE_ORIGIN, VIEWPORT_ORIGIN, area_of, element_box, intersect, pixel_aligned,
+    scroll_point, viewport_box,
 };
 use super::fault::{Fault, Step, detached, refused};
 use super::rendered::scoped_all;
@@ -17,7 +17,7 @@ use super::target::{TOP_FRAME, Target, Tokens, markers, optional_marker, scoped}
 use super::viewer::viewer_frame;
 use super::{Host, Page};
 use crate::scripts::{
-    CLICKABLES_SOURCE, FRAME_BOXES_SOURCE, LOOK_SETTLE_SCRIPT, SAME_ELEMENT_SCRIPT,
+    BOX_SOURCE, CLICKABLES_SOURCE, FRAME_BOXES_SOURCE, LOOK_SETTLE_SCRIPT, SAME_ELEMENT_SCRIPT,
     SAVEABLE_MEDIA_SCRIPT, SCALE_SOURCE, SCROLL_SCRIPT, UNCOVERED_SCRIPT, VIEWPORT_SCRIPT,
 };
 use crate::wire::command::{Command, Rect};
@@ -110,6 +110,33 @@ impl<H: Host> Page<'_, H> {
         Ok(found
             .filter(|found| found.width.min(found.height) >= MIN_MARK_SIDE)
             .map(|found| found.within(area)))
+    }
+
+    async fn redaction_box(&mut self, target: &Target, area: Area) -> Step<Option<Area>> {
+        let whole = Some(area.within(area));
+        let found = match self
+            .run(target.frame(), BOX_SOURCE, Json::Null, Some(target))
+            .await
+        {
+            Ok(found) => found,
+            Err(Fault::Stale | Fault::Gone) => return Ok(None),
+            Err(fault) if fault.passes() => return Err(fault),
+            Err(_) => return Ok(whole),
+        };
+        if found.is_null() {
+            return Ok(None);
+        }
+        let Some(local) = element_box(&found) else {
+            return Ok(whole);
+        };
+        Ok(match self.frame_offset(target.frame()).await {
+            Ok(Some(offset)) => {
+                intersect(Some(local.shifted(offset)), area).map(|found| found.within(area))
+            }
+            Ok(None) => whole,
+            Err(fault) if fault.passes() => return Err(fault),
+            Err(_) => whole,
+        })
     }
 
     async fn uncovered_area(&mut self, target: &Target, area: Area) -> Step<Option<Area>> {
@@ -313,6 +340,7 @@ impl<H: Host> Page<'_, H> {
             .point()?,
             scroll: frame.scroll.point()?,
             media: vec![None; media],
+            redactions: Vec::new(),
         })
     }
 
@@ -322,6 +350,7 @@ impl<H: Host> Page<'_, H> {
         marks: &[ElementTarget],
         media: &[ElementTarget],
         region: Option<&Bounds>,
+        redact: &[ElementTarget],
     ) -> Result<View, AdapterError> {
         let scoped_target = match target {
             Some(token) => Some(
@@ -333,9 +362,10 @@ impl<H: Host> Page<'_, H> {
         };
         let marks = scoped_all(marks).map_err(Fault::into_error)?;
         let media = scoped_all(media).map_err(Fault::into_error)?;
+        let redact = scoped_all(redact).map_err(Fault::into_error)?;
         let region = region.map(Area::from_bounds);
         match self
-            .viewed(scoped_target.as_ref(), &marks, &media, region)
+            .viewed(scoped_target.as_ref(), &marks, &media, &redact, region)
             .await
         {
             Ok(view) => Ok(view),
@@ -360,6 +390,7 @@ impl<H: Host> Page<'_, H> {
         target: Option<&Target>,
         marks: &[Target],
         media: &[Target],
+        redact: &[Target],
         region: Option<Area>,
     ) -> Step<View> {
         let settle: Json = Object::new()
@@ -395,6 +426,10 @@ impl<H: Host> Page<'_, H> {
         if let Some(region) = region {
             area = intersect(Some(pixel_aligned(target_box, region)), area)
                 .ok_or_else(|| no_visible_area("region"))?;
+        }
+        let mut redactions = Vec::with_capacity(redact.len());
+        for item in redact {
+            redactions.extend(self.redaction_box(item, area).await?);
         }
         let mut boxes = Vec::with_capacity(marks.len());
         for mark in marks {
@@ -519,6 +554,10 @@ impl<H: Host> Page<'_, H> {
             media: media_boxes
                 .into_iter()
                 .map(|found| found.map(Area::bounds).transpose())
+                .collect::<Step<_>>()?,
+            redactions: redactions
+                .into_iter()
+                .map(Area::bounds)
                 .collect::<Step<_>>()?,
         })
     }

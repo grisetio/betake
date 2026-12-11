@@ -134,7 +134,7 @@ fn the_commands_are_exactly_the_extension_s_command_tables() {
     let ours: BTreeSet<&str> = Method::ALL.iter().map(|method| method.as_str()).collect();
 
     assert_eq!(listed.len(), extension.len(), "a command is defined twice");
-    assert_eq!(55, ours.len());
+    assert_eq!(59, ours.len());
     assert_eq!(extension, ours);
 }
 

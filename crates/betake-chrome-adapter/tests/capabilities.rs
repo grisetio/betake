@@ -10,7 +10,7 @@ use std::time::Duration;
 use betake_adapter_protocol::types::{
     AdapterError, Dialog, DialogKind, DownloadFailure, DownloadedFile, EmbeddedDataKind,
     EmbeddedScript, ErrorCode, Frame, LoadState, LookupKind, MediaBody, MediaKind, MetaTag,
-    PlainFailure, UploadFile, WindowRoom, WindowSize,
+    PasskeyCredential, PlainFailure, UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     Bytes, ElementTarget, Event, FromAdapter, HoldId, Json, StreamId, TabId, ops,
@@ -1274,4 +1274,55 @@ async fn scripted_json_and_image_responses_are_read_back_from_their_session() {
         .collect();
     assert_eq!(read, [json!("J1"), json!("I1"), json!("I2")]);
     lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn scripted_cookies_come_from_every_tab_context_and_a_refused_passkey_disables_webauthn() {
+    let scripted = Scripted::new("credentials");
+    let mut adapter = scripted.started().await;
+    let tab = TabId::new("scripted");
+    let (_, created) = adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab.clone()),
+            jar: None,
+        })
+        .await;
+    assert_eq!(created.unwrap().tab_id, tab);
+    let (_, read) = adapter
+        .call(ops::ReadCookies {
+            domain: "login.bank.test".to_owned(),
+        })
+        .await;
+    let read = read.unwrap();
+    assert_eq!(
+        vec![("sid", "in-default"), ("auth", "in-C1")],
+        read.iter()
+            .map(|cookie| (cookie.name.as_str(), cookie.value.as_str()))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec![json!({}), json!({"browserContextId": "C1"})],
+        scripted.sent("Storage.getCookies")
+    );
+    let (_, presented) = adapter
+        .call(ops::PresentPasskey {
+            tab_id: tab.clone(),
+            credential: PasskeyCredential {
+                rp_id: "bank.test".to_owned(),
+                credential_id: "Y3JlZA".to_owned(),
+                user_handle: "dXNlcg".to_owned(),
+                private_key: "a2V5".to_owned(),
+                sign_count: 0,
+            },
+            trigger: None,
+            timeout_ms: 100,
+        })
+        .await;
+    assert!(presented.is_err());
+    assert_eq!(1, scripted.sent("WebAuthn.enable").len());
+    assert_eq!(1, scripted.sent("WebAuthn.disable").len());
+    let pid = adapter.pid;
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
 }

@@ -401,6 +401,8 @@ impl Broker {
                 at.deadline().as_ref(),
             )
             .await?;
+            let mut plain = plain;
+            self.secrets.borrow().mask_rendered(tab, &mut plain);
             let rendered = rendered(plain).ok_or(EngineFailure::Unexpected)?;
             return Ok(normalize_rendered_text(&render_page_text(
                 &rendered,
@@ -426,6 +428,8 @@ impl Broker {
             at.deadline().as_ref(),
         )
         .await?;
+        let mut raw_rendered = raw_rendered;
+        self.secrets.borrow().mask_rendered(tab, &mut raw_rendered);
         let rendered = rendered(raw_rendered).ok_or(EngineFailure::Unexpected)?;
 
         let mut by_target: HashMap<ElementTarget, DescribedElement> = HashMap::new();

@@ -35,6 +35,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 use crate::adapter_client::EngineLink;
 use crate::capture::{CAPTURE_WARNING, Capture, Change, Start};
 use crate::clock::Clock;
+use crate::credentials::{Secrets, VaultClient, VaultSettings};
 use crate::dialogs::DialogBaselines;
 use crate::downloads::DownloadClaims;
 use crate::downloads::{LATE_DOWNLOADS_KEY, late_downloads_value};
@@ -128,6 +129,7 @@ pub struct BrowserSetup {
     pub search_engines: Vec<betake_installation::SearchEnginePlace>,
     pub harness_control: bool,
     pub lab: LabSettings,
+    pub vault: VaultSettings,
 }
 
 pub struct Broker {
@@ -180,6 +182,9 @@ pub struct Broker {
     start_browser: bool,
     pub harness_control: bool,
     pub lab: Lab,
+    pub vault: VaultClient,
+    pub vault_settings: VaultSettings,
+    pub secrets: RefCell<Secrets>,
 }
 
 #[derive(Debug)]
@@ -263,9 +268,10 @@ fn seal(
     request_id: &RequestId,
     outcome: Outcome,
     warnings: &[Warning],
+    secrets: &Secrets,
 ) -> Result<Sealed, EncodeError> {
-    let mut terminal = TerminalResult::new(request_id.clone(), outcome);
-    terminal.warnings = warnings.to_vec();
+    let mut terminal = TerminalResult::new(request_id.clone(), secrets.scrub_outcome(outcome));
+    terminal.warnings = secrets.scrub_warnings(warnings);
     let frame = encode_frame(&terminal.to_object())?;
     Ok(Sealed { terminal, frame })
 }
@@ -280,12 +286,13 @@ fn conclude(
     request_id: &RequestId,
     outcome: Result<Object, RequestFailure>,
     warnings: &[Warning],
+    secrets: &Secrets,
 ) -> Option<Concluded> {
     let (wire, failure) = match outcome {
         Ok(result) => (Outcome::Succeeded(result), None),
         Err(failure) => (Outcome::Failed(failure.to_wire()?), Some(failure)),
     };
-    match seal(request_id, wire, warnings) {
+    match seal(request_id, wire, warnings, secrets) {
         Ok(sealed) => Some(Concluded {
             sealed,
             failure,
@@ -293,7 +300,13 @@ fn conclude(
         }),
         Err(EncodeError::FrameTooLarge { .. } | EncodeError::NestingTooDeep { .. }) => {
             let failure = RequestFailure::from(OutcomeError::FrameTooLarge);
-            let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?), &[]).ok()?;
+            let sealed = seal(
+                request_id,
+                Outcome::Failed(failure.to_wire()?),
+                &[],
+                secrets,
+            )
+            .ok()?;
             Some(Concluded {
                 sealed,
                 failure: Some(failure),
@@ -394,6 +407,7 @@ fn requested_tab_json(command: &Command) -> Option<&JsonString> {
         | Command::TabHandoff { tab, .. }
         | Command::TabTakeBack { tab }
         | Command::PageInput { tab, .. }
+        | Command::PageSignIn { tab, .. }
         | Command::DialogAnswer { tab, .. }
         | Command::PageImage { tab, .. } => tab.as_ref(),
         Command::TabSelect { tab } | Command::TabClose { tab } => Some(tab),
@@ -467,6 +481,9 @@ fn requested_ref(command: &Command) -> Option<String> {
             ..
         } => reference.to_utf8(),
         Command::PageInput { input, .. } => input
+            .reference()
+            .and_then(betake_protocol::JsonString::to_utf8),
+        Command::PageSignIn { sign_in, .. } => sign_in
             .reference()
             .and_then(betake_protocol::JsonString::to_utf8),
         Command::PageImage {
@@ -613,6 +630,9 @@ impl Broker {
             start_browser: setup.start_browser,
             harness_control: setup.harness_control,
             lab: Lab::new(setup.lab, clock.clone()),
+            vault: VaultClient::new(setup.vault.socket.clone(), clock.clone()),
+            vault_settings: setup.vault,
+            secrets: RefCell::new(Secrets::default()),
             clock,
         }
     }
@@ -978,7 +998,7 @@ impl Broker {
         mut trace: Trace<Queued>,
         failure: RequestFailure,
     ) -> Option<Recorded> {
-        let concluded = conclude(request_id, Err(failure), &[])?;
+        let concluded = conclude(request_id, Err(failure), &[], &self.secrets.borrow())?;
         if concluded.bounded {
             trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
         }
@@ -1075,6 +1095,7 @@ impl Broker {
             candidate = self.within(deadline, fallback).await.flatten();
         }
         let stored = candidate
+            .map(|bytes| self.secrets.borrow().scrub_bytes(bytes))
             .filter(|bytes| u64::try_from(bytes.len()).is_ok_and(|len| len <= MAX_ARTIFACT_BYTES))
             .and_then(|bytes| {
                 self.stores
@@ -1376,7 +1397,7 @@ impl Broker {
             Ok(result) => (result_flags(result), late_download_actions(result)),
             Err(_) => (Vec::new(), Vec::new()),
         };
-        let mut concluded = conclude(request_id, outcome, &warnings)?;
+        let mut concluded = conclude(request_id, outcome, &warnings, &self.secrets.borrow())?;
         let capture_candidate = pending
             .as_ref()
             .filter(|_| self.capture.borrow().operation() == Some(operation))
@@ -1388,7 +1409,7 @@ impl Broker {
             if suspected_crash(&failure) && unhealthy.is_none() && trace.browser_admitted() {
                 unhealthy = self.confirm_suspect(&base, operation, &failure).await;
             }
-            concluded = conclude(request_id, Err(failure), &warnings)?;
+            concluded = conclude(request_id, Err(failure), &warnings, &self.secrets.borrow())?;
         }
         if concluded.failure.is_some() {
             self.undeliver_downloads(session, late);
@@ -1547,6 +1568,7 @@ impl Broker {
                 | Command::TabTakeBack { .. }
                 | Command::LabOpen { .. }
                 | Command::PageInput { .. }
+                | Command::PageSignIn { .. }
                 | Command::DialogAnswer { .. }
                 | Command::PageImage { .. }
                 | Command::WebSearch { .. }
@@ -1688,6 +1710,7 @@ impl Broker {
                 Ok(Object::new())
             }
             Command::PageInput { .. }
+            | Command::PageSignIn { .. }
             | Command::DialogAnswer { .. }
             | Command::PageImage { .. }
             | Command::PageGetUrl { .. }
@@ -1987,6 +2010,9 @@ impl Broker {
             Command::PageInput { tab, input } => {
                 self.page_input(session, tab.as_ref(), input, &link).await
             }
+            Command::PageSignIn { tab, sign_in } => {
+                self.page_sign_in(at, tab.as_ref(), sign_in).await
+            }
             Command::DialogAnswer { tab, answer } => {
                 self.answer_dialog(session, tab.as_ref(), answer, &link)
                     .await
@@ -2146,6 +2172,7 @@ pub mod tests {
             search_engines: Vec::new(),
             harness_control: false,
             lab: crate::lab::LabSettings::signed_in_only(),
+            vault: crate::credentials::VaultSettings::absent(),
         }
     }
 
@@ -2356,8 +2383,13 @@ pub mod tests {
                 Value::String(JsonString::from("x".repeat(MAX_FRAME_BYTES))),
             );
             let warnings = vec![warning("browser_restarted"), warning("tabs_reclaimed")];
-            let concluded =
-                super::conclude(&request_id("huge"), Ok(huge), &warnings).expect("concluded");
+            let concluded = super::conclude(
+                &request_id("huge"),
+                Ok(huge),
+                &warnings,
+                &crate::credentials::Secrets::default(),
+            )
+            .expect("concluded");
             assert!(concluded.bounded);
             assert!(concluded.sealed.terminal.warnings.is_empty());
             broker.queue_warning(SessionId::DEFAULT, warning("popup_closed_tab_limit"));

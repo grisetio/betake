@@ -255,7 +255,7 @@ fn look_places_no_more_frames_than_it_shows() {
         },
     });
     let mut page = Page::new(&mut host, TabHandle::new("tab"));
-    block_on(page.capture_view(None, &[], &[], None)).unwrap();
+    block_on(page.capture_view(None, &[], &[], None, &[])).unwrap();
     let mut placed = placed.borrow().clone();
     placed.sort_unstable();
     placed.dedup();

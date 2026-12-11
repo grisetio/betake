@@ -7,7 +7,7 @@ use std::time::Duration;
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     Dialog, DialogKind, DownloadWait, Frame, HistoryDirection, MediaBody, NavigationFailureReason,
-    ShownDocument, ShownDocumentState, ShownFile,
+    PasskeyCredential, ShownDocument, ShownDocumentState, ShownFile,
 };
 use betake_cdp::protocol::browser;
 use betake_cdp::protocol::dom::{self, BackendNodeId, Node, SetFileInputFiles};
@@ -20,6 +20,7 @@ use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId, Obje
 use betake_cdp::protocol::target::{
     self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
 };
+use betake_cdp::protocol::webauthn::AuthenticatorId;
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
@@ -824,6 +825,37 @@ impl ChromePage {
         Ok(listing.frames)
     }
 
+    pub(crate) async fn owner_sandboxed(
+        &self,
+        frame: &FrameKey,
+        parent: &FrameKey,
+    ) -> Result<bool, Failure> {
+        let host = self.host(&FrameId::new(parent.as_str()))?;
+        let owner = match host
+            .call(dom::GetFrameOwner {
+                frame_id: FrameId::new(frame.as_str()),
+            })
+            .await
+        {
+            Ok(owner) => owner,
+            Err(error) if is_refusal(&error) || is_context_gone(&error) => return Ok(true),
+            Err(error) => return Err(map_failure(error)),
+        };
+        match host
+            .call(dom::DescribeNode {
+                object_id: None,
+                backend_node_id: Some(owner.backend_node_id),
+                depth: Some(0),
+                pierce: None,
+            })
+            .await
+        {
+            Ok(described) => Ok(sandboxing(&described.node)),
+            Err(error) if is_refusal(&error) || is_context_gone(&error) => Ok(true),
+            Err(error) => Err(map_failure(error)),
+        }
+    }
+
     fn host(&self, frame_id: &FrameId) -> Result<Arc<CdpPage>, Failure> {
         let host = lock(&self.state).hosts.get(frame_id).cloned();
         match host {
@@ -1392,6 +1424,26 @@ impl ChromePage {
         Ok(())
     }
 
+    pub(crate) async fn add_passkey(
+        &self,
+        credential: &PasskeyCredential,
+    ) -> Result<AuthenticatorId, Failure> {
+        self.until_set_up().await?;
+        crate::passkeys::add(&self.cdp, credential).await
+    }
+
+    pub(crate) async fn passkey_used(
+        &self,
+        id: &AuthenticatorId,
+        sign_count: i64,
+    ) -> Result<bool, Failure> {
+        crate::passkeys::used(&self.cdp, id, sign_count).await
+    }
+
+    pub(crate) async fn remove_passkey(&self, id: AuthenticatorId) -> Result<(), Failure> {
+        crate::passkeys::remove(&self.cdp, id).await
+    }
+
     pub(crate) async fn insert_text(&self, text: &str) -> Result<(), Failure> {
         self.until_set_up().await?;
         self.cdp
@@ -1448,6 +1500,7 @@ impl ChromePage {
                 Some(object_id) => match session
                     .call(dom::DescribeNode {
                         object_id: Some(object_id),
+                        backend_node_id: None,
                         depth: Some(-1),
                         pierce: Some(true),
                     })
@@ -1484,6 +1537,13 @@ fn segment_field_name(pseudo: &str) -> Option<&'static str> {
         "-webkit-datetime-edit-ampm-field" => Some("dayPeriod"),
         _ => None,
     }
+}
+
+fn sandboxing(node: &Node) -> bool {
+    node.attributes.chunks(2).any(|pair| {
+        pair.first()
+            .is_some_and(|name| name.eq_ignore_ascii_case("sandbox"))
+    })
 }
 
 fn collect_segment_fields(node: &Node, found: &mut Vec<String>) {
@@ -2186,8 +2246,28 @@ mod tests {
     use betake_cdp::protocol::network::{LoaderId, RequestId, Response};
     use betake_cdp::protocol::page::FrameId;
 
-    use super::{Body, LOADER_RECORDS, PageState};
+    use super::{Body, LOADER_RECORDS, PageState, sandboxing};
     use crate::document::{self, Shown};
+
+    #[test]
+    fn an_owner_with_a_sandbox_attribute_of_any_value_or_case_is_sandboxing() {
+        let owner = |attributes: serde_json::Value| {
+            sandboxing(
+                &serde_json::from_value(serde_json::json!({ "attributes": attributes })).unwrap(),
+            )
+        };
+        assert!(owner(serde_json::json!([
+            "src",
+            "/mid",
+            "sandbox",
+            "allow-same-origin"
+        ])));
+        assert!(owner(serde_json::json!(["SANDBOX", ""])));
+        assert!(!owner(serde_json::json!([
+            "src", "sandbox", "title", "box"
+        ])));
+        assert!(!owner(serde_json::json!([])));
+    }
 
     fn loader(index: usize) -> LoaderId {
         serde_json::from_value(serde_json::json!(format!("L{index}"))).unwrap()

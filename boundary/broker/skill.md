@@ -18,6 +18,7 @@ Copy a neighbour such as `boundary/broker/cases/request-status/case.json`. Keys:
 - `launch`: `{"clock": true}` to start the broker with its controllable clock; set and move it with `clock` role connections, as `boundary/broker/cases/capture-expires-on-the-clock/case.json` does.
 - `launch.adapter`: a list of scripts for the fake adapter, as under "Browser cases" below. Only a case with one may send an operation that needs the browser.
 - `launch.arguments`: arguments after the binary and its clock flag, as `boundary/broker/cases/argument-refused/case.json` passes `--help`.
+- `launch.vault`: `{"replies": [...]}` starts a mock latch vault at `<root>/vault/betake.sock` and points `BETAKE_VAULT_SOCKET` at it. A reply names its `op`, may name a `match` of request fields, gives the `reply` fields to send after `v` and `id`, and serves once unless it sets `repeat`. A request no reply matches gets no answer. `boundary/broker/cases/vault-login-fills-and-signs-in/case.json` uses one.
 - `launch.environment`: `BETAKE_` variables to set in the broker's environment, `<root>` becoming the root, or null to unset one, as `boundary/broker/cases/missing-socket-path-refused/case.json` does.
 - `place`: files to create before the launch, by path under `data/`, `runtime/`, `run/` or `home/`. A string is a 0600 file with that text; an object takes `text`, `kind` (`file`, `directory`, `dead-socket`, `live-socket`, the last held open by the runner) and `mode` such as `"0700"`.
 - `timeout`: seconds each `receive`, `closed` and `exit` waits; 15 by default.
@@ -27,11 +28,13 @@ Each step has one action:
 | Step | Does |
 | --- | --- |
 | `{"send": "a", "frame": {...}}` | Sends a frame on connection `a`, opening it on first use. `<root>` in strings becomes the root. |
-| `{"receive": "a", "frame": {...}}` | Reads the next frame on `a` and compares it. |
+| `{"send": "a", "socket": "run/cookies.sock", "line": {...}}` | Sends one compact JSON line instead of a frame. `socket` names the socket under the root that the first send opens, the broker socket when absent; every send on a connection carries `line` or every one `frame`. |
+| `{"receive": "a", "frame": {...}}` | Reads the next frame on `a` and compares it; on a line connection it reads the next line, recorded as `line`. |
 | `{"closed": "a"}` | Expects the broker to close `a`. |
 | `{"hang_up": "a"}` | Closes `a` from the client side. Every connection ends with `closed` or `hang_up`. |
 | `{"journal": "events", "rows": [...]}` | Reads the journal with a fixed query from `crates/betake-boundary/src/broker/journal.rs` and compares every row. A row lists its non-null columns. |
 | `{"files": {...}}` | Compares the whole tree under `data/`, `runtime/`, `run/` and `home/`, path to `"kind mode"`, with ` placed` after an entry that is still the one `place` made, by device and inode. |
+| `{"vault": [...]}` | Compares every request the mock vault received so far, with a 43-character base64url `nonce` written as `<nonce>`. |
 | `{"adapter": [[...], ...]}` | Compares what each adapter process was asked, one list of messages per launch. It comes after an `exit` step, since an adapter has read everything only once the broker has stopped. |
 | `{"signal": "TERM"}` | Sends that signal to the broker. |
 | `{"exit": 0}` | Waits for the broker to exit with that status, or `"signal N"`. |
@@ -39,7 +42,7 @@ Each step has one action:
 
 ## Record it
 
-Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"exit": null}`, `{"output": null}`. Then run `devenv shell -- cargo build --locked --bin betake-broker --bin betake-fake-adapter` and `devenv shell -- cargo run --quiet --locked --bin betake-boundary -- broker-record --binary target/debug/betake-broker <case>`. It runs the case twice on that broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
+Write the steps without what they expect: `{"receive": "a"}`, `{"journal": "events"}`, `{"files": null}`, `{"adapter": null}`, `{"vault": null}`, `{"exit": null}`, `{"output": null}`. Then run `devenv shell -- cargo build --locked --bin betake-broker --bin betake-fake-adapter` and `devenv shell -- cargo run --quiet --locked --bin betake-boundary -- broker-record --binary target/debug/betake-broker <case>`. It runs the case twice on that broker, writes the expectations, and checks them against both runs. A `receive` that met the end of the connection becomes `closed`.
 
 Review the diff. It is what every broker must reproduce. An expectation that looks wrong is a broker bug: report it, and keep the case pinning what the broker does.
 

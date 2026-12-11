@@ -4,6 +4,7 @@ mod adapter;
 mod channel;
 pub mod clock;
 mod config;
+mod credentials;
 mod dialogs;
 mod dispatch;
 mod downloads;

@@ -343,14 +343,31 @@ fn image_failure(_: ImageError) -> RequestFailure {
     EngineFailure::Unexpected.into()
 }
 
-fn engine_view(view: types::View) -> Result<betake_image::View, RequestFailure> {
-    let malformed = || RequestFailure::from(EngineFailure::Unexpected);
-    let view_box = |found: &types::Bounds| ViewBox {
+fn view_box(found: &types::Bounds) -> ViewBox {
+    ViewBox {
         x: found.x.get(),
         y: found.y.get(),
         width: found.width.get(),
         height: found.height.get(),
-    };
+    }
+}
+
+fn blacked_out(mut view: types::View) -> Result<types::View, RequestFailure> {
+    let filled: Vec<ViewBox> = view.redactions.iter().map(view_box).collect();
+    if filled.is_empty() {
+        return Ok(view);
+    }
+    let malformed = || RequestFailure::from(EngineFailure::Unexpected);
+    let width = u32::try_from(view.width).map_err(|_| malformed())?;
+    let height = u32::try_from(view.height).map_err(|_| malformed())?;
+    let covered =
+        betake_image::black_out(&view.png, width, height, &filled).map_err(image_failure)?;
+    view.png = Bytes::from(covered);
+    Ok(view)
+}
+
+fn engine_view(view: types::View) -> Result<betake_image::View, RequestFailure> {
+    let malformed = || RequestFailure::from(EngineFailure::Unexpected);
     let clickables = view
         .clickables
         .iter()
@@ -606,6 +623,7 @@ impl Broker {
         let plan = LookPlan::from_survey(survey.as_ref().map(|survey| survey.page()));
         let marks = crate::convert::engine_targets(&plan.mark_targets())
             .ok_or(EngineFailure::Unexpected)?;
+        let redact_targets = self.secrets.borrow().filled_in(spot.tab);
         let media = crate::convert::engine_targets(&plan.media_targets())
             .ok_or(EngineFailure::Unexpected)?;
         let engine = match target {
@@ -627,11 +645,12 @@ impl Broker {
                     marks,
                     media,
                     region,
+                    redact_targets,
                 },
             )
             .await?;
         let captured = plan
-            .after_capture(engine_view(view)?, scope)
+            .after_capture(engine_view(blacked_out(view)?)?, scope)
             .map_err(image_failure)?;
         let refs = match &survey {
             Some(survey) if captured.needs_attach() => {

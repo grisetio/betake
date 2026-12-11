@@ -1,0 +1,1 @@
+betake: error: --secret must be username, password, totp or field:NAME

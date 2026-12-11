@@ -1,0 +1,21 @@
+{
+  "type": "FieldPurpose",
+  "cases": [
+    {
+      "value": "username",
+      "attachments_hex": []
+    },
+    {
+      "value": "password",
+      "attachments_hex": []
+    },
+    {
+      "value": "totp",
+      "attachments_hex": []
+    },
+    {
+      "value": "submit",
+      "attachments_hex": []
+    }
+  ]
+}

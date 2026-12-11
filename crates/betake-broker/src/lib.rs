@@ -6,6 +6,7 @@ mod capture;
 mod clock;
 mod connection;
 mod convert;
+mod credentials;
 mod dialogs;
 mod downloads;
 mod engine;
@@ -63,6 +64,7 @@ use betake_core::SupervisionPolicy;
 
 use crate::broker::{ArtifactStores, Broker, BrowserSetup, HandoffViewSetup};
 use crate::clock::Clock;
+use crate::credentials::accept_cookies;
 use crate::race::first;
 use crate::recorder::Recorder;
 use crate::security::Security;
@@ -90,6 +92,11 @@ pub enum ServeError {
     Random(getrandom::Error),
     #[error("the broker could not load its page classifier: {0}")]
     Classifier(#[from] betake_classifier::LoadError),
+    #[error(
+        "BETAKE_COOKIE_SOCKET must hold a path where the broker can create its socket: {}",
+        .0.display()
+    )]
+    CookieSocket(PathBuf),
 }
 
 async fn serve(settings: &Settings) -> Result<(), ServeError> {
@@ -134,6 +141,16 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
             return Err(error.into());
         }
     };
+    let cookie_listening = match settings.vault.cookie_listener() {
+        Some(path) => match socket::claim(path).and_then(|()| Listening::bind(path)) {
+            Ok(listening) => Some(listening.split()),
+            Err(_) => {
+                recorder.close();
+                return Err(ServeError::CookieSocket(path.to_owned()));
+            }
+        },
+        None => None,
+    };
     let handoff_view = match &settings.tailnet {
         Some(tailnet) if is_setup_finished(&tailnet.state_dir) => HandoffViewSetup::Tailnet {
             spawner: tailnet_spawner(tailnet),
@@ -172,16 +189,27 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
         search_engines: settings.search_engines.clone(),
         harness_control: settings.isolated_test_root.is_some(),
         lab: settings.lab.clone(),
+        vault: settings.vault.clone(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, breakers, setup));
     broker.start_housekeeping();
-    connection::accept(
-        &broker,
-        &listener,
-        first(interrupted.recv(), terminated.recv()),
+    let cookies = async {
+        match &cookie_listening {
+            Some((cookie_listener, _)) => accept_cookies(&broker, cookie_listener).await,
+            None => std::future::pending().await,
+        }
+    };
+    first(
+        connection::accept(
+            &broker,
+            &listener,
+            first(interrupted.recv(), terminated.recv()),
+        ),
+        cookies,
     )
     .await;
     drop(listener);
+    drop(cookie_listening);
     broker.stop().await;
     drop(socket_file);
     Ok(())

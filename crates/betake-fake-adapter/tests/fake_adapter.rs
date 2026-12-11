@@ -25,7 +25,8 @@ const SCRIPT: &str = r#"{
     {
       "operation": "capture_view",
       "result": {"png": 0, "width": 1, "height": 1, "marks": [{"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}],
-                 "clickables": [], "origin": {"x": 0.0, "y": 0.0}, "scroll": {"x": 0.0, "y": 0.0}, "media": []},
+                 "clickables": [], "origin": {"x": 0.0, "y": 0.0}, "scroll": {"x": 0.0, "y": 0.0}, "media": [],
+                 "redactions": []},
       "attachments_hex": ["89504e470d0a1a0a"]
     },
     {"operation": "stream_frames_open", "result": null, "await_cancel": true}
@@ -145,7 +146,7 @@ fn a_script_answers_requests_sends_events_on_cue_and_records_them() {
     let capture = request(
         2,
         "capture_view",
-        r#"{"tab_id":"tab-1","target":null,"marks":["e1"],"media":[],"region":null}"#,
+        r#"{"tab_id":"tab-1","target":null,"marks":["e1"],"media":[],"region":null,"redact_targets":[]}"#,
     );
     let stream = request(3, "stream_frames_open", r#"{"tab_id":"tab-1"}"#);
     let title = request(4, "get_title", r#"{"tab_id":"tab-1"}"#);
@@ -165,7 +166,7 @@ fn a_script_answers_requests_sends_events_on_cue_and_records_them() {
             r#"{"type":"event","event":"launch_configuration","data":{"configuration":null}}"#,
             r#"{"type":"event","event":"page_loaded","data":{"tab_id":"tab-1","load":{"url":"https://example.test/","status":200}}}"#,
             r#"{"type":"result","request_id":1,"status":"succeeded","result":{"tab_id":"tab-1","url":"https://example.test/","title":"Example"}}"#,
-            r#"{"type":"result","request_id":2,"status":"succeeded","result":{"png":0,"width":1,"height":1,"marks":[{"x":0.0,"y":0.0,"width":1.0,"height":1.0}],"clickables":[],"origin":{"x":0.0,"y":0.0},"scroll":{"x":0.0,"y":0.0},"media":[]},"attachments":1}"#,
+            r#"{"type":"result","request_id":2,"status":"succeeded","result":{"png":0,"width":1,"height":1,"marks":[{"x":0.0,"y":0.0,"width":1.0,"height":1.0}],"clickables":[],"origin":{"x":0.0,"y":0.0},"scroll":{"x":0.0,"y":0.0},"media":[],"redactions":[]},"attachments":1}"#,
             &format!("hex:{PNG}"),
             r#"{"type":"result","request_id":4,"status":"failed","error":{"kind":"unexpected","detail":"the script has no reply for get_title"}}"#,
             r#"{"type":"result","request_id":3,"status":"failed","error":{"kind":"cancelled"}}"#,
@@ -176,7 +177,7 @@ fn a_script_answers_requests_sends_events_on_cue_and_records_them() {
         [
             r#"{"received": {"type": "hello", "protocol": {"name": "betake-adapter", "major": 3, "minors": [0]}}, "attachments_hex": []}"#,
             r#"{"received": {"type": "request", "request_id": 1, "operation": "create_tab", "deadline_ms": 30000, "arguments": {"url": "https://example.test/", "tab_id": null, "jar": null}}, "attachments_hex": []}"#,
-            r#"{"received": {"type": "request", "request_id": 2, "operation": "capture_view", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1", "target": null, "marks": ["e1"], "media": [], "region": null}}, "attachments_hex": []}"#,
+            r#"{"received": {"type": "request", "request_id": 2, "operation": "capture_view", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1", "target": null, "marks": ["e1"], "media": [], "region": null, "redact_targets": []}}, "attachments_hex": []}"#,
             r#"{"received": {"type": "request", "request_id": 3, "operation": "stream_frames_open", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1"}}, "attachments_hex": []}"#,
             r#"{"received": {"type": "request", "request_id": 4, "operation": "get_title", "deadline_ms": 30000, "arguments": {"tab_id": "tab-1"}}, "attachments_hex": []}"#,
             r#"{"received": {"type": "cancel", "request_id": 3}, "attachments_hex": []}"#,

@@ -321,7 +321,9 @@ impl Input {
                 reference: required_reference(arguments),
                 file: WireUpload::from_value(arguments.get(ArgumentName::File)?)?,
             },
-            Operation::RequestStatus
+            Operation::PageFillSecret
+            | Operation::PageLogin
+            | Operation::RequestStatus
             | Operation::LogsList
             | Operation::LogsExport
             | Operation::UsageReport
@@ -438,6 +440,8 @@ impl Imaging {
             | Operation::PageCheck
             | Operation::PageUncheck
             | Operation::PageFill
+            | Operation::PageFillSecret
+            | Operation::PageLogin
             | Operation::PageType
             | Operation::PagePress
             | Operation::PageDrag

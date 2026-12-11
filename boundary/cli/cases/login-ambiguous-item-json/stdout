@@ -1,0 +1,1 @@
+{"request_id":"<request-id>","status":"succeeded","result":{"status":"ambiguous_item","candidates":["bw-11111","bw-22222"],"next":"run this command again with --item and one of the candidates"}}

@@ -940,6 +940,9 @@ function connect(extension) {
         ...(typeof betakeStreamCommands === "function"
           ? betakeStreamCommands(tabs, DriverError, channel)
           : {}),
+        ...(typeof betakeCredentialsCommands === "function"
+          ? betakeCredentialsCommands(tabs, DriverError)
+          : {}),
       };
       const command = Object.hasOwn(commands, method)
         ? commands[method]

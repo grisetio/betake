@@ -19,6 +19,7 @@ use betake_protocol::JsonString;
 use thiserror::Error;
 
 use crate::adapter_client::AdapterCommand;
+use crate::credentials::VaultSettings;
 use crate::engine::{CONFIG_NAME, LaunchConfig, Launcher};
 use crate::lab::LabSettings;
 use crate::launch_config::adapter_config;
@@ -65,6 +66,7 @@ pub struct Settings {
     pub search_engines: Vec<SearchEnginePlace>,
     pub isolated_test_root: Option<PathBuf>,
     pub lab: LabSettings,
+    pub vault: VaultSettings,
 }
 
 fn programs() -> PathBuf {
@@ -112,6 +114,7 @@ impl Settings {
             |name| variables.get(&OsString::from(name)).cloned(),
             programs(),
         );
+        let vault_variables = variables.clone();
         let environment: Environment = variables.into_iter().collect();
         let classifier = OnceCell::new();
         let registrable_site = |url: &str| {
@@ -153,6 +156,10 @@ impl Settings {
             None => None,
         };
         let runtime_dir = broker.runtime_dir.path().to_owned();
+        let vault = VaultSettings::read(
+            |name| vault_variables.get(&OsString::from(name)).cloned(),
+            broker.data_dir.path(),
+        );
         let config_path = runtime_dir.join(CONFIG_NAME);
         let (program, mut adapter_arguments) = match parts {
             Some(mut parts) => {
@@ -197,6 +204,7 @@ impl Settings {
             search_engines: broker.search_engines,
             isolated_test_root: broker.isolated_test_root,
             lab,
+            vault,
         })
     }
 }

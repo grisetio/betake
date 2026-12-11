@@ -1445,6 +1445,172 @@
     },
     {
       "path": [
+        "fill"
+      ],
+      "operation": "page.fill_secret",
+      "summary": "Fill a field from the user's vault without seeing the value; --secret is username, password, totp or field:NAME.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "secret",
+          "kind": "text",
+          "metavar": "KIND",
+          "flags": [
+            "--secret"
+          ],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "item",
+          "kind": "text",
+          "metavar": "ITEM",
+          "flags": [
+            "--item"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "purpose",
+          "kind": "text",
+          "metavar": "TEXT",
+          "flags": [
+            "--purpose"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "sign_in",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "The result is a status and never a username, password, code or item title: signed_in, filled, needs_2fa/delivered_code, needs_2fa/app_push, needs_2fa/totp_missing, needs_approval with a request_id, denied, origin_mismatch, not_sign_in, ambiguous_item with candidate item IDs for --item, autosubmit_failed, vault_locked or vault_unavailable; next says what to do. --purpose tells the user why the agent signs in. Filled values read back as [REDACTED] and look shows black boxes over the filled fields.",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT]"
+    },
+    {
+      "path": [
+        "login"
+      ],
+      "operation": "page.login",
+      "summary": "Sign in to the page's site with the user's vault, which fills and submits the form; the agent never sees the credentials.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "item",
+          "kind": "text",
+          "metavar": "ITEM",
+          "flags": [
+            "--item"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "purpose",
+          "kind": "text",
+          "metavar": "TEXT",
+          "flags": [
+            "--purpose"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "sign_in",
+      "plain_result_field": null,
+      "timeout_default_ms": 60000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "The result is a status and never a username, password, code or item title: signed_in, filled, needs_2fa/delivered_code, needs_2fa/app_push, needs_2fa/totp_missing, needs_approval with a request_id, denied, origin_mismatch, not_sign_in, ambiguous_item with candidate item IDs for --item, autosubmit_failed, vault_locked or vault_unavailable; next says what to do. --purpose tells the user why the agent signs in. Filled values read back as [REDACTED] and look shows black boxes over the filled fields.",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake login [--item ITEM] [--purpose TEXT]"
+    },
+    {
+      "path": [
         "type"
       ],
       "operation": "page.type",

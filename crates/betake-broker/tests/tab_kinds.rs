@@ -496,8 +496,8 @@ fn an_adapter_serves_only_its_engine_kind_with_the_capabilities_the_registry_giv
         ));
         assert_eq!(
             "the webkit adapter declared core, observe, page_script, page_data, page_activity, \
-             view, input, uploads, dialogs, downloads, frame_stream, window, not the \
-             capabilities the registry gives webkit",
+             view, input, uploads, dialogs, downloads, frame_stream, window, credentials, \
+             passkeys, cookies, not the capabilities the registry gives webkit",
             refused.to_string()
         );
         assert_eq!(TabKind::Lab, <Lab as Kind>::KIND);

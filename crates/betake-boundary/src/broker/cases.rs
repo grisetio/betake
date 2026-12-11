@@ -11,11 +11,11 @@ pub const PLACES: [&str; 4] = ["data", "runtime", "run", "home"];
 pub const DEFAULT_TIMEOUT_SECONDS: f64 = 15.0;
 const MAX_TIMEOUT_SECONDS: f64 = 120.0;
 const CASE_KEYS: [&str; 4] = ["launch", "place", "steps", "timeout"];
-const LAUNCH_KEYS: [&str; 4] = ["clock", "adapter", "arguments", "environment"];
+const LAUNCH_KEYS: [&str; 5] = ["clock", "adapter", "arguments", "environment", "vault"];
 const PLACE_KEYS: [&str; 3] = ["text", "kind", "mode"];
-const ACTIONS: [&str; 10] = [
-    "send", "receive", "closed", "hang_up", "journal", "files", "adapter", "signal", "exit",
-    "output",
+const ACTIONS: [&str; 11] = [
+    "send", "receive", "closed", "hang_up", "journal", "files", "adapter", "vault", "signal",
+    "exit", "output",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,10 +38,13 @@ pub enum Step {
     Send {
         connection: String,
         frame: Value,
+        line: bool,
+        socket: Option<String>,
     },
     Receive {
         connection: String,
         frame: Option<Value>,
+        line: bool,
     },
     Closed {
         connection: String,
@@ -58,6 +61,9 @@ pub enum Step {
     },
     Adapter {
         launches: Option<Value>,
+    },
+    Vault {
+        asked: Option<Value>,
     },
     Signal {
         name: String,
@@ -80,6 +86,7 @@ impl Step {
             Self::Journal { .. } => "journal",
             Self::Files { .. } => "files",
             Self::Adapter { .. } => "adapter",
+            Self::Vault { .. } => "vault",
             Self::Signal { .. } => "signal",
             Self::Exit { .. } => "exit",
             Self::Output { .. } => "output",
@@ -93,6 +100,7 @@ pub struct Case {
     pub directory: PathBuf,
     pub clock: bool,
     pub adapter: Vec<Value>,
+    pub vault: Option<Value>,
     pub place: Vec<(String, Placed)>,
     pub steps: Vec<Step>,
     pub timeout: f64,
@@ -107,6 +115,7 @@ impl Case {
             directory: PathBuf::new(),
             clock: false,
             adapter: Vec::new(),
+            vault: None,
             place: Vec::new(),
             steps,
             timeout: DEFAULT_TIMEOUT_SECONDS,
@@ -137,6 +146,17 @@ fn variable_name(text: &str) -> bool {
                 character.is_ascii_uppercase() || character.is_ascii_digit() || character == '_'
             })
     })
+}
+
+fn socket_place(path: &str) -> bool {
+    let parts: Vec<&str> = path
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    !path.starts_with('/')
+        && !parts.contains(&"..")
+        && parts.len() > 1
+        && parts.first().is_some_and(|top| PLACES.contains(top))
 }
 
 fn mode_bits(text: &str) -> Option<u32> {
@@ -277,7 +297,8 @@ impl Reader {
         };
         let action = *action;
         let extra: &[&str] = match action {
-            "send" | "receive" => &["frame"],
+            "send" => &["frame", "line", "socket"],
+            "receive" => &["frame", "line"],
             "journal" => &["rows"],
             _ => &[],
         };
@@ -287,17 +308,43 @@ impl Reader {
         let subject = value.get(action);
         let null = |value: Option<&Value>| matches!(value, None | Some(Value::Null));
         Ok(match action {
-            "send" => Step::Send {
-                connection: self.connection(subject, &format!("{label}.send"))?,
-                frame: Value::Object(
-                    self.mapping(value.get("frame"), &format!("{label}.frame"))?
-                        .to_vec(),
-                ),
-            },
+            "send" => {
+                let connection = self.connection(subject, &format!("{label}.send"))?;
+                let line = value.get("line").is_some();
+                self.require(
+                    line != value.get("frame").is_some(),
+                    format!("{label} takes exactly one of ['frame', 'line']"),
+                )?;
+                let key = if line { "line" } else { "frame" };
+                let socket = match value.get("socket") {
+                    None => None,
+                    Some(socket) => Some(
+                        socket
+                            .as_str()
+                            .filter(|socket| socket_place(socket))
+                            .map(str::to_owned)
+                            .ok_or_else(|| {
+                                self.fail(format!(
+                                    "{label}.socket must name a path inside one of ['data', 'runtime', 'run', 'home']"
+                                ))
+                            })?,
+                    ),
+                };
+                Step::Send {
+                    connection,
+                    frame: Value::Object(
+                        self.mapping(value.get(key), &format!("{label}.{key}"))?
+                            .to_vec(),
+                    ),
+                    line,
+                    socket,
+                }
+            }
             "receive" => {
                 let connection = self.connection(subject, &format!("{label}.receive"))?;
                 let frame = value
                     .get("frame")
+                    .or_else(|| value.get("line"))
                     .filter(|frame| !matches!(frame, Value::Null));
                 let frame = match frame {
                     None => None,
@@ -306,7 +353,11 @@ impl Reader {
                             .to_vec(),
                     )),
                 };
-                Step::Receive { connection, frame }
+                Step::Receive {
+                    connection,
+                    frame,
+                    line: false,
+                }
             }
             "closed" => Step::Closed {
                 connection: self.connection(subject, &format!("{label}.closed"))?,
@@ -386,6 +437,23 @@ impl Reader {
                     }
                     Step::Adapter {
                         launches: subject.cloned(),
+                    }
+                }
+            }
+            "vault" => {
+                if null(subject) {
+                    Step::Vault { asked: None }
+                } else {
+                    let asked = subject.and_then(Value::items).ok_or_else(|| {
+                        self.fail(format!(
+                            "{label}.vault must be null or the list of requests the vault received"
+                        ))
+                    })?;
+                    for (number, request) in asked.iter().enumerate() {
+                        self.mapping(Some(request), &format!("{label}.vault[{number}]"))?;
+                    }
+                    Step::Vault {
+                        asked: subject.cloned(),
                     }
                 }
             }
@@ -484,6 +552,12 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
                 .to_vec(),
         ));
     }
+    let vault = match launch_value.get("vault") {
+        None => None,
+        Some(script) => Some(Value::Object(
+            reader.mapping(Some(script), "launch.vault")?.to_vec(),
+        )),
+    };
     let arguments = match launch_value.get("arguments") {
         None => Some(Vec::new()),
         Some(arguments) => arguments.items().and_then(|items| {
@@ -533,12 +607,43 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
     )
     .ok_or_else(|| reader.fail("timeout must be seconds above 0 and at most 120"))?;
     let mut read = Vec::new();
+    let mut lines = std::collections::BTreeMap::new();
     for (number, step) in steps.iter().enumerate() {
-        read.push(reader.step(step, &format!("steps[{number}]"))?);
+        let mut step = reader.step(step, &format!("steps[{number}]"))?;
+        match &mut step {
+            Step::Send {
+                connection, line, ..
+            } => {
+                let opened = *lines.entry(connection.clone()).or_insert(*line);
+                reader.require(
+                    opened == *line,
+                    format!("steps[{number}] mixes frames and lines on {connection}"),
+                )?;
+            }
+            Step::Receive {
+                connection, line, ..
+            } => *line = lines.get(connection.as_str()).copied().unwrap_or(false),
+            Step::Closed { .. }
+            | Step::HangUp { .. }
+            | Step::Journal { .. }
+            | Step::Files { .. }
+            | Step::Adapter { .. }
+            | Step::Vault { .. }
+            | Step::Signal { .. }
+            | Step::Exit { .. }
+            | Step::Output { .. } => {}
+        }
+        read.push(step);
     }
     let mut exited = false;
     for (number, step) in read.iter().enumerate() {
         exited = exited || matches!(step, Step::Exit { .. });
+        if matches!(step, Step::Vault { .. }) {
+            reader.require(
+                vault.is_some(),
+                format!("steps[{number}].vault needs launch.vault"),
+            )?;
+        }
         if matches!(step, Step::Adapter { .. }) {
             reader.require(
                 !adapter.is_empty() && exited,
@@ -557,6 +662,7 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
         directory,
         clock,
         adapter,
+        vault,
         place: placed,
         steps: read,
         timeout,

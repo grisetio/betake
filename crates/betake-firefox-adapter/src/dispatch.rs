@@ -3,7 +3,7 @@ use std::rc::Rc;
 use betake_adapter_protocol::Received;
 
 use crate::adapter::Adapter;
-use crate::{dialogs, downloads, handoff, input, lifecycle, reading, tabs};
+use crate::{credentials, dialogs, downloads, handoff, input, lifecycle, reading, tabs};
 
 impl Adapter {
     pub(crate) fn dispatch(self: &Rc<Self>, received: Received) {
@@ -86,6 +86,13 @@ impl Adapter {
             Received::FocusedField(incoming) => self.run(incoming, handoff::focused_field),
             Received::WindowRoom(incoming) => self.run(incoming, handoff::window_room),
             Received::SizeWindow(incoming) => self.run(incoming, handoff::size_window),
+            Received::FieldContext(incoming) => self.run(incoming, credentials::field_context),
+            Received::FillSecret(incoming) => self.run(incoming, credentials::fill_secret),
+            Received::SignInForm(incoming) => self.run(incoming, credentials::sign_in_form),
+            Received::PresentPasskey(incoming) => {
+                self.run(incoming, credentials::present_passkey);
+            }
+            Received::ReadCookies(incoming) => self.run(incoming, credentials::read_cookies),
         }
     }
 }

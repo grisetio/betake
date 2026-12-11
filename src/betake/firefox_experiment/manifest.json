@@ -239,6 +239,23 @@
           ]
         ]
       }
+    },
+    "betakeCredentials": {
+      "schema": "credentials_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "credentials_parent.js",
+        "paths": [
+          [
+            "betakeCredentials"
+          ]
+        ]
+      }
     }
   }
 }

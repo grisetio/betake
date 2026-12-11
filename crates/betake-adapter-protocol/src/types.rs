@@ -176,6 +176,9 @@ wire_enum! {
         Window = "window",
         PrivateJars = "private_jars",
         SerialInput = "serial_input",
+        Credentials = "credentials",
+        Passkeys = "passkeys",
+        Cookies = "cookies",
     }
 }
 
@@ -545,6 +548,7 @@ wire_struct! {
         origin: Point,
         scroll: Point,
         media: Vec<Option<Bounds>>,
+        redactions: Vec<Bounds>,
     }
 }
 
@@ -1098,5 +1102,94 @@ wire_struct! {
 wire_struct! {
     Unexpected {
         detail: String,
+    }
+}
+
+wire_struct! {
+    FieldContext {
+        top_origin: Option<String>,
+        frame_origin: Option<String>,
+        sandboxed: bool,
+        form_action_origin: Option<String>,
+        form_method: Option<String>,
+        input_type: String,
+        autocomplete: String,
+        visible: bool,
+        unoccluded: bool,
+    }
+}
+
+wire_struct! {
+    FieldOrigins {
+        top_origin: String,
+        frame_origin: String,
+        form_action_origin: String,
+    }
+}
+
+wire_enum! {
+    SecretFill {
+        Filled = "filled",
+        OriginChanged = "origin_changed",
+        NotPassword = "not_password",
+        Hidden = "hidden",
+        Occluded = "occluded",
+        Untypable = "untypable",
+    }
+}
+
+wire_enum! {
+    FieldPurpose {
+        Username = "username",
+        Password = "password",
+        Totp = "totp",
+        Submit = "submit",
+    }
+}
+
+wire_struct! {
+    FormRule {
+        purpose: FieldPurpose,
+        selector: String,
+    }
+}
+
+wire_enum! {
+    SignInChallenge {
+        DeliveredCode = "delivered_code",
+        AppPush = "app_push",
+        Totp = "totp",
+    }
+}
+
+wire_struct! {
+    SignInForm {
+        username: Option<ElementTarget>,
+        password: Option<ElementTarget>,
+        totp: Option<ElementTarget>,
+        submit: Option<ElementTarget>,
+        challenge: Option<SignInChallenge>,
+    }
+}
+
+wire_struct! {
+    PasskeyCredential {
+        rp_id: String,
+        credential_id: String,
+        user_handle: String,
+        private_key: String,
+        sign_count: i64,
+    }
+}
+
+wire_struct! {
+    Cookie {
+        name: String,
+        value: String,
+        domain: String,
+        path: String,
+        expires: Option<FiniteF64>,
+        secure: bool,
+        http_only: bool,
     }
 }

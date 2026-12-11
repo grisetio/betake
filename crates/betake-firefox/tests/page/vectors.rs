@@ -128,6 +128,7 @@ fn run(page: &mut Page<'_, Replay>, operation: &str, arguments: &Value) -> Encod
                     &tokens(&a["marks"]),
                     &tokens(&a["media"]),
                     bounds(&a["region"]).as_ref(),
+                    &tokens(&a["redact_targets"]),
                 )
                 .await,
                 |view| vec![view.png.clone()],

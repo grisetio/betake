@@ -18,6 +18,7 @@ use rustix::process::{Signal, umask};
 use super::cases::{Case, PLACES, PlaceKind, Placed, Step};
 use super::journal::{Query, full_row, read_rows};
 use super::placeholders::{Bindings, Matched, match_template, shown_diff};
+use super::vault::{MockVault, VAULT_VARIABLE, socket_in};
 use crate::clock::{self, Deadline, seconds};
 use crate::frames::{FrameReader, ReadError, encode, strerror, timed_out};
 use crate::json::{self, Format, Text, Value, bytes_repr};
@@ -69,6 +70,9 @@ impl Places {
     }
     pub fn adapter(&self) -> PathBuf {
         self.root.join("adapter")
+    }
+    pub fn vault(&self) -> PathBuf {
+        self.root.join("vault")
     }
     pub fn log(&self) -> PathBuf {
         self.root.join("broker.log")
@@ -134,6 +138,7 @@ fn map_strings(value: &Value, change: &dyn Fn(&Text) -> Text) -> Value {
 pub fn environment(
     places: &Places,
     adapter: Option<&Path>,
+    vault: bool,
     changes: &[(String, Option<String>)],
 ) -> Vec<(String, String)> {
     let shown = |path: PathBuf| path.to_string_lossy().into_owned();
@@ -155,6 +160,9 @@ pub fn environment(
             Value::text(&places.adapter().to_string_lossy()),
         ]);
         built.push((ADAPTER_VARIABLE.to_owned(), command.spaced()));
+    }
+    if vault {
+        built.push((VAULT_VARIABLE.to_owned(), shown(socket_in(&places.vault()))));
     }
     for (name, value) in changes {
         let existing = built.iter().position(|(key, _)| key == name);
@@ -507,6 +515,7 @@ pub enum Observation {
     Rows(Value),
     Tree(Vec<(String, String)>),
     Asked(Value),
+    Vault(Value),
     Status(Status),
     Output(String),
 }
@@ -521,7 +530,7 @@ impl Observation {
                 Text::from(seen.kind.name()).repr(),
                 Text::from(seen.text.as_str()).repr()
             ),
-            Self::Rows(value) | Self::Asked(value) => value.repr(),
+            Self::Rows(value) | Self::Asked(value) | Self::Vault(value) => value.repr(),
             Self::Tree(tree) => tree_value(tree).repr(),
             Self::Status(status) => status.to_string(),
         }
@@ -541,6 +550,22 @@ pub struct Outcome {
 struct Connection {
     stream: UnixStream,
     reader: FrameReader<UnixStream>,
+    lines: bool,
+}
+
+fn read_line(stream: &mut UnixStream) -> Result<Option<Vec<u8>>, io::Error> {
+    let mut line = Vec::new();
+    let mut byte = [0_u8; 1];
+    loop {
+        match stream.read(&mut byte) {
+            Ok(0) if line.is_empty() => return Ok(None),
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            Ok(_) if byte == *b"\n" => return Ok(Some(line)),
+            Ok(_) => line.extend_from_slice(&byte),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 struct Conversation<'a> {
@@ -548,6 +573,7 @@ struct Conversation<'a> {
     places: &'a Places,
     process: &'a mut Child,
     placed: &'a [(String, Identity)],
+    vault: Option<&'a MockVault>,
     connections: Vec<(String, Connection)>,
     exited: bool,
 }
@@ -557,7 +583,12 @@ impl Conversation<'_> {
         self.connections.clear();
     }
 
-    fn connection(&mut self, name: &str) -> io::Result<&mut Connection> {
+    fn connection(
+        &mut self,
+        name: &str,
+        socket: Option<&str>,
+        lines: bool,
+    ) -> io::Result<&mut Connection> {
         if !self.connections.iter().any(|(open, _)| open == name) {
             let made = unix_socket()?;
             let stream = UnixStream::from(made);
@@ -565,9 +596,19 @@ impl Conversation<'_> {
             stream.set_read_timeout(Some(timeout))?;
             stream.set_write_timeout(Some(timeout))?;
             let reader = FrameReader::new(stream.try_clone()?);
-            let connected = connect(&stream, &SocketAddrUnix::new(self.places.socket())?);
-            self.connections
-                .push((name.to_owned(), Connection { stream, reader }));
+            let path = socket.map_or_else(
+                || self.places.socket(),
+                |socket| self.places.root.join(socket),
+            );
+            let connected = connect(&stream, &SocketAddrUnix::new(path)?);
+            self.connections.push((
+                name.to_owned(),
+                Connection {
+                    stream,
+                    reader,
+                    lines,
+                },
+            ));
             connected?;
         }
         self.connections
@@ -585,7 +626,12 @@ impl Conversation<'_> {
                 text: format!("connection {name} was never opened"),
             };
         };
-        let payload = match connection.reader.read() {
+        let read = if connection.lines {
+            read_line(&mut connection.stream).map_err(ReadError::Io)
+        } else {
+            connection.reader.read()
+        };
+        let payload = match read {
             Ok(Some(payload)) => payload,
             Ok(None) => return Seen::bare(SeenKind::Closed),
             Err(ReadError::Io(error)) if timed_out(&error) => {
@@ -616,14 +662,26 @@ impl Conversation<'_> {
         }
     }
 
-    fn send(&mut self, name: &str, frame: &Value) -> Observation {
+    fn send(
+        &mut self,
+        name: &str,
+        frame: &Value,
+        socket: Option<&str>,
+        lines: bool,
+    ) -> Observation {
         let message = substituted(frame, &self.places.root);
-        let sent = encode(&message)
-            .map_err(|error| io::Error::other(error.to_string()))
-            .and_then(|encoded| {
-                let connection = self.connection(name)?;
-                connection.stream.write_all(&encoded)
-            });
+        let encoded = if lines {
+            message
+                .dump(Format::COMPACT_FINITE)
+                .map(|text| format!("{text}\n").into_bytes())
+                .map_err(|error| io::Error::other(error.to_string()))
+        } else {
+            encode(&message).map_err(|error| io::Error::other(error.to_string()))
+        };
+        let sent = encoded.and_then(|encoded| {
+            let connection = self.connection(name, socket, lines)?;
+            connection.stream.write_all(&encoded)
+        });
         match sent {
             Ok(()) => Observation::Nothing,
             Err(error) if timed_out(&error) => {
@@ -637,7 +695,12 @@ impl Conversation<'_> {
 
     fn step(&mut self, step: &Step) -> io::Result<Observation> {
         Ok(match step {
-            Step::Send { connection, frame } => self.send(connection, frame),
+            Step::Send {
+                connection,
+                frame,
+                line,
+                socket,
+            } => self.send(connection, frame, socket.as_deref(), *line),
             Step::Receive { connection, .. } | Step::Closed { connection } => {
                 Observation::Seen(self.read(connection))
             }
@@ -681,6 +744,10 @@ impl Conversation<'_> {
                     Err(problem) => Observation::Problem(problem),
                 }
             }
+            Step::Vault { .. } => match self.vault {
+                Some(vault) => Observation::Vault(vault.asked()),
+                None => Observation::Problem("the case scripts no vault".to_owned()),
+            },
             Step::Signal { name } => {
                 if self.process.try_wait()?.is_some() {
                     Observation::Problem("the broker had already exited".to_owned())
@@ -824,6 +891,13 @@ pub fn run(case: &Case, launch: &Launch<'_>) -> io::Result<Outcome> {
         }
         Some(program)
     };
+    let vault = match &case.vault {
+        Some(script) => Some(MockVault::start(
+            &places.vault(),
+            &substituted(script, &places.root),
+        )?),
+        None => None,
+    };
     for (number, (path, entry)) in case.place.iter().enumerate() {
         if let Some(listener) = place(&places.root, path, entry)? {
             held.push(listener);
@@ -835,7 +909,12 @@ pub fn run(case: &Case, launch: &Launch<'_>) -> io::Result<Outcome> {
     started
         .args(arguments(case, launch.executable).iter().skip(1))
         .env_clear()
-        .envs(environment(&places, adapter, &case.environment))
+        .envs(environment(
+            &places,
+            adapter,
+            vault.is_some(),
+            &case.environment,
+        ))
         .current_dir(&places.root)
         .stdin(Stdio::null())
         .stdout(Stdio::from(log.try_clone()?))
@@ -843,9 +922,18 @@ pub fn run(case: &Case, launch: &Launch<'_>) -> io::Result<Outcome> {
     let spawned = started.spawn();
     drop(started);
     let mut process = spawned?;
-    let conversed = converse(case, &places, &mut process, &placed, launch, &mut outcome);
+    let conversed = converse(
+        case,
+        &places,
+        &mut process,
+        &placed,
+        vault.as_ref(),
+        launch,
+        &mut outcome,
+    );
     let stopped = stop(&mut process);
     drop(held);
+    drop(vault);
     outcome.log = tail(&places.log());
     conversed?;
     stopped?;
@@ -857,6 +945,7 @@ fn converse(
     places: &Places,
     process: &mut Child,
     placed: &[(String, Identity)],
+    vault: Option<&MockVault>,
     launch: &Launch<'_>,
     outcome: &mut Outcome,
 ) -> io::Result<()> {
@@ -874,6 +963,7 @@ fn converse(
         places,
         process,
         placed,
+        vault,
         connections: Vec::new(),
         exited: false,
     };
@@ -972,7 +1062,7 @@ fn asked_problems(
     root: &Path,
     bindings: &mut Bindings,
 ) -> Vec<String> {
-    let Observation::Asked(seen) = seen else {
+    let (Observation::Asked(seen) | Observation::Vault(seen)) = seen else {
         return vec![format!("{at}: {}", seen.shown())];
     };
     let expected = substituted(launches, root);
@@ -1022,6 +1112,7 @@ pub fn differences(case: &Case, outcome: &Outcome) -> Vec<String> {
             | Step::Journal { rows: None, .. }
             | Step::Files { tree: None }
             | Step::Adapter { launches: None }
+            | Step::Vault { asked: None }
             | Step::Exit { status: None }
             | Step::Output { text: None } => found.push(format!("{at} is not recorded yet")),
             Step::Receive {
@@ -1087,6 +1178,13 @@ pub fn differences(case: &Case, outcome: &Outcome) -> Vec<String> {
             } => found.extend(asked_problems(
                 &at,
                 launches,
+                seen,
+                &outcome.root,
+                &mut bindings,
+            )),
+            Step::Vault { asked: Some(asked) } => found.extend(asked_problems(
+                &at,
+                asked,
                 seen,
                 &outcome.root,
                 &mut bindings,

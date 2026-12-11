@@ -576,6 +576,7 @@ async fn look_zoom_scale_and_input_actions_use_webkit_protocol() {
             marks: vec![target.clone()],
             media: Vec::new(),
             region: None,
+            redact_targets: Vec::new(),
         })
         .await;
     let view = view.unwrap();
@@ -591,6 +592,7 @@ async fn look_zoom_scale_and_input_actions_use_webkit_protocol() {
             marks: Vec::new(),
             media: Vec::new(),
             region: Some(rect(20.0, 30.0, 100.0, 80.0)),
+            redact_targets: Vec::new(),
         })
         .await;
     assert!(zoomed.is_ok());
@@ -956,6 +958,7 @@ async fn zoomed_capture_restores_device_scale_when_deadline_expires() {
             marks: Vec::new(),
             media: Vec::new(),
             region: Some(rect(20.0, 30.0, 100.0, 80.0)),
+            redact_targets: Vec::new(),
         },
         1_000,
     );

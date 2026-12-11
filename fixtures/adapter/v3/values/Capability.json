@@ -68,6 +68,18 @@
     {
       "value": "serial_input",
       "attachments_hex": []
+    },
+    {
+      "value": "credentials",
+      "attachments_hex": []
+    },
+    {
+      "value": "passkeys",
+      "attachments_hex": []
+    },
+    {
+      "value": "cookies",
+      "attachments_hex": []
     }
   ]
 }

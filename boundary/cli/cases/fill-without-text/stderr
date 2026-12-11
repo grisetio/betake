@@ -1,1 +1,1 @@
-betake: error: arguments do not match betake fill @REF TEXT
+betake: error: arguments do not match betake fill @REF TEXT or betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT]

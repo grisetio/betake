@@ -71,6 +71,10 @@ named!(Method {
     StreamStop => "stream_stop",
     WindowRoom => "window_room",
     WindowSize => "window_size",
+    PasskeyAdd => "passkey_add",
+    PasskeyUsed => "passkey_used",
+    PasskeyRemove => "passkey_remove",
+    CookiesRead => "cookies_read",
 });
 
 named!(Direction {
@@ -456,6 +460,26 @@ pub enum Command {
         tab: TabHandle,
         size: Option<Size>,
     },
+    PasskeyAdd {
+        rp_id: String,
+        credential_id: String,
+        user_handle: String,
+        private_key: String,
+        sign_count: i64,
+        ttl_ms: u64,
+    },
+    PasskeyUsed {
+        authenticator: String,
+        credential_id: String,
+        sign_count: i64,
+        wait_ms: u64,
+    },
+    PasskeyRemove {
+        authenticator: String,
+    },
+    CookiesRead {
+        domain: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -686,6 +710,10 @@ impl Command {
             Self::StreamStop { .. } => Method::StreamStop,
             Self::WindowRoom { .. } => Method::WindowRoom,
             Self::WindowSize { .. } => Method::WindowSize,
+            Self::PasskeyAdd { .. } => Method::PasskeyAdd,
+            Self::PasskeyUsed { .. } => Method::PasskeyUsed,
+            Self::PasskeyRemove { .. } => Method::PasskeyRemove,
+            Self::CookiesRead { .. } => Method::CookiesRead,
         }
     }
 
@@ -827,6 +855,34 @@ impl Command {
             Self::WindowSize { tab, size } => on(tab)
                 .with_some("width", size.map(|size| size.width))
                 .with_some("height", size.map(|size| size.height)),
+            Self::PasskeyAdd {
+                rp_id,
+                credential_id,
+                user_handle,
+                private_key,
+                sign_count,
+                ttl_ms,
+            } => Object::new()
+                .with("rpId", rp_id)
+                .with("credentialId", credential_id)
+                .with("userHandle", user_handle)
+                .with("privateKey", private_key)
+                .with("signCount", *sign_count)
+                .with("ttlMs", *ttl_ms),
+            Self::PasskeyUsed {
+                authenticator,
+                credential_id,
+                sign_count,
+                wait_ms,
+            } => Object::new()
+                .with("authenticator", authenticator)
+                .with("credentialId", credential_id)
+                .with("signCount", *sign_count)
+                .with("waitMs", *wait_ms),
+            Self::PasskeyRemove { authenticator } => {
+                Object::new().with("authenticator", authenticator)
+            }
+            Self::CookiesRead { domain } => Object::new().with("domain", domain),
         }
     }
 }

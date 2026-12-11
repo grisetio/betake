@@ -533,12 +533,51 @@ pub fn parse_command(tokens: &[String], installed: Installed) -> Result<ParsedCo
         (Some(parsed), _) if successes.is_empty() => Ok(parsed),
         (Some(_), _) => Err(UsageError::SeveralForms),
         (None, Some(error)) if failures.is_empty() => Err(error),
-        (None, Some(_) | None) => Err(UsageError::NoForm(
+        (None, Some(error)) => {
+            failures.push(error);
+            Err(telling_failure(failures).unwrap_or_else(|| {
+                UsageError::NoForm(
+                    forms
+                        .iter()
+                        .map(|command| command.syntax_on(installed))
+                        .collect::<Vec<_>>()
+                        .join(" or "),
+                )
+            }))
+        }
+        (None, None) => Err(UsageError::NoForm(
             forms
                 .iter()
                 .map(|command| command.syntax_on(installed))
                 .collect::<Vec<_>>()
                 .join(" or "),
         )),
+    }
+}
+
+const fn misshapen(error: &UsageError) -> bool {
+    matches!(
+        error,
+        UsageError::NoForm(_)
+            | UsageError::UnrecognizedOption(_)
+            | UsageError::RepeatedOption(_)
+            | UsageError::OptionWithoutValue(_)
+            | UsageError::RequiredOptionMissing(_)
+            | UsageError::Positionals
+    )
+}
+
+fn telling_failure(mut failures: Vec<UsageError>) -> Option<UsageError> {
+    let shown: Vec<String> = failures.iter().map(ToString::to_string).collect();
+    if shown.windows(2).all(|pair| pair.first() == pair.last()) {
+        return failures.pop();
+    }
+    let mut fitting: Vec<UsageError> = failures
+        .into_iter()
+        .filter(|error| !misshapen(error))
+        .collect();
+    match fitting.len() {
+        1 => fitting.pop(),
+        _ => None,
     }
 }

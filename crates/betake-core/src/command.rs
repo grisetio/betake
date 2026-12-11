@@ -7,6 +7,7 @@ use betake_values::CanonicalUrl;
 use thiserror::Error;
 
 use crate::actions::{DialogAnswer, Imaging, Input};
+use crate::credentials::{SecretKind, SignIn, SignInGoal};
 use crate::error_code::ErrorCode;
 use crate::navigation::Direction;
 use crate::python_text::Repr;
@@ -195,6 +196,10 @@ pub enum Command {
         tab: Option<JsonString>,
         input: Input,
     },
+    PageSignIn {
+        tab: Option<JsonString>,
+        sign_in: SignIn,
+    },
     DialogAnswer {
         tab: Option<JsonString>,
         answer: DialogAnswer,
@@ -241,6 +246,7 @@ impl Command {
             | Self::TabClose { .. }
             | Self::TabHandoff { .. }
             | Self::PageInput { .. }
+            | Self::PageSignIn { .. }
             | Self::DialogAnswer { .. }
             | Self::PageImage { .. }
             | Self::WebSearch { .. }
@@ -531,6 +537,30 @@ impl Command {
             | Operation::PageUpload => Input::parse(operation, arguments)
                 .map(|input| Self::PageInput { tab: tab(), input })
                 .ok_or(NotBuilt(operation)),
+            Operation::PageLogin => Ok(Self::PageSignIn {
+                tab: tab(),
+                sign_in: SignIn {
+                    goal: SignInGoal::Login,
+                    item: utf8(arguments, ArgumentName::Item),
+                    purpose: utf8(arguments, ArgumentName::Purpose),
+                },
+            }),
+            Operation::PageFillSecret => {
+                let secret = utf8(arguments, ArgumentName::Secret)
+                    .and_then(|kind| SecretKind::parse(&kind).ok())
+                    .ok_or(NotBuilt(operation))?;
+                Ok(Self::PageSignIn {
+                    tab: tab(),
+                    sign_in: SignIn {
+                        goal: SignInGoal::Fill {
+                            reference: required_json(arguments, ArgumentName::Ref),
+                            secret,
+                        },
+                        item: utf8(arguments, ArgumentName::Item),
+                        purpose: utf8(arguments, ArgumentName::Purpose),
+                    },
+                })
+            }
             Operation::DialogAccept => Ok(Self::DialogAnswer {
                 tab: tab(),
                 answer: DialogAnswer::Accept {
@@ -574,6 +604,7 @@ mod tests {
     use crate::actions::{
         DialogAnswer, Drag, ImageBox, ImageOffset, ImagePoint, Imaging, Input, ScrollWay,
     };
+    use crate::credentials::{SecretKind, SignIn, SignInGoal};
     use crate::navigation::Direction;
     use crate::wire::{WireError, check};
 
@@ -601,6 +632,52 @@ mod tests {
             [since(1), since(86_400_000), since(86_400_001)]
         );
         assert_eq!(Some(7), days(&[]));
+    }
+
+    #[test]
+    fn login_and_fill_secret_build_a_sign_in_with_its_item_purpose_and_kind() {
+        let text = |value: &str| Value::String(JsonString::from(value));
+        let login = parsed(
+            Operation::PageLogin,
+            &[("item", text("bw-3f2a")), ("purpose", text("pay rent"))],
+        );
+        assert_eq!(
+            Ok(Command::PageSignIn {
+                tab: None,
+                sign_in: SignIn {
+                    goal: SignInGoal::Login,
+                    item: Some("bw-3f2a".to_owned()),
+                    purpose: Some("pay rent".to_owned()),
+                },
+            }),
+            login
+        );
+        let fill = parsed(
+            Operation::PageFillSecret,
+            &[
+                ("ref", text("@e4")),
+                ("secret", text("field:account_number")),
+                ("tab_id", text("tab-2")),
+            ],
+        );
+        assert_eq!(
+            Ok(Command::PageSignIn {
+                tab: Some(JsonString::from("tab-2")),
+                sign_in: SignIn {
+                    goal: SignInGoal::Fill {
+                        reference: JsonString::from("@e4"),
+                        secret: SecretKind::Field("account_number".to_owned()),
+                    },
+                    item: None,
+                    purpose: None,
+                },
+            }),
+            fill
+        );
+        let mut unknown = Object::new();
+        unknown.insert("ref", text("@e4"));
+        unknown.insert("secret", text("pin"));
+        assert!(check(Operation::PageFillSecret.command(), &unknown).is_err());
     }
 
     #[test]

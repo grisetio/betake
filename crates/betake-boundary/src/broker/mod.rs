@@ -3,6 +3,7 @@ pub mod journal;
 pub mod placeholders;
 pub mod record;
 pub mod run;
+pub mod vault;
 
 use crate::cli::cases::canonical;
 use crate::clock::Day;

@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
 betake-cdp = { path = "../betake-cdp" }
 betake-core = { path = "../betake-core" }

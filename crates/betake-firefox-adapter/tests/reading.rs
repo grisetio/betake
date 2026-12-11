@@ -657,6 +657,7 @@ fn view_capture_reveals_target_with_wheel_scroll_and_frames_binary_attachments()
             marks: vec![],
             media: vec![],
             region: None,
+            redact_targets: Vec::new(),
         })
         .unwrap();
     assert_eq!(view.png, Bytes::from_static(PNG_BYTES));
@@ -995,6 +996,7 @@ fn stale_detached_browser_page_pdf_surrogate_deep_json_and_deadline_match_contra
             marks: vec![],
             media: vec![],
             region: None,
+            redact_targets: Vec::new(),
         })
         .unwrap();
     assert_eq!(pdf_view.png, Bytes::from_static(PNG_BYTES));
@@ -1075,6 +1077,7 @@ fn stranded_reveal_returns_driver_failure_wire_shape() {
             marks: vec![],
             media: vec![],
             region: None,
+            redact_targets: Vec::new(),
         }),
         Err(AdapterError::DriverFailure(DriverFailure {
             stage: DiagnosticStage::TargetValidation,
@@ -1358,5 +1361,49 @@ fn page_data_skips_ninth_response_while_eight_reading_slots_are_held() {
     assert!(second_urls.contains(&"https://a.test/slot/after"));
     assert!(!second_urls.contains(&"https://a.test/slot/overflow"));
 
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn a_passkey_wait_cancelled_midway_still_removes_its_authenticator() {
+    let scene = Scene::new("passkey-cancel");
+    let script = json!({
+        "replies": [
+            open_tab_reply("h1"),
+            {"method": "passkey_add", "result": {"authenticator": "auth-1"}},
+            {"method": "passkey_used", "silent": true},
+            {"method": "passkey_remove", "result": {}},
+        ]
+    });
+    let mut adapter = Driven::start(&scene, &script);
+    adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab("tab-1")),
+            jar: None,
+        })
+        .unwrap();
+    let presented = adapter.send(ops::PresentPasskey {
+        tab_id: tab("tab-1"),
+        credential: betake_adapter_protocol::types::PasskeyCredential {
+            rp_id: "a.test".into(),
+            credential_id: "Y3JlZA".into(),
+            user_handle: "dXNlcg".into(),
+            private_key: "a2V5".into(),
+            sign_count: 0,
+        },
+        trigger: None,
+        timeout_ms: 60_000,
+    });
+    scene.await_requests("passkey_used", 1);
+    adapter.cancel(&presented);
+    assert_eq!(adapter.result(&presented), Err(AdapterError::Cancelled));
+    scene.await_requests("passkey_remove", 1);
+    let removed = scene
+        .requests()
+        .into_iter()
+        .find(|(method, _)| method == "passkey_remove")
+        .map(|(_, params)| params["authenticator"].clone());
+    assert_eq!(Some(json!("auth-1")), removed);
     assert!(adapter.close().success());
 }

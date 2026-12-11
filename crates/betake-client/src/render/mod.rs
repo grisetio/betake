@@ -2,6 +2,7 @@ mod action;
 mod lab;
 mod pages;
 mod reports;
+mod sign_in;
 mod visual;
 
 use betake_protocol::{
@@ -79,6 +80,8 @@ pub enum Invalid {
     Fetch,
     #[error("broker returned an invalid security status")]
     SecurityStatus,
+    #[error("broker returned an invalid sign-in result")]
+    SignIn,
     #[error("broker returned an invalid bounded content result")]
     BoundedContent,
     #[error("broker returned an invalid navigation result")]
@@ -611,6 +614,7 @@ fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams)
         PlainResult::DetectionReport => reports::render_detection_report(result, streams),
         PlainResult::SecurityStatus => reports::render_security_status(result, streams),
         PlainResult::CaptureStatus => render_capture_status(result, streams),
+        PlainResult::SignIn => sign_in::render(result, streams),
         PlainResult::Field(field) => {
             let value = string(get(result, field)).ok_or(Invalid::Field(field))?;
             streams.out(&text!(value, "\n"));

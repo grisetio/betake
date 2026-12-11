@@ -132,6 +132,7 @@ fn scenario<Done: std::future::Future<Output = ()>>(
         search_engines: Vec::new(),
         harness_control: false,
         lab: crate::lab::LabSettings::signed_in_only(),
+        vault: crate::credentials::VaultSettings::absent(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     run_local(async {
@@ -207,6 +208,7 @@ async fn ask(
         Command::LogsList(_) => Operation::LogsList,
         Command::LogsExport(_) => Operation::LogsExport,
         Command::PageInput { input, .. } => input.operation(),
+        Command::PageSignIn { sign_in, .. } => sign_in.operation(),
         Command::DialogAnswer { answer, .. } => answer.operation(),
         Command::PageImage { imaging, .. } => imaging.operation(),
         Command::PageWaitDownload => Operation::PageWaitDownload,
@@ -1799,7 +1801,7 @@ fn returning_from_handoff_forgets_looks_and_only_a_whole_look_lifts_the_point_gu
             {"operation": "capture_view", "repeat": true,
              "result": {"png": 0, "width": 16, "height": 16, "marks": [null],
                         "clickables": [], "origin": {"x": 0, "y": 0},
-                        "scroll": {"x": 0, "y": 0}, "media": []},
+                        "scroll": {"x": 0, "y": 0}, "media": [], "redactions": []},
              "attachments_hex": [white]},
             {"operation": "get_url", "result": SIGN_IN_URL},
             {"operation": "get_url", "result": "https://accounts.example.com/home"},

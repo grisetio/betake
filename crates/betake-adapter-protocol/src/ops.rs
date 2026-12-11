@@ -359,7 +359,7 @@ operations! {
     ReadPageSignals = "read_page_signals" [PageSignals] { tab_id: TabId, load: types::PageLoad } -> types::PageSignals;
     ReadCurrentPageSignals = "read_current_page_signals" [PageSignals] { tab_id: TabId } -> types::PageSignals;
     ClickChallengeCheckbox = "click_challenge_checkbox" [PageSignals] { tab_id: TabId } -> bool;
-    CaptureView = "capture_view" [View] { tab_id: TabId, target: Option<ElementTarget>, marks: Vec<ElementTarget>, media: Vec<ElementTarget>, region: Option<types::Bounds> } -> types::View;
+    CaptureView = "capture_view" [View] { tab_id: TabId, target: Option<ElementTarget>, marks: Vec<ElementTarget>, media: Vec<ElementTarget>, region: Option<types::Bounds>, redact_targets: Vec<ElementTarget> } -> types::View;
     CapturePixels = "capture_pixels" [View] { tab_id: TabId, r#box: types::Bounds } -> Option<Bytes>;
     Click = "click" [Input] { tab_id: TabId, target: ElementTarget, point: Option<types::Point> } -> ();
     ClickAt = "click_at" [Input] { tab_id: TabId, point: types::Point, scroll: types::Point, watch: Option<types::Bounds> } -> Option<Bytes>;
@@ -396,4 +396,9 @@ operations! {
     FocusedField = "focused_field" [HandoffInput] { tab_id: TabId } -> types::FocusedField;
     WindowRoom = "window_room" [Window] { tab_id: TabId } -> Option<types::WindowRoom>;
     SizeWindow = "size_window" [Window] { tab_id: TabId, size: Option<types::WindowSize> } -> ();
+    FieldContext = "field_context" [Credentials] { tab_id: TabId, target: ElementTarget } -> types::FieldContext;
+    FillSecret = "fill_secret" [Credentials] { tab_id: TabId, target: ElementTarget, text: String, origins: types::FieldOrigins, password: bool } -> types::SecretFill;
+    SignInForm = "sign_in_form" [Credentials] { tab_id: TabId, rules: Vec<types::FormRule> } -> types::SignInForm;
+    PresentPasskey = "present_passkey" [Passkeys] { tab_id: TabId, credential: types::PasskeyCredential, trigger: Option<ElementTarget>, timeout_ms: i64 } -> bool;
+    ReadCookies = "read_cookies" [Cookies] { domain: String } -> Vec<types::Cookie>;
 }

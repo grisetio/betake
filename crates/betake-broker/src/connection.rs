@@ -283,7 +283,7 @@ pub async fn serve(broker: Rc<Broker>, stream: UnixStream) {
     answer(broker, stream, trusted).await;
 }
 
-async fn answer<Stream: AsyncRead + AsyncWrite + Unpin>(
+pub(crate) async fn answer<Stream: AsyncRead + AsyncWrite + Unpin>(
     broker: Rc<Broker>,
     stream: Stream,
     trusted: bool,

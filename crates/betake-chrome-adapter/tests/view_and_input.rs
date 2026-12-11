@@ -138,6 +138,7 @@ async fn scripted_capture_view_and_pixels_offset_clip_by_layout_viewport_and_zoo
             marks: vec![ElementTarget::new("0:doc-1:e1").unwrap()],
             media: Vec::new(),
             region: None,
+            redact_targets: Vec::new(),
         })
         .await;
     let view = view.unwrap();
@@ -157,6 +158,7 @@ async fn scripted_capture_view_and_pixels_offset_clip_by_layout_viewport_and_zoo
             marks: Vec::new(),
             media: Vec::new(),
             region: Some(rect(20.0, 30.0, 100.0, 80.0)),
+            redact_targets: Vec::new(),
         })
         .await;
     let zoomed = zoomed.unwrap();
@@ -201,6 +203,7 @@ async fn scripted_capture_view_divides_clip_scale_by_layout_device_scale_and_use
             marks: Vec::new(),
             media: Vec::new(),
             region: None,
+            redact_targets: Vec::new(),
         })
         .await;
     assert!(view.is_ok());
@@ -212,6 +215,7 @@ async fn scripted_capture_view_divides_clip_scale_by_layout_device_scale_and_use
             marks: Vec::new(),
             media: Vec::new(),
             region: Some(rect(20.0, 30.0, 100.0, 80.0)),
+            redact_targets: Vec::new(),
         })
         .await;
     assert!(zoomed.is_ok());
@@ -1172,6 +1176,7 @@ async fn live_pictures_capture_viewport_region_scroll_marks_and_clickables() {
             marks: vec![top_btn.clone()],
             media: vec![badge],
             region: None,
+            redact_targets: Vec::new(),
         })
         .await;
     let view = view.unwrap();
@@ -1199,6 +1204,7 @@ async fn live_pictures_capture_viewport_region_scroll_marks_and_clickables() {
             marks: Vec::new(),
             media: Vec::new(),
             region: Some(rect(20.0, 40.0, 100.0, 80.0)),
+            redact_targets: Vec::new(),
         })
         .await;
     let zoomed = zoomed.unwrap();
@@ -1269,6 +1275,7 @@ async fn live_pictures_capture_viewport_region_scroll_marks_and_clickables() {
             marks: Vec::new(),
             media: Vec::new(),
             region: None,
+            redact_targets: Vec::new(),
         })
         .await;
     let target_view = target_view.unwrap();

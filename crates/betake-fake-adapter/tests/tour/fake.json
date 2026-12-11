@@ -29,7 +29,8 @@
         "clickables": [],
         "origin": {"x": 0.0, "y": 0.0},
         "scroll": {"x": 0.0, "y": 0.0},
-        "media": []
+        "media": [],
+        "redactions": []
       },
       "attachments_hex": ["89504e470d0a1a0a"]
     },

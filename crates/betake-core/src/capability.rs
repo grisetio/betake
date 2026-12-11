@@ -19,10 +19,13 @@ pub enum Capability {
     Window,
     PrivateJars,
     SerialInput,
+    Credentials,
+    Passkeys,
+    Cookies,
 }
 
 impl Capability {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 20] = [
         Self::Core,
         Self::Observe,
         Self::PageScript,
@@ -40,6 +43,9 @@ impl Capability {
         Self::Window,
         Self::PrivateJars,
         Self::SerialInput,
+        Self::Credentials,
+        Self::Passkeys,
+        Self::Cookies,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -61,6 +67,9 @@ impl Capability {
             Self::Window => "window",
             Self::PrivateJars => "private_jars",
             Self::SerialInput => "serial_input",
+            Self::Credentials => "credentials",
+            Self::Passkeys => "passkeys",
+            Self::Cookies => "cookies",
         }
     }
 

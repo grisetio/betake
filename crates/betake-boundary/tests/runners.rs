@@ -524,10 +524,13 @@ fn talk() -> Vec<Step> {
         Step::Send {
             connection: "a".to_owned(),
             frame: hello(),
+            line: false,
+            socket: None,
         },
         Step::Receive {
             connection: "a".to_owned(),
             frame: Some(hello()),
+            line: false,
         },
         Step::Closed {
             connection: "a".to_owned(),
@@ -567,6 +570,7 @@ fn the_broker_runner_fails_each_altered_expectation() {
     altered[1] = Step::Receive {
         connection: "a".to_owned(),
         frame: Some(json::parse(r#"{"type":"welcome"}"#).unwrap()),
+        line: false,
     };
     altered.push(Step::Files {
         tree: Some(
@@ -721,7 +725,7 @@ fn the_broker_sees_only_the_case_places() {
     let places = BrokerPlaces {
         root: PathBuf::from("/nonexistent/scratch"),
     };
-    let mut built = broker_run::environment(&places, None, &[]);
+    let mut built = broker_run::environment(&places, None, false, &[]);
     built.sort();
     assert_eq!(
         built,
@@ -748,6 +752,7 @@ fn a_case_sets_and_unsets_betake_variables() {
     let built = broker_run::environment(
         &places,
         Some(Path::new("/bin/fake-adapter")),
+        true,
         &[
             ("BETAKE_SOCKET_PATH".to_owned(), None),
             (
@@ -770,6 +775,10 @@ fn a_case_sets_and_unsets_betake_variables() {
     assert_eq!(
         value(broker_run::ADAPTER_VARIABLE),
         Some(r#"["/bin/fake-adapter", "--launch-dir", "/nonexistent/scratch/adapter"]"#)
+    );
+    assert_eq!(
+        value("BETAKE_VAULT_SOCKET"),
+        Some("/nonexistent/scratch/vault/betake.sock")
     );
 }
 

@@ -171,7 +171,7 @@ impl<H: Host> Page<'_, H> {
         }
     }
 
-    async fn frames(&mut self) -> Step<Json> {
+    pub(crate) async fn frames(&mut self) -> Step<Json> {
         self.call(Command::PageFrames {
             tab: self.tab.clone(),
         })

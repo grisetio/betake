@@ -362,6 +362,7 @@ async fn chrome_loads_a_loopback_fixture_and_captures_non_blank_pixels_inside_ma
             marks: Vec::new(),
             media: Vec::new(),
             region: None,
+            redact_targets: Vec::new(),
         })
         .await;
     let view = view.unwrap();

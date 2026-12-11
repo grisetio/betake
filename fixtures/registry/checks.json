@@ -585,6 +585,38 @@
     ]
    },
    "refusal": null
+  },
+  {
+   "operation": "page.fill_secret",
+   "arguments": {
+    "ref": "@e1",
+    "secret": "password"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.fill_secret",
+   "arguments": {
+    "ref": "@e1",
+    "secret": "field:account_number"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.fill_secret",
+   "arguments": {
+    "ref": "@e1",
+    "secret": "pin"
+   },
+   "refusal": "--secret must be username, password, totp or field:NAME"
+  },
+  {
+   "operation": "page.fill_secret",
+   "arguments": {
+    "ref": "@e1",
+    "secret": "field:a b"
+   },
+   "refusal": "field:NAME needs a name of letters, digits, '_', '-' or '.', at most 128 long"
   }
  ]
 }

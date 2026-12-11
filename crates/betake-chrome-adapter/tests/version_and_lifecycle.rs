@@ -48,6 +48,9 @@ exec sleep 1000
             Capability::Downloads,
             Capability::FrameStream,
             Capability::Window,
+            Capability::Credentials,
+            Capability::Passkeys,
+            Capability::Cookies,
         ])
     );
     assert_eq!(

@@ -305,7 +305,7 @@ fn unreachable_vault(error: VaultError) -> Outcome {
 fn refused_origins(refusal: FieldRefusal) -> Outcome {
     let reason = match refusal {
         FieldRefusal::TopOrigin => PAGE_NOT_HTTPS,
-        FieldRefusal::FrameOrigin => "the field's frame is not on an https origin",
+        FieldRefusal::FrameOrigin => "the field's frame is not on the page's own https origin",
         FieldRefusal::Sandboxed => "the field is in a sandboxed or opaque frame",
         FieldRefusal::CrossOriginAction => "the form submits to another origin",
         FieldRefusal::GetSubmission => "the form submits with GET",

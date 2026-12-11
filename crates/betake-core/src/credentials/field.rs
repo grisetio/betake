@@ -105,7 +105,7 @@ impl FieldReading {
 pub enum FieldRefusal {
     #[error("the page's origin is opaque, not https, or not allowed")]
     TopOrigin,
-    #[error("the field's frame origin is opaque, not https, or not allowed")]
+    #[error("the field's frame is not on the page's own https origin")]
     FrameOrigin,
     #[error("the field is in a sandboxed frame")]
     Sandboxed,
@@ -121,7 +121,9 @@ pub fn field_origins(
 ) -> Result<FieldOrigins, FieldRefusal> {
     let admitted = |origin: &Option<String>| origin.as_deref().and_then(|url| policy.admitted(url));
     let top = admitted(&context.top_origin).ok_or(FieldRefusal::TopOrigin)?;
-    let frame = admitted(&context.frame_origin).ok_or(FieldRefusal::FrameOrigin)?;
+    let frame = admitted(&context.frame_origin)
+        .filter(|frame| *frame == top)
+        .ok_or(FieldRefusal::FrameOrigin)?;
     if context.sandboxed {
         return Err(FieldRefusal::Sandboxed);
     }
@@ -160,6 +162,7 @@ pub fn fill_refusal(
         .as_ref()
         .or(context.frame_origin.as_ref());
     let origins_hold = !context.sandboxed
+        && expected.top_origin == expected.frame_origin
         && same(&context.top_origin, &expected.top_origin)
         && same(&context.frame_origin, &expected.frame_origin)
         && same(&action.cloned(), &expected.form_action_origin)
@@ -183,7 +186,7 @@ pub fn fill_refusal(
 
 #[cfg(test)]
 mod tests {
-    use betake_adapter_protocol::types::{FieldContext, SecretFill};
+    use betake_adapter_protocol::types::{FieldContext, FieldOrigins, SecretFill};
 
     use super::{
         FieldReading, FieldRefusal, FrameTruth, OriginPolicy, field_origins, fill_refusal,
@@ -330,6 +333,35 @@ mod tests {
             change(&mut field);
             assert_eq!(Err(refusal), field_origins(&field, OriginPolicy::default()));
         }
+    }
+
+    #[test]
+    fn a_field_in_a_frame_of_another_origin_is_refused_and_never_filled() {
+        let mut framed = context();
+        framed.frame_origin = Some("https://login.example.net".to_owned());
+        framed.form_action_origin = Some("https://login.example.net".to_owned());
+        assert_eq!(
+            Err(FieldRefusal::FrameOrigin),
+            field_origins(&framed, OriginPolicy::default())
+        );
+        let mut subdomain = context();
+        subdomain.frame_origin = Some("https://auth.example.com".to_owned());
+        subdomain.form_action_origin = None;
+        assert_eq!(
+            Err(FieldRefusal::FrameOrigin),
+            field_origins(&subdomain, OriginPolicy::default())
+        );
+        let split = FieldOrigins {
+            top_origin: "https://example.com".to_owned(),
+            frame_origin: "https://login.example.net".to_owned(),
+            form_action_origin: "https://login.example.net".to_owned(),
+        };
+        assert_eq!(
+            Some(SecretFill::OriginChanged),
+            fill_refusal(&framed, &split, true)
+        );
+        let same = field_origins(&context(), OriginPolicy::default()).unwrap();
+        assert_eq!(None, fill_refusal(&context(), &same, true));
     }
 
     #[test]

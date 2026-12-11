@@ -124,6 +124,27 @@ fn has_fields(form: &SignInForm) -> bool {
     form.username.is_some() || form.password.is_some() || form.totp.is_some()
 }
 
+fn field_free_rank(top: bool, form: &SignInForm) -> u8 {
+    match (&form.challenge, &form.submit) {
+        (Some(_), _) => 2,
+        (None, Some(_)) if top => 1,
+        (None, _) => 0,
+    }
+}
+
+fn kept_field_free(
+    shown: Option<(u8, SignInForm)>,
+    top: bool,
+    form: SignInForm,
+) -> Option<(u8, SignInForm)> {
+    let rank = field_free_rank(top, &form);
+    match shown {
+        Some((held, _)) if held >= rank => shown,
+        Some(_) | None if rank > 0 => Some((rank, form)),
+        Some(_) | None => shown,
+    }
+}
+
 pub(crate) async fn sign_in_form<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::SignInForm,
@@ -152,11 +173,9 @@ pub(crate) async fn sign_in_form<B: Backend>(
         if has_fields(&form) {
             return Ok(form);
         }
-        if shown.is_none() && form.challenge.is_some() {
-            shown = Some(form);
-        }
+        shown = kept_field_free(shown, frame == TOP_FRAME, form);
     }
-    Ok(shown.unwrap_or(SignInForm {
+    Ok(shown.map(|(_, form)| form).unwrap_or(SignInForm {
         username: None,
         password: None,
         totp: None,
@@ -213,7 +232,7 @@ mod tests {
     use betake_adapter_protocol::types::SignInChallenge;
     use serde_json::json;
 
-    use super::form_of;
+    use super::{form_of, kept_field_free};
 
     #[test]
     fn a_form_reading_names_its_elements_in_their_frame() {
@@ -235,5 +254,32 @@ mod tests {
         assert_eq!(None, form.password);
         assert_eq!(Some(SignInChallenge::AppPush), form.challenge);
         assert_eq!(None, form_of(0, &json!({"challenge": "unknown"})));
+    }
+
+    #[test]
+    fn a_form_without_fields_is_kept_for_its_challenge_or_its_top_frame_submit() {
+        let read = |frame: u32, value: serde_json::Value| form_of(frame, &value).unwrap();
+        let empty = json!({"username": null, "password": null, "totp": null, "submit": null,
+                           "challenge": null});
+        let with = |key: &str, value: serde_json::Value| {
+            let mut form = empty.clone();
+            form[key] = value;
+            form
+        };
+        let button = |handle: &str| json!({"$element": handle, "$document": "d"});
+        let nothing = read(0, empty.clone());
+        let framed = read(1, with("submit", button("4")));
+        let passkey = read(0, with("submit", button("5")));
+        let push = read(2, with("challenge", json!("app_push")));
+        let kept = [(true, nothing), (false, framed)]
+            .into_iter()
+            .fold(None, |shown, (top, form)| kept_field_free(shown, top, form));
+        assert!(kept.is_none());
+        let kept = kept_field_free(kept, true, passkey.clone());
+        assert_eq!(Some(&passkey), kept.as_ref().map(|(_, form)| form));
+        let kept = kept_field_free(kept, false, push.clone());
+        assert_eq!(Some(&push), kept.as_ref().map(|(_, form)| form));
+        let kept = kept_field_free(kept, true, passkey);
+        assert_eq!(Some(&push), kept.as_ref().map(|(_, form)| form));
     }
 }

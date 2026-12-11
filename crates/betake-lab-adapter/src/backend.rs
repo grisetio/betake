@@ -489,6 +489,15 @@ pub trait Backend: Send + Sync + 'static {
         std::future::ready(Err(Failure::Engine(NO_PASSKEYS.to_owned())))
     }
 
+    fn owner_sandboxed(
+        &self,
+        _page: PageKey,
+        _frame: &FrameKey,
+        _parent: &FrameKey,
+    ) -> impl Future<Output = Result<bool, Failure>> + Send {
+        std::future::ready(Ok(false))
+    }
+
     fn cookies(&self, _domain: &str) -> impl Future<Output = Result<Vec<Cookie>, Failure>> + Send {
         std::future::ready(Err(Failure::Engine(NO_COOKIES.to_owned())))
     }

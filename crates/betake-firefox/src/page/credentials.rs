@@ -18,8 +18,26 @@ const PASSKEY_TTL_MS: u64 = 120_000;
 
 struct FrameState {
     frame: i64,
+    parent: Option<i64>,
     url: Option<String>,
     sandboxed: bool,
+}
+
+fn sandboxed_ancestry(frames: &[FrameState], frame: i64) -> bool {
+    let mut current = frame;
+    for _ in 0..=frames.len() {
+        let Some(state) = frames.iter().find(|state| state.frame == current) else {
+            return true;
+        };
+        if state.sandboxed {
+            return true;
+        }
+        match state.parent {
+            None => return current != TOP_FRAME,
+            Some(parent) => current = parent,
+        }
+    }
+    true
 }
 
 fn frame_states(found: &Json) -> Vec<FrameState> {
@@ -30,6 +48,7 @@ fn frame_states(found: &Json) -> Vec<FrameState> {
         .filter_map(|item| {
             Some(FrameState {
                 frame: int(field(item, "frame"))?,
+                parent: int(field(item, "parent")),
                 url: text(field(item, "url")).map(str::to_owned),
                 sandboxed: is_true(field(item, "sandboxed")),
             })
@@ -184,10 +203,7 @@ impl<H: Host> Page<'_, H> {
                 .find(|state| state.frame == frame)
                 .and_then(|state| state.url.as_deref())
         };
-        let frame_sandboxed = frames
-            .iter()
-            .find(|state| state.frame == element.frame())
-            .is_none_or(|state| state.sandboxed);
+        let frame_sandboxed = sandboxed_ancestry(&frames, element.frame());
         Ok(reading.context(FrameTruth {
             top: url(TOP_FRAME),
             frame: url(element.frame()),
@@ -244,6 +260,7 @@ mod tests {
 
     use super::{
         authenticator, cookies, form_of, frame_states, kept_field_free, passkey_used, reading,
+        sandboxed_ancestry,
     };
     use crate::wire::json::Json;
 
@@ -261,6 +278,24 @@ mod tests {
         assert_eq!(2, states.len());
         assert!(states[1].sandboxed);
         assert_eq!(Some("about:srcdoc"), states[1].url.as_deref());
+    }
+
+    #[test]
+    fn a_frame_below_a_sandboxed_or_unknown_frame_counts_as_sandboxed() {
+        let states = frame_states(&parsed(
+            r#"[{"frame":0,"parent":null,"url":"https://a.example/","sandboxed":false},
+                {"frame":1,"parent":0,"url":"https://a.example/box","sandboxed":true},
+                {"frame":2,"parent":1,"url":"https://a.example/leaf","sandboxed":false},
+                {"frame":3,"parent":0,"url":"https://a.example/plain","sandboxed":false},
+                {"frame":4,"parent":7,"url":"https://a.example/lost","sandboxed":false},
+                {"frame":5,"parent":null,"url":"https://a.example/root","sandboxed":false}]"#,
+        ));
+        assert!(!sandboxed_ancestry(&states, 0));
+        assert!(!sandboxed_ancestry(&states, 3));
+        assert!(sandboxed_ancestry(&states, 2));
+        assert!(sandboxed_ancestry(&states, 4));
+        assert!(sandboxed_ancestry(&states, 5));
+        assert!(sandboxed_ancestry(&states, 9));
     }
 
     #[test]

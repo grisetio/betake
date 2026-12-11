@@ -1,7 +1,18 @@
 ({ rules }) => {
   const TEXT_TYPES = ['text', 'email', 'tel', 'number', ''];
+  const typeGetters = Object.assign(Object.create(null), {
+    button: Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, 'type').get,
+    input: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'type').get,
+  });
+  const typed = (element) => {
+    try {
+      return typeGetters[element.localName].call(element);
+    } catch (error) {
+      return null;
+    }
+  };
   const typeOf = (element) => element.localName === 'input'
-    ? ((element.getAttribute('type') || '').trim().toLowerCase() || 'text')
+    ? (typed(element) || 'foreign')
     : element.localName;
   const autocomplete = (element) => (element.getAttribute('autocomplete') || '').trim().toLowerCase();
   const words = (element) => ['name', 'id', 'aria-label', 'placeholder', 'title']
@@ -58,7 +69,7 @@
     const submitWords = /(sign.?in|log.?in|next|continue|verify|submit)/;
     const label = (element) => `${element.textContent || ''} ${element.value || ''} ${words(element)}`.toLowerCase();
     found.submit = buttons.find((element) => (element.localName === 'button'
-      && (element.getAttribute('type') || 'submit').trim().toLowerCase() === 'submit')
+      && typed(element) === 'submit')
       || (element.localName === 'input' && field && element.form === field.form))
       || buttons.find((element) => submitWords.test(label(element))) || null;
   }

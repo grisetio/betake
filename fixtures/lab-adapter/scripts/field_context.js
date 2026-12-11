@@ -4,9 +4,20 @@
   const formAction = getter(HTMLFormElement.prototype, 'action');
   const formMethod = getter(HTMLFormElement.prototype, 'method');
   const formElements = getter(HTMLFormElement.prototype, 'elements');
+  const hasAttribute = Element.prototype.hasAttribute;
+  const prototypes = Object.assign(Object.create(null), {
+    button: HTMLButtonElement.prototype,
+    input: HTMLInputElement.prototype,
+  });
+  const typed = (control) => {
+    try {
+      return getter(prototypes[control.localName], 'type').call(control);
+    } catch (error) {
+      return null;
+    }
+  };
   const tag = element.localName;
-  const raw = (element.getAttribute('type') || '').trim().toLowerCase();
-  const inputType = tag === 'input' ? (raw || 'text') : tag;
+  const inputType = tag === 'input' ? (typed(element) || '') : tag;
   const owner = ['input', 'textarea', 'select', 'button'].includes(tag)
     ? element.form
     : element.closest('form');
@@ -16,13 +27,18 @@
     actions.push(formAction.call(owner));
     methods.push(formMethod.call(owner));
     for (const control of formElements.call(owner)) {
-      const submits = (control.localName === 'button'
-        && (control.getAttribute('type') || 'submit').trim().toLowerCase() === 'submit')
-        || (control.localName === 'input'
-          && ['submit', 'image'].includes((control.getAttribute('type') || '').trim().toLowerCase()));
+      const prototype = prototypes[control.localName];
+      const type = prototype ? typed(control) : null;
+      const submits = control.localName === 'button'
+        ? type === 'submit'
+        : ['submit', 'image'].includes(type);
       if (!submits) continue;
-      if (control.hasAttribute('formaction')) actions.push(control.formAction);
-      if (control.hasAttribute('formmethod')) methods.push(control.formMethod);
+      if (hasAttribute.call(control, 'formaction')) {
+        actions.push(getter(prototype, 'formAction').call(control));
+      }
+      if (hasAttribute.call(control, 'formmethod')) {
+        methods.push(getter(prototype, 'formMethod').call(control));
+      }
     }
   }
   const transparent = (node) => {
@@ -50,8 +66,19 @@
         || (hit.localName === 'label' && hit.control === element));
     }
   }
-  const frame = window.frameElement;
-  const sandboxed = self.origin === 'null' || (frame !== null && frame.hasAttribute('sandbox'));
+  const sandboxedAncestry = () => {
+    for (let view = window; view !== view.top; view = view.parent) {
+      let host = null;
+      try {
+        host = view.frameElement;
+      } catch (error) {
+        return true;
+      }
+      if (host === null || hasAttribute.call(host, 'sandbox')) return true;
+    }
+    return false;
+  };
+  const sandboxed = self.origin === 'null' || sandboxedAncestry();
   return {
     document_origin: self.origin,
     sandboxed,

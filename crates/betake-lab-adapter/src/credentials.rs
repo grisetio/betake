@@ -39,10 +39,11 @@ async fn read_context<B: Backend>(
         Err(ran) => return Err(element_failure(runner, ran, Some(target), CONTEXT_FAILURE).await),
     };
     let reading = FieldReading::of_json(&read).ok_or(Refusal::InvalidReply(MALFORMED_CONTEXT))?;
+    let frame_sandboxed = runner.owner_sandboxed(target.frame).await?;
     Ok(reading.context(FrameTruth {
         top: runner.url(TOP_FRAME),
         frame: runner.url(target.frame),
-        frame_sandboxed: false,
+        frame_sandboxed,
     }))
 }
 

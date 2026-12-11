@@ -82,6 +82,8 @@ pub struct DescribeNode {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object_id: Option<RemoteObjectId>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub backend_node_id: Option<BackendNodeId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pierce: Option<bool>,
@@ -144,6 +146,7 @@ mod tests {
         let object: RemoteObjectId = serde_json::from_value(serde_json::json!("O2")).unwrap();
         let request = DescribeNode {
             object_id: Some(object),
+            backend_node_id: None,
             depth: Some(-1),
             pierce: Some(true),
         };

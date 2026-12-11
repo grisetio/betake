@@ -1086,6 +1086,16 @@ impl Backend for ChromeBackend {
             .await
     }
 
+    async fn owner_sandboxed(
+        &self,
+        page_key: PageKey,
+        frame: &FrameKey,
+        parent: &FrameKey,
+    ) -> Result<bool, Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.owner_sandboxed(frame, parent).await
+    }
+
     async fn cookies(&self, domain: &str) -> Result<Vec<Cookie>, Failure> {
         let running = self.current()?;
         let contexts: Vec<BrowserContextId> =

@@ -278,7 +278,7 @@ fn a_username_and_a_password_fill_blind_and_tell_the_vault_the_checked_origins()
             assert_eq!(43, asked[1]["nonce"].as_str().map_or(0, str::len));
             assert_eq!(json!(["password"]), asked[3]["fields"]);
             assert_eq!("pay the invoice", asked[3]["purpose"]);
-            assert_ne!(asked[1]["nonce"], asked[3]["nonce"]);
+            assert_eq!(asked[1]["nonce"], asked[3]["nonce"]);
         },
     );
     let fills = asked_arguments(&script, "fill_secret");
@@ -927,7 +927,7 @@ fn needs_approval() -> Value {
 }
 
 #[test]
-fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
+fn a_retry_after_approval_and_later_fills_reuse_the_nonce_until_denied() {
     let script = fill_page("vault-approval-retry");
     let socket = socket_of(&script);
     let agent = session("agent");
@@ -945,6 +945,11 @@ fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
                     resolved(&json!({"password": PASSWORD})),
                     listed(&bank_item()),
                     resolved(&json!({"password": PASSWORD})),
+                    listed(&bank_item()),
+                    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "denied",
+                           "message": "revoked"}}),
+                    listed(&bank_item()),
+                    needs_approval(),
                 ],
             );
             ask(&broker, agent, "r0", snapshot()).await;
@@ -954,15 +959,21 @@ fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
             assert_eq!("filled", status(&approved));
             let again = ask(&broker, agent, "r3", fill("@e2", SecretKind::Password)).await;
             assert_eq!("filled", status(&again));
+            let revoked = ask(&broker, agent, "r4", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("denied", status(&revoked));
+            let fresh = ask(&broker, agent, "r5", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("needs_approval", status(&fresh));
             let asked = asked.borrow();
             let nonces: Vec<&Value> = asked
                 .iter()
                 .filter(|request| request["op"] == "resolve_fill")
                 .map(|request| &request["nonce"])
                 .collect();
-            assert_eq!(3, nonces.len());
+            assert_eq!(5, nonces.len());
             assert_eq!(nonces[0], nonces[1]);
-            assert_ne!(nonces[1], nonces[2]);
+            assert_eq!(nonces[1], nonces[2]);
+            assert_eq!(nonces[2], nonces[3]);
+            assert_ne!(nonces[3], nonces[4]);
         },
     );
     assert_eq!(2, asked_arguments(&script, "fill_secret").len());

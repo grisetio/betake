@@ -430,7 +430,10 @@ impl Broker {
         fields.insert("nonce", string(&nonce));
         let answer = self.vault_answer("resolve_fill", fields).await;
         let status = answer.as_ref().err().map(|outcome| outcome.status);
-        if status == Some(SignInStatus::NeedsApproval) {
+        if matches!(
+            status,
+            None | Some(SignInStatus::NeedsApproval | SignInStatus::TotpMissing)
+        ) {
             self.vault.hold_nonce(key, nonce);
         } else if !matches!(
             status,

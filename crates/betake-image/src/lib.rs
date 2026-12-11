@@ -6,6 +6,7 @@ mod look;
 mod look_image;
 mod measure;
 mod python;
+mod redact;
 mod resample;
 mod types;
 mod webp;
@@ -28,6 +29,7 @@ pub use measure::{
     colour_plane, distinct_picks, edge_plane, gray_crop, gray_plane, ink_weight, loose_matches,
     matches_in, orientation_field, round_part, turns_continuing,
 };
+pub use redact::black_out;
 pub use resample::{ResampleFilter, resample_gray, resample_rgb};
 pub use types::{
     Change, Clickable, ComplexPlane, CropArea, GrayBuffer, ImageRef, LookImage, LooseMatch, Match,

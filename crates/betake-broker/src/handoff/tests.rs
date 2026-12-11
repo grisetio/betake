@@ -132,6 +132,7 @@ fn scenario<Done: std::future::Future<Output = ()>>(
         search_engines: Vec::new(),
         harness_control: false,
         lab: crate::lab::LabSettings::signed_in_only(),
+        vault: crate::credentials::VaultSettings::absent(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     run_local(async {
@@ -207,6 +208,7 @@ async fn ask(
         Command::LogsList(_) => Operation::LogsList,
         Command::LogsExport(_) => Operation::LogsExport,
         Command::PageInput { input, .. } => input.operation(),
+        Command::PageSignIn { sign_in, .. } => sign_in.operation(),
         Command::DialogAnswer { answer, .. } => answer.operation(),
         Command::PageImage { imaging, .. } => imaging.operation(),
         Command::PageWaitDownload => Operation::PageWaitDownload,

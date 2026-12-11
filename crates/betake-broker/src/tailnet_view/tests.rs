@@ -943,6 +943,7 @@ fn tailnet_broker_view_status_reflects_live_node_state() {
         search_engines: Vec::new(),
         harness_control: false,
         lab: crate::lab::LabSettings::signed_in_only(),
+        vault: crate::credentials::VaultSettings::absent(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     run_local(async {
@@ -1497,6 +1498,7 @@ fn a_broker_started_before_setup_serves_the_view_once_setup_finishes() {
         search_engines: Vec::new(),
         harness_control: false,
         lab: crate::lab::LabSettings::signed_in_only(),
+        vault: crate::credentials::VaultSettings::absent(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
     run_local(async {

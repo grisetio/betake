@@ -237,6 +237,7 @@ mod tests {
             search_engines: Vec::new(),
             harness_control: false,
             lab: crate::lab::LabSettings::signed_in_only(),
+            vault: crate::credentials::VaultSettings::absent(),
         };
         let broker = Rc::new(Broker::new(clock, recorder, Vec::new(), setup));
         let runtime = Builder::new_current_thread()

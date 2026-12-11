@@ -8,6 +8,7 @@ mod operation;
 pub mod python_text;
 mod recovery;
 mod runs_on;
+mod secret;
 mod table;
 
 pub use argument::{
@@ -30,3 +31,4 @@ pub use recovery::{
     warning_recovery_tags,
 };
 pub use runs_on::{LAB_TAB_OPERATIONS, Missing, RunsOn, TabUse};
+pub use secret::{SecretKind, SecretKindError};

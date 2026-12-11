@@ -121,6 +121,11 @@ const BROWSE: &[Capability] = &[Capability::Core, Capability::Observe];
 const LOOK: &[Capability] = &[Capability::Observe, Capability::View];
 const LOOKED: &[Capability] = &[Capability::View];
 const INPUT: &[Capability] = &[Capability::Observe, Capability::Input];
+const CREDENTIALS: &[Capability] = &[
+    Capability::Observe,
+    Capability::Input,
+    Capability::Credentials,
+];
 
 impl Operation {
     pub fn served_by(self, engine: Engine) -> bool {
@@ -184,6 +189,9 @@ impl Operation {
                 &[Capability::EncodedStream, Capability::HandoffInput],
             ),
             Self::TabTakeBack => signed_in(TabUse::Existing(SIGNED_IN), &[]),
+            Self::PageLogin | Self::PageFillSecret => {
+                signed_in(TabUse::Existing(SIGNED_IN), CREDENTIALS)
+            }
             Self::LabOpen => RunsOn {
                 tab: TabUse::Opens(TabKind::Lab),
                 needs: CORE,

@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "send": "v",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "vault",
+        "session": "latchd"
+      }
+    },
+    {
+      "receive": "v",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "protocol_violation",
+          "detail": "invalid_handshake: the vault role needs a broker launched with BETAKE_COOKIE_BROKER_DOMAINS"
+        }
+      }
+    },
+    {
+      "closed": "v"
+    }
+  ]
+}

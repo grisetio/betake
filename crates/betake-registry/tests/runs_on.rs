@@ -43,6 +43,18 @@ const DECLARATIONS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("page.check", SHARED, &["observe", "input"], None),
     ("page.uncheck", SHARED, &["observe", "input"], None),
     ("page.fill", SHARED, &["observe", "input"], None),
+    (
+        "page.fill_secret",
+        "existing signed-in",
+        &["observe", "input", "credentials"],
+        None,
+    ),
+    (
+        "page.login",
+        "existing signed-in",
+        &["observe", "input", "credentials"],
+        None,
+    ),
     ("page.type", SHARED, &["observe", "input"], None),
     ("page.press", SHARED, &["observe", "input"], None),
     ("page.drag", SHARED, &["observe", "input"], None),

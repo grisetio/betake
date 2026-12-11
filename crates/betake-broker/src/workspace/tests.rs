@@ -165,6 +165,20 @@ fn scenario_with<Done: std::future::Future<Output = ()>>(
     open_stores: bool,
     test: impl FnOnce(Rc<Broker>) -> Done,
 ) {
+    scenario_vaulted(
+        script,
+        (start_browser, harness_control, open_stores),
+        crate::credentials::VaultSettings::absent(),
+        test,
+    );
+}
+
+pub fn scenario_vaulted<Done: std::future::Future<Output = ()>>(
+    script: &Scripted,
+    (start_browser, harness_control, open_stores): (bool, bool, bool),
+    vault: crate::credentials::VaultSettings,
+    test: impl FnOnce(Rc<Broker>) -> Done,
+) {
     let journal = script.directory.join("journal");
     let clock = Clock::controllable();
     let recorder =
@@ -182,6 +196,7 @@ fn scenario_with<Done: std::future::Future<Output = ()>>(
         search_engines: Vec::new(),
         harness_control,
         lab: crate::lab::LabSettings::signed_in_only(),
+        vault,
     };
     let broker = Rc::new(Broker::new(clock, recorder, script.breakers.clone(), setup));
     let runtime = Builder::new_current_thread()
@@ -272,6 +287,7 @@ pub async fn ask_within(
         Command::WebFetch { .. } => Operation::WebFetch,
         Command::ViewStatus => Operation::ViewStatus,
         Command::PageInput { input, .. } => input.operation(),
+        Command::PageSignIn { sign_in, .. } => sign_in.operation(),
         Command::DialogAnswer { answer, .. } => answer.operation(),
         Command::PageImage { imaging, .. } => imaging.operation(),
         Command::PageWaitDownload => Operation::PageWaitDownload,

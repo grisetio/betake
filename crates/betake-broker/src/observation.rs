@@ -513,24 +513,30 @@ impl Broker {
         kind: ElementInspectionKind,
         attribute_name: Option<String>,
     ) -> Result<ElementInspection, RequestFailure> {
-        let inspection = self
+        let (target, inspection) = self
             .run_scoped_ref(at, tab, reference, |target| async move {
                 let target = engine_target(&target).ok_or(RequestFailure::InspectionFailed)?;
-                call(
+                let inspection = call(
                     at.link,
                     ops::InspectElement {
                         tab_id: engine_tab(tab),
-                        target,
+                        target: target.clone(),
                         kind,
                         attribute_name,
                     },
                     at.deadline().as_ref(),
                 )
                 .await
-                .map_err(inspection_failure)
+                .map_err(inspection_failure)?;
+                Ok((target, inspection))
             })
             .await?;
-        if sensitive(input_type(&inspection), kind) {
+        let filled = self.secrets.borrow().is_filled(tab, target.as_str());
+        let inspection = self
+            .secrets
+            .borrow()
+            .redact_inspection(tab, &target, inspection);
+        if !filled && sensitive(input_type(&inspection), kind) {
             return Err(PageError::SensitiveInspection.into());
         }
         Ok(inspection)

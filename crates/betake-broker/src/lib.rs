@@ -6,6 +6,7 @@ mod capture;
 mod clock;
 mod connection;
 mod convert;
+mod credentials;
 mod dialogs;
 mod downloads;
 mod engine;
@@ -172,6 +173,7 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
         search_engines: settings.search_engines.clone(),
         harness_control: settings.isolated_test_root.is_some(),
         lab: settings.lab.clone(),
+        vault: settings.vault.clone(),
     };
     let broker = Rc::new(Broker::new(clock, recorder, breakers, setup));
     broker.start_housekeeping();

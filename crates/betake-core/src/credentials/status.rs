@@ -1,63 +1,4 @@
-use thiserror::Error;
-
-const FIELD_PREFIX: &str = "field:";
-const FIELD_NAME_LIMIT: usize = 128;
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum SecretKind {
-    Username,
-    Password,
-    Totp,
-    Field(String),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum SecretKindError {
-    #[error("--secret must be username, password, totp or field:NAME")]
-    Unknown,
-    #[error(
-        "field:NAME needs a name of letters, digits, '_', '-' or '.', at most {FIELD_NAME_LIMIT} long"
-    )]
-    FieldName,
-}
-
-impl SecretKind {
-    pub fn parse(text: &str) -> Result<Self, SecretKindError> {
-        match text {
-            "username" => Ok(Self::Username),
-            "password" => Ok(Self::Password),
-            "totp" => Ok(Self::Totp),
-            other => {
-                let name = other
-                    .strip_prefix(FIELD_PREFIX)
-                    .ok_or(SecretKindError::Unknown)?;
-                let plain = !name.is_empty()
-                    && name.chars().count() <= FIELD_NAME_LIMIT
-                    && name.chars().all(|character| {
-                        character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.')
-                    });
-                if plain {
-                    Ok(Self::Field(name.to_owned()))
-                } else {
-                    Err(SecretKindError::FieldName)
-                }
-            }
-        }
-    }
-
-    pub fn vault_field(&self) -> &str {
-        match self {
-            Self::Username => "username",
-            Self::Password => "password",
-            Self::Totp => "totp",
-            Self::Field(name) => name,
-        }
-    }
-
-    pub fn is_password(&self) -> bool {
-        matches!(self, Self::Password)
-    }
-}
+pub use betake_registry::{SecretKind, SecretKindError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SignInStatus {
@@ -152,22 +93,7 @@ impl SignInStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::{SecretKind, SecretKindError, SignInStatus};
-
-    #[test]
-    fn a_secret_kind_names_a_known_field_or_a_plain_custom_name() {
-        assert_eq!(Ok(SecretKind::Password), SecretKind::parse("password"));
-        assert_eq!(
-            Ok(SecretKind::Field("account_number".to_owned())),
-            SecretKind::parse("field:account_number")
-        );
-        assert_eq!(Err(SecretKindError::Unknown), SecretKind::parse("pin"));
-        assert_eq!(Err(SecretKindError::FieldName), SecretKind::parse("field:"));
-        assert_eq!(
-            Err(SecretKindError::FieldName),
-            SecretKind::parse("field:a b")
-        );
-    }
+    use super::SignInStatus;
 
     #[test]
     fn every_status_has_a_distinct_name_and_only_progress_needs_no_next_step() {

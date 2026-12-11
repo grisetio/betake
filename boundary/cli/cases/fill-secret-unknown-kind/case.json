@@ -1,0 +1,9 @@
+{
+  "args": [
+    "fill",
+    "@e3",
+    "--secret",
+    "pin"
+  ],
+  "exit": 2
+}

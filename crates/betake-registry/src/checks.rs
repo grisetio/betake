@@ -4,6 +4,7 @@ use crate::argument::{ArgumentName, WIRE_INTEGER_LIMIT};
 use crate::command::Command;
 use crate::operation::Operation;
 use crate::python_text::{code_points, is_space};
+use crate::secret::SecretKind;
 
 pub const HANDOFF_REASON_CHARS: usize = 200;
 pub const HANDOFF_MAX_TIMEOUT_MS: u64 = 60 * 60_000;
@@ -44,6 +45,7 @@ pub enum Check {
     HandoffReason,
     KeyIsNotRef,
     DragEnds,
+    SecretKind,
 }
 
 pub trait DataPathSyntax {
@@ -103,6 +105,7 @@ impl Operation {
             }],
             Self::PagePress => &[Check::KeyIsNotRef],
             Self::PageDrag => &[Check::DragEnds],
+            Self::PageFillSecret => &[Check::SecretKind],
             Self::WebSearch
             | Self::WebFetch
             | Self::PageOpen
@@ -122,6 +125,7 @@ impl Operation {
             | Self::PageCheck
             | Self::PageUncheck
             | Self::PageFill
+            | Self::PageLogin
             | Self::PageType
             | Self::PageSelect
             | Self::PageScroll
@@ -315,6 +319,13 @@ impl Check {
                 Some(_) | None => Ok(()),
             },
             Self::DragEnds => drag_ends(arguments),
+            Self::SecretKind => match text(arguments, ArgumentName::Secret)
+                .and_then(JsonString::to_utf8)
+                .map(|kind| SecretKind::parse(&kind))
+            {
+                Some(Err(error)) => Err(Refusal::Rule(error.refusal())),
+                Some(Ok(_)) | None => Ok(()),
+            },
         }
     }
 }

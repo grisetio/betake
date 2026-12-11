@@ -1,0 +1,492 @@
+{
+  "launch": {
+    "clock": true,
+    "environment": {
+      "BETAKE_COOKIE_BROKER_DOMAINS": "bank.test, example.org"
+    },
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "input",
+            "credentials",
+            "cookies"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "read_cookies",
+            "result": [
+              {
+                "name": "sid",
+                "value": "s3ss10n",
+                "domain": ".bank.test",
+                "path": "/",
+                "expires": 4102448400.5,
+                "secure": true,
+                "http_only": true
+              },
+              {
+                "name": "tracking",
+                "value": "ad",
+                "domain": "bank.test",
+                "path": "/",
+                "expires": 4102444900,
+                "secure": false,
+                "http_only": false
+              }
+            ]
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "v",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "vault",
+        "session": "latchd"
+      }
+    },
+    {
+      "send": "v",
+      "frame": {
+        "type": "request",
+        "request_id": "k1",
+        "operation": "read_domain_cookies",
+        "arguments": {
+          "domain": "bank.test",
+          "allowed_cookie_names": [
+            "sid"
+          ]
+        }
+      }
+    },
+    {
+      "receive": "v",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d612fc82332f494d9a9f0c799a0e001c",
+        "session": {
+          "id": "session-d612fc82332f494d9a9f0c799a0e001c"
+        }
+      }
+    },
+    {
+      "receive": "v",
+      "frame": {
+        "type": "result",
+        "request_id": "k1",
+        "status": "succeeded",
+        "result": {
+          "domain": "bank.test",
+          "cookies": [
+            {
+              "name": "sid",
+              "value": "s3ss10n",
+              "domain": ".bank.test",
+              "path": "/",
+              "expires_at": 4102448400
+            }
+          ],
+          "expires_at": 4102448400
+        }
+      }
+    },
+    {
+      "closed": "v"
+    },
+    {
+      "send": "w",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "vault",
+        "session": "latchd"
+      }
+    },
+    {
+      "send": "w",
+      "frame": {
+        "type": "request",
+        "request_id": "k2",
+        "operation": "read_domain_cookies",
+        "arguments": {
+          "domain": "mail.test",
+          "allowed_cookie_names": [
+            "sid"
+          ]
+        }
+      }
+    },
+    {
+      "receive": "w",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d612fc82332f494d9a9f0c799a0e001c",
+        "session": {
+          "id": "session-d612fc82332f494d9a9f0c799a0e001c"
+        }
+      }
+    },
+    {
+      "receive": "w",
+      "frame": {
+        "type": "result",
+        "request_id": "k2",
+        "status": "failed",
+        "error": {
+          "code": "invalid_target",
+          "detail": "the domain is not listed in BETAKE_COOKIE_BROKER_DOMAINS"
+        }
+      }
+    },
+    {
+      "closed": "w"
+    },
+    {
+      "send": "x",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "x",
+      "frame": {
+        "type": "request",
+        "request_id": "k3",
+        "operation": "read_domain_cookies",
+        "arguments": {
+          "domain": "bank.test",
+          "allowed_cookie_names": [
+            "sid"
+          ]
+        }
+      }
+    },
+    {
+      "receive": "x",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "x",
+      "frame": {
+        "type": "accepted",
+        "request_id": "k3"
+      }
+    },
+    {
+      "receive": "x",
+      "frame": {
+        "type": "result",
+        "request_id": "k3",
+        "status": "failed",
+        "error": {
+          "code": "unsupported_operation",
+          "detail": "operation 'read_domain_cookies' does not exist in protocol 1.0"
+        }
+      }
+    },
+    {
+      "closed": "x"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "journal": "events",
+      "rows": [
+        {
+          "sequence": 2,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.starting",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopped",
+          "state_to": "starting",
+          "record_bytes": 146
+        },
+        {
+          "sequence": 3,
+          "timestamp_us": 4102444800000000,
+          "event_type": "retention",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "event_count": 1,
+          "record_bytes": 116
+        },
+        {
+          "sequence": 4,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": 145
+        },
+        {
+          "sequence": 5,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "<unrecognized>",
+          "browser_generation": 1,
+          "record_bytes": 215
+        },
+        {
+          "sequence": 6,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "<unrecognized>",
+          "browser_generation": 1,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 7,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "<unrecognized>",
+          "browser_generation": 1,
+          "outcome": "rejected",
+          "error_code": "unsupported_operation",
+          "queue_duration_us": 0,
+          "record_bytes": 244
+        },
+        {
+          "sequence": 8,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 146
+        },
+        {
+          "sequence": 9,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 10,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 145
+        },
+        {
+          "sequence": 11,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 188
+        },
+        {
+          "sequence": 12,
+          "timestamp_us": 4102444800000000,
+          "event_type": "broker.clean_stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "state_domain": "broker",
+          "state_from": "running",
+          "state_to": "stopped",
+          "record_bytes": 139
+        }
+      ]
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 3,
+              "minors": [
+                0
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "read_cookies",
+            "deadline_ms": 15000,
+            "arguments": {
+              "domain": "bank.test"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

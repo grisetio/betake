@@ -13,6 +13,7 @@ wire_enum! {
         Events = "events",
         Clock = "clock",
         Harness = "harness",
+        Vault = "vault",
     }
 }
 
@@ -21,17 +22,35 @@ pub enum Admission {
     Command,
     Clock,
     Harness,
+    Vault,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Privileges {
+    pub controllable_clock: bool,
+    pub harness_control: bool,
+    pub cookie_broker: bool,
 }
 
 pub fn admit(role: ConnectionRole, controllable_clock: bool) -> Result<Admission, HandshakeError> {
-    admit_with(role, controllable_clock, false)
+    admit_with(
+        role,
+        Privileges {
+            controllable_clock,
+            ..Privileges::default()
+        },
+    )
 }
 
 pub fn admit_with(
     role: ConnectionRole,
-    controllable_clock: bool,
-    harness_control: bool,
+    privileges: Privileges,
 ) -> Result<Admission, HandshakeError> {
+    let Privileges {
+        controllable_clock,
+        harness_control,
+        cookie_broker,
+    } = privileges;
     match role {
         ConnectionRole::Command => Ok(Admission::Command),
         ConnectionRole::Events => Err(HandshakeError::NotCommandConnection),
@@ -39,6 +58,8 @@ pub fn admit_with(
         ConnectionRole::Clock => Err(HandshakeError::ClockRoleRefused),
         ConnectionRole::Harness if harness_control => Ok(Admission::Harness),
         ConnectionRole::Harness => Err(HandshakeError::HarnessRoleRefused),
+        ConnectionRole::Vault if cookie_broker => Ok(Admission::Vault),
+        ConnectionRole::Vault => Err(HandshakeError::VaultRoleRefused),
     }
 }
 
@@ -154,6 +175,8 @@ pub enum HandshakeError {
     ClockRoleRefused,
     #[error("the harness role needs a broker launched in an isolated test root")]
     HarnessRoleRefused,
+    #[error("the vault role needs a broker launched with BETAKE_COOKIE_BROKER_DOMAINS")]
+    VaultRoleRefused,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

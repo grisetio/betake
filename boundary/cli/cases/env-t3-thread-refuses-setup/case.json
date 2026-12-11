@@ -1,0 +1,9 @@
+{
+  "args": [
+    "setup"
+  ],
+  "env": {
+    "T3_THREAD_ID": "thread:delegated-task:f3dd9ece"
+  },
+  "exit": 2
+}

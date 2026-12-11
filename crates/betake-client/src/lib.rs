@@ -6,6 +6,7 @@ mod number;
 mod python;
 mod recovery;
 mod render;
+mod session;
 mod setup;
 mod streams;
 mod text;

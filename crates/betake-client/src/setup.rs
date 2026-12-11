@@ -6,20 +6,16 @@ use std::process::Command;
 
 use crate::client::strerror;
 use crate::install_config;
+use crate::session::agent_session;
 use crate::streams::Streams;
 use crate::text::{Text, text};
 
-const SESSION_VARIABLE: &str = "BETAKE_SESSION";
 const HELPER_VARIABLE: &str = "BETAKE_TAILNET_HELPER";
 const STATE_NAME: &str = "tailnet";
 const SIGNAL_STATUS_BASE: i32 = 256;
 
 pub const REFUSED: u8 = 2;
 const FAILED: u8 = 1;
-
-fn set(variable: &str) -> Option<OsString> {
-    std::env::var_os(variable).filter(|value| !value.is_empty())
-}
 
 fn normalised(path: &[u8]) -> Vec<u8> {
     let leading = path.iter().take_while(|byte| **byte == b'/').count();
@@ -46,10 +42,10 @@ fn refusal(streams: &mut Streams, reason: &Text, status: u8) -> u8 {
 }
 
 pub fn view_setup(streams: &mut Streams) -> u8 {
-    if set(SESSION_VARIABLE).is_some() {
+    if let Some(session) = agent_session() {
         let reason = text!(
             "setup refuses to run inside an agent session: ",
-            SESSION_VARIABLE,
+            session.variable,
             " is set"
         );
         return refusal(streams, &reason, REFUSED);

@@ -16,11 +16,11 @@ use betake_protocol::{
 
 use crate::command::{ParsedCommand, Usage};
 use crate::install_config;
+use crate::session::agent_session;
 use crate::text::{Text, text};
 use crate::violation::python_detail;
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
-const SESSION_VARIABLE: &str = "BETAKE_SESSION";
 const RANDOM_SOURCE: &str = "/dev/urandom";
 const NULL_DEVICE: &str = "/dev/null";
 
@@ -227,8 +227,8 @@ fn json_string(text: &Text) -> Option<JsonString> {
 }
 
 fn session() -> Option<JsonString> {
-    let value = std::env::var_os(SESSION_VARIABLE).filter(|value| !value.is_empty())?;
-    json_string(&Text::from_os_bytes(value.as_bytes()))
+    let session = agent_session()?;
+    json_string(&Text::from_os_bytes(session.value.as_bytes()))
 }
 
 pub fn stderr_discarded() -> Option<bool> {

@@ -91,3 +91,25 @@ impl fmt::Display for SessionId {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t3_thread_ids_are_session_values_with_their_own_workspace() {
+        let threads = [
+            "f3dd9ece-5186-45f3-b5ac-bbce00a983cf",
+            "thread:delegated-task:f3dd9ece-5186-45f3-b5ac-bbce00a983cf",
+        ];
+        let ids: Vec<SessionId> = threads
+            .iter()
+            .map(|thread| SessionId::for_session(Some(&SessionValue::new(thread).unwrap())))
+            .collect();
+        assert_ne!(ids[0], ids[1]);
+        for id in ids {
+            assert_ne!(SessionId::DEFAULT, id);
+            assert_eq!(Some(id), SessionId::parse(&id.to_string()));
+        }
+    }
+}

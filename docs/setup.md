@@ -159,7 +159,7 @@ On path B, `programs.betake.skills` already installs the skill, so this command 
 
 ## 5. Give each agent session its own tabs
 
-The broker keeps one set of tabs per value of `BETAKE_SESSION`. Agents that run with the same value, or with none, share tabs and get in each other's way. Give each agent session a value that is unique to it and stays the same until it ends. A value is at most 256 bytes of printable characters.
+The broker keeps one set of tabs per value of `BETAKE_SESSION`. Agents that run with the same value, or with none, share tabs and get in each other's way. Give each agent session a value that is unique to it and stays the same until it ends. A value is at most 256 bytes of printable characters. Where `BETAKE_SESSION` is unset or empty, betake takes the value of `T3CODE_THREAD_ID`, then of `T3_THREAD_ID`, so each T3 Code thread has its own tabs without further setup.
 
 **Claude Code.** Add a `SessionStart` hook to `~/.claude/settings.json`. Claude Code passes the session's id on standard input and loads every line the hook appends to `CLAUDE_ENV_FILE` into the commands of that session. Merge this into the existing file and keep what is already there:
 
@@ -245,7 +245,7 @@ The loopback view opens only in a browser on this Mac, and any program running o
 
    Either way, the broker restarts without `BETAKE_SERVE_VIEW_ON_LOOPBACK` and waits for the person to sign in.
 
-2. **For the person:** run this once in a terminal they open themselves on this Mac, never inside an agent session. It asks them to sign in to Tailscale, and it refuses to run where `BETAKE_SESSION` is set or where no person is typing.
+2. **For the person:** run this once in a terminal they open themselves on this Mac, never inside an agent session. It asks them to sign in to Tailscale, and it refuses to run where `BETAKE_SESSION`, `T3CODE_THREAD_ID` or `T3_THREAD_ID` is set or where no person is typing.
 
    ```sh
    betake setup

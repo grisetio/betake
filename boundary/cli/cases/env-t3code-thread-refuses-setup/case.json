@@ -1,0 +1,9 @@
+{
+  "args": [
+    "setup"
+  ],
+  "env": {
+    "T3CODE_THREAD_ID": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf"
+  },
+  "exit": 2
+}

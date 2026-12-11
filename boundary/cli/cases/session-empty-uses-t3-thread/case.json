@@ -1,0 +1,70 @@
+{
+  "args": [
+    "get",
+    "title"
+  ],
+  "env": {
+    "BETAKE_SESSION": "",
+    "T3CODE_THREAD_ID": "",
+    "T3_THREAD_ID": "thread:delegated-task:f3dd9ece"
+  },
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "session": "thread:delegated-task:f3dd9ece",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.get_title",
+          "arguments": {
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "title": "Example Domain"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

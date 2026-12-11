@@ -16,6 +16,7 @@ use crate::run::{exit_code, wait_until};
 
 pub const CLI_ENV: &str = "BETAKE_BIN";
 pub const START_BROWSER_ENV: &str = "BETAKE_START_BROWSER";
+const AGENT_THREAD_VARIABLES: [&str; 2] = ["T3CODE_THREAD_ID", "T3_THREAD_ID"];
 pub const CONTROLLABLE_CLOCK_FLAG: &str = "--controllable-clock";
 pub const HANG_GUARD: Duration = Duration::from_secs(120);
 pub const BROWSER_TIMEOUT: Duration = Duration::from_secs(120);
@@ -301,7 +302,9 @@ pub fn broker_bin(environ: &Environ) -> Result<PathBuf, BrokerError> {
 pub fn isolated_environment(environ: &Environ) -> Environ {
     environ
         .iter()
-        .filter(|(name, _)| !name.starts_with("BETAKE_"))
+        .filter(|(name, _)| {
+            !name.starts_with("BETAKE_") && !AGENT_THREAD_VARIABLES.contains(&name.as_str())
+        })
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect()
 }
@@ -788,14 +791,22 @@ mod tests {
     }
 
     #[test]
-    fn the_isolated_environment_drops_every_betake_variable() {
-        let environ: Environ = [("BETAKE_SESSION", "s"), ("PATH", "/bin"), ("HOME", "/h")]
-            .into_iter()
-            .map(|(name, value)| (name.to_owned(), value.to_owned()))
-            .collect();
+    fn the_isolated_environment_drops_every_session_variable() {
+        let environ: Environ = [
+            ("BETAKE_SESSION", "s"),
+            ("T3CODE_THREAD_ID", "f3dd9ece-5186-45f3-b5ac-bbce00a983cf"),
+            ("T3_THREAD_ID", "thread:delegated-task:1"),
+            ("PATH", "/bin"),
+            ("HOME", "/h"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
         let isolated = isolated_environment(&environ);
-        assert_eq!(2, isolated.len());
-        assert!(!isolated.contains_key("BETAKE_SESSION"));
+        assert_eq!(
+            vec!["HOME", "PATH"],
+            isolated.keys().map(String::as_str).collect::<Vec<_>>()
+        );
     }
 
     const FAKE_BROKER: &str = "#!/bin/sh\n\

@@ -1,13 +1,28 @@
 use std::fmt::Write as _;
+use std::ops::Range;
 
+use aho_corasick::AhoCorasick;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 
 pub const REDACTED: &str = "[REDACTED]";
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 pub struct Scrubber {
     needles: Vec<String>,
+    matcher: Option<AhoCorasick>,
+}
+
+fn merged(mut found: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    found.sort_unstable_by_key(|range| range.start);
+    let mut joined: Vec<Range<usize>> = Vec::with_capacity(found.len());
+    for range in found {
+        match joined.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            Some(_) | None => joined.push(range),
+        }
+    }
+    joined
 }
 
 fn unreserved(byte: u8) -> bool {
@@ -76,28 +91,44 @@ impl Scrubber {
             json_escaped(secret, true, false),
             json_escaped(secret, true, true),
         ];
+        let before = self.needles.len();
         for form in forms {
             if !self.needles.contains(&form) {
                 self.needles.push(form);
             }
         }
-        self.needles
-            .sort_by(|left, right| right.len().cmp(&left.len()).then(left.cmp(right)));
+        if self.needles.len() != before {
+            self.matcher = AhoCorasick::new(&self.needles).ok();
+        }
     }
 
     pub fn is_empty(&self) -> bool {
         self.needles.is_empty()
     }
 
-    pub fn scrub(&self, text: &str) -> Option<String> {
-        let mut scrubbed: Option<String> = None;
-        for needle in &self.needles {
-            let current = scrubbed.as_deref().unwrap_or(text);
-            if current.contains(needle.as_str()) {
-                scrubbed = Some(current.replace(needle.as_str(), REDACTED));
-            }
+    pub fn scrub_bytes(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let matcher = self.matcher.as_ref()?;
+        let found: Vec<Range<usize>> = matcher
+            .find_overlapping_iter(bytes)
+            .map(|found| found.range())
+            .collect();
+        if found.is_empty() {
+            return None;
         }
-        scrubbed
+        let mut scrubbed = Vec::with_capacity(bytes.len());
+        let mut kept = 0;
+        for range in merged(found) {
+            scrubbed.extend_from_slice(bytes.get(kept..range.start).unwrap_or_default());
+            scrubbed.extend_from_slice(REDACTED.as_bytes());
+            kept = range.end;
+        }
+        scrubbed.extend_from_slice(bytes.get(kept..).unwrap_or_default());
+        Some(scrubbed)
+    }
+
+    pub fn scrub(&self, text: &str) -> Option<String> {
+        self.scrub_bytes(text.as_bytes())
+            .map(|scrubbed| String::from_utf8_lossy(&scrubbed).into_owned())
     }
 
     pub fn scrubbed(&self, text: &str) -> String {
@@ -154,5 +185,27 @@ mod tests {
     fn a_longer_secret_is_masked_before_a_shorter_one_inside_it() {
         let scrubber = scrubber(&["abc", "abcdef"]);
         assert_eq!(Some(REDACTED.to_owned()), scrubber.scrub("abcdef"));
+    }
+
+    #[test]
+    fn overlapping_secrets_are_masked_together_so_no_tail_is_left() {
+        let scrubber = scrubber(&["hunter2", "xhunt"]);
+        assert_eq!(Some(format!("<{REDACTED}>")), scrubber.scrub("<xhunter2>"));
+    }
+
+    #[test]
+    fn raw_bytes_are_scrubbed_around_bytes_that_are_not_utf8() {
+        let scrubber = scrubber(&["hunter2"]);
+        let mut bytes = vec![0xff, 0xfe, b'('];
+        bytes.extend_from_slice(b"hunter2");
+        bytes.extend_from_slice(&[0xc3, b')', 0x80]);
+        bytes.extend_from_slice(b"aHVudGVyMg==");
+        let mut expected = vec![0xff, 0xfe, b'('];
+        expected.extend_from_slice(REDACTED.as_bytes());
+        expected.extend_from_slice(&[0xc3, b')', 0x80]);
+        expected.extend_from_slice(REDACTED.as_bytes());
+        assert_eq!(Some(expected), scrubber.scrub_bytes(&bytes));
+        assert_eq!(None, scrubber.scrub_bytes(&[0xff, b'x']));
+        assert_eq!(None, Scrubber::default().scrub_bytes(b"hunter2"));
     }
 }

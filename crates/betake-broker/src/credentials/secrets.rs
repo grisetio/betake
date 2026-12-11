@@ -105,20 +105,37 @@ impl Secrets {
     }
 
     pub fn scrub_bytes(&self, bytes: Vec<u8>) -> Vec<u8> {
-        match std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(|text| self.scrubber.scrub(text))
-        {
-            Some(scrubbed) => scrubbed.into_bytes(),
-            None => bytes,
-        }
+        self.scrubber.scrub_bytes(&bytes).unwrap_or(bytes)
+    }
+
+    fn scrub_run(&self, run: &mut String, units: &mut Vec<u16>) -> bool {
+        let scrubbed = self.scrubber.scrub(run);
+        units.extend(scrubbed.as_deref().unwrap_or(run).encode_utf16());
+        run.clear();
+        scrubbed.is_some()
     }
 
     fn scrub_string(&self, text: &JsonString) -> Option<JsonString> {
-        let plain = text.to_utf8()?;
-        self.scrubber
-            .scrub(&plain)
-            .map(|scrubbed| JsonString::from(scrubbed.as_str()))
+        if let Some(plain) = text.to_utf8() {
+            return self
+                .scrubber
+                .scrub(&plain)
+                .map(|scrubbed| JsonString::from(scrubbed.as_str()));
+        }
+        let mut units = Vec::with_capacity(text.units().len());
+        let mut run = String::new();
+        let mut changed = false;
+        for decoded in char::decode_utf16(text.units().iter().copied()) {
+            match decoded {
+                Ok(character) => run.push(character),
+                Err(lone) => {
+                    changed |= self.scrub_run(&mut run, &mut units);
+                    units.push(lone.unpaired_surrogate());
+                }
+            }
+        }
+        changed |= self.scrub_run(&mut run, &mut units);
+        changed.then(|| JsonString::from_units(units))
     }
 
     pub fn scrub_value(&self, value: &Value) -> Option<Value> {
@@ -149,15 +166,13 @@ impl Secrets {
         let mut changed = false;
         let mut scrubbed = Object::new();
         for (key, value) in fields.iter() {
-            match self.scrub_value(value) {
-                Some(replaced) => {
-                    changed = true;
-                    scrubbed.insert(key.clone(), replaced);
-                }
-                None => {
-                    scrubbed.insert(key.clone(), value.clone());
-                }
-            }
+            let named = self.scrub_string(key);
+            let replaced = self.scrub_value(value);
+            changed |= named.is_some() || replaced.is_some();
+            scrubbed.insert(
+                named.unwrap_or_else(|| key.clone()),
+                replaced.unwrap_or_else(|| value.clone()),
+            );
         }
         changed.then_some(scrubbed)
     }
@@ -267,6 +282,41 @@ mod tests {
         let mut clean = Object::new();
         clean.insert("title", text("nothing here"));
         assert_eq!(None, secrets.scrub_object(&clean));
+    }
+
+    #[test]
+    fn a_lone_surrogate_an_object_key_or_bytes_that_are_not_utf8_hide_no_secret() {
+        let mut secrets = Secrets::default();
+        secrets.learn(["hunter2!"]);
+        let mut units = vec![0xd800];
+        units.extend("x hunter2! y".encode_utf16());
+        units.push(0xdc00);
+        units.extend("aHVudGVyMiE=".encode_utf16());
+        let mut result = Object::new();
+        result.insert("title", Value::String(JsonString::from_units(units)));
+        let mut keyed = Object::new();
+        keyed.insert("hunter2!", text("value"));
+        result.insert("headers", Value::Object(keyed));
+        let scrubbed = secrets.scrub_object(&result).expect("scrubbed");
+        let Some(Value::String(title)) = scrubbed.get("title") else {
+            panic!("title kept");
+        };
+        let mut expected = vec![0xd800];
+        expected.extend("x [REDACTED] y".encode_utf16());
+        expected.push(0xdc00);
+        expected.extend("[REDACTED]".encode_utf16());
+        assert_eq!(expected, title.units());
+        let Some(Value::Object(headers)) = scrubbed.get("headers") else {
+            panic!("headers kept");
+        };
+        assert_eq!(Some(&text("value")), headers.get("[REDACTED]"));
+        assert_eq!(None, headers.get("hunter2!"));
+        let mut bytes = b"\xff\xfe<svg>".to_vec();
+        bytes.extend_from_slice(b"hunter2!</svg>\x80");
+        assert_eq!(
+            b"\xff\xfe<svg>[REDACTED]</svg>\x80".to_vec(),
+            secrets.scrub_bytes(bytes)
+        );
     }
 
     #[test]

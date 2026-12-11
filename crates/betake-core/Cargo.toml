@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+aho-corasick.workspace = true
 base64.workspace = true
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
 betake-classifier = { path = "../betake-classifier" }

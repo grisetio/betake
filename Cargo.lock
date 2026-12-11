@@ -175,6 +175,7 @@ dependencies = [
 name = "betake-core"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "base64 0.22.1",
  "betake-adapter-protocol",
  "betake-classifier",

@@ -1,4 +1,5 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use betake_core::time::Span;
@@ -29,10 +30,25 @@ pub enum VaultError {
     Malformed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Resolution {
+    Fill,
+    Passkey,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Pending {
+    pub session: String,
+    pub origin: String,
+    pub item: String,
+    pub resolution: Resolution,
+}
+
 pub struct VaultClient {
     socket: Option<PathBuf>,
     clock: Clock,
     asked: Cell<u64>,
+    pending: RefCell<HashMap<Pending, String>>,
 }
 
 async fn exchange(socket: &PathBuf, line: &[u8]) -> Result<Vec<u8>, VaultError> {
@@ -92,7 +108,20 @@ impl VaultClient {
             socket,
             clock,
             asked: Cell::new(0),
+            pending: RefCell::new(HashMap::new()),
         }
+    }
+
+    pub fn pending_nonce(&self, key: &Pending) -> Option<String> {
+        self.pending.borrow().get(key).cloned()
+    }
+
+    pub fn hold_nonce(&self, key: Pending, nonce: String) {
+        self.pending.borrow_mut().insert(key, nonce);
+    }
+
+    pub fn release_nonce(&self, key: &Pending) {
+        self.pending.borrow_mut().remove(key);
     }
 
     pub async fn ask(&self, op: &str, fields: Object) -> Result<Object, VaultError> {

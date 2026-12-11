@@ -13,7 +13,7 @@ use betake_core::{Capability, Span, TabId};
 use betake_protocol::{JsonString, Object, Value};
 
 use super::forms::{read_forms, rules_in};
-use super::vault::VaultError;
+use super::vault::{Pending, Resolution, VaultError};
 use crate::broker::Broker;
 use crate::convert::{engine_tab, engine_target};
 use crate::engine::{EngineFailure, call};
@@ -399,6 +399,30 @@ impl Broker {
         }
     }
 
+    async fn resolve_once(
+        &self,
+        op: &str,
+        key: Pending,
+        mut fields: Object,
+    ) -> Result<Result<Object, Outcome>, RequestFailure> {
+        let nonce = match self.vault.pending_nonce(&key) {
+            Some(pending) => pending,
+            None => nonce()?,
+        };
+        fields.insert("nonce", string(&nonce));
+        let answer = self.vault_answer(op, fields).await;
+        let status = answer.as_ref().err().map(|outcome| outcome.status);
+        if status == Some(SignInStatus::NeedsApproval) {
+            self.vault.hold_nonce(key, nonce);
+        } else if !matches!(
+            status,
+            Some(SignInStatus::VaultLocked | SignInStatus::VaultUnavailable)
+        ) {
+            self.vault.release_nonce(&key);
+        }
+        Ok(answer)
+    }
+
     async fn vault_item(
         &self,
         signing: &Signing<'_>,
@@ -429,8 +453,13 @@ impl Broker {
         fields.insert("purpose", string(purpose));
         fields.insert("session_id", string(&signing.session_id));
         fields.insert("tab_id", string(&signing.tab.to_string()));
-        fields.insert("nonce", string(&nonce()?));
-        let answer = match self.vault_answer("resolve_fill", fields).await {
+        let key = Pending {
+            session: signing.session_id.clone(),
+            origin: origins.top_origin.clone(),
+            item: item.id.clone(),
+            resolution: Resolution::Fill,
+        };
+        let answer = match self.resolve_once("resolve_fill", key, fields).await? {
             Ok(answer) => answer,
             Err(outcome) => return Ok(Err(outcome)),
         };
@@ -656,7 +685,7 @@ impl Broker {
         let field = kind.vault_field();
         let purpose = signing.purpose(&format!("fill {field}"), &origins.top_origin);
         let mut values = match self
-            .resolve_values(signing, &item, &origins, &[field], &purpose)
+            .resolve_values(signing, &item, &origins, &[field.as_str()], &purpose)
             .await?
         {
             Ok(values) => values,
@@ -732,13 +761,31 @@ impl Broker {
             });
         }
         let purpose = signing.purpose("sign in", &origins.top_origin);
-        let mut values = match self
+        let values = match self
             .resolve_values(signing, &item, &origins, &wanted, &purpose)
             .await?
         {
             Ok(values) => values,
             Err(outcome) => return Ok(outcome),
         };
+        let signed = self
+            .fill_and_submit(signing, &form, &item, &origins, &origin, values)
+            .await;
+        if signed.is_err() {
+            self.clear_filled(signing).await;
+        }
+        signed
+    }
+
+    async fn fill_and_submit(
+        &self,
+        signing: &Signing<'_>,
+        form: &SignInForm,
+        item: &Item,
+        origins: &FieldOrigins,
+        origin: &str,
+        mut values: Values,
+    ) -> Result<Outcome, RequestFailure> {
         let mut last = None;
         let slots = [
             (&form.username, SecretKind::Username),
@@ -753,7 +800,7 @@ impl Broker {
                 continue;
             };
             let filled = self
-                .put_secret(signing, target, secret, &origins, kind.is_password())
+                .put_secret(signing, target, secret, origins, kind.is_password())
                 .await?;
             if let Some(refused) = refused_fill(filled) {
                 self.clear_filled(signing).await;
@@ -764,8 +811,8 @@ impl Broker {
         let Some(last) = last else {
             return Ok(Outcome::because(SignInStatus::NotSignIn, NO_FIELD));
         };
-        self.submit_sign_in(signing, &form, &last).await?;
-        self.await_sign_in(signing, &item, &origins, &origin, values)
+        self.submit_sign_in(signing, form, &last).await?;
+        self.await_sign_in(signing, item, origins, origin, values)
             .await
     }
 
@@ -809,8 +856,13 @@ impl Broker {
         fields.insert("item_id", string(&item.id));
         fields.insert("purpose", string(&signing.purpose("sign in", &origin)));
         fields.insert("session_id", string(&signing.session_id));
-        fields.insert("nonce", string(&nonce()?));
-        let answer = match self.vault_answer("resolve_passkey", fields).await {
+        let key = Pending {
+            session: signing.session_id.clone(),
+            origin: origin.clone(),
+            item: item.id.clone(),
+            resolution: Resolution::Passkey,
+        };
+        let answer = match self.resolve_once("resolve_passkey", key, fields).await? {
             Ok(answer) => answer,
             Err(outcome) => return Ok(outcome),
         };

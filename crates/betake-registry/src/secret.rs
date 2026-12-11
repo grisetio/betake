@@ -54,12 +54,12 @@ impl SecretKind {
         }
     }
 
-    pub fn vault_field(&self) -> &str {
+    pub fn vault_field(&self) -> String {
         match self {
-            Self::Username => "username",
-            Self::Password => "password",
-            Self::Totp => "totp",
-            Self::Field(name) => name,
+            Self::Username => "username".to_owned(),
+            Self::Password => "password".to_owned(),
+            Self::Totp => "totp".to_owned(),
+            Self::Field(name) => format!("{FIELD_PREFIX}{name}"),
         }
     }
 
@@ -85,5 +85,16 @@ mod tests {
             Err(SecretKindError::FieldName),
             SecretKind::parse("field:a b")
         );
+    }
+
+    #[test]
+    fn a_custom_field_keeps_its_prefix_so_the_vault_never_reads_it_as_a_login_field() {
+        for name in ["username", "password", "totp", "pin"] {
+            let kind = SecretKind::parse(&format!("field:{name}")).expect("custom field");
+            assert_eq!(format!("field:{name}"), kind.vault_field());
+        }
+        assert_eq!("password", SecretKind::Password.vault_field());
+        assert_eq!("username", SecretKind::Username.vault_field());
+        assert_eq!("totp", SecretKind::Totp.vault_field());
     }
 }

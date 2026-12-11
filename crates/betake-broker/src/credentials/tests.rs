@@ -913,3 +913,147 @@ fn latch_reads_named_cookies_on_the_cookie_socket_and_agents_never_can() {
         asked_arguments(&script, "read_cookies")
     );
 }
+
+#[test]
+fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
+    let script = script(
+        "vault-approval-retry",
+        vec![
+            sign_in_page(),
+            json!({"operation": "field_context", "repeat": true, "result": {
+                "top_origin": PAGE, "frame_origin": PAGE, "sandboxed": false,
+                "form_action_origin": null, "form_method": null,
+                "input_type": "password", "autocomplete": "", "visible": true, "unoccluded": true}}),
+            json!({"operation": "fill_secret", "result": "filled", "repeat": true}),
+        ],
+    );
+    let socket = socket_of(&script);
+    let agent = session("agent");
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (asked, _serving) = serve_vault(
+                &socket,
+                vec![
+                    listed(&bank_item()),
+                    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "needs_approval",
+                            "request_id": "r_42", "message": "approve"}}),
+                    listed(&bank_item()),
+                    resolved(&json!({"password": PASSWORD})),
+                    listed(&bank_item()),
+                    resolved(&json!({"password": PASSWORD})),
+                ],
+            );
+            ask(&broker, agent, "r0", snapshot()).await;
+            let waiting = ask(&broker, agent, "r1", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("needs_approval", status(&waiting));
+            let approved = ask(&broker, agent, "r2", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("filled", status(&approved));
+            let again = ask(&broker, agent, "r3", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("filled", status(&again));
+            let asked = asked.borrow();
+            let nonces: Vec<&Value> = asked
+                .iter()
+                .filter(|request| request["op"] == "resolve_fill")
+                .map(|request| &request["nonce"])
+                .collect();
+            assert_eq!(3, nonces.len());
+            assert_eq!(nonces[0], nonces[1]);
+            assert_ne!(nonces[1], nonces[2]);
+        },
+    );
+    assert_eq!(2, asked_arguments(&script, "fill_secret").len());
+}
+
+#[test]
+fn a_submit_that_fails_clears_the_filled_fields() {
+    let script = script(
+        "vault-submit-fails",
+        vec![
+            url(PAGE),
+            form(Some("u1"), Some("p1"), None),
+            context("password", Some("https://bank.test/session"), Some("post")),
+            filled(),
+            filled(),
+            json!({"operation": "click", "error":
+                   {"kind": "failed", "code": "not_found", "detail": "the button went away"}}),
+            json!({"operation": "fill", "result": null, "repeat": true}),
+        ],
+    );
+    let socket = socket_of(&script);
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (_asked, _serving) = serve_vault(
+                &socket,
+                vec![
+                    listed(&bank_item()),
+                    resolved(&json!({"username": USER, "password": PASSWORD})),
+                ],
+            );
+            let recorded = run_with_clock(&broker, "r1", login(None), 2).await;
+            assert_eq!("not_found", failed(&recorded).0);
+            assert_no_secrets(&frame_text(&recorded));
+        },
+    );
+    let cleared = asked_arguments(&script, "fill");
+    assert_eq!(
+        vec![json!("p1"), json!("u1")],
+        cleared
+            .iter()
+            .map(|cleared| cleared["target"].clone())
+            .collect::<Vec<_>>()
+    );
+    assert!(cleared.iter().all(|cleared| cleared["text"] == ""));
+}
+
+#[test]
+fn a_login_field_in_a_frame_of_another_origin_never_reaches_the_vault() {
+    let (status, result, asked, operations) = refused(
+        "vault-frame",
+        vec![
+            url(PAGE),
+            sign_in_page(),
+            form(Some("u1"), Some("p1"), None),
+            json!({"operation": "field_context", "result": {
+                "top_origin": PAGE, "frame_origin": "https://login.evil.test/frame",
+                "sandboxed": false, "form_action_origin": "https://login.evil.test/session",
+                "form_method": "post", "input_type": "password", "autocomplete": "",
+                "visible": true, "unoccluded": true}}),
+        ],
+        Vec::new(),
+        login(None),
+    );
+    assert_eq!("origin_mismatch", status);
+    assert_eq!(
+        "the field's frame is not on the page's own https origin",
+        text(&result, "reason")
+    );
+    assert!(asked.is_empty());
+    assert!(!operations.contains(&"fill_secret".to_owned()));
+}
+
+#[test]
+fn a_custom_field_named_like_a_login_field_is_asked_for_as_a_custom_field() {
+    let (status, _, asked, operations) = refused(
+        "vault-custom-field",
+        vec![sign_in_page(), context("text", None, None), filled()],
+        vec![
+            listed(&json!([{"item_id": "bw-3f2a91c0-aaaa", "name": TITLE,
+                            "origin": "https://bank.test",
+                            "fields": ["username", "password", "field:password"],
+                            "has_passkey": false, "requires_approval": false}])),
+            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
+                    "origin": "https://bank.test", "values": {"custom": {"password": CODE}},
+                    "scrub_values": [CODE]}}),
+        ],
+        fill("@e1", SecretKind::Field("password".to_owned())),
+    );
+    assert_eq!("filled", status);
+    assert_eq!(json!(["field:password"]), asked[1]["fields"]);
+    assert!(operations.contains(&"fill_secret".to_owned()));
+}

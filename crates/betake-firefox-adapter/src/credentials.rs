@@ -11,6 +11,7 @@ use betake_firefox::wire::json::Json;
 use crate::adapter::Adapter;
 use crate::failure::Failure;
 use crate::input;
+use crate::private::BrowserKind;
 use crate::reading::{AdapterPageHost, page_operation};
 use crate::request::Request;
 use crate::tabs::TabBinding;
@@ -84,6 +85,23 @@ async fn tab_call(
         .await
 }
 
+struct Authenticator {
+    adapter: Rc<Adapter>,
+    browser: BrowserKind,
+    id: String,
+}
+
+impl Drop for Authenticator {
+    fn drop(&mut self) {
+        self.adapter.send_unasked_on(
+            self.browser,
+            &FirefoxCommand::PasskeyRemove {
+                authenticator: std::mem::take(&mut self.id),
+            },
+        );
+    }
+}
+
 pub async fn present_passkey(
     adapter: Rc<Adapter>,
     request: Rc<Request>,
@@ -97,8 +115,11 @@ pub async fn present_passkey(
         page::passkey_add(&call.credential),
     )
     .await?;
-    let authenticator =
-        page::authenticator(&added).ok_or(Failure::Unexpected(MALFORMED_PASSKEY))?;
+    let authenticator = Authenticator {
+        id: page::authenticator(&added).ok_or(Failure::Unexpected(MALFORMED_PASSKEY))?,
+        adapter: Rc::clone(&adapter),
+        browser,
+    };
     let used = async {
         if let Some(trigger) = call.trigger.clone() {
             let click = ops::Click {
@@ -109,7 +130,7 @@ pub async fn present_passkey(
             input::click(Rc::clone(&adapter), Rc::clone(&request), click).await?;
         }
         let waited = FirefoxCommand::PasskeyUsed {
-            authenticator: authenticator.clone(),
+            authenticator: authenticator.id.clone(),
             credential_id: call.credential.credential_id.clone(),
             sign_count: call.credential.sign_count,
             wait_ms: u64::try_from(call.timeout_ms).unwrap_or(0),
@@ -118,7 +139,7 @@ pub async fn present_passkey(
         page::passkey_used(&found).ok_or(Failure::Unexpected(MALFORMED_PASSKEY))
     }
     .await;
-    adapter.send_unasked_on(browser, &FirefoxCommand::PasskeyRemove { authenticator });
+    drop(authenticator);
     used
 }
 

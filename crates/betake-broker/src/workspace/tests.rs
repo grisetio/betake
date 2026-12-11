@@ -303,7 +303,7 @@ pub async fn ask_within(
         | Command::DetectionReport { .. }
         | Command::SecurityStatus => panic!("not a scripted command"),
     };
-    broker.enter(session);
+    broker.enter(session, None);
     let slot = broker.request_slot().await.expect("slot");
     let id = RequestId::new(&JsonString::from(name)).expect("request id");
     let admitted = Admitted::Ready {

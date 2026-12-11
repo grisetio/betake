@@ -77,8 +77,8 @@ impl<Stream: AsyncRead + AsyncWrite + Unpin> Peer<Stream> {
     }
 }
 
-fn session_of(hello: &Hello) -> Result<SessionId, Stop> {
-    let value = hello
+fn session_value(hello: &Hello) -> Result<Option<SessionValue>, Stop> {
+    Ok(hello
         .session
         .as_ref()
         .map(|session| SessionValue::new(session.as_str()))
@@ -87,8 +87,7 @@ fn session_of(hello: &Hello) -> Result<SessionId, Stop> {
             SessionRule::Empty => SessionError::Empty,
             SessionRule::TooLong => SessionError::TooLong,
             SessionRule::NotPrintable => SessionError::NotPrintable,
-        })?;
-    Ok(SessionId::for_session(value.as_ref()))
+        })?)
 }
 
 fn admitted(broker: &Broker, request: &Request, minor: &Minor) -> Result<Admitted, Stop> {
@@ -149,14 +148,15 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
         broker.clock.controls().is_some(),
         broker.harness_control,
     )?;
-    let session = session_of(&hello)?;
+    let value = session_value(&hello)?;
+    let session = SessionId::for_session(value.as_ref());
     if let Admission::Clock = admission {
         return serve_clock(broker, peer, &hello, session).await;
     }
     if let Admission::Harness = admission {
         return serve_harness(broker, peer, &hello, session).await;
     }
-    broker.enter(session);
+    broker.enter(session, value.as_ref());
     let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
     let minor = version.minor.clone();
     peer.send(&welcome(broker, version, session)?).await?;

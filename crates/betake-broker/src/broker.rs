@@ -16,7 +16,7 @@ use betake_core::refs::{ObservationRefusal, WorkspaceRefs};
 use betake_core::tabs::Tabs;
 use betake_core::{
     AdmissionError, BrowserGeneration, Command, Deadline, ErrorCode, NotBuilt, OutcomeError,
-    SessionId, Span, SupervisionPolicy, TabId, TabKind, TabLimit, Wall,
+    SessionId, SessionValue, Span, SupervisionPolicy, TabId, TabKind, TabLimit, Wall,
 };
 use betake_journal::{
     CapturePhase, Context, DiagnosticStage, Kind, NonNegative, SanitizedCause, Scope, SiteBreaker,
@@ -720,12 +720,19 @@ impl Broker {
         }
     }
 
-    pub fn enter(&self, session: SessionId) {
+    pub fn enter(&self, session: SessionId, value: Option<&SessionValue>) {
         let new = self
             .requests
             .borrow_mut()
-            .enter(session, self.clock.monotonic());
+            .enter(session, value, self.clock.monotonic());
         self.note_session(session, new);
+    }
+
+    pub fn vault_session(&self, session: SessionId) -> String {
+        self.requests
+            .borrow()
+            .value(session)
+            .map_or_else(|| session.to_string(), |value| value.as_str().to_owned())
     }
 
     pub fn begin(&self, session: SessionId) -> Presence<'_> {

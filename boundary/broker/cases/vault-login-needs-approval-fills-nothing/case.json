@@ -242,7 +242,7 @@
           "op": "list_for_origin",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
-          "session_id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+          "session_id": "agent"
         },
         {
           "v": 1,
@@ -257,7 +257,7 @@
             "password"
           ],
           "purpose": "sign in on https://bank.test",
-          "session_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "session_id": "agent",
           "tab_id": "tab-1",
           "nonce": "<nonce>"
         }

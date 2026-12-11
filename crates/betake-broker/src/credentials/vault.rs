@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use betake_core::SessionId;
 use betake_core::time::Span;
 use betake_protocol::{Integer, JsonString, Object, Value, decode_payload};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -38,7 +39,7 @@ pub enum Resolution {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Pending {
-    pub session: String,
+    pub session: SessionId,
     pub origin: String,
     pub item: String,
     pub resolution: Resolution,

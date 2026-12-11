@@ -2,10 +2,10 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use betake_core::Command;
 use betake_core::Inspection;
 use betake_core::actions::Imaging;
 use betake_core::credentials::{OriginPolicy, SecretKind, SignIn, SignInGoal};
+use betake_core::{Command, SessionId, SessionValue};
 use betake_protocol::{JsonString, Object};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -34,6 +34,7 @@ const PASSWORD: &str = "c0rrect horse/battery";
 const TITLE: &str = "Bank of Alice";
 const CODE: &str = "492039";
 const PAGE: &str = "https://bank.test/login";
+const THREAD: &str = "f3dd9ece-5186-45f3-b5ac-bbce00a983cf";
 
 type Asked = Rc<RefCell<Vec<Value>>>;
 
@@ -913,10 +914,9 @@ fn latch_reads_named_cookies_on_the_cookie_socket_and_agents_never_can() {
     );
 }
 
-#[test]
-fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
-    let script = script(
-        "vault-approval-retry",
+fn fill_page(name: &str) -> Scripted {
+    script(
+        name,
         vec![
             sign_in_page(),
             json!({"operation": "field_context", "repeat": true, "result": {
@@ -925,7 +925,17 @@ fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
                 "input_type": "password", "autocomplete": "", "visible": true, "unoccluded": true}}),
             json!({"operation": "fill_secret", "result": "filled", "repeat": true}),
         ],
-    );
+    )
+}
+
+fn needs_approval() -> Value {
+    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "needs_approval",
+            "request_id": "r_42", "message": "approve"}})
+}
+
+#[test]
+fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
+    let script = fill_page("vault-approval-retry");
     let socket = socket_of(&script);
     let agent = session("agent");
     scenario_vaulted(
@@ -937,8 +947,7 @@ fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
                 &socket,
                 vec![
                     listed(&bank_item()),
-                    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "needs_approval",
-                            "request_id": "r_42", "message": "approve"}}),
+                    needs_approval(),
                     listed(&bank_item()),
                     resolved(&json!({"password": PASSWORD})),
                     listed(&bank_item()),
@@ -964,6 +973,91 @@ fn a_retry_after_approval_reuses_the_pending_nonce_and_a_success_releases_it() {
         },
     );
     assert_eq!(2, asked_arguments(&script, "fill_secret").len());
+}
+
+#[test]
+fn a_t3_thread_reaches_the_vault_verbatim_while_its_tabs_stay_under_the_hashed_session() {
+    let script = fill_page("vault-thread");
+    let socket = socket_of(&script);
+    let value = SessionValue::new(THREAD).expect("thread");
+    let thread = SessionId::for_session(Some(&value));
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (asked, _serving) = serve_vault(
+                &socket,
+                vec![
+                    listed(&bank_item()),
+                    needs_approval(),
+                    listed(&bank_item()),
+                    resolved(&json!({"password": PASSWORD})),
+                ],
+            );
+            broker.enter(thread, Some(&value));
+            ask(&broker, thread, "r0", snapshot()).await;
+            let waiting = ask(&broker, thread, "r1", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("needs_approval", status(&waiting));
+            let approved = ask(&broker, thread, "r2", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("filled", status(&approved));
+            let asked = asked.borrow();
+            let operations: Vec<&Value> = asked.iter().map(|request| &request["op"]).collect();
+            assert_eq!(
+                vec![
+                    "list_for_origin",
+                    "resolve_fill",
+                    "list_for_origin",
+                    "resolve_fill"
+                ],
+                operations
+            );
+            for request in asked.iter() {
+                assert_eq!(THREAD, request["session_id"]);
+            }
+            assert_eq!(43, asked[1]["nonce"].as_str().map_or(0, str::len));
+            assert_eq!(asked[1]["nonce"], asked[3]["nonce"]);
+            let owners: Vec<SessionId> = broker
+                .tabs
+                .borrow()
+                .owned()
+                .iter()
+                .map(|(owner, _)| *owner)
+                .collect();
+            assert_eq!(vec![thread], owners);
+            assert_ne!(THREAD, thread.to_string());
+            assert_eq!(Some(thread), SessionId::parse(&thread.to_string()));
+        },
+    );
+}
+
+#[test]
+fn a_client_without_a_session_asks_the_vault_as_session_default() {
+    let script = fill_page("vault-default");
+    let socket = socket_of(&script);
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (asked, _serving) =
+                serve_vault(&socket, vec![listed(&bank_item()), needs_approval()]);
+            ask(&broker, SessionId::DEFAULT, "r0", snapshot()).await;
+            let waiting = ask(
+                &broker,
+                SessionId::DEFAULT,
+                "r1",
+                fill("@e2", SecretKind::Password),
+            )
+            .await;
+            assert_eq!("needs_approval", status(&waiting));
+            let asked = asked.borrow();
+            assert_eq!(2, asked.len());
+            for request in asked.iter() {
+                assert_eq!("session-default", request["session_id"]);
+            }
+        },
+    );
 }
 
 #[test]

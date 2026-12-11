@@ -380,7 +380,7 @@ impl Broker {
             at,
             tab: shown.id,
             sign_in,
-            session_id: at.session.to_string(),
+            session_id: self.vault_session(at.session),
         };
         let outcome = match &sign_in.goal {
             SignInGoal::Login => self.log_in(&signing).await?,
@@ -454,7 +454,7 @@ impl Broker {
         fields.insert("session_id", string(&signing.session_id));
         fields.insert("tab_id", string(&signing.tab.to_string()));
         let key = Pending {
-            session: signing.session_id.clone(),
+            session: signing.at.session,
             origin: origins.top_origin.clone(),
             item: item.id.clone(),
             resolution: Resolution::Fill,
@@ -857,7 +857,7 @@ impl Broker {
         fields.insert("purpose", string(&signing.purpose("sign in", &origin)));
         fields.insert("session_id", string(&signing.session_id));
         let key = Pending {
-            session: signing.session_id.clone(),
+            session: signing.at.session,
             origin: origin.clone(),
             item: item.id.clone(),
             resolution: Resolution::Passkey,

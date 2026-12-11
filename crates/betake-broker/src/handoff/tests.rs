@@ -224,7 +224,7 @@ async fn ask(
         | Command::LabOpen { .. }
         | Command::MachineSetup => panic!("unexpected test command"),
     };
-    broker.enter(session);
+    broker.enter(session, None);
     let slot = broker.request_slot().await.expect("slot");
     let id = RequestId::new(&JsonString::from(name)).expect("request id");
     let admitted = Admitted::Ready {

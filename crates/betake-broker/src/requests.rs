@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use betake_core::{Monotonic, SessionId, Span};
+use betake_core::{Monotonic, SessionId, SessionValue, Span};
 use betake_protocol::{DebugTrace, RequestId, Status, TerminalResult};
 use tokio::sync::watch;
 
@@ -50,6 +50,7 @@ pub type RequestKey = (SessionId, RequestId);
 
 #[derive(Debug)]
 struct SessionRequests {
+    value: Option<SessionValue>,
     entries: HashMap<RequestId, watch::Receiver<Progress>>,
     in_flight: usize,
     last: Monotonic,
@@ -58,6 +59,7 @@ struct SessionRequests {
 impl SessionRequests {
     fn new(now: Monotonic) -> Self {
         Self {
+            value: None,
             entries: HashMap::new(),
             in_flight: 0,
             last: now,
@@ -79,18 +81,26 @@ pub struct RequestRegistry {
 }
 
 impl RequestRegistry {
-    pub fn enter(&mut self, session: SessionId, now: Monotonic) -> bool {
+    pub fn enter(
+        &mut self,
+        session: SessionId,
+        value: Option<&SessionValue>,
+        now: Monotonic,
+    ) -> bool {
         let known = self.sessions.contains_key(&session);
         let requests = self
             .sessions
             .entry(session)
             .or_insert_with(|| SessionRequests::new(now));
         requests.last = now;
+        if let Some(value) = value {
+            requests.value = Some(value.clone());
+        }
         !known
     }
 
     pub fn begin(&mut self, session: SessionId, now: Monotonic) -> bool {
-        let new = self.enter(session, now);
+        let new = self.enter(session, None, now);
         if let Some(requests) = self.sessions.get_mut(&session) {
             requests.in_flight += 1;
         }
@@ -108,6 +118,10 @@ impl RequestRegistry {
         if let Some(requests) = self.sessions.get_mut(&session) {
             requests.last = now;
         }
+    }
+
+    pub fn value(&self, session: SessionId) -> Option<&SessionValue> {
+        self.sessions.get(&session)?.value.as_ref()
     }
 
     pub fn attach(&self, key: &RequestKey) -> Option<watch::Receiver<Progress>> {
@@ -249,7 +263,7 @@ mod tests {
                 progress.send_replace(finished(&id("r1")));
             }
         }
-        registry.enter(greeted, start);
+        registry.enter(greeted, None, start);
         registry.begin(asking, start);
         let (mut forgotten, next) = registry.forget_idle(later);
         forgotten.sort();

@@ -25,3 +25,9 @@ latch renews its cookie sessions from the signed-in browser, so a broker launche
 Rejected: a vault role on the agent socket, because every agent already holds a connection to that socket and one role check would be all that stands between it and the session cookies.
 
 Accepted risk: any process of the user can connect to the cookie socket and read the listed cookies. It could read the browser profile directly anyway.
+
+## latch sees the session value the client sent, not betake's hashed session id (2026-12-11, orchestrator for the user)
+
+latch ties an approval to the agent session that asked, and T3 Code matches that session to its thread and revokes a thread's approvals by the thread id. So the broker sends the session value from the client's hello, such as `T3CODE_THREAD_ID`, as `session_id` in `list_for_origin`, `resolve_fill` and `resolve_passkey`, and sends `session-default` only when the client sent none. The value is already checked at hello to be at most 256 bytes of printable characters. Tabs, the journal, files and the nonce held across an approval stay keyed by the hashed session id, so a retry after approval reuses its nonce whatever latch is told.
+
+Rejected: sending the hashed id and having latch or T3 Code hash thread ids to match it, because that ties both to betake's hash.

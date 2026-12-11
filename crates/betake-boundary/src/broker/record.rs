@@ -85,9 +85,14 @@ fn expectation(
                 "frame",
                 at,
             )?;
+            let key = if matches!(step, Step::Receive { line: true, .. }) {
+                "line"
+            } else {
+                "frame"
+            };
             Ok(Value::object([
                 ("receive", Value::text(connection)),
-                ("frame", pinned),
+                (key, pinned),
             ]))
         }
         (Step::Journal { query, .. }, (a, b)) => {

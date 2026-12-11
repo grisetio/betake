@@ -7,7 +7,7 @@ mod sign_in;
 mod tests;
 mod vault;
 
-pub use cookies::CookieAsk;
+pub use cookies::accept_cookies;
 pub use secrets::Secrets;
 pub use settings::VaultSettings;
 pub use vault::VaultClient;

@@ -35,7 +35,7 @@ pub use framing::{
 };
 pub use handshake::{
     Admission, CommandHello, ConnectionRole, HandshakeError, Hello, HelloError, MAX_SESSION_BYTES,
-    Privileges, Session, SessionError, SkillHash, Welcome, admit, admit_with,
+    Session, SessionError, SkillHash, Welcome, admit, admit_with,
 };
 pub use harness::{HarnessError, HarnessOperation};
 pub use message::Message;

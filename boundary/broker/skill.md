@@ -28,7 +28,8 @@ Each step has one action:
 | Step | Does |
 | --- | --- |
 | `{"send": "a", "frame": {...}}` | Sends a frame on connection `a`, opening it on first use. `<root>` in strings becomes the root. |
-| `{"receive": "a", "frame": {...}}` | Reads the next frame on `a` and compares it. |
+| `{"send": "a", "socket": "run/cookies.sock", "line": {...}}` | Sends one compact JSON line instead of a frame. `socket` names the socket under the root that the first send opens, the broker socket when absent; every send on a connection carries `line` or every one `frame`. |
+| `{"receive": "a", "frame": {...}}` | Reads the next frame on `a` and compares it; on a line connection it reads the next line, recorded as `line`. |
 | `{"closed": "a"}` | Expects the broker to close `a`. |
 | `{"hang_up": "a"}` | Closes `a` from the client side. Every connection ends with `closed` or `hang_up`. |
 | `{"journal": "events", "rows": [...]}` | Reads the journal with a fixed query from `crates/betake-boundary/src/broker/journal.rs` and compares every row. A row lists its non-null columns. |

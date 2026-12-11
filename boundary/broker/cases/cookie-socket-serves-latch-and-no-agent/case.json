@@ -1,0 +1,366 @@
+{
+  "launch": {
+    "clock": true,
+    "environment": {
+      "BETAKE_COOKIE_BROKER_DOMAINS": "bank.test, example.org",
+      "BETAKE_COOKIE_SOCKET": "<root>/run/cookies.sock"
+    },
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "input",
+            "credentials",
+            "cookies"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "read_cookies",
+            "result": [
+              {
+                "name": "sid",
+                "value": "s3ss10n",
+                "domain": ".bank.test",
+                "path": "/",
+                "expires": 4102448400.5,
+                "secure": true,
+                "http_only": true
+              },
+              {
+                "name": "sid",
+                "value": "0th3r",
+                "domain": "other.bank.test",
+                "path": "/",
+                "expires": 4102448400,
+                "secure": true,
+                "http_only": true
+              },
+              {
+                "name": "tracking",
+                "value": "ad",
+                "domain": "bank.test",
+                "path": "/",
+                "expires": 4102444900,
+                "secure": false,
+                "http_only": false
+              }
+            ]
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "files": {
+        "data": "directory 0700",
+        "data/capture": "directory 0700",
+        "data/downloads": "directory 0700",
+        "data/journal": "directory 0700",
+        "data/journal/operational-journal.sqlite3": "file 0600",
+        "data/journal/operational-journal.sqlite3-shm": "file 0600",
+        "data/journal/operational-journal.sqlite3-wal": "file 0600",
+        "data/looks": "directory 0700",
+        "home": "directory 0700",
+        "run": "directory 0700",
+        "run/broker.sock": "socket 0600",
+        "run/cookies.sock": "socket 0600"
+      }
+    },
+    {
+      "send": "k",
+      "socket": "run/cookies.sock",
+      "line": {
+        "op": "read_domain_cookies",
+        "v": 1,
+        "id": "k1",
+        "domain": "bank.test",
+        "allowed_cookie_names": [
+          "sid"
+        ]
+      }
+    },
+    {
+      "receive": "k",
+      "line": {
+        "v": 1,
+        "id": "k1",
+        "ok": true,
+        "domain": "bank.test",
+        "cookies": [
+          {
+            "name": "sid",
+            "value": "s3ss10n",
+            "domain": ".bank.test",
+            "path": "/",
+            "expires_at": 4102448400,
+            "secure": true,
+            "http_only": true
+          }
+        ],
+        "earliest_expires_at": 4102448400
+      }
+    },
+    {
+      "send": "k",
+      "line": {
+        "op": "read_domain_cookies",
+        "v": 1,
+        "id": "k2",
+        "domain": "mail.test",
+        "allowed_cookie_names": [
+          "sid"
+        ]
+      }
+    },
+    {
+      "receive": "k",
+      "line": {
+        "v": 1,
+        "id": "k2",
+        "ok": false,
+        "code": "forbidden",
+        "message": "the domain is not listed in BETAKE_COOKIE_BROKER_DOMAINS"
+      }
+    },
+    {
+      "send": "k",
+      "line": {
+        "op": "resolve_fill",
+        "v": 1,
+        "id": "k3"
+      }
+    },
+    {
+      "receive": "k",
+      "line": {
+        "v": 1,
+        "id": "k3",
+        "ok": false,
+        "code": "forbidden",
+        "message": "the cookie socket serves only read_domain_cookies"
+      }
+    },
+    {
+      "hang_up": "k"
+    },
+    {
+      "send": "x",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "x",
+      "frame": {
+        "type": "request",
+        "request_id": "a1",
+        "operation": "read_domain_cookies",
+        "arguments": {
+          "domain": "bank.test",
+          "allowed_cookie_names": [
+            "sid"
+          ]
+        }
+      }
+    },
+    {
+      "receive": "x",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "x",
+      "frame": {
+        "type": "accepted",
+        "request_id": "a1"
+      }
+    },
+    {
+      "receive": "x",
+      "frame": {
+        "type": "result",
+        "request_id": "a1",
+        "status": "failed",
+        "error": {
+          "code": "unsupported_operation",
+          "detail": "operation 'read_domain_cookies' does not exist in protocol 1.0"
+        }
+      }
+    },
+    {
+      "closed": "x"
+    },
+    {
+      "send": "y",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "vault",
+        "session": "agent"
+      }
+    },
+    {
+      "receive": "y",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "protocol_violation",
+          "detail": "invalid_handshake: unknown connection role 'vault'"
+        }
+      }
+    },
+    {
+      "closed": "y"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "files": {
+        "data": "directory 0700",
+        "data/capture": "directory 0700",
+        "data/downloads": "directory 0700",
+        "data/journal": "directory 0700",
+        "data/journal/operational-journal.sqlite3": "file 0600",
+        "data/looks": "directory 0700",
+        "home": "directory 0700",
+        "run": "directory 0700",
+        "runtime": "directory 0700",
+        "runtime/adapter-firefox.json": "file 0600"
+      }
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 3,
+              "minors": [
+                0
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "read_cookies",
+            "deadline_ms": 15000,
+            "arguments": {
+              "domain": "bank.test"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

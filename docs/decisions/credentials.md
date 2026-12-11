@@ -18,10 +18,10 @@ Accepted risk: the broker holds those values in memory until it stops, since it 
 
 When the page still shows the fields betake filled after the wait, betake empties them and reports autosubmit_failed, so a failed sign-in never leaves a password in a page the agent goes on to read or hand to the person. A page that leaves the sign-in origin after the submit counts as signed in, because a redirect to the site's app is the usual success. A redirect to an error page on another origin is reported as signed in too, an accepted risk the agent sees in its next look.
 
-## latch reads cookies through a connection role, not a command (2026-12-11, orchestrator for the user)
+## latch reads cookies on a socket of its own, not through the agent socket (2026-12-11, orchestrator for the user)
 
-latch renews its cookie sessions from the signed-in browser, so the broker answers a cookie read on a vault connection role that only a broker launched with a cookie domain list admits, and only for listed domains and named cookies. The role is not in the registry, so no agent command or skill text can reach it.
+latch renews its cookie sessions from the signed-in browser, so a broker launched with a cookie domain list and a cookie socket path answers latch's `read_domain_cookies` lines there, only for listed domains and named cookies. The agent socket has no role or command that reads cookies, so an agent that can run any betake command still cannot read an allowlisted httpOnly cookie, and the cookie socket speaks latch's own NDJSON instead of the agent protocol.
 
-Rejected: a second socket for latch, because the broker socket already admits only the user's own processes, and a second listener would need its own lifecycle and permission checks.
+Rejected: a vault role on the agent socket, because every agent already holds a connection to that socket and one role check would be all that stands between it and the session cookies.
 
-Accepted risk: any process of the user can read the listed cookies through the role. It could read the browser profile directly anyway.
+Accepted risk: any process of the user can connect to the cookie socket and read the listed cookies. It could read the browser profile directly anyway.

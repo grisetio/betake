@@ -812,14 +812,36 @@ async fn converse(
         .await
         .expect("request");
     let mut frames = vec![read_frame(&mut client).await];
-    if frames[0]["type"] == "welcome" {
+    while !matches!(
+        frames.last().map(|frame| frame["type"].clone()),
+        Some(Value::String(kind)) if kind == "result" || kind == "error"
+    ) {
         frames.push(read_frame(&mut client).await);
     }
     frames
 }
 
+async fn cookie_exchange(path: &Path, lines: &[&str]) -> Vec<Value> {
+    let stream = tokio::net::UnixStream::connect(path)
+        .await
+        .expect("cookie socket");
+    let (read, mut write) = stream.into_split();
+    let mut reader = BufReader::new(read);
+    let mut answers = Vec::new();
+    for line in lines {
+        write
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .expect("request");
+        let mut answer = String::new();
+        reader.read_line(&mut answer).await.expect("answer");
+        answers.push(serde_json::from_str(&answer).expect("answer line"));
+    }
+    answers
+}
+
 #[test]
-fn latch_reads_named_cookies_of_a_listed_domain_with_their_earliest_expiry() {
+fn latch_reads_named_cookies_on_the_cookie_socket_and_agents_never_can() {
     let script = script(
         "vault-cookies",
         vec![json!({"operation": "read_cookies", "result": [
@@ -827,82 +849,67 @@ fn latch_reads_named_cookies_of_a_listed_domain_with_their_earliest_expiry() {
              "expires": 2_000_000_000.25, "secure": true, "http_only": true},
             {"name": "csrf", "value": "t0k3n", "domain": "app.bank.test", "path": "/",
              "expires": 1_900_000_000, "secure": true, "http_only": false},
+            {"name": "csrf", "value": "n0t-s3nt", "domain": "other.bank.test", "path": "/",
+             "expires": 1_000, "secure": true, "http_only": false},
             {"name": "tracking", "value": "ad", "domain": "bank.test", "path": "/",
              "expires": 1_000, "secure": false, "http_only": false}]})],
     );
     let socket = socket_of(&script);
+    let cookie_socket = script.directory().join("cookies.sock");
+    let listening = cookie_socket.clone();
     scenario_vaulted(
         &script,
         (false, false, false),
         settings(socket),
         |broker| async move {
-            let frames = converse(
-                &broker,
-                "vault",
-                "read_domain_cookies",
-                json!({"domain": "bank.test", "allowed_cookie_names": ["sid", "csrf"]}),
+            let listener = UnixListener::bind(&listening).expect("cookie listener");
+            let serving = Tasks::default();
+            let accepting = Rc::clone(&broker);
+            serving.spawn(async move {
+                super::accept_cookies(&accepting, &listener).await;
+            });
+            let answers = cookie_exchange(
+                &listening,
+                &[
+                    r#"{"op":"read_domain_cookies","v":1,"id":"k1","domain":"app.bank.test","allowed_cookie_names":["sid","csrf"]}"#,
+                    r#"{"op":"read_domain_cookies","v":1,"id":"k2","domain":"mail.test","allowed_cookie_names":["sid"]}"#,
+                ],
             )
             .await;
-            assert_eq!("welcome", frames[0]["type"]);
             assert_eq!(
-                json!({"domain": "bank.test", "expires_at": 1_900_000_000_i64, "cookies": [
+                json!({"v": 1, "id": "k1", "ok": true, "domain": "app.bank.test",
+                       "earliest_expires_at": 1_900_000_000_i64, "cookies": [
                 {"name": "sid", "value": "s3ss10n", "domain": ".bank.test", "path": "/",
-                 "expires_at": 2_000_000_000_i64},
+                 "expires_at": 2_000_000_000_i64, "secure": true, "http_only": true},
                 {"name": "csrf", "value": "t0k3n", "domain": "app.bank.test", "path": "/",
-                 "expires_at": 1_900_000_000_i64}]}),
-                frames[1]["result"]
+                 "expires_at": 1_900_000_000_i64, "secure": true, "http_only": false}]}),
+                answers[0]
             );
-            let unlisted = converse(
-                &broker,
-                "vault",
-                "read_domain_cookies",
-                json!({"domain": "mail.test", "allowed_cookie_names": ["sid"]}),
-            )
-            .await;
-            assert_eq!("invalid_target", unlisted[1]["error"]["code"]);
-            let as_agent = converse(
-                &broker,
-                "command",
-                "read_domain_cookies",
-                json!({"domain": "bank.test", "allowed_cookie_names": ["sid"]}),
-            )
-            .await;
-            assert_ne!("succeeded", as_agent.last().expect("reply")["status"]);
-            assert!(
-                !as_agent
-                    .iter()
-                    .any(|frame| frame.to_string().contains("s3ss10n"))
+            assert_eq!(
+                json!({"v": 1, "id": "k2", "ok": false, "code": "forbidden",
+                       "message": "the domain is not listed in BETAKE_COOKIE_BROKER_DOMAINS"}),
+                answers[1]
             );
+            for role in ["command", "vault"] {
+                let as_agent = converse(
+                    &broker,
+                    role,
+                    "read_domain_cookies",
+                    json!({"domain": "bank.test", "allowed_cookie_names": ["sid"]}),
+                )
+                .await;
+                assert_ne!("succeeded", as_agent.last().expect("reply")["status"]);
+                assert!(
+                    !as_agent
+                        .iter()
+                        .any(|frame| frame.to_string().contains("s3ss10n")),
+                    "{as_agent:?}"
+                );
+            }
         },
     );
     assert_eq!(
-        vec![json!({"domain": "bank.test"})],
+        vec![json!({"domain": "app.bank.test"})],
         asked_arguments(&script, "read_cookies")
-    );
-}
-
-#[test]
-fn the_vault_role_is_refused_unless_cookie_domains_are_listed() {
-    let script = script("vault-cookies-off", Vec::new());
-    scenario_vaulted(
-        &script,
-        (false, false, false),
-        VaultSettings::absent(),
-        |broker| async move {
-            let frames = converse(
-                &broker,
-                "vault",
-                "read_domain_cookies",
-                json!({"domain": "bank.test", "allowed_cookie_names": ["sid"]}),
-            )
-            .await;
-            assert_eq!(1, frames.len());
-            assert_eq!("error", frames[0]["type"]);
-            assert!(
-                frames[0]
-                    .to_string()
-                    .contains("BETAKE_COOKIE_BROKER_DOMAINS")
-            );
-        },
     );
 }

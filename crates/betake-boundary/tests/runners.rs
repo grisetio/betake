@@ -524,10 +524,13 @@ fn talk() -> Vec<Step> {
         Step::Send {
             connection: "a".to_owned(),
             frame: hello(),
+            line: false,
+            socket: None,
         },
         Step::Receive {
             connection: "a".to_owned(),
             frame: Some(hello()),
+            line: false,
         },
         Step::Closed {
             connection: "a".to_owned(),
@@ -567,6 +570,7 @@ fn the_broker_runner_fails_each_altered_expectation() {
     altered[1] = Step::Receive {
         connection: "a".to_owned(),
         frame: Some(json::parse(r#"{"type":"welcome"}"#).unwrap()),
+        line: false,
     };
     altered.push(Step::Files {
         tree: Some(

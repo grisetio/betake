@@ -550,6 +550,22 @@ pub struct Outcome {
 struct Connection {
     stream: UnixStream,
     reader: FrameReader<UnixStream>,
+    lines: bool,
+}
+
+fn read_line(stream: &mut UnixStream) -> Result<Option<Vec<u8>>, io::Error> {
+    let mut line = Vec::new();
+    let mut byte = [0_u8; 1];
+    loop {
+        match stream.read(&mut byte) {
+            Ok(0) if line.is_empty() => return Ok(None),
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            Ok(_) if byte == *b"\n" => return Ok(Some(line)),
+            Ok(_) => line.extend_from_slice(&byte),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 struct Conversation<'a> {
@@ -567,7 +583,12 @@ impl Conversation<'_> {
         self.connections.clear();
     }
 
-    fn connection(&mut self, name: &str) -> io::Result<&mut Connection> {
+    fn connection(
+        &mut self,
+        name: &str,
+        socket: Option<&str>,
+        lines: bool,
+    ) -> io::Result<&mut Connection> {
         if !self.connections.iter().any(|(open, _)| open == name) {
             let made = unix_socket()?;
             let stream = UnixStream::from(made);
@@ -575,9 +596,19 @@ impl Conversation<'_> {
             stream.set_read_timeout(Some(timeout))?;
             stream.set_write_timeout(Some(timeout))?;
             let reader = FrameReader::new(stream.try_clone()?);
-            let connected = connect(&stream, &SocketAddrUnix::new(self.places.socket())?);
-            self.connections
-                .push((name.to_owned(), Connection { stream, reader }));
+            let path = socket.map_or_else(
+                || self.places.socket(),
+                |socket| self.places.root.join(socket),
+            );
+            let connected = connect(&stream, &SocketAddrUnix::new(path)?);
+            self.connections.push((
+                name.to_owned(),
+                Connection {
+                    stream,
+                    reader,
+                    lines,
+                },
+            ));
             connected?;
         }
         self.connections
@@ -595,7 +626,12 @@ impl Conversation<'_> {
                 text: format!("connection {name} was never opened"),
             };
         };
-        let payload = match connection.reader.read() {
+        let read = if connection.lines {
+            read_line(&mut connection.stream).map_err(ReadError::Io)
+        } else {
+            connection.reader.read()
+        };
+        let payload = match read {
             Ok(Some(payload)) => payload,
             Ok(None) => return Seen::bare(SeenKind::Closed),
             Err(ReadError::Io(error)) if timed_out(&error) => {
@@ -626,14 +662,26 @@ impl Conversation<'_> {
         }
     }
 
-    fn send(&mut self, name: &str, frame: &Value) -> Observation {
+    fn send(
+        &mut self,
+        name: &str,
+        frame: &Value,
+        socket: Option<&str>,
+        lines: bool,
+    ) -> Observation {
         let message = substituted(frame, &self.places.root);
-        let sent = encode(&message)
-            .map_err(|error| io::Error::other(error.to_string()))
-            .and_then(|encoded| {
-                let connection = self.connection(name)?;
-                connection.stream.write_all(&encoded)
-            });
+        let encoded = if lines {
+            message
+                .dump(Format::COMPACT_FINITE)
+                .map(|text| format!("{text}\n").into_bytes())
+                .map_err(|error| io::Error::other(error.to_string()))
+        } else {
+            encode(&message).map_err(|error| io::Error::other(error.to_string()))
+        };
+        let sent = encoded.and_then(|encoded| {
+            let connection = self.connection(name, socket, lines)?;
+            connection.stream.write_all(&encoded)
+        });
         match sent {
             Ok(()) => Observation::Nothing,
             Err(error) if timed_out(&error) => {
@@ -647,7 +695,12 @@ impl Conversation<'_> {
 
     fn step(&mut self, step: &Step) -> io::Result<Observation> {
         Ok(match step {
-            Step::Send { connection, frame } => self.send(connection, frame),
+            Step::Send {
+                connection,
+                frame,
+                line,
+                socket,
+            } => self.send(connection, frame, socket.as_deref(), *line),
             Step::Receive { connection, .. } | Step::Closed { connection } => {
                 Observation::Seen(self.read(connection))
             }

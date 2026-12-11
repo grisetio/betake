@@ -8,6 +8,7 @@ pub const ALLOW_LOOPBACK_HTTP: &str = "BETAKE_VAULT_ALLOW_LOOPBACK_HTTP";
 pub const AUTOSUBMIT_MS: &str = "BETAKE_VAULT_AUTOSUBMIT_MS";
 pub const FORMS: &str = "BETAKE_VAULT_FORMS";
 pub const COOKIE_DOMAINS: &str = "BETAKE_COOKIE_BROKER_DOMAINS";
+pub const COOKIE_SOCKET: &str = "BETAKE_COOKIE_SOCKET";
 
 const DEFAULT_AUTOSUBMIT_MS: u64 = 10_000;
 const LONGEST_AUTOSUBMIT_MS: u64 = 120_000;
@@ -22,6 +23,7 @@ pub struct VaultSettings {
     pub autosubmit_ms: u64,
     pub forms: Option<PathBuf>,
     pub cookie_domains: Vec<String>,
+    pub cookie_socket: Option<PathBuf>,
 }
 
 fn default_socket(variable: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
@@ -63,6 +65,7 @@ impl VaultSettings {
             autosubmit_ms: DEFAULT_AUTOSUBMIT_MS,
             forms: None,
             cookie_domains: Vec::new(),
+            cookie_socket: None,
         }
     }
 
@@ -89,11 +92,14 @@ impl VaultSettings {
             autosubmit_ms,
             forms: Some(filled(FORMS).map_or_else(|| data_dir.join(FORMS_NAME), PathBuf::from)),
             cookie_domains,
+            cookie_socket: filled(COOKIE_SOCKET).map(PathBuf::from),
         }
     }
 
-    pub fn brokers_cookies(&self) -> bool {
-        !self.cookie_domains.is_empty()
+    pub fn cookie_listener(&self) -> Option<&Path> {
+        self.cookie_socket
+            .as_deref()
+            .filter(|_| !self.cookie_domains.is_empty())
     }
 
     pub fn cookie_domain_allowed(&self, domain: &str) -> bool {
@@ -180,11 +186,22 @@ mod tests {
             vec!["example.com".to_owned(), "b.test".to_owned()],
             set.cookie_domains
         );
-        assert!(set.brokers_cookies());
+        assert_eq!(None, set.cookie_listener());
         assert!(set.cookie_domain_allowed("example.com"));
         assert!(set.cookie_domain_allowed("api.example.com"));
         assert!(!set.cookie_domain_allowed("evilexample.com"));
         assert!(!set.cookie_domain_allowed("example.org"));
-        assert!(!read(&[]).brokers_cookies());
+        assert_eq!(
+            None,
+            read(&[("BETAKE_COOKIE_SOCKET", "/run/c.sock")]).cookie_listener()
+        );
+        assert_eq!(
+            Some(Path::new("/run/c.sock")),
+            read(&[
+                ("BETAKE_COOKIE_SOCKET", "/run/c.sock"),
+                ("BETAKE_COOKIE_BROKER_DOMAINS", "example.com"),
+            ])
+            .cookie_listener()
+        );
     }
 }

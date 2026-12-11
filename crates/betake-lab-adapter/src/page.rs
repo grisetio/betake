@@ -54,12 +54,6 @@ impl<'a, B: Backend> Runner<'a, B> {
         self.row(frame).map(|row| row.key.clone())
     }
 
-    pub(crate) fn frame_indices(&self) -> Vec<u32> {
-        let mut indices: Vec<u32> = self.rows.iter().map(|row| row.index).collect();
-        indices.sort_unstable();
-        indices
-    }
-
     fn row(&self, frame: u32) -> Option<&FrameRow> {
         self.rows.iter().find(|row| row.index == frame)
     }

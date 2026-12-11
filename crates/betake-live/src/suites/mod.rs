@@ -71,7 +71,6 @@ mod search_fetch;
 mod security_warning;
 mod sessions;
 mod shown_documents;
-mod sign_in_form;
 mod slice1_helpers;
 mod slice2_helpers;
 mod slice2_records;
@@ -176,7 +175,6 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &sessions::SUITE,
     &shown_documents::SUITE,
     &shown_documents::PRIVATE_SUITE,
-    &sign_in_form::SUITE,
     &swapped_input::SUITE,
     &swapped_input_refusals::SUITE,
     &tab_list::SUITE,

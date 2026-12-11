@@ -5,7 +5,7 @@ description: Use to search the internet, read pages, and act on sites that need 
 
 # Betake
 
-betake is a real browser in the background that keeps the accounts the user has signed in to through it. A new profile has none, so expect a site to ask for a sign-in and hand that step off. Other agents cannot see your tabs.
+betake is a real browser in the background that keeps the accounts the user has signed in to through it. Other agents cannot see your tabs.
 
 To look something up, search, then fetch the best results together in one call. Open a page only to act on it.
 
@@ -19,7 +19,7 @@ Points are pixels of the latest look's image, as each look says; use them only f
 
 betake dismisses cookie banners, waits out automatic bot checks, and answers single-click ones itself. A puzzle it does not clear ends the command with challenge_needs_human: give it to the person with handoff and never try it yourself, because a failed attempt puts the user's account at risk. Each page load can still trip a check, so get what you need from a page you already fetched, with another --find, before loading more from that site. Read every command's output whole, never through 2>/dev/null, tail or head: one that fails or warns prints why and what to run next together, and any can carry a late download. On a security_update_pending warning, tell the user a browser update is pending and keep going. Never retry a site that blocked or challenged you before it reopens.
 
-A request decides the steps it implies; take them without asking. When a step needs the person, such as a sign-in, a code sent to them, or a puzzle betake did not clear, do all you can around it, then run handoff once, unasked. Give a REASON naming all that is left for them, such as a password they choose. They can click, type, and paste, but not use passkeys or browser pop-ups. Put its link in your reply and end your turn; run takeback only after they reply.
+A request decides the steps it implies; take them without asking, including sign-ins (with fill --secret) and any intermediate steps you can complete yourself, and stop only when stuck on a step only the person can do, such as a puzzle betake did not clear, a secret or account you cannot reach, or a choice only they can make. Do all you can around that step, then run handoff once, unasked. Give a REASON naming all that is left for them. They can click, type, and paste, but not use passkeys or browser pop-ups. Put its link in your reply and end your turn; run takeback only after they reply.
 
 ```text
 Usage:
@@ -73,8 +73,6 @@ Commands:
       Replace a field's value; give dates and times as 2026-11-02T14:30.
   betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
       Fill a field from the user's vault without seeing the value; --secret is username, password, totp or field:NAME.
-  betake login [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
-      Sign in to the page's site with the user's vault, which fills and submits the form; the agent never sees the credentials.
   betake type @REF TEXT [--tab TAB_ID]
       Type after a field's current value, a key at a time; --timeout defaults to 10s plus 0.3s per character.
   betake press [@REF] KEY [--tab TAB_ID]

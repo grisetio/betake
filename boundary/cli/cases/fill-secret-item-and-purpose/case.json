@@ -1,6 +1,13 @@
 {
   "args": [
-    "login"
+    "fill",
+    "@e2",
+    "--secret",
+    "password",
+    "--item",
+    "dd9a",
+    "--purpose",
+    "rotate the API token"
   ],
   "connections": [
     [
@@ -37,9 +44,13 @@
         "receive": {
           "type": "request",
           "request_id": "<request-id>",
-          "operation": "page.login",
+          "operation": "page.fill_secret",
           "arguments": {
-            "timeout_ms": 60000,
+            "ref": "@e2",
+            "secret": "password",
+            "item": "dd9a",
+            "purpose": "rotate the API token",
+            "timeout_ms": 30000,
             "queue_timeout_ms": 120000
           }
         },
@@ -53,7 +64,7 @@
             "request_id": "<request-id>",
             "status": "succeeded",
             "result": {
-              "status": "signed_in"
+              "status": "filled"
             }
           }
         ]

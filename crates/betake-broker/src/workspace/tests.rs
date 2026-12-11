@@ -287,7 +287,7 @@ pub async fn ask_within(
         Command::WebFetch { .. } => Operation::WebFetch,
         Command::ViewStatus => Operation::ViewStatus,
         Command::PageInput { input, .. } => input.operation(),
-        Command::PageSignIn { sign_in, .. } => sign_in.operation(),
+        Command::PageFillSecret { .. } => Operation::PageFillSecret,
         Command::DialogAnswer { answer, .. } => answer.operation(),
         Command::PageImage { imaging, .. } => imaging.operation(),
         Command::PageWaitDownload => Operation::PageWaitDownload,

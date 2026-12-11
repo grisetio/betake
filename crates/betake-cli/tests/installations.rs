@@ -21,11 +21,9 @@ const TAB_SELECT_SYNTAX: &str = "  betake tab select TAB_ID\n";
 const ONLY_SIGNED_IN: &str = "Only on signed-in tabs (firefox).";
 const OWN_SIGNED_IN: &str = "Uses its own signed-in tabs (firefox).";
 const UNCLEARED_PUZZLE: &str = "A puzzle it does not clear ends the command with challenge_needs_human: give it to the person with handoff and never try it yourself";
-const PUZZLE_HANDOFF: &str =
-    "or a puzzle betake did not clear, do all you can around it, then run handoff once, unasked";
+const PUZZLE_HANDOFF: &str = "such as a puzzle betake did not clear, a secret or account you cannot reach, or a choice only they can make. Do all you can around that step, then run handoff once, unasked.";
 const PENDING_UPDATE: &str = "On a security_update_pending warning, tell the user a browser update is pending and keep going.";
-const NEW_PROFILE: &str =
-    "A new profile has none, so expect a site to ask for a sign-in and hand that step off.";
+const OWN_SIGN_INS: &str = "take them without asking, including sign-ins (with fill --secret) and any intermediate steps you can complete yourself";
 const PAGE_WIDGETS: &str = "The page's own widgets and custom controls, such as sliders, croppers, configurators, and maps, take more.";
 const VISUAL_COMMANDS: &[&str] = &["drag", "match", "orient"];
 const CHALLENGE_WORDS: &[&str] = &["challenge", "puzzle", "bot check", "captcha"];
@@ -377,9 +375,9 @@ fn the_skill_gives_an_uncleared_puzzle_to_the_person_and_keeps_visual_commands_f
 }
 
 #[test]
-fn the_skill_says_what_a_new_profile_and_a_pending_update_ask_of_the_agent() {
+fn the_skill_says_the_agent_signs_in_itself_and_what_a_pending_update_asks_of_it() {
     let skill = render_skill(Installed::SIGNED_IN);
-    for wording in [NEW_PROFILE, PENDING_UPDATE] {
+    for wording in [OWN_SIGN_INS, PENDING_UPDATE] {
         assert_eq!(1, skill.matches(wording).count(), "{wording}");
     }
     assert!(PENDING_UPDATE.contains(StableWarningCode::SecurityUpdatePending.as_str()));

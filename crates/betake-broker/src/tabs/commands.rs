@@ -211,7 +211,6 @@ served! {
         TabClose => EitherKind,
         TabHandoff => SignedIn,
         TabTakeBack => SignedIn,
-        PageLogin => SignedIn,
         PageFillSecret => SignedIn,
     }
     opening {

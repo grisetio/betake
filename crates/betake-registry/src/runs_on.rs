@@ -189,9 +189,7 @@ impl Operation {
                 &[Capability::EncodedStream, Capability::HandoffInput],
             ),
             Self::TabTakeBack => signed_in(TabUse::Existing(SIGNED_IN), &[]),
-            Self::PageLogin | Self::PageFillSecret => {
-                signed_in(TabUse::Existing(SIGNED_IN), CREDENTIALS)
-            }
+            Self::PageFillSecret => signed_in(TabUse::Existing(SIGNED_IN), CREDENTIALS),
             Self::LabOpen => RunsOn {
                 tab: TabUse::Opens(TabKind::Lab),
                 needs: CORE,

@@ -1,5 +1,4 @@
 mod cookies;
-mod forms;
 mod secrets;
 mod settings;
 mod sign_in;

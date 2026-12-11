@@ -49,8 +49,6 @@ Commands:
       Replace a field's value; give dates and times as 2026-11-02T14:30.
   betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
       Fill a field from the user's vault without seeing the value; --secret is username, password, totp or field:NAME.
-  betake login [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
-      Sign in to the page's site with the user's vault, which fills and submits the form; the agent never sees the credentials.
   betake type @REF TEXT [--tab TAB_ID]
       Type after a field's current value, a key at a time; --timeout defaults to 10s plus 0.3s per character.
   betake press [@REF] KEY [--tab TAB_ID]

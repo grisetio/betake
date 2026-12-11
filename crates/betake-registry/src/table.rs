@@ -181,13 +181,12 @@ const LOG_ARGUMENTS: &[Argument] = &[
 
 const VAULT_ITEM: Argument = option(ArgumentName::Item, "--item", "ITEM", ValueType::Text);
 const VAULT_PURPOSE: Argument = option(ArgumentName::Purpose, "--purpose", "TEXT", ValueType::Text);
-const SIGN_IN_DETAILS: &str = "The result is a status and never a username, password, code or \
-    item title: signed_in, filled, needs_2fa/delivered_code, needs_2fa/app_push, \
-    needs_2fa/totp_missing, needs_approval with a request_id, denied, origin_mismatch, \
-    not_sign_in, ambiguous_item with candidate item IDs for --item, autosubmit_failed, \
-    vault_locked or vault_unavailable; next says what to do. --purpose tells the user why \
-    the agent signs in. Filled values read back as [REDACTED] and look shows black boxes \
-    over the filled fields.";
+const SIGN_IN_DETAILS: &str = "The result is a status and never a username, password or \
+    code: filled, needs_2fa/totp_missing, needs_approval with a request_id, denied, \
+    origin_mismatch, not_sign_in, ambiguous_item with each candidate's item ID and name for \
+    --item, vault_locked or vault_unavailable; next says what to do. --purpose tells the user \
+    why the agent needs the secret. Filled values read back as [REDACTED] and look shows \
+    black boxes over the filled fields.";
 
 const BROWSER_RUNNING: &[Gate] = &[Gate::BrowserRunning];
 
@@ -676,19 +675,6 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         ],
         plain_result: PlainResult::SignIn,
         timeout: Some(Timeout::of(30_000)),
-        ..MODEL_DEFAULTS
-    },
-    Command {
-        operation: Operation::PageLogin,
-        path: &["login"],
-        summary: "Sign in to the page's site with the user's vault, which fills and \
-            submits the form; the agent never sees the credentials.",
-        details: Some(SIGN_IN_DETAILS),
-        kind: CommandKind::Action,
-        audience: Audience::Model(typing()),
-        arguments: &[VAULT_ITEM, VAULT_PURPOSE],
-        plain_result: PlainResult::SignIn,
-        timeout: Some(Timeout::of(60_000)),
         ..MODEL_DEFAULTS
     },
     Command {

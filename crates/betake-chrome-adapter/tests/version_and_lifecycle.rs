@@ -49,7 +49,6 @@ exec sleep 1000
             Capability::FrameStream,
             Capability::Window,
             Capability::Credentials,
-            Capability::Passkeys,
             Capability::Cookies,
         ])
     );

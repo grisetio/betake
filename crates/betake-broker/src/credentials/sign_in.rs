@@ -2,18 +2,13 @@ use std::rc::Rc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use betake_adapter_protocol::types::{
-    FieldContext, FieldOrigins, PasskeyCredential, SecretFill, SignInChallenge, SignInForm,
-};
+use betake_adapter_protocol::types::{FieldContext, FieldOrigins, SecretFill};
 use betake_adapter_protocol::{ElementTarget as EngineTarget, ops};
-use betake_core::credentials::{
-    FieldRefusal, SecretKind, SignIn, SignInGoal, SignInStatus, WebOrigin, field_origins,
-};
-use betake_core::{Capability, Span, TabId};
+use betake_core::TabId;
+use betake_core::credentials::{FieldRefusal, SecretKind, SignIn, SignInStatus, field_origins};
 use betake_protocol::{JsonString, Object, Value};
 
-use super::forms::{read_forms, rules_in};
-use super::vault::{Pending, Resolution, VaultError};
+use super::vault::{Pending, VaultError};
 use crate::broker::Broker;
 use crate::convert::{engine_tab, engine_target};
 use crate::engine::{EngineFailure, call};
@@ -24,10 +19,9 @@ use crate::observation::At;
 use crate::workspace::TabLoad;
 
 const SHORT_ID: usize = 8;
-const POLL_MS: u64 = 500;
-const PASSKEY_WAIT_MS: i64 = 10_000;
+const LONGEST_NAME: usize = 64;
+const ELLIPSIS: char = '\u{2026}';
 const NONCE_BYTES: usize = 32;
-const ENTER: &str = "Enter";
 const PASSWORD_INPUT: &str = "password";
 const USERNAME: &str = "username";
 const PASSWORD: &str = "password";
@@ -42,15 +36,29 @@ const HIDDEN: &str = "the field is not visible";
 const OCCLUDED: &str = "something covers the field";
 const UNTYPABLE: &str = "the field does not take text";
 const ORIGIN_CHANGED: &str = "the field's origins changed before the fill";
-const NO_FIELDS: &str = "the page shows no sign-in field and no passkey sign-in";
-const NO_PASSKEY: &str = "the page did not ask for the passkey";
-const MOVED_AWAY: &str = "the sign-in moved to another origin";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Candidate {
+    item: String,
+    name: Option<String>,
+}
+
+impl Candidate {
+    fn shown(&self) -> Value {
+        let mut shown = Object::new();
+        shown.insert("item", text(self.item.as_str()));
+        if let Some(name) = &self.name {
+            shown.insert("name", text(name.as_str()));
+        }
+        Value::Object(shown)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     status: SignInStatus,
     request_id: Option<String>,
-    candidates: Vec<String>,
+    candidates: Vec<Candidate>,
     reason: Option<&'static str>,
 }
 
@@ -80,12 +88,7 @@ impl Outcome {
         if !self.candidates.is_empty() {
             result.insert(
                 "candidates",
-                Value::Array(
-                    self.candidates
-                        .iter()
-                        .map(|candidate| text(candidate.as_str()))
-                        .collect(),
-                ),
+                Value::Array(self.candidates.iter().map(Candidate::shown).collect()),
             );
         }
         if let Some(reason) = self.reason {
@@ -101,14 +104,7 @@ impl Outcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Item {
     id: String,
-    fields: Vec<String>,
-    has_passkey: bool,
-}
-
-impl Item {
-    fn has(&self, field: &str) -> bool {
-        self.fields.iter().any(|known| known == field)
-    }
+    name: Option<String>,
 }
 
 #[derive(Default)]
@@ -204,6 +200,38 @@ fn flag(object: &Object, key: &str) -> bool {
     object.get(key) == Some(&Value::Bool(true))
 }
 
+fn is_bidi_control(character: char) -> bool {
+    matches!(
+        character,
+        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+fn shown_name(name: &str) -> Option<String> {
+    let mut words = String::new();
+    for word in name
+        .split(|character: char| {
+            character.is_whitespace() || character.is_control() || is_bidi_control(character)
+        })
+        .filter(|word| !word.is_empty())
+    {
+        if !words.is_empty() {
+            words.push(' ');
+        }
+        words.push_str(word);
+    }
+    if words.is_empty() {
+        return None;
+    }
+    if words.chars().count() <= LONGEST_NAME {
+        return Some(words);
+    }
+    let mut cut: String = words.chars().take(LONGEST_NAME - 1).collect();
+    cut.truncate(cut.trim_end().len());
+    cut.push(ELLIPSIS);
+    Some(cut)
+}
+
 fn short_ids(ids: &[String]) -> Vec<String> {
     let longest = ids.iter().map(|id| id.chars().count()).max().unwrap_or(0);
     let cut = |id: &String, length: usize| id.chars().take(length).collect::<String>();
@@ -218,15 +246,26 @@ fn short_ids(ids: &[String]) -> Vec<String> {
     ids.iter().map(|id| cut(id, length)).collect()
 }
 
-fn items_of(answer: &Object) -> Vec<Item> {
-    objects(answer, "items")
+fn items_in(answer: &Object, key: &str) -> Vec<Item> {
+    objects(answer, key)
         .iter()
         .filter_map(|item| {
             Some(Item {
                 id: word(item, "item_id").filter(|id| !id.is_empty())?,
-                fields: words(item, "fields"),
-                has_passkey: flag(item, "has_passkey"),
+                name: word(item, "name").as_deref().and_then(shown_name),
             })
+        })
+        .collect()
+}
+
+fn candidates(items: Vec<Item>) -> Vec<Candidate> {
+    let ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
+    short_ids(&ids)
+        .into_iter()
+        .zip(items)
+        .map(|(item, found)| Candidate {
+            item,
+            name: found.name,
         })
         .collect()
 }
@@ -254,28 +293,22 @@ fn choose(mut items: Vec<Item>, wanted: Option<&str>) -> Result<Item, Outcome> {
     };
     match picked {
         Some(at) => Ok(items.swap_remove(at)),
-        None => {
-            let ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
-            Err(Outcome {
-                candidates: short_ids(&ids),
-                ..Outcome::of(SignInStatus::AmbiguousItem)
-            })
-        }
+        None => Err(Outcome {
+            candidates: candidates(items),
+            ..Outcome::of(SignInStatus::AmbiguousItem)
+        }),
     }
 }
 
 fn refusal(answer: &Object) -> Outcome {
-    let candidates: Vec<String> = objects(answer, "candidates")
-        .iter()
-        .filter_map(|candidate| word(candidate, "item_id"))
-        .collect();
+    let listed = items_in(answer, "candidates");
     let status = match word(answer, "code").as_deref() {
         Some("locked") => SignInStatus::VaultLocked,
         Some("needs_approval") => SignInStatus::NeedsApproval,
         Some("denied" | "forbidden") => SignInStatus::Denied,
         Some("no_totp") => SignInStatus::TotpMissing,
         Some("origin_mismatch") => SignInStatus::OriginMismatch,
-        Some("not_found") if !candidates.is_empty() => SignInStatus::AmbiguousItem,
+        Some("not_found") if !listed.is_empty() => SignInStatus::AmbiguousItem,
         Some("not_found") => SignInStatus::OriginMismatch,
         Some(_) | None => SignInStatus::VaultUnavailable,
     };
@@ -284,7 +317,7 @@ fn refusal(answer: &Object) -> Outcome {
             .filter(|_| status == SignInStatus::NeedsApproval)
             .filter(|id| !id.is_empty()),
         candidates: if status == SignInStatus::AmbiguousItem {
-            short_ids(&candidates)
+            candidates(listed)
         } else {
             Vec::new()
         },
@@ -335,14 +368,6 @@ fn string(value: &str) -> Value {
     Value::String(JsonString::from(value))
 }
 
-fn strings(values: &[&str]) -> Value {
-    Value::Array(values.iter().map(|value| string(value)).collect())
-}
-
-fn has_fields(form: &SignInForm) -> bool {
-    form.username.is_some() || form.password.is_some() || form.totp.is_some()
-}
-
 struct Signing<'a> {
     at: At<'a>,
     tab: TabId,
@@ -361,7 +386,7 @@ impl Signing<'_> {
 }
 
 impl Broker {
-    pub async fn page_sign_in(
+    pub async fn page_fill_secret(
         self: &Rc<Self>,
         at: At<'_>,
         tab: Option<&JsonString>,
@@ -382,13 +407,7 @@ impl Broker {
             sign_in,
             session_id: self.vault_session(at.session),
         };
-        let outcome = match &sign_in.goal {
-            SignInGoal::Login => self.log_in(&signing).await?,
-            SignInGoal::Fill { reference, secret } => {
-                self.fill_one(&signing, reference, secret).await?
-            }
-        };
-        Ok(outcome.result())
+        Ok(self.fill_one(&signing).await?.result())
     }
 
     async fn vault_answer(&self, op: &str, fields: Object) -> Result<Object, Outcome> {
@@ -401,7 +420,6 @@ impl Broker {
 
     async fn resolve_once(
         &self,
-        op: &str,
         key: Pending,
         mut fields: Object,
     ) -> Result<Result<Object, Outcome>, RequestFailure> {
@@ -410,7 +428,7 @@ impl Broker {
             None => nonce()?,
         };
         fields.insert("nonce", string(&nonce));
-        let answer = self.vault_answer(op, fields).await;
+        let answer = self.vault_answer("resolve_fill", fields).await;
         let status = answer.as_ref().err().map(|outcome| outcome.status);
         if status == Some(SignInStatus::NeedsApproval) {
             self.vault.hold_nonce(key, nonce);
@@ -433,7 +451,7 @@ impl Broker {
         fields.insert("frame_origin", string(&origins.frame_origin));
         fields.insert("session_id", string(&signing.session_id));
         let answer = self.vault_answer("list_for_origin", fields).await?;
-        choose(items_of(&answer), signing.sign_in.item.as_deref())
+        choose(items_in(&answer, "items"), signing.sign_in.item.as_deref())
     }
 
     async fn resolve_values(
@@ -441,7 +459,7 @@ impl Broker {
         signing: &Signing<'_>,
         item: &Item,
         origins: &FieldOrigins,
-        wanted: &[&str],
+        field: &str,
         purpose: &str,
     ) -> Result<Result<Values, Outcome>, RequestFailure> {
         let mut fields = Object::new();
@@ -449,7 +467,7 @@ impl Broker {
         fields.insert("frame_origin", string(&origins.frame_origin));
         fields.insert("form_action_origin", string(&origins.form_action_origin));
         fields.insert("item_id", string(&item.id));
-        fields.insert("fields", strings(wanted));
+        fields.insert("fields", Value::Array(vec![string(field)]));
         fields.insert("purpose", string(purpose));
         fields.insert("session_id", string(&signing.session_id));
         fields.insert("tab_id", string(&signing.tab.to_string()));
@@ -457,9 +475,8 @@ impl Broker {
             session: signing.at.session,
             origin: origins.top_origin.clone(),
             item: item.id.clone(),
-            resolution: Resolution::Fill,
         };
-        let answer = match self.resolve_once("resolve_fill", key, fields).await? {
+        let answer = match self.resolve_once(key, fields).await? {
             Ok(answer) => answer,
             Err(outcome) => return Ok(Err(outcome)),
         };
@@ -543,23 +560,6 @@ impl Broker {
         .await?)
     }
 
-    async fn sign_in_form(
-        &self,
-        signing: &Signing<'_>,
-        origin: &str,
-    ) -> Result<SignInForm, RequestFailure> {
-        let rules = rules_in(&read_forms(self.vault_settings.forms.as_deref()), origin);
-        Ok(call(
-            signing.at.link,
-            ops::SignInForm {
-                tab_id: engine_tab(signing.tab),
-                rules,
-            },
-            signing.at.deadline().as_ref(),
-        )
-        .await?)
-    }
-
     async fn put_secret(
         &self,
         signing: &Signing<'_>,
@@ -589,86 +589,17 @@ impl Broker {
         Ok(filled)
     }
 
-    async fn clear_filled(&self, signing: &Signing<'_>) {
-        let filled = self.secrets.borrow().filled_in(signing.tab);
-        for target in filled {
-            let cleared = self
-                .send_input(
-                    signing.at.session,
-                    signing.at.link,
-                    signing.tab,
-                    ops::Fill {
-                        tab_id: engine_tab(signing.tab),
-                        text: String::new(),
-                        target: target.clone(),
-                    },
-                    Marked::Visible,
-                )
-                .await;
-            if cleared.is_ok() {
-                self.secrets.borrow_mut().unfill(signing.tab, &target);
-            }
-        }
-    }
-
-    async fn submit_sign_in(
-        &self,
-        signing: &Signing<'_>,
-        form: &SignInForm,
-        last: &EngineTarget,
-    ) -> Result<(), RequestFailure> {
-        match &form.submit {
-            Some(button) => {
-                self.send_input(
-                    signing.at.session,
-                    signing.at.link,
-                    signing.tab,
-                    ops::Click {
-                        tab_id: engine_tab(signing.tab),
-                        target: button.clone(),
-                        point: None,
-                    },
-                    Marked::Visible,
-                )
-                .await?;
-            }
-            None => {
-                self.send_input(
-                    signing.at.session,
-                    signing.at.link,
-                    signing.tab,
-                    ops::Press {
-                        tab_id: engine_tab(signing.tab),
-                        key: ENTER.to_owned(),
-                        target: Some(last.clone()),
-                    },
-                    Marked::Visible,
-                )
-                .await?;
-            }
-        }
-        Ok(())
-    }
-
-    async fn checked_origins(
-        &self,
-        signing: &Signing<'_>,
-        target: &EngineTarget,
-    ) -> Result<Result<FieldOrigins, Outcome>, RequestFailure> {
-        let context = self.field_context(signing, target).await?;
-        Ok(field_origins(&context, self.vault_settings.policy).map_err(refused_origins))
-    }
-
-    async fn fill_one(
-        &self,
-        signing: &Signing<'_>,
-        reference: &JsonString,
-        kind: &SecretKind,
-    ) -> Result<Outcome, RequestFailure> {
+    async fn fill_one(&self, signing: &Signing<'_>) -> Result<Outcome, RequestFailure> {
+        let kind = &signing.sign_in.secret;
         let target = self
-            .run_scoped_ref(signing.at, signing.tab, reference, |target| async move {
-                engine_target(&target).ok_or_else(|| EngineFailure::Unexpected.into())
-            })
+            .run_scoped_ref(
+                signing.at,
+                signing.tab,
+                &signing.sign_in.reference,
+                |target| async move {
+                    engine_target(&target).ok_or_else(|| EngineFailure::Unexpected.into())
+                },
+            )
             .await?;
         let context = self.field_context(signing, &target).await?;
         let origins = match field_origins(&context, self.vault_settings.policy) {
@@ -685,7 +616,7 @@ impl Broker {
         let field = kind.vault_field();
         let purpose = signing.purpose(&format!("fill {field}"), &origins.top_origin);
         let mut values = match self
-            .resolve_values(signing, &item, &origins, &[field.as_str()], &purpose)
+            .resolve_values(signing, &item, &origins, &field, &purpose)
             .await?
         {
             Ok(values) => values,
@@ -704,370 +635,6 @@ impl Broker {
             .await?;
         Ok(refused_fill(filled).unwrap_or_else(|| Outcome::of(SignInStatus::Filled)))
     }
-
-    async fn log_in(&self, signing: &Signing<'_>) -> Result<Outcome, RequestFailure> {
-        let url = call(
-            signing.at.link,
-            ops::GetUrl {
-                tab_id: engine_tab(signing.tab),
-            },
-            signing.at.deadline().as_ref(),
-        )
-        .await?;
-        let Some(page) = self.vault_settings.policy.admitted(&url) else {
-            return Ok(Outcome::because(
-                SignInStatus::OriginMismatch,
-                PAGE_NOT_HTTPS,
-            ));
-        };
-        let origin = page.to_string();
-        let form = self.sign_in_form(signing, &origin).await?;
-        let anchor = form
-            .password
-            .as_ref()
-            .or(form.username.as_ref())
-            .or(form.totp.as_ref())
-            .cloned();
-        let Some(anchor) = anchor else {
-            return self.log_in_without_fields(signing, &page, &form).await;
-        };
-        let origins = match self.checked_origins(signing, &anchor).await? {
-            Ok(origins) => origins,
-            Err(outcome) => return Ok(outcome),
-        };
-        let item = match self.vault_item(signing, &origins).await {
-            Ok(item) => item,
-            Err(outcome) => return Ok(outcome),
-        };
-        let mut wanted: Vec<&str> = Vec::new();
-        if form.username.is_some() && item.has(USERNAME) {
-            wanted.push(USERNAME);
-        }
-        if item.has(PASSWORD) {
-            wanted.push(PASSWORD);
-        }
-        let code_shown = form.totp.is_some() && form.password.is_none();
-        if code_shown && form.challenge == Some(SignInChallenge::DeliveredCode) {
-            return Ok(Outcome::of(SignInStatus::DeliveredCode));
-        }
-        if form.totp.is_some() && item.has(TOTP) {
-            wanted.push(TOTP);
-        }
-        if wanted.is_empty() {
-            return Ok(if form.totp.is_some() {
-                Outcome::of(SignInStatus::TotpMissing)
-            } else {
-                Outcome::because(SignInStatus::NotSignIn, NO_FIELD)
-            });
-        }
-        let purpose = signing.purpose("sign in", &origins.top_origin);
-        let values = match self
-            .resolve_values(signing, &item, &origins, &wanted, &purpose)
-            .await?
-        {
-            Ok(values) => values,
-            Err(outcome) => return Ok(outcome),
-        };
-        let signed = self
-            .fill_and_submit(signing, &form, &item, &origins, &origin, values)
-            .await;
-        if signed.is_err() {
-            self.clear_filled(signing).await;
-        }
-        signed
-    }
-
-    async fn fill_and_submit(
-        &self,
-        signing: &Signing<'_>,
-        form: &SignInForm,
-        item: &Item,
-        origins: &FieldOrigins,
-        origin: &str,
-        mut values: Values,
-    ) -> Result<Outcome, RequestFailure> {
-        let mut last = None;
-        let slots = [
-            (&form.username, SecretKind::Username),
-            (&form.password, SecretKind::Password),
-            (&form.totp, SecretKind::Totp),
-        ];
-        for (slot, kind) in slots {
-            let Some(target) = slot else {
-                continue;
-            };
-            let Some(secret) = values.take(&kind) else {
-                continue;
-            };
-            let filled = self
-                .put_secret(signing, target, secret, origins, kind.is_password())
-                .await?;
-            if let Some(refused) = refused_fill(filled) {
-                self.clear_filled(signing).await;
-                return Ok(refused);
-            }
-            last = Some(target.clone());
-        }
-        let Some(last) = last else {
-            return Ok(Outcome::because(SignInStatus::NotSignIn, NO_FIELD));
-        };
-        self.submit_sign_in(signing, form, &last).await?;
-        self.await_sign_in(signing, item, origins, origin, values)
-            .await
-    }
-
-    async fn log_in_without_fields(
-        &self,
-        signing: &Signing<'_>,
-        page: &WebOrigin,
-        form: &SignInForm,
-    ) -> Result<Outcome, RequestFailure> {
-        match form.challenge {
-            Some(SignInChallenge::AppPush) => return Ok(Outcome::of(SignInStatus::AppPush)),
-            Some(SignInChallenge::DeliveredCode) => {
-                return Ok(Outcome::of(SignInStatus::DeliveredCode));
-            }
-            Some(SignInChallenge::Totp) | None => {}
-        }
-        if !signing
-            .at
-            .link
-            .capabilities()
-            .contains(Capability::Passkeys)
-        {
-            return Ok(Outcome::because(SignInStatus::NotSignIn, NO_FIELDS));
-        }
-        let origin = page.to_string();
-        let origins = FieldOrigins {
-            top_origin: origin.clone(),
-            frame_origin: origin.clone(),
-            form_action_origin: origin.clone(),
-        };
-        let item = match self.vault_item(signing, &origins).await {
-            Ok(item) => item,
-            Err(outcome) => return Ok(outcome),
-        };
-        if !item.has_passkey {
-            return Ok(Outcome::because(SignInStatus::NotSignIn, NO_FIELDS));
-        }
-        let mut fields = Object::new();
-        fields.insert("origin", string(&origin));
-        fields.insert("rp_id", string(page.host()));
-        fields.insert("item_id", string(&item.id));
-        fields.insert("purpose", string(&signing.purpose("sign in", &origin)));
-        fields.insert("session_id", string(&signing.session_id));
-        let key = Pending {
-            session: signing.at.session,
-            origin: origin.clone(),
-            item: item.id.clone(),
-            resolution: Resolution::Passkey,
-        };
-        let answer = match self.resolve_once("resolve_passkey", key, fields).await? {
-            Ok(answer) => answer,
-            Err(outcome) => return Ok(outcome),
-        };
-        let credential = (|| {
-            Some(PasskeyCredential {
-                rp_id: word(&answer, "rp_id")?,
-                credential_id: word(&answer, "credential_id_b64url")?,
-                user_handle: word(&answer, "user_handle_b64url")?,
-                private_key: word(&answer, "private_key_pkcs8_b64url")?,
-                sign_count: match answer.get("sign_count") {
-                    Some(Value::Integer(count)) => count.as_i64()?,
-                    Some(
-                        Value::Null
-                        | Value::Bool(_)
-                        | Value::Float(_)
-                        | Value::String(_)
-                        | Value::Array(_)
-                        | Value::Object(_),
-                    )
-                    | None => 0,
-                },
-            })
-        })();
-        let Some(credential) = credential else {
-            return Ok(unreachable_vault(VaultError::Malformed));
-        };
-        self.secrets.borrow_mut().learn([
-            credential.private_key.as_str(),
-            credential.user_handle.as_str(),
-        ]);
-        let rp_matches = credential.rp_id == page.host()
-            || page
-                .host()
-                .strip_suffix(credential.rp_id.as_str())
-                .is_some_and(|prefix| prefix.ends_with('.'));
-        if !rp_matches {
-            return Ok(Outcome::because(
-                SignInStatus::OriginMismatch,
-                ITEM_ELSEWHERE,
-            ));
-        }
-        let asserted = self
-            .send_input(
-                signing.at.session,
-                signing.at.link,
-                signing.tab,
-                ops::PresentPasskey {
-                    tab_id: engine_tab(signing.tab),
-                    credential,
-                    trigger: form.submit.clone(),
-                    timeout_ms: PASSKEY_WAIT_MS,
-                },
-                Marked::Visible,
-            )
-            .await?;
-        Ok(if asserted {
-            Outcome::of(SignInStatus::SignedIn)
-        } else {
-            Outcome::because(SignInStatus::NotSignIn, NO_PASSKEY)
-        })
-    }
-
-    async fn pause(&self) {
-        let until = self
-            .clock
-            .monotonic()
-            .saturating_add(Span::from_millis(POLL_MS));
-        self.clock.sleep_until(until).await;
-    }
-
-    async fn await_sign_in(
-        &self,
-        signing: &Signing<'_>,
-        item: &Item,
-        origins: &FieldOrigins,
-        origin: &str,
-        mut held: Values,
-    ) -> Result<Outcome, RequestFailure> {
-        let wait = Span::from_millis(self.vault_settings.autosubmit_ms);
-        let mut give_up = self.clock.monotonic().saturating_add(wait);
-        loop {
-            self.pause().await;
-            let url = call(
-                signing.at.link,
-                ops::GetUrl {
-                    tab_id: engine_tab(signing.tab),
-                },
-                signing.at.deadline().as_ref(),
-            )
-            .await?;
-            let here = self.vault_settings.policy.admitted(&url);
-            if here.as_ref().map(ToString::to_string).as_deref() != Some(origin) {
-                self.clear_filled(signing).await;
-                return Ok(if here.is_some() || WebOrigin::of_url(&url).is_some() {
-                    Outcome::of(SignInStatus::SignedIn)
-                } else {
-                    Outcome::because(SignInStatus::OriginMismatch, MOVED_AWAY)
-                });
-            }
-            let form = self.sign_in_form(signing, origin).await?;
-            if !has_fields(&form) {
-                return Ok(match form.challenge {
-                    Some(SignInChallenge::AppPush) => Outcome::of(SignInStatus::AppPush),
-                    Some(SignInChallenge::DeliveredCode) => {
-                        Outcome::of(SignInStatus::DeliveredCode)
-                    }
-                    Some(SignInChallenge::Totp) => Outcome::of(SignInStatus::TotpMissing),
-                    None => Outcome::of(SignInStatus::SignedIn),
-                });
-            }
-            let fresh = |slot: &Option<EngineTarget>| {
-                slot.clone().filter(|target| {
-                    !self
-                        .secrets
-                        .borrow()
-                        .is_filled(signing.tab, target.as_str())
-                })
-            };
-            if let Some(password) = fresh(&form.password) {
-                let Some(secret) = held.password.take() else {
-                    self.clear_filled(signing).await;
-                    return Ok(Outcome::of(SignInStatus::AutosubmitFailed));
-                };
-                let checked = match self.checked_origins(signing, &password).await? {
-                    Ok(checked) if checked.top_origin == origins.top_origin => checked,
-                    Ok(_) => {
-                        self.clear_filled(signing).await;
-                        return Ok(Outcome::because(SignInStatus::OriginMismatch, MOVED_AWAY));
-                    }
-                    Err(outcome) => {
-                        self.clear_filled(signing).await;
-                        return Ok(outcome);
-                    }
-                };
-                let filled = self
-                    .put_secret(signing, &password, secret, &checked, true)
-                    .await?;
-                if let Some(refused) = refused_fill(filled) {
-                    self.clear_filled(signing).await;
-                    return Ok(refused);
-                }
-                self.submit_sign_in(signing, &form, &password).await?;
-                give_up = self.clock.monotonic().saturating_add(wait);
-                continue;
-            }
-            if form.password.is_none()
-                && let Some(code) = fresh(&form.totp)
-            {
-                if form.challenge == Some(SignInChallenge::DeliveredCode) {
-                    self.clear_filled(signing).await;
-                    return Ok(Outcome::of(SignInStatus::DeliveredCode));
-                }
-                if !item.has(TOTP) {
-                    self.clear_filled(signing).await;
-                    return Ok(Outcome::of(SignInStatus::TotpMissing));
-                }
-                let checked = match self.checked_origins(signing, &code).await? {
-                    Ok(checked) if checked.top_origin == origins.top_origin => checked,
-                    Ok(_) => {
-                        self.clear_filled(signing).await;
-                        return Ok(Outcome::because(SignInStatus::OriginMismatch, MOVED_AWAY));
-                    }
-                    Err(outcome) => {
-                        self.clear_filled(signing).await;
-                        return Ok(outcome);
-                    }
-                };
-                let secret = match held.totp.take() {
-                    Some(secret) => secret,
-                    None => {
-                        let purpose = signing.purpose("sign in", &checked.top_origin);
-                        let mut fresh_values = match self
-                            .resolve_values(signing, item, &checked, &[TOTP], &purpose)
-                            .await?
-                        {
-                            Ok(values) => values,
-                            Err(outcome) => {
-                                self.clear_filled(signing).await;
-                                return Ok(outcome);
-                            }
-                        };
-                        let Some(secret) = fresh_values.totp.take() else {
-                            self.clear_filled(signing).await;
-                            return Ok(Outcome::of(SignInStatus::TotpMissing));
-                        };
-                        secret
-                    }
-                };
-                let filled = self
-                    .put_secret(signing, &code, secret, &checked, false)
-                    .await?;
-                if let Some(refused) = refused_fill(filled) {
-                    self.clear_filled(signing).await;
-                    return Ok(refused);
-                }
-                self.submit_sign_in(signing, &form, &code).await?;
-                give_up = self.clock.monotonic().saturating_add(wait);
-                continue;
-            }
-            if self.clock.monotonic() >= give_up {
-                self.clear_filled(signing).await;
-                return Ok(Outcome::of(SignInStatus::AutosubmitFailed));
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1075,13 +642,12 @@ mod tests {
     use betake_core::credentials::SignInStatus;
     use betake_protocol::{JsonString, Object, Value, decode_payload};
 
-    use super::{Item, Outcome, choose, items_of, refusal, short_ids};
+    use super::{Item, Outcome, choose, items_in, refusal, short_ids, shown_name};
 
-    fn item(id: &str) -> Item {
+    fn item(id: &str, name: Option<&str>) -> Item {
         Item {
             id: id.to_owned(),
-            fields: vec!["username".to_owned(), "password".to_owned()],
-            has_passkey: false,
+            name: name.map(str::to_owned),
         }
     }
 
@@ -1111,18 +677,35 @@ mod tests {
     }
 
     #[test]
-    fn an_item_is_picked_by_id_or_unique_prefix_and_otherwise_listed_by_id_only() {
-        assert_eq!(Ok(item("only")), choose(vec![item("only")], None));
-        let two = || vec![item("aaaaaaaa-1"), item("bbbbbbbb-2")];
-        assert_eq!(Ok(item("bbbbbbbb-2")), choose(two(), Some("bbbb")));
-        let ambiguous = choose(two(), None).expect_err("ambiguous");
-        assert_eq!(SignInStatus::AmbiguousItem, ambiguous.status);
+    fn an_item_is_picked_by_id_or_unique_prefix_and_otherwise_listed_with_its_name() {
         assert_eq!(
-            vec!["aaaaaaaa".to_owned(), "bbbbbbbb".to_owned()],
-            ambiguous.candidates
+            Ok(item("only", None)),
+            choose(vec![item("only", None)], None)
+        );
+        let two = || {
+            vec![
+                item("aaaaaaaa-1", Some("dash.cloudflare.com")),
+                item("bbbbbbbb-2", None),
+            ]
+        };
+        assert_eq!(Ok(item("bbbbbbbb-2", None)), choose(two(), Some("bbbb")));
+        assert_eq!(
+            Ok(item("aaaaaaaa-1", Some("dash.cloudflare.com"))),
+            choose(two(), Some("aaaaaaaa-1"))
+        );
+        let ambiguous = choose(two(), None).expect_err("ambiguous");
+        assert_eq!(
+            r#"{"status":"ambiguous_item","candidates":[{"item":"aaaaaaaa","name":"dash.cloudflare.com"},{"item":"bbbbbbbb"}],"next":"run this command again with --item and one of the candidates"}"#,
+            shown(&ambiguous)
         );
         let unknown = choose(two(), Some("zz")).expect_err("unknown");
         assert_eq!(SignInStatus::AmbiguousItem, unknown.status);
+        let shared = choose(
+            vec![item("cccc-1", None), item("cccc-2", None)],
+            Some("cccc"),
+        )
+        .expect_err("shared prefix");
+        assert_eq!(SignInStatus::AmbiguousItem, shared.status);
         assert_eq!(
             SignInStatus::OriginMismatch,
             choose(Vec::new(), None).expect_err("none").status
@@ -1130,20 +713,41 @@ mod tests {
     }
 
     #[test]
-    fn vault_items_keep_ids_fields_and_passkeys_but_never_names() {
-        let answer = decode_payload(
-            br#"{"ok":true,"items":[{"item_id":"bw-1","name":"Bank of Secrets","fields":["username"],"has_passkey":true},{"name":"no id"}]}"#,
-        )
-        .expect("answer");
-        let items = items_of(&answer);
-        assert_eq!(1, items.len());
-        assert!(items[0].has_passkey);
-        assert!(items[0].has("username"));
-        assert!(!format!("{items:?}").contains("Bank"));
+    fn a_name_is_one_line_of_words_cut_to_sixty_four_characters() {
+        assert_eq!(
+            Some("latch: betake.cloudflare".to_owned()),
+            shown_name("  latch:\n\tbetake.cloudflare \r\n")
+        );
+        assert_eq!(
+            Some("Bank evil".to_owned()),
+            shown_name("Bank\u{202e}\u{0007}evil")
+        );
+        assert_eq!(None, shown_name(" \n\u{200f} "));
+        let long = "é".repeat(80);
+        let cut = shown_name(&long).expect("name");
+        assert_eq!(64, cut.chars().count());
+        assert!(cut.ends_with('\u{2026}'));
+        assert_eq!(
+            Some(format!("{}\u{2026}", "a".repeat(62))),
+            shown_name(&format!("{} bcd", "a".repeat(62)))
+        );
+        assert_eq!(Some("x".repeat(64)), shown_name(&"x".repeat(64)));
     }
 
     #[test]
-    fn a_vault_refusal_maps_to_one_status_and_drops_names_and_messages() {
+    fn vault_items_keep_their_ids_and_shown_names_and_drop_items_without_an_id() {
+        let answer = decode_payload(
+            br#"{"ok":true,"items":[{"item_id":"bw-1","name":"Bank\nof Secrets","fields":["username"],"has_passkey":true},{"item_id":"bw-2","name":7},{"name":"no id"}]}"#,
+        )
+        .expect("answer");
+        assert_eq!(
+            vec![item("bw-1", Some("Bank of Secrets")), item("bw-2", None)],
+            items_in(&answer, "items")
+        );
+    }
+
+    #[test]
+    fn a_vault_refusal_maps_to_one_status_and_keeps_only_candidate_names() {
         let answer = |text: &[u8]| decode_payload(text).expect("answer");
         let approval = refusal(&answer(
             br#"{"ok":false,"code":"needs_approval","request_id":"r_7","message":"approve Bank of Secrets"}"#,
@@ -1153,10 +757,12 @@ mod tests {
         assert!(!shown(&approval).contains("Bank"));
         assert!(shown(&approval).contains("latch wait r_7"));
         let candidates = refusal(&answer(
-            br#"{"ok":false,"code":"not_found","candidates":[{"item_id":"aaaaaaaaaa","name":"Mail"},{"item_id":"bbbbbbbbbb","name":"Work"}]}"#,
+            br#"{"ok":false,"code":"not_found","message":"pick Mail or Work","candidates":[{"item_id":"aaaaaaaaaa","name":"Mail"},{"item_id":"bbbbbbbbbb","name":"Work"}]}"#,
         ));
-        assert_eq!(SignInStatus::AmbiguousItem, candidates.status);
-        assert!(!shown(&candidates).contains("Mail"));
+        assert_eq!(
+            r#"{"status":"ambiguous_item","candidates":[{"item":"aaaaaaaa","name":"Mail"},{"item":"bbbbbbbb","name":"Work"}],"next":"run this command again with --item and one of the candidates"}"#,
+            shown(&candidates)
+        );
         let codes = [
             ("locked", SignInStatus::VaultLocked),
             ("denied", SignInStatus::Denied),

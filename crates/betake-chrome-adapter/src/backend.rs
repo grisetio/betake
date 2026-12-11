@@ -10,8 +10,8 @@ use std::time::Duration;
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     BrowserMode, Capability, Cookie, DownloadWait, HistoryDirection, LaunchConfiguration,
-    LaunchFailed, LaunchFailureCause, LoadState, MediaBody, PasskeyCredential, ShownDocument,
-    ShownFile, UploadFile, WindowRoom, WindowSize,
+    LaunchFailed, LaunchFailureCause, LoadState, MediaBody, ShownDocument, ShownFile, UploadFile,
+    WindowRoom, WindowSize,
 };
 use betake_cdp::protocol::browser::{
     self, Bounds, CancelDownload, DownloadBehavior, DownloadGuid, DownloadState,
@@ -23,13 +23,12 @@ use betake_cdp::protocol::target::{
     DisposeBrowserContext, SessionId, SetAutoAttach, SetDiscoverTargets, TargetFilterEntry,
     TargetId, TargetInfo, TargetType,
 };
-use betake_cdp::protocol::webauthn::AuthenticatorId;
 use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
     Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
     EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
-    MediaExpectation, MouseEvent, NavigateFailure, PageKey, PasskeyHandle, ScreenshotClip,
+    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -41,7 +40,6 @@ use crate::page::ChromePage;
 use crate::pin::{EMPTY_IDENTITY_DIGEST, pinned_version, verify_version};
 
 const GRACEFUL_CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
-const PASSKEY_POLL: Duration = Duration::from_millis(100);
 const WINDOW_SETTLE: Duration = Duration::from_secs(1);
 const WINDOW_POLL: Duration = Duration::from_millis(20);
 const UPLOADS: &str = "betake-uploads";
@@ -649,7 +647,6 @@ impl Backend for ChromeBackend {
         Capability::FrameStream,
         Capability::Window,
         Capability::Credentials,
-        Capability::Passkeys,
         Capability::Cookies,
     ];
 
@@ -1045,47 +1042,6 @@ impl Backend for ChromeBackend {
         running.page(page_key)?.dispatch_key(event).await
     }
 
-    async fn add_passkey(
-        &self,
-        page_key: PageKey,
-        credential: &PasskeyCredential,
-    ) -> Result<PasskeyHandle, Failure> {
-        let running = self.current()?;
-        let id = running.page(page_key)?.add_passkey(credential).await?;
-        Ok(PasskeyHandle::new(id.as_str()))
-    }
-
-    async fn passkey_asserted(
-        &self,
-        page_key: PageKey,
-        handle: &PasskeyHandle,
-        sign_count: i64,
-        wait: Duration,
-    ) -> Result<bool, Failure> {
-        let page = self.current()?.page(page_key)?;
-        let id = AuthenticatorId::new(handle.as_str());
-        let watched = tokio::time::timeout(wait, async {
-            loop {
-                if page.passkey_used(&id, sign_count).await? {
-                    return Ok::<bool, Failure>(true);
-                }
-                tokio::time::sleep(PASSKEY_POLL).await;
-            }
-        })
-        .await;
-        watched.unwrap_or(Ok(false))
-    }
-
-    async fn remove_passkey(
-        &self,
-        page_key: PageKey,
-        handle: PasskeyHandle,
-    ) -> Result<(), Failure> {
-        let page = self.current()?.page(page_key)?;
-        page.remove_passkey(AuthenticatorId::new(handle.as_str()))
-            .await
-    }
-
     async fn owner_sandboxed(
         &self,
         page_key: PageKey,
@@ -1120,7 +1076,7 @@ impl Backend for ChromeBackend {
                 reads.push(read);
             }
         }
-        Ok(crate::passkeys::cookies(reads, domain))
+        Ok(crate::cookies::cookies(reads, domain))
     }
 
     async fn insert_text(&self, page_key: PageKey, text: &str) -> Result<(), Failure> {

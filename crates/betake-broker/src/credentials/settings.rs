@@ -5,14 +5,9 @@ use betake_core::credentials::OriginPolicy;
 
 pub const VAULT_SOCKET: &str = "BETAKE_VAULT_SOCKET";
 pub const ALLOW_LOOPBACK_HTTP: &str = "BETAKE_VAULT_ALLOW_LOOPBACK_HTTP";
-pub const AUTOSUBMIT_MS: &str = "BETAKE_VAULT_AUTOSUBMIT_MS";
-pub const FORMS: &str = "BETAKE_VAULT_FORMS";
 pub const COOKIE_DOMAINS: &str = "BETAKE_COOKIE_BROKER_DOMAINS";
 pub const COOKIE_SOCKET: &str = "BETAKE_COOKIE_SOCKET";
 
-const DEFAULT_AUTOSUBMIT_MS: u64 = 10_000;
-const LONGEST_AUTOSUBMIT_MS: u64 = 120_000;
-const FORMS_NAME: &str = "forms.v1.json";
 const LATCH_SOCKET: &str = "betake.sock";
 const LATCH_DIRECTORY: &str = "latch";
 
@@ -20,8 +15,6 @@ const LATCH_DIRECTORY: &str = "latch";
 pub struct VaultSettings {
     pub socket: Option<PathBuf>,
     pub policy: OriginPolicy,
-    pub autosubmit_ms: u64,
-    pub forms: Option<PathBuf>,
     pub cookie_domains: Vec<String>,
     pub cookie_socket: Option<PathBuf>,
 }
@@ -62,25 +55,17 @@ impl VaultSettings {
         Self {
             socket: None,
             policy: OriginPolicy::default(),
-            autosubmit_ms: DEFAULT_AUTOSUBMIT_MS,
-            forms: None,
             cookie_domains: Vec::new(),
             cookie_socket: None,
         }
     }
 
-    pub fn read(variable: impl Fn(&str) -> Option<OsString>, data_dir: &Path) -> Self {
+    pub fn read(variable: impl Fn(&str) -> Option<OsString>) -> Self {
         let filled = |name: &str| variable(name).filter(|value| !value.is_empty());
         let text = |name: &str| filled(name).and_then(|value| value.into_string().ok());
         let socket = filled(VAULT_SOCKET)
             .map(PathBuf::from)
             .or_else(|| default_socket(&variable));
-        let autosubmit_ms = text(AUTOSUBMIT_MS)
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .map_or(DEFAULT_AUTOSUBMIT_MS, |value| {
-                value.min(LONGEST_AUTOSUBMIT_MS)
-            });
         let cookie_domains = text(COOKIE_DOMAINS)
             .map(|listed| listed.split(',').filter_map(cookie_domain).collect())
             .unwrap_or_default();
@@ -89,8 +74,6 @@ impl VaultSettings {
             policy: OriginPolicy {
                 allow_loopback_http: text(ALLOW_LOOPBACK_HTTP).as_deref() == Some("1"),
             },
-            autosubmit_ms,
-            forms: Some(filled(FORMS).map_or_else(|| data_dir.join(FORMS_NAME), PathBuf::from)),
             cookie_domains,
             cookie_socket: filled(COOKIE_SOCKET).map(PathBuf::from),
         }
@@ -127,17 +110,13 @@ mod tests {
             .iter()
             .map(|(name, value)| ((*name).to_owned(), OsString::from(value)))
             .collect();
-        VaultSettings::read(|name| variables.get(name).cloned(), Path::new("/data"))
+        VaultSettings::read(|name| variables.get(name).cloned())
     }
 
     #[test]
-    fn the_socket_and_forms_follow_their_variables_and_otherwise_the_platform() {
-        let set = read(&[
-            ("BETAKE_VAULT_SOCKET", "/run/vault.sock"),
-            ("BETAKE_VAULT_FORMS", "/etc/forms.json"),
-        ]);
+    fn the_socket_follows_its_variable_and_otherwise_the_platform() {
+        let set = read(&[("BETAKE_VAULT_SOCKET", "/run/vault.sock")]);
         assert_eq!(Some(PathBuf::from("/run/vault.sock")), set.socket);
-        assert_eq!(Some(PathBuf::from("/etc/forms.json")), set.forms);
         let defaulted = read(&[("HOME", "/Users/u"), ("XDG_RUNTIME_DIR", "/run/user/1")]);
         let expected = if cfg!(target_os = "macos") {
             "/Users/u/Library/Caches/latch/betake.sock"
@@ -145,12 +124,11 @@ mod tests {
             "/run/user/1/latch/betake.sock"
         };
         assert_eq!(Some(PathBuf::from(expected)), defaulted.socket);
-        assert_eq!(Some(PathBuf::from("/data/forms.v1.json")), defaulted.forms);
         assert_eq!(None, read(&[]).socket);
     }
 
     #[test]
-    fn loopback_http_needs_exactly_one_and_the_autosubmit_wait_is_bounded() {
+    fn loopback_http_needs_exactly_one() {
         assert!(
             read(&[("BETAKE_VAULT_ALLOW_LOOPBACK_HTTP", "1")])
                 .policy
@@ -160,19 +138,6 @@ mod tests {
             !read(&[("BETAKE_VAULT_ALLOW_LOOPBACK_HTTP", "true")])
                 .policy
                 .allow_loopback_http
-        );
-        assert_eq!(10_000, read(&[]).autosubmit_ms);
-        assert_eq!(
-            250,
-            read(&[("BETAKE_VAULT_AUTOSUBMIT_MS", "250")]).autosubmit_ms
-        );
-        assert_eq!(
-            10_000,
-            read(&[("BETAKE_VAULT_AUTOSUBMIT_MS", "0")]).autosubmit_ms
-        );
-        assert_eq!(
-            120_000,
-            read(&[("BETAKE_VAULT_AUTOSUBMIT_MS", "9999999")]).autosubmit_ms
         );
     }
 

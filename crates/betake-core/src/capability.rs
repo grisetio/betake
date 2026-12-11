@@ -20,12 +20,11 @@ pub enum Capability {
     PrivateJars,
     SerialInput,
     Credentials,
-    Passkeys,
     Cookies,
 }
 
 impl Capability {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 19] = [
         Self::Core,
         Self::Observe,
         Self::PageScript,
@@ -44,7 +43,6 @@ impl Capability {
         Self::PrivateJars,
         Self::SerialInput,
         Self::Credentials,
-        Self::Passkeys,
         Self::Cookies,
     ];
 
@@ -68,7 +66,6 @@ impl Capability {
             Self::PrivateJars => "private_jars",
             Self::SerialInput => "serial_input",
             Self::Credentials => "credentials",
-            Self::Passkeys => "passkeys",
             Self::Cookies => "cookies",
         }
     }

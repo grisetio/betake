@@ -1,5 +1,6 @@
 mod backend;
 mod capture;
+mod cookies;
 mod document;
 mod download_folder;
 mod error;
@@ -7,7 +8,6 @@ mod frames;
 mod loads;
 mod media;
 mod page;
-mod passkeys;
 mod pin;
 
 pub use backend::ChromeBackend;

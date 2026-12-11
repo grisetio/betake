@@ -45,12 +45,6 @@ impl Secrets {
             .collect()
     }
 
-    pub fn unfill(&mut self, tab: TabId, target: &ElementTarget) {
-        if let Some(filled) = self.filled.get_mut(&tab) {
-            filled.remove(target.as_str());
-        }
-    }
-
     pub fn forget_tab(&mut self, tab: TabId) {
         self.filled.remove(&tab);
     }
@@ -387,9 +381,7 @@ mod tests {
         secrets.filled(tab, &target);
         assert!(secrets.is_filled(tab, "0:d1:7"));
         assert_eq!(vec![target.clone()], secrets.filled_in(tab));
-        secrets.unfill(tab, &target);
-        assert!(!secrets.is_filled(tab, "0:d1:7"));
-        secrets.filled(tab, &target);
+        assert!(!secrets.is_filled(TabId::parse("tab-2").expect("tab"), "0:d1:7"));
         secrets.forget_tab(tab);
         assert!(secrets.filled_in(tab).is_empty());
         secrets.filled(tab, &target);

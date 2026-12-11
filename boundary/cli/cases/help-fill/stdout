@@ -7,7 +7,7 @@ Commands:
       Replace a field's value; give dates and times as 2026-11-02T14:30.
   betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
       Fill a field from the user's vault without seeing the value; --secret is username, password, totp or field:NAME.
-      The result is a status and never a username, password, code or item title: signed_in, filled, needs_2fa/delivered_code, needs_2fa/app_push, needs_2fa/totp_missing, needs_approval with a request_id, denied, origin_mismatch, not_sign_in, ambiguous_item with candidate item IDs for --item, autosubmit_failed, vault_locked or vault_unavailable; next says what to do. --purpose tells the user why the agent signs in. Filled values read back as [REDACTED] and look shows black boxes over the filled fields.
+      The result is a status and never a username, password or code: filled, needs_2fa/totp_missing, needs_approval with a request_id, denied, origin_mismatch, not_sign_in, ambiguous_item with each candidate's item ID and name for --item, vault_locked or vault_unavailable; next says what to do. --purpose tells the user why the agent needs the secret. Filled values read back as [REDACTED] and look shows black boxes over the filled fields.
 
 Options:
   --timeout DURATION  Limit how long the command runs once started.

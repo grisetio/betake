@@ -162,7 +162,7 @@ impl Driven {
         };
         assert_eq!(welcome.engine.name, "firefox-patched");
         assert_eq!(welcome.capabilities, Capabilities::all());
-        assert_eq!(welcome.capabilities.iter().count(), 20);
+        assert_eq!(welcome.capabilities.iter().count(), 19);
         driven
     }
 

@@ -249,7 +249,6 @@ async fn chrome_adapter_drives_two_tabs_navigation_history_reload_settle_popup_a
             Capability::FrameStream,
             Capability::Window,
             Capability::Credentials,
-            Capability::Passkeys,
             Capability::Cookies,
         ])
     );

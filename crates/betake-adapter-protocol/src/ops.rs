@@ -398,7 +398,5 @@ operations! {
     SizeWindow = "size_window" [Window] { tab_id: TabId, size: Option<types::WindowSize> } -> ();
     FieldContext = "field_context" [Credentials] { tab_id: TabId, target: ElementTarget } -> types::FieldContext;
     FillSecret = "fill_secret" [Credentials] { tab_id: TabId, target: ElementTarget, text: String, origins: types::FieldOrigins, password: bool } -> types::SecretFill;
-    SignInForm = "sign_in_form" [Credentials] { tab_id: TabId, rules: Vec<types::FormRule> } -> types::SignInForm;
-    PresentPasskey = "present_passkey" [Passkeys] { tab_id: TabId, credential: types::PasskeyCredential, trigger: Option<ElementTarget>, timeout_ms: i64 } -> bool;
     ReadCookies = "read_cookies" [Cookies] { domain: String } -> Vec<types::Cookie>;
 }

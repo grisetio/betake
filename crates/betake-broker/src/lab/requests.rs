@@ -277,7 +277,7 @@ impl Lab {
                 | Command::TabHandoff { .. }
                 | Command::TabTakeBack { .. }
                 | Command::PageInput { .. }
-                | Command::PageSignIn { .. }
+                | Command::PageFillSecret { .. }
                 | Command::DialogAnswer { .. }
                 | Command::PageImage { .. }
                 | Command::WebSearch { .. }
@@ -367,7 +367,6 @@ impl Lab {
             | Aimed::PageSelect(_)
             | Aimed::PageScroll(_)
             | Aimed::PageUpload(_)
-            | Aimed::PageLogin(_)
             | Aimed::PageFillSecret(_)
             | Aimed::DialogAccept(_)
             | Aimed::DialogDismiss(_)

@@ -125,7 +125,6 @@ impl Operation {
             | Self::PageCheck
             | Self::PageUncheck
             | Self::PageFill
-            | Self::PageLogin
             | Self::PageType
             | Self::PageSelect
             | Self::PageScroll

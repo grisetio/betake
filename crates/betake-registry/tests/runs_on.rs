@@ -49,12 +49,6 @@ const DECLARATIONS: &[(&str, &str, &[&str], Option<&str>)] = &[
         &["observe", "input", "credentials"],
         None,
     ),
-    (
-        "page.login",
-        "existing signed-in",
-        &["observe", "input", "credentials"],
-        None,
-    ),
     ("page.type", SHARED, &["observe", "input"], None),
     ("page.press", SHARED, &["observe", "input"], None),
     ("page.drag", SHARED, &["observe", "input"], None),
@@ -216,7 +210,6 @@ fn each_engine_has_its_kind_and_its_static_capabilities() {
             "private_jars",
             "serial_input",
             "credentials",
-            "passkeys",
             "cookies"
         ],
         capabilities(Engine::FirefoxPatched)
@@ -236,7 +229,6 @@ fn each_engine_has_its_kind_and_its_static_capabilities() {
             "frame_stream",
             "window",
             "credentials",
-            "passkeys",
             "cookies"
         ],
         capabilities(Engine::ChromeForTesting)

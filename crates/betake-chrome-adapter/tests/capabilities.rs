@@ -10,7 +10,7 @@ use std::time::Duration;
 use betake_adapter_protocol::types::{
     AdapterError, Dialog, DialogKind, DownloadFailure, DownloadedFile, EmbeddedDataKind,
     EmbeddedScript, ErrorCode, Frame, LoadState, LookupKind, MediaBody, MediaKind, MetaTag,
-    PasskeyCredential, PlainFailure, UploadFile, WindowRoom, WindowSize,
+    PlainFailure, UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     Bytes, ElementTarget, Event, FromAdapter, HoldId, Json, StreamId, TabId, ops,
@@ -1277,7 +1277,7 @@ async fn scripted_json_and_image_responses_are_read_back_from_their_session() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn scripted_cookies_come_from_every_tab_context_and_a_refused_passkey_disables_webauthn() {
+async fn scripted_cookies_come_from_every_tab_context() {
     let scripted = Scripted::new("credentials");
     let mut adapter = scripted.started().await;
     let tab = TabId::new("scripted");
@@ -1305,23 +1305,6 @@ async fn scripted_cookies_come_from_every_tab_context_and_a_refused_passkey_disa
         vec![json!({}), json!({"browserContextId": "C1"})],
         scripted.sent("Storage.getCookies")
     );
-    let (_, presented) = adapter
-        .call(ops::PresentPasskey {
-            tab_id: tab.clone(),
-            credential: PasskeyCredential {
-                rp_id: "bank.test".to_owned(),
-                credential_id: "Y3JlZA".to_owned(),
-                user_handle: "dXNlcg".to_owned(),
-                private_key: "a2V5".to_owned(),
-                sign_count: 0,
-            },
-            trigger: None,
-            timeout_ms: 100,
-        })
-        .await;
-    assert!(presented.is_err());
-    assert_eq!(1, scripted.sent("WebAuthn.enable").len());
-    assert_eq!(1, scripted.sent("WebAuthn.disable").len());
     let pid = adapter.pid;
     assert!(adapter.wait_exit().await.success());
     assert_no_browser_running(pid).await;

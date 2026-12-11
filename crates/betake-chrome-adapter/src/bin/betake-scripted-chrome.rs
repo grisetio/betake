@@ -1170,9 +1170,6 @@ impl Chrome {
                     json!({"result": {"type": "string", "value": title}}),
                 );
             }
-            "WebAuthn.addVirtualAuthenticator" if self.scenario == Scenario::Credentials => {
-                self.refuse(message, "Virtual authenticators are not available");
-            }
             "Page.reload" => self.reload(message, &target_id),
             "Page.stopLoading" => {
                 self.stale_reload = None;

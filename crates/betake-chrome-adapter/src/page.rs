@@ -7,7 +7,7 @@ use std::time::Duration;
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     Dialog, DialogKind, DownloadWait, Frame, HistoryDirection, MediaBody, NavigationFailureReason,
-    PasskeyCredential, ShownDocument, ShownDocumentState, ShownFile,
+    ShownDocument, ShownDocumentState, ShownFile,
 };
 use betake_cdp::protocol::browser;
 use betake_cdp::protocol::dom::{self, BackendNodeId, Node, SetFileInputFiles};
@@ -20,7 +20,6 @@ use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId, Obje
 use betake_cdp::protocol::target::{
     self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
 };
-use betake_cdp::protocol::webauthn::AuthenticatorId;
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
@@ -1422,26 +1421,6 @@ impl ChromePage {
             .await
             .map_err(map_failure)?;
         Ok(())
-    }
-
-    pub(crate) async fn add_passkey(
-        &self,
-        credential: &PasskeyCredential,
-    ) -> Result<AuthenticatorId, Failure> {
-        self.until_set_up().await?;
-        crate::passkeys::add(&self.cdp, credential).await
-    }
-
-    pub(crate) async fn passkey_used(
-        &self,
-        id: &AuthenticatorId,
-        sign_count: i64,
-    ) -> Result<bool, Failure> {
-        crate::passkeys::used(&self.cdp, id, sign_count).await
-    }
-
-    pub(crate) async fn remove_passkey(&self, id: AuthenticatorId) -> Result<(), Failure> {
-        crate::passkeys::remove(&self.cdp, id).await
     }
 
     pub(crate) async fn insert_text(&self, text: &str) -> Result<(), Failure> {

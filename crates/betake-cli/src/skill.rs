@@ -7,8 +7,7 @@ pub const SKILL_DESCRIPTION: &str = "Use to search the internet, read pages, and
     accounts, and before you say what you can do on a site, including sign-ins, sign-ups, \
     verification codes, and bot checks; the user can take over a tab.";
 pub const GUIDANCE: &str = "betake is a real browser in the background that keeps the accounts the user has \
-    signed in to through it. A new profile has none, so expect a site to ask for a \
-    sign-in and hand that step off. Other agents cannot see your tabs.\n\n\
+    signed in to through it. Other agents cannot see your tabs.\n\n\
     To look something up, search, then fetch the best results together in one call. Open \
     a page only to act on it.\n\n\
     Use --private to see what a signed-out visitor sees, or to keep a site away from the \
@@ -48,12 +47,14 @@ pub const GUIDANCE: &str = "betake is a real browser in the background that keep
     together, and any can carry a late download. On a security_update_pending warning, \
     tell the user a browser update is pending and keep going. Never retry a site that \
     blocked or challenged you before it reopens.\n\n\
-    A request decides the steps it implies; take them without asking. When a step needs \
-    the person, such as a sign-in, a code sent to them, or a puzzle betake did not \
-    clear, do all you can around it, then run handoff once, unasked. Give a REASON \
-    naming all that is left for them, such as a password they choose. They can click, \
-    type, and paste, but not use passkeys or browser pop-ups. Put its link in your reply \
-    and end your turn; run takeback only after they reply.";
+    A request decides the steps it implies; take them without asking, including sign-ins \
+    (with fill --secret) and any intermediate steps you can complete yourself, and stop \
+    only when stuck on a step only the person can do, such as a puzzle betake did not \
+    clear, a secret or account you cannot reach, or a choice only they can make. Do all \
+    you can around that step, then run handoff once, unasked. Give a REASON naming all \
+    that is left for them. They can click, type, and paste, but not use passkeys or \
+    browser pop-ups. Put its link in your reply and end your turn; run takeback only \
+    after they reply.";
 
 const QUALIFIED: &[(Operation, &str)] = &[
     (Operation::PageData, "run data"),

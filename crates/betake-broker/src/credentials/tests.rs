@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use betake_core::Inspection;
 use betake_core::actions::Imaging;
-use betake_core::credentials::{OriginPolicy, SecretKind, SignIn, SignInGoal};
+use betake_core::credentials::{OriginPolicy, SecretKind, SignIn};
 use betake_core::{Command, SessionId, SessionValue};
 use betake_protocol::{JsonString, Object};
 use serde_json::{Value, json};
@@ -19,15 +19,7 @@ use crate::workspace::tests::{
     Scripted, advance, ask, created, failed, scenario_vaulted, session, settle, succeeded, text,
 };
 
-const ABLE: [&str; 7] = [
-    "core",
-    "observe",
-    "input",
-    "view",
-    "credentials",
-    "passkeys",
-    "cookies",
-];
+const ABLE: [&str; 6] = ["core", "observe", "input", "view", "credentials", "cookies"];
 const WHITE_PNG: &str = "89504e470d0a1a0a0000000d4948445200000010000000100802000000909168360000001449444154789c63f84f226018d530aa61f86a0000afadfd1fbd3c47f10000000049454e44ae426082";
 const USER: &str = "alice@bank.test";
 const PASSWORD: &str = "c0rrect horse/battery";
@@ -60,7 +52,6 @@ fn settings(socket: PathBuf) -> VaultSettings {
     VaultSettings {
         socket: Some(socket),
         policy: OriginPolicy::default(),
-        autosubmit_ms: 2_000,
         cookie_domains: vec!["bank.test".to_owned()],
         ..VaultSettings::absent()
     }
@@ -125,43 +116,29 @@ fn context(input_type: &str, action: Option<&str>, method: Option<&str>) -> Valu
         "input_type": input_type, "autocomplete": "", "visible": true, "unoccluded": true}})
 }
 
-fn form(username: Option<&str>, password: Option<&str>, totp: Option<&str>) -> Value {
-    json!({"operation": "sign_in_form", "result": {
-        "username": username, "password": password, "totp": totp,
-        "submit": "s1", "challenge": null}})
-}
-
-fn url(at: &str) -> Value {
-    json!({"operation": "get_url", "result": at})
-}
-
 fn filled() -> Value {
     json!({"operation": "fill_secret", "result": "filled"})
 }
 
-fn login(item: Option<&str>) -> Command {
-    Command::PageSignIn {
+fn fill_as(
+    reference: &str,
+    secret: SecretKind,
+    item: Option<&str>,
+    purpose: Option<&str>,
+) -> Command {
+    Command::PageFillSecret {
         tab: None,
         sign_in: SignIn {
-            goal: SignInGoal::Login,
+            reference: JsonString::from(reference),
+            secret,
             item: item.map(str::to_owned),
-            purpose: None,
+            purpose: purpose.map(str::to_owned),
         },
     }
 }
 
 fn fill(reference: &str, secret: SecretKind) -> Command {
-    Command::PageSignIn {
-        tab: None,
-        sign_in: SignIn {
-            goal: SignInGoal::Fill {
-                reference: JsonString::from(reference),
-                secret,
-            },
-            item: None,
-            purpose: Some("pay the invoice".to_owned()),
-        },
-    }
+    fill_as(reference, secret, None, Some("pay the invoice"))
 }
 
 fn snapshot() -> Command {
@@ -240,21 +217,19 @@ async fn run_with_clock(
 }
 
 #[test]
-fn login_fills_username_and_password_submits_and_reports_signed_in_without_values() {
+fn a_username_and_a_password_fill_blind_and_tell_the_vault_the_checked_origins() {
     let script = script(
-        "vault-login",
+        "vault-fill-both",
         vec![
-            url(PAGE),
-            form(Some("u1"), Some("p1"), None),
+            sign_in_page(),
+            context("email", Some("https://bank.test/session"), Some("post")),
+            filled(),
             context("password", Some("https://bank.test/session"), Some("post")),
             filled(),
-            filled(),
-            json!({"operation": "click", "result": null}),
-            url("https://bank.test/home"),
-            form(None, None, None),
         ],
     );
     let socket = socket_of(&script);
+    let agent = session("agent");
     scenario_vaulted(
         &script,
         (false, false, false),
@@ -264,75 +239,64 @@ fn login_fills_username_and_password_submits_and_reports_signed_in_without_value
                 &socket,
                 vec![
                     listed(&bank_item()),
-                    resolved(&json!({"username": USER, "password": PASSWORD})),
+                    resolved(&json!({"username": USER})),
+                    listed(&bank_item()),
+                    resolved(&json!({"password": PASSWORD})),
                 ],
             );
-            let recorded = run_with_clock(&broker, "r1", login(None), 2).await;
-            assert_eq!("signed_in", status(&recorded));
-            assert_no_secrets(&frame_text(&recorded));
+            ask(&broker, agent, "r0", snapshot()).await;
+            let user = ask(
+                &broker,
+                agent,
+                "r1",
+                fill_as("@e1", SecretKind::Username, None, None),
+            )
+            .await;
+            assert_eq!("filled", status(&user));
+            assert_no_secrets(&frame_text(&user));
+            let password = ask(&broker, agent, "r2", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("filled", status(&password));
+            assert_no_secrets(&frame_text(&password));
             let asked = asked.borrow();
-            assert_eq!(2, asked.len());
-            assert_eq!("list_for_origin", asked[0]["op"]);
+            let operations: Vec<&Value> = asked.iter().map(|request| &request["op"]).collect();
+            assert_eq!(
+                vec![
+                    "list_for_origin",
+                    "resolve_fill",
+                    "list_for_origin",
+                    "resolve_fill"
+                ],
+                operations
+            );
             assert_eq!("https://bank.test", asked[0]["origin"]);
-            assert_eq!("resolve_fill", asked[1]["op"]);
-            assert_eq!(json!(["username", "password"]), asked[1]["fields"]);
+            assert_eq!("https://bank.test", asked[0]["frame_origin"]);
+            assert_eq!(json!(["username"]), asked[1]["fields"]);
+            assert_eq!("bw-3f2a91c0-aaaa", asked[1]["item_id"]);
             assert_eq!("https://bank.test", asked[1]["form_action_origin"]);
-            assert_eq!("sign in on https://bank.test", asked[1]["purpose"]);
+            assert_eq!("fill username on https://bank.test", asked[1]["purpose"]);
             assert_eq!("tab-1", asked[1]["tab_id"]);
             assert_eq!(43, asked[1]["nonce"].as_str().map_or(0, str::len));
+            assert_eq!(json!(["password"]), asked[3]["fields"]);
+            assert_eq!("pay the invoice", asked[3]["purpose"]);
+            assert_ne!(asked[1]["nonce"], asked[3]["nonce"]);
         },
     );
     let fills = asked_arguments(&script, "fill_secret");
     assert_eq!(2, fills.len());
+    assert_eq!(json!("u1"), fills[0]["target"]);
+    assert_eq!(json!(USER), fills[0]["text"]);
     assert_eq!(json!(false), fills[0]["password"]);
-    assert_eq!(json!(true), fills[1]["password"]);
     assert_eq!(json!("p1"), fills[1]["target"]);
+    assert_eq!(json!(PASSWORD), fills[1]["text"]);
+    assert_eq!(json!(true), fills[1]["password"]);
     assert_eq!(
         json!({"top_origin": "https://bank.test", "frame_origin": "https://bank.test",
                "form_action_origin": "https://bank.test"}),
         fills[1]["origins"]
     );
-    assert_eq!(json!("s1"), asked_arguments(&script, "click")[0]["target"]);
-}
-
-#[test]
-fn a_password_step_without_a_username_field_fills_only_the_password_and_submits() {
-    let script = script(
-        "vault-password-step",
-        vec![
-            url(PAGE),
-            form(None, Some("p1"), None),
-            context("password", Some("https://bank.test/session"), Some("post")),
-            filled(),
-            json!({"operation": "click", "result": null}),
-            url("https://bank.test/home"),
-            form(None, None, None),
-        ],
-    );
-    let socket = socket_of(&script);
-    scenario_vaulted(
-        &script,
-        (false, false, false),
-        settings(socket.clone()),
-        |broker| async move {
-            let (asked, _serving) = serve_vault(
-                &socket,
-                vec![
-                    listed(&bank_item()),
-                    resolved(&json!({"password": PASSWORD})),
-                ],
-            );
-            let recorded = run_with_clock(&broker, "r1", login(None), 2).await;
-            assert_eq!("signed_in", status(&recorded));
-            assert_no_secrets(&frame_text(&recorded));
-            assert_eq!(json!(["password"]), asked.borrow()[1]["fields"]);
-        },
-    );
-    let fills = asked_arguments(&script, "fill_secret");
-    assert_eq!(1, fills.len());
-    assert_eq!(json!("p1"), fills[0]["target"]);
-    assert_eq!(json!(true), fills[0]["password"]);
-    assert_eq!(json!("s1"), asked_arguments(&script, "click")[0]["target"]);
+    let operations = asked_operations(&script);
+    assert!(!operations.contains(&"click".to_owned()));
+    assert!(!operations.contains(&"press".to_owned()));
 }
 
 #[test]
@@ -651,122 +615,111 @@ fn a_denied_fill_fills_nothing() {
     assert!(!operations.contains(&"fill_secret".to_owned()));
 }
 
+fn two_bank_items() -> Value {
+    json!([
+        {"item_id": "bw-11111111-aaaa", "name": "Personal\nchecking", "origin": "https://bank.test",
+         "fields": ["password"], "has_passkey": false, "requires_approval": false},
+        {"item_id": "bw-22222222-bbbb", "name": "Work", "origin": "https://bank.test",
+         "fields": ["password"], "has_passkey": false, "requires_approval": false}])
+}
+
 #[test]
-fn several_items_without_item_are_ambiguous_and_list_short_ids_only() {
-    let (status, result, asked, _) = refused(
+fn several_items_without_item_are_ambiguous_and_list_short_ids_with_names() {
+    let (status, result, asked, operations) = refused(
         "vault-ambiguous",
         vec![sign_in_page(), context("password", None, None)],
-        vec![listed(&json!([
-            {"item_id": "bw-11111111-aaaa", "name": "Personal", "origin": "https://bank.test",
-             "fields": ["password"], "has_passkey": false, "requires_approval": false},
-            {"item_id": "bw-22222222-bbbb", "name": TITLE, "origin": "https://bank.test",
-             "fields": ["password"], "has_passkey": false, "requires_approval": false}]))],
+        vec![listed(&two_bank_items())],
         fill("@e2", SecretKind::Password),
     );
     assert_eq!("ambiguous_item", status);
     let shown = String::from_utf8(crate::json::compact(&result).expect("json")).expect("utf8");
     assert!(
-        shown.contains("\"candidates\":[\"bw-11111\",\"bw-22222\"]"),
+        shown.contains(
+            r#""candidates":[{"item":"bw-11111","name":"Personal checking"},{"item":"bw-22222","name":"Work"}]"#
+        ),
         "{shown}"
     );
-    assert!(!shown.contains("Personal"));
+    assert_eq!(
+        "run this command again with --item and one of the candidates",
+        text(&result, "next")
+    );
     assert_eq!(1, asked.len());
+    assert!(!operations.contains(&"fill_secret".to_owned()));
 }
 
 #[test]
-fn a_page_that_keeps_its_password_field_gets_cleared_and_autosubmit_failed() {
-    let (status, _, _, operations) = refused(
-        "vault-autosubmit",
+fn an_item_prefix_picks_one_of_several_items() {
+    let (status, _, asked, operations) = refused(
+        "vault-item-prefix",
+        vec![sign_in_page(), context("password", None, None), filled()],
         vec![
-            url(PAGE),
-            sign_in_page(),
-            form(Some("u1"), Some("p1"), None),
-            context("password", None, None),
-            filled(),
-            filled(),
-            json!({"operation": "click", "result": null}),
-            json!({"operation": "get_url", "result": PAGE, "repeat": true}),
-            json!({"operation": "sign_in_form", "repeat": true, "result": {
-                "username": "u1", "password": "p1", "totp": null,
-                "submit": "s1", "challenge": null}}),
-            json!({"operation": "fill", "result": null, "repeat": true}),
+            listed(&two_bank_items()),
+            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-22222222-bbbb",
+                    "origin": "https://bank.test", "values": {"password": PASSWORD},
+                    "scrub_values": [PASSWORD]}}),
         ],
+        fill_as("@e2", SecretKind::Password, Some("bw-2222"), None),
+    );
+    assert_eq!("filled", status);
+    assert_eq!("bw-22222222-bbbb", asked[1]["item_id"]);
+    assert!(operations.contains(&"fill_secret".to_owned()));
+}
+
+#[test]
+fn a_vault_answer_for_another_item_fills_nothing() {
+    let (status, result, _, operations) = refused(
+        "vault-other-item",
+        vec![sign_in_page(), context("password", None, None)],
         vec![
             listed(&bank_item()),
-            resolved(&json!({"username": USER, "password": PASSWORD})),
+            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-elsewhere",
+                    "origin": "https://bank.test", "values": {"password": PASSWORD},
+                    "scrub_values": [PASSWORD]}}),
         ],
-        login(None),
+        fill("@e2", SecretKind::Password),
     );
-    assert_eq!("autosubmit_failed", status);
-    let cleared = operations
-        .iter()
-        .filter(|operation| *operation == "fill")
-        .count();
-    assert_eq!(2, cleared);
+    assert_eq!("origin_mismatch", status);
+    assert_eq!(
+        "the vault answered for another item or origin",
+        text(&result, "reason")
+    );
+    assert!(!operations.contains(&"fill_secret".to_owned()));
 }
 
 #[test]
-fn a_two_step_login_fills_the_totp_field_with_a_fresh_code() {
+fn a_totp_fill_asks_the_vault_for_a_fresh_code() {
     let (status, _, asked, _) = refused(
         "vault-totp",
-        vec![
-            url(PAGE),
-            sign_in_page(),
-            form(Some("u1"), Some("p1"), None),
-            context("password", None, None),
-            filled(),
-            filled(),
-            json!({"operation": "click", "result": null}),
-            url(PAGE),
-            form(None, None, Some("c1")),
-            context("text", None, None),
-            filled(),
-            json!({"operation": "click", "result": null}),
-            url("https://bank.test/home"),
-            form(None, None, None),
-        ],
+        vec![sign_in_page(), context("text", None, None), filled()],
         vec![
             listed(&bank_item()),
-            resolved(&json!({"username": USER, "password": PASSWORD})),
             json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
                     "origin": "https://bank.test", "values": {"totp": CODE}, "scrub_values": [CODE]}}),
         ],
-        login(None),
+        fill("@e1", SecretKind::Totp),
     );
-    assert_eq!("signed_in", status);
-    assert_eq!(3, asked.len());
-    assert_eq!(json!(["totp"]), asked[2]["fields"]);
+    assert_eq!("filled", status);
+    assert_eq!(json!(["totp"]), asked[1]["fields"]);
 }
 
 #[test]
-fn a_passkey_login_presents_the_vault_credential_and_never_returns_it() {
-    let key = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg";
-    let (status, _, asked, operations) = refused(
-        "vault-passkey",
+fn an_item_without_a_code_reports_totp_missing() {
+    let (status, result, _, operations) = refused(
+        "vault-no-totp",
+        vec![sign_in_page(), context("text", None, None)],
         vec![
-            url(PAGE),
-            sign_in_page(),
-            json!({"operation": "sign_in_form", "result": {
-                "username": null, "password": null, "totp": null,
-                "submit": "s1", "challenge": null}}),
-            json!({"operation": "present_passkey", "result": true}),
+            listed(&bank_item()),
+            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
+                    "origin": "https://bank.test", "values": {}, "scrub_values": []}}),
         ],
-        vec![
-            listed(
-                &json!([{"item_id": "bw-passkey-1", "name": TITLE, "origin": "https://bank.test",
-                            "fields": [], "has_passkey": true, "requires_approval": false}]),
-            ),
-            json!({"op": "resolve_passkey", "reply": {"ok": true,
-                    "credential_id_b64url": "Y3JlZA", "rp_id": "bank.test",
-                    "user_handle_b64url": "dXNlcg", "private_key_pkcs8_b64url": key,
-                    "sign_count": 4}}),
-        ],
-        login(None),
+        fill("@e1", SecretKind::Totp),
     );
-    assert_eq!("signed_in", status);
-    assert_eq!("resolve_passkey", asked[1]["op"]);
-    assert_eq!("bank.test", asked[1]["rp_id"]);
-    assert!(operations.contains(&"present_passkey".to_owned()));
+    assert_eq!("needs_2fa/totp_missing", status);
+    assert_eq!(
+        "the vault holds no authenticator code for this login; ask the user for the code",
+        text(&result, "next")
+    );
+    assert!(!operations.contains(&"fill_secret".to_owned()));
 }
 
 #[test]
@@ -1101,57 +1054,11 @@ fn a_client_without_a_session_asks_the_vault_as_session_default() {
 }
 
 #[test]
-fn a_submit_that_fails_clears_the_filled_fields() {
-    let script = script(
-        "vault-submit-fails",
-        vec![
-            url(PAGE),
-            form(Some("u1"), Some("p1"), None),
-            context("password", Some("https://bank.test/session"), Some("post")),
-            filled(),
-            filled(),
-            json!({"operation": "click", "error":
-                   {"kind": "failed", "code": "not_found", "detail": "the button went away"}}),
-            json!({"operation": "fill", "result": null, "repeat": true}),
-        ],
-    );
-    let socket = socket_of(&script);
-    scenario_vaulted(
-        &script,
-        (false, false, false),
-        settings(socket.clone()),
-        |broker| async move {
-            let (_asked, _serving) = serve_vault(
-                &socket,
-                vec![
-                    listed(&bank_item()),
-                    resolved(&json!({"username": USER, "password": PASSWORD})),
-                ],
-            );
-            let recorded = run_with_clock(&broker, "r1", login(None), 2).await;
-            assert_eq!("not_found", failed(&recorded).0);
-            assert_no_secrets(&frame_text(&recorded));
-        },
-    );
-    let cleared = asked_arguments(&script, "fill");
-    assert_eq!(
-        vec![json!("p1"), json!("u1")],
-        cleared
-            .iter()
-            .map(|cleared| cleared["target"].clone())
-            .collect::<Vec<_>>()
-    );
-    assert!(cleared.iter().all(|cleared| cleared["text"] == ""));
-}
-
-#[test]
 fn a_login_field_in_a_frame_of_another_origin_never_reaches_the_vault() {
     let (status, result, asked, operations) = refused(
         "vault-frame",
         vec![
-            url(PAGE),
             sign_in_page(),
-            form(Some("u1"), Some("p1"), None),
             json!({"operation": "field_context", "result": {
                 "top_origin": PAGE, "frame_origin": "https://login.evil.test/frame",
                 "sandboxed": false, "form_action_origin": "https://login.evil.test/session",
@@ -1159,7 +1066,7 @@ fn a_login_field_in_a_frame_of_another_origin_never_reaches_the_vault() {
                 "visible": true, "unoccluded": true}}),
         ],
         Vec::new(),
-        login(None),
+        fill("@e2", SecretKind::Password),
     );
     assert_eq!("origin_mismatch", status);
     assert_eq!(

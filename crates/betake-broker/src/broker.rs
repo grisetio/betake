@@ -407,7 +407,7 @@ fn requested_tab_json(command: &Command) -> Option<&JsonString> {
         | Command::TabHandoff { tab, .. }
         | Command::TabTakeBack { tab }
         | Command::PageInput { tab, .. }
-        | Command::PageSignIn { tab, .. }
+        | Command::PageFillSecret { tab, .. }
         | Command::DialogAnswer { tab, .. }
         | Command::PageImage { tab, .. } => tab.as_ref(),
         Command::TabSelect { tab } | Command::TabClose { tab } => Some(tab),
@@ -483,9 +483,7 @@ fn requested_ref(command: &Command) -> Option<String> {
         Command::PageInput { input, .. } => input
             .reference()
             .and_then(betake_protocol::JsonString::to_utf8),
-        Command::PageSignIn { sign_in, .. } => sign_in
-            .reference()
-            .and_then(betake_protocol::JsonString::to_utf8),
+        Command::PageFillSecret { sign_in, .. } => sign_in.reference.to_utf8(),
         Command::PageImage {
             imaging:
                 Imaging::Look {
@@ -1575,7 +1573,7 @@ impl Broker {
                 | Command::TabTakeBack { .. }
                 | Command::LabOpen { .. }
                 | Command::PageInput { .. }
-                | Command::PageSignIn { .. }
+                | Command::PageFillSecret { .. }
                 | Command::DialogAnswer { .. }
                 | Command::PageImage { .. }
                 | Command::WebSearch { .. }
@@ -1717,7 +1715,7 @@ impl Broker {
                 Ok(Object::new())
             }
             Command::PageInput { .. }
-            | Command::PageSignIn { .. }
+            | Command::PageFillSecret { .. }
             | Command::DialogAnswer { .. }
             | Command::PageImage { .. }
             | Command::PageGetUrl { .. }
@@ -2017,8 +2015,8 @@ impl Broker {
             Command::PageInput { tab, input } => {
                 self.page_input(session, tab.as_ref(), input, &link).await
             }
-            Command::PageSignIn { tab, sign_in } => {
-                self.page_sign_in(at, tab.as_ref(), sign_in).await
+            Command::PageFillSecret { tab, sign_in } => {
+                self.page_fill_secret(at, tab.as_ref(), sign_in).await
             }
             Command::DialogAnswer { tab, answer } => {
                 self.answer_dialog(session, tab.as_ref(), answer, &link)

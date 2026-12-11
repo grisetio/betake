@@ -38,7 +38,6 @@ const FIREFOX_PATCHED_CAPABILITIES: &[Capability] = &[
     Capability::PrivateJars,
     Capability::SerialInput,
     Capability::Credentials,
-    Capability::Passkeys,
     Capability::Cookies,
 ];
 
@@ -56,7 +55,6 @@ const CHROME_FOR_TESTING_CAPABILITIES: &[Capability] = &[
     Capability::FrameStream,
     Capability::Window,
     Capability::Credentials,
-    Capability::Passkeys,
     Capability::Cookies,
 ];
 

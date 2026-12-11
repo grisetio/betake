@@ -7,7 +7,7 @@ use betake_values::CanonicalUrl;
 use thiserror::Error;
 
 use crate::actions::{DialogAnswer, Imaging, Input};
-use crate::credentials::{SecretKind, SignIn, SignInGoal};
+use crate::credentials::{SecretKind, SignIn};
 use crate::error_code::ErrorCode;
 use crate::navigation::Direction;
 use crate::python_text::Repr;
@@ -196,7 +196,7 @@ pub enum Command {
         tab: Option<JsonString>,
         input: Input,
     },
-    PageSignIn {
+    PageFillSecret {
         tab: Option<JsonString>,
         sign_in: SignIn,
     },
@@ -246,7 +246,7 @@ impl Command {
             | Self::TabClose { .. }
             | Self::TabHandoff { .. }
             | Self::PageInput { .. }
-            | Self::PageSignIn { .. }
+            | Self::PageFillSecret { .. }
             | Self::DialogAnswer { .. }
             | Self::PageImage { .. }
             | Self::WebSearch { .. }
@@ -537,25 +537,15 @@ impl Command {
             | Operation::PageUpload => Input::parse(operation, arguments)
                 .map(|input| Self::PageInput { tab: tab(), input })
                 .ok_or(NotBuilt(operation)),
-            Operation::PageLogin => Ok(Self::PageSignIn {
-                tab: tab(),
-                sign_in: SignIn {
-                    goal: SignInGoal::Login,
-                    item: utf8(arguments, ArgumentName::Item),
-                    purpose: utf8(arguments, ArgumentName::Purpose),
-                },
-            }),
             Operation::PageFillSecret => {
                 let secret = utf8(arguments, ArgumentName::Secret)
                     .and_then(|kind| SecretKind::parse(&kind).ok())
                     .ok_or(NotBuilt(operation))?;
-                Ok(Self::PageSignIn {
+                Ok(Self::PageFillSecret {
                     tab: tab(),
                     sign_in: SignIn {
-                        goal: SignInGoal::Fill {
-                            reference: required_json(arguments, ArgumentName::Ref),
-                            secret,
-                        },
+                        reference: required_json(arguments, ArgumentName::Ref),
+                        secret,
                         item: utf8(arguments, ArgumentName::Item),
                         purpose: utf8(arguments, ArgumentName::Purpose),
                     },
@@ -604,7 +594,7 @@ mod tests {
     use crate::actions::{
         DialogAnswer, Drag, ImageBox, ImageOffset, ImagePoint, Imaging, Input, ScrollWay,
     };
-    use crate::credentials::{SecretKind, SignIn, SignInGoal};
+    use crate::credentials::{SecretKind, SignIn};
     use crate::navigation::Direction;
     use crate::wire::{WireError, check};
 
@@ -635,23 +625,8 @@ mod tests {
     }
 
     #[test]
-    fn login_and_fill_secret_build_a_sign_in_with_its_item_purpose_and_kind() {
+    fn fill_secret_builds_a_sign_in_with_its_ref_kind_item_and_purpose() {
         let text = |value: &str| Value::String(JsonString::from(value));
-        let login = parsed(
-            Operation::PageLogin,
-            &[("item", text("bw-3f2a")), ("purpose", text("pay rent"))],
-        );
-        assert_eq!(
-            Ok(Command::PageSignIn {
-                tab: None,
-                sign_in: SignIn {
-                    goal: SignInGoal::Login,
-                    item: Some("bw-3f2a".to_owned()),
-                    purpose: Some("pay rent".to_owned()),
-                },
-            }),
-            login
-        );
         let fill = parsed(
             Operation::PageFillSecret,
             &[
@@ -661,18 +636,37 @@ mod tests {
             ],
         );
         assert_eq!(
-            Ok(Command::PageSignIn {
+            Ok(Command::PageFillSecret {
                 tab: Some(JsonString::from("tab-2")),
                 sign_in: SignIn {
-                    goal: SignInGoal::Fill {
-                        reference: JsonString::from("@e4"),
-                        secret: SecretKind::Field("account_number".to_owned()),
-                    },
+                    reference: JsonString::from("@e4"),
+                    secret: SecretKind::Field("account_number".to_owned()),
                     item: None,
                     purpose: None,
                 },
             }),
             fill
+        );
+        let chosen = parsed(
+            Operation::PageFillSecret,
+            &[
+                ("ref", text("@e5")),
+                ("secret", text("password")),
+                ("item", text("bw-3f2a")),
+                ("purpose", text("pay rent")),
+            ],
+        );
+        assert_eq!(
+            Ok(Command::PageFillSecret {
+                tab: None,
+                sign_in: SignIn {
+                    reference: JsonString::from("@e5"),
+                    secret: SecretKind::Password,
+                    item: Some("bw-3f2a".to_owned()),
+                    purpose: Some("pay rent".to_owned()),
+                },
+            }),
+            chosen
         );
         let mut unknown = Object::new();
         unknown.insert("ref", text("@e4"));

@@ -1265,58 +1265,11 @@
       }
     },
     {
-      "name": "passkey-add",
-      "method": "passkey_add",
-      "request": {
-        "type": "request",
-        "id": 75,
-        "method": "passkey_add",
-        "params": {
-          "rpId": "example.com",
-          "credentialId": "Y3JlZA",
-          "userHandle": "dXNlcg",
-          "privateKey": "a2V5",
-          "signCount": 0,
-          "ttlMs": 30000,
-          "timeoutMs": 30000
-        }
-      }
-    },
-    {
-      "name": "passkey-used",
-      "method": "passkey_used",
-      "request": {
-        "type": "request",
-        "id": 76,
-        "method": "passkey_used",
-        "params": {
-          "authenticator": "passkey-1",
-          "credentialId": "Y3JlZA",
-          "signCount": 0,
-          "waitMs": 10000,
-          "timeoutMs": 30000
-        }
-      }
-    },
-    {
-      "name": "passkey-remove",
-      "method": "passkey_remove",
-      "request": {
-        "type": "request",
-        "id": 77,
-        "method": "passkey_remove",
-        "params": {
-          "authenticator": "passkey-1",
-          "timeoutMs": 30000
-        }
-      }
-    },
-    {
       "name": "cookies-read",
       "method": "cookies_read",
       "request": {
         "type": "request",
-        "id": 78,
+        "id": 75,
         "method": "cookies_read",
         "params": {
           "domain": "example.com",

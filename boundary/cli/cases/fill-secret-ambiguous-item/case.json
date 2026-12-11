@@ -1,7 +1,9 @@
 {
   "args": [
-    "login",
-    "--json"
+    "fill",
+    "@e2",
+    "--secret",
+    "password"
   ],
   "connections": [
     [
@@ -38,9 +40,11 @@
         "receive": {
           "type": "request",
           "request_id": "<request-id>",
-          "operation": "page.login",
+          "operation": "page.fill_secret",
           "arguments": {
-            "timeout_ms": 60000,
+            "ref": "@e2",
+            "secret": "password",
+            "timeout_ms": 30000,
             "queue_timeout_ms": 120000
           }
         },
@@ -56,8 +60,17 @@
             "result": {
               "status": "ambiguous_item",
               "candidates": [
-                "bw-11111",
-                "bw-22222"
+                {
+                  "item": "b31345a3",
+                  "name": "dash.cloudflare.com"
+                },
+                {
+                  "item": "dd9a8321",
+                  "name": "latch: betake.cloudflare"
+                },
+                {
+                  "item": "9b7e44d1"
+                }
               ],
               "next": "run this command again with --item and one of the candidates"
             }

@@ -27,7 +27,6 @@ named! {
         PageUncheck = "page.uncheck",
         PageFill = "page.fill",
         PageFillSecret = "page.fill_secret",
-        PageLogin = "page.login",
         PageType = "page.type",
         PagePress = "page.press",
         PageDrag = "page.drag",

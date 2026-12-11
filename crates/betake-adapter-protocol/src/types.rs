@@ -177,7 +177,6 @@ wire_enum! {
         PrivateJars = "private_jars",
         SerialInput = "serial_input",
         Credentials = "credentials",
-        Passkeys = "passkeys",
         Cookies = "cookies",
     }
 }
@@ -1135,50 +1134,6 @@ wire_enum! {
         Hidden = "hidden",
         Occluded = "occluded",
         Untypable = "untypable",
-    }
-}
-
-wire_enum! {
-    FieldPurpose {
-        Username = "username",
-        Password = "password",
-        Totp = "totp",
-        Submit = "submit",
-    }
-}
-
-wire_struct! {
-    FormRule {
-        purpose: FieldPurpose,
-        selector: String,
-    }
-}
-
-wire_enum! {
-    SignInChallenge {
-        DeliveredCode = "delivered_code",
-        AppPush = "app_push",
-        Totp = "totp",
-    }
-}
-
-wire_struct! {
-    SignInForm {
-        username: Option<ElementTarget>,
-        password: Option<ElementTarget>,
-        totp: Option<ElementTarget>,
-        submit: Option<ElementTarget>,
-        challenge: Option<SignInChallenge>,
-    }
-}
-
-wire_struct! {
-    PasskeyCredential {
-        rp_id: String,
-        credential_id: String,
-        user_handle: String,
-        private_key: String,
-        sign_count: i64,
     }
 }
 

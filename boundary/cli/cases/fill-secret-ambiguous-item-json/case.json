@@ -1,10 +1,10 @@
 {
   "args": [
-    "login",
-    "--item",
-    "bw-3f2a",
-    "--purpose",
-    "download the March invoice"
+    "fill",
+    "@e2",
+    "--secret",
+    "password",
+    "--json"
   ],
   "connections": [
     [
@@ -41,11 +41,11 @@
         "receive": {
           "type": "request",
           "request_id": "<request-id>",
-          "operation": "page.login",
+          "operation": "page.fill_secret",
           "arguments": {
-            "item": "bw-3f2a",
-            "purpose": "download the March invoice",
-            "timeout_ms": 60000,
+            "ref": "@e2",
+            "secret": "password",
+            "timeout_ms": 30000,
             "queue_timeout_ms": 120000
           }
         },
@@ -59,9 +59,21 @@
             "request_id": "<request-id>",
             "status": "succeeded",
             "result": {
-              "status": "needs_approval",
-              "request_id": "r_7",
-              "next": "run latch wait r_7, then run this command again"
+              "status": "ambiguous_item",
+              "candidates": [
+                {
+                  "item": "b31345a3",
+                  "name": "dash.cloudflare.com"
+                },
+                {
+                  "item": "dd9a8321",
+                  "name": "latch: betake.cloudflare"
+                },
+                {
+                  "item": "9b7e44d1"
+                }
+              ],
+              "next": "run this command again with --item and one of the candidates"
             }
           }
         ]

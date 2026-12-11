@@ -156,10 +156,7 @@ impl Settings {
             None => None,
         };
         let runtime_dir = broker.runtime_dir.path().to_owned();
-        let vault = VaultSettings::read(
-            |name| vault_variables.get(&OsString::from(name)).cloned(),
-            broker.data_dir.path(),
-        );
+        let vault = VaultSettings::read(|name| vault_variables.get(&OsString::from(name)).cloned());
         let config_path = runtime_dir.join(CONFIG_NAME);
         let (program, mut adapter_arguments) = match parts {
             Some(mut parts) => {

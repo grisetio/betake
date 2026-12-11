@@ -26,7 +26,6 @@ pub const OPERATIONS: &[&str] = &[
     "page.get_url",
     "page.get_value",
     "page.hover",
-    "page.login",
     "page.look",
     "page.match",
     "page.measure",

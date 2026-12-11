@@ -38,7 +38,6 @@ pub(crate) const SAVEABLE_MEDIA: &str = script!("saveable_media");
 pub(crate) const SCALE: &str = script!("scale");
 pub(crate) const SCROLL: &str = script!("scroll");
 pub(crate) const SETTLE: &str = script!("settle");
-pub(crate) const SIGN_IN_FORM: &str = script!("sign_in_form");
 pub(crate) const UNCOVERED: &str = script!("uncovered");
 pub(crate) const VALUE: &str = script!("value");
 pub(crate) const VIEWPORT: &str = script!("viewport");

@@ -208,7 +208,7 @@ async fn ask(
         Command::LogsList(_) => Operation::LogsList,
         Command::LogsExport(_) => Operation::LogsExport,
         Command::PageInput { input, .. } => input.operation(),
-        Command::PageSignIn { sign_in, .. } => sign_in.operation(),
+        Command::PageFillSecret { .. } => Operation::PageFillSecret,
         Command::DialogAnswer { answer, .. } => answer.operation(),
         Command::PageImage { imaging, .. } => imaging.operation(),
         Command::PageWaitDownload => Operation::PageWaitDownload,

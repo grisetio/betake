@@ -31,18 +31,11 @@ pub enum VaultError {
     Malformed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Resolution {
-    Fill,
-    Passkey,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Pending {
     pub session: SessionId,
     pub origin: String,
     pub item: String,
-    pub resolution: Resolution,
 }
 
 pub struct VaultClient {

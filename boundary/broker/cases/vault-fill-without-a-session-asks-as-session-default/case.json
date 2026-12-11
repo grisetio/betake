@@ -26,32 +26,42 @@
             }
           },
           {
-            "operation": "get_url",
-            "result": "https://bank.test/login"
-          },
-          {
-            "operation": "get_url",
-            "result": "https://bank.test/login"
-          },
-          {
-            "operation": "sign_in_form",
+            "operation": "capture",
             "result": {
-              "username": "u1",
-              "password": "p1",
-              "totp": null,
-              "submit": "s1",
-              "challenge": null
-            }
-          },
-          {
-            "operation": "sign_in_form",
-            "result": {
-              "username": "u1",
-              "password": "p1",
-              "totp": null,
-              "submit": "s1",
-              "challenge": null
-            }
+              "url": "https://bank.test/login",
+              "document": {
+                "entries": [
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "textbox",
+                    "name": "Email",
+                    "states": [],
+                    "target": "u1",
+                    "interactive": true
+                  },
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "textbox",
+                    "name": "Password",
+                    "states": [],
+                    "target": "p1",
+                    "interactive": true
+                  },
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "button",
+                    "name": "Sign in",
+                    "states": [],
+                    "target": "s1",
+                    "interactive": true
+                  }
+                ]
+              }
+            },
+            "repeat": true
           },
           {
             "operation": "field_context",
@@ -65,30 +75,6 @@
               "autocomplete": "current-password",
               "visible": true,
               "unoccluded": true
-            },
-            "repeat": true
-          },
-          {
-            "operation": "fill_secret",
-            "result": "filled",
-            "repeat": true
-          },
-          {
-            "operation": "click",
-            "result": null
-          },
-          {
-            "operation": "get_url",
-            "result": "https://bank.test/home"
-          },
-          {
-            "operation": "sign_in_form",
-            "result": {
-              "username": null,
-              "password": null,
-              "totp": null,
-              "submit": null,
-              "challenge": null
             }
           },
           {
@@ -140,8 +126,7 @@
                 "requires_approval": true
               }
             ]
-          },
-          "repeat": true
+          }
         },
         {
           "op": "resolve_fill",
@@ -150,22 +135,6 @@
             "code": "needs_approval",
             "request_id": "r_9",
             "message": "approve Bank of Alice for alice@bank.test in T3"
-          }
-        },
-        {
-          "op": "resolve_fill",
-          "reply": {
-            "ok": true,
-            "item_id": "bw-3f2a91c0-aaaa",
-            "origin": "https://bank.test",
-            "values": {
-              "username": "alice@bank.test",
-              "password": "c0rrect horse"
-            },
-            "scrub_values": [
-              "alice@bank.test",
-              "c0rrect horse"
-            ]
           }
         }
       ]
@@ -238,8 +207,7 @@
             0
           ]
         },
-        "role": "command",
-        "session": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf"
+        "role": "command"
       }
     },
     {
@@ -247,7 +215,7 @@
       "frame": {
         "type": "request",
         "request_id": "r1",
-        "operation": "page.login",
+        "operation": "page.snapshot",
         "arguments": {}
       }
     },
@@ -260,9 +228,9 @@
           "minor": 0
         },
         "broker_instance_id": "<uuid:broker_instance_id>",
-        "principal": "session-1bc9e23477e95189e124499fa8846325",
+        "principal": "session-default",
         "session": {
-          "id": "session-1bc9e23477e95189e124499fa8846325"
+          "id": "session-default"
         }
       }
     },
@@ -280,9 +248,7 @@
         "request_id": "r1",
         "status": "succeeded",
         "result": {
-          "status": "needs_approval",
-          "request_id": "r_9",
-          "next": "run latch wait r_9, then run this command again"
+          "content": "[tab=tab-1 url=\"https://bank.test/login\"]\n- textbox \"Email\" [ref=e1]\n- textbox \"Password\" [ref=e2]\n- button \"Sign in\" [ref=e3]"
         }
       }
     },
@@ -299,8 +265,7 @@
             0
           ]
         },
-        "role": "command",
-        "session": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf"
+        "role": "command"
       }
     },
     {
@@ -308,8 +273,11 @@
       "frame": {
         "type": "request",
         "request_id": "r2",
-        "operation": "page.login",
-        "arguments": {}
+        "operation": "page.fill_secret",
+        "arguments": {
+          "ref": "@e2",
+          "secret": "password"
+        }
       }
     },
     {
@@ -321,9 +289,9 @@
           "minor": 0
         },
         "broker_instance_id": "<uuid:broker_instance_id>",
-        "principal": "session-1bc9e23477e95189e124499fa8846325",
+        "principal": "session-default",
         "session": {
-          "id": "session-1bc9e23477e95189e124499fa8846325"
+          "id": "session-default"
         }
       }
     },
@@ -335,72 +303,15 @@
       }
     },
     {
-      "send": "t1",
-      "frame": {
-        "type": "hello",
-        "protocol": {
-          "major": 1,
-          "minors": [
-            0
-          ]
-        },
-        "role": "clock",
-        "session": "clock"
-      }
-    },
-    {
-      "send": "t1",
-      "frame": {
-        "type": "request",
-        "request_id": "c1",
-        "operation": "clock.advance",
-        "arguments": {
-          "us": 500000
-        }
-      }
-    },
-    {
-      "receive": "t1",
-      "frame": {
-        "type": "welcome",
-        "protocol": {
-          "major": 1,
-          "minor": 0
-        },
-        "broker_instance_id": "<uuid:broker_instance_id>",
-        "principal": "session-d8198efa3604d164853468608c55efa1",
-        "session": {
-          "id": "session-d8198efa3604d164853468608c55efa1"
-        }
-      }
-    },
-    {
-      "receive": "t1",
-      "frame": {
-        "type": "result",
-        "request_id": "c1",
-        "status": "succeeded",
-        "result": {
-          "monotonic_us": 500000,
-          "wall_us": 4102444800500000,
-          "waits_us": [
-            15000000,
-            86400000000
-          ]
-        }
-      }
-    },
-    {
-      "closed": "t1"
-    },
-    {
       "receive": "b",
       "frame": {
         "type": "result",
         "request_id": "r2",
         "status": "succeeded",
         "result": {
-          "status": "signed_in"
+          "status": "needs_approval",
+          "request_id": "r_9",
+          "next": "run latch wait r_9, then run this command again"
         }
       }
     },
@@ -415,7 +326,7 @@
           "op": "list_for_origin",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
-          "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf"
+          "session_id": "session-default"
         },
         {
           "v": 1,
@@ -426,36 +337,10 @@
           "form_action_origin": "https://bank.test",
           "item_id": "bw-3f2a91c0-aaaa",
           "fields": [
-            "username",
             "password"
           ],
-          "purpose": "sign in on https://bank.test",
-          "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf",
-          "tab_id": "tab-1",
-          "nonce": "<nonce>"
-        },
-        {
-          "v": 1,
-          "id": "req-3",
-          "op": "list_for_origin",
-          "origin": "https://bank.test",
-          "frame_origin": "https://bank.test",
-          "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf"
-        },
-        {
-          "v": 1,
-          "id": "req-4",
-          "op": "resolve_fill",
-          "origin": "https://bank.test",
-          "frame_origin": "https://bank.test",
-          "form_action_origin": "https://bank.test",
-          "item_id": "bw-3f2a91c0-aaaa",
-          "fields": [
-            "username",
-            "password"
-          ],
-          "purpose": "sign in on https://bank.test",
-          "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf",
+          "purpose": "fill password on https://bank.test",
+          "session_id": "session-default",
           "tab_id": "tab-1",
           "nonce": "<nonce>"
         }
@@ -477,10 +362,10 @@
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
-          "operation": "page.login",
+          "workspace_id": "session-default",
+          "operation": "page.snapshot",
           "browser_generation": 0,
-          "record_bytes": 211
+          "record_bytes": 189
         },
         {
           "sequence": 3,
@@ -499,10 +384,10 @@
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
-          "operation": "page.login",
+          "workspace_id": "session-default",
+          "operation": "page.snapshot",
           "browser_generation": 0,
-          "record_bytes": 209
+          "record_bytes": 187
         },
         {
           "sequence": 5,
@@ -511,11 +396,11 @@
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
-          "operation": "page.login",
+          "workspace_id": "session-default",
+          "operation": "page.snapshot",
           "browser_generation": 0,
           "queue_duration_us": 0,
-          "record_bytes": 220
+          "record_bytes": 198
         },
         {
           "sequence": 6,
@@ -536,13 +421,13 @@
           "event_type": "browser.starting",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
+          "workspace_id": "session-default",
           "browser_generation": 1,
           "outcome": "succeeded",
           "state_domain": "browser",
           "state_from": "stopped",
           "state_to": "starting",
-          "record_bytes": 189
+          "record_bytes": 164
         },
         {
           "sequence": 8,
@@ -563,13 +448,13 @@
           "event_type": "browser.started",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
+          "workspace_id": "session-default",
           "browser_generation": 1,
           "outcome": "succeeded",
           "state_domain": "browser",
           "state_from": "starting",
           "state_to": "running",
-          "record_bytes": 188
+          "record_bytes": 163
         },
         {
           "sequence": 10,
@@ -577,12 +462,12 @@
           "event_type": "ownership.tab_opened",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
+          "workspace_id": "session-default",
           "browser_generation": 1,
           "state_domain": "tab",
           "state_from": "absent",
           "state_to": "owned",
-          "record_bytes": 179
+          "record_bytes": 154
         },
         {
           "sequence": 11,
@@ -591,13 +476,13 @@
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
-          "operation": "page.login",
+          "workspace_id": "session-default",
+          "operation": "page.snapshot",
           "browser_generation": 0,
           "outcome": "succeeded",
           "queue_duration_us": 0,
           "execution_duration_us": 0,
-          "record_bytes": 222,
+          "record_bytes": 200,
           "usage_tab": "t1"
         },
         {
@@ -607,10 +492,10 @@
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
-          "operation": "page.login",
+          "workspace_id": "session-default",
+          "operation": "page.fill_secret",
           "browser_generation": 1,
-          "record_bytes": 211
+          "record_bytes": 192
         },
         {
           "sequence": 13,
@@ -619,10 +504,10 @@
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
-          "operation": "page.login",
+          "workspace_id": "session-default",
+          "operation": "page.fill_secret",
           "browser_generation": 1,
-          "record_bytes": 209
+          "record_bytes": 190
         },
         {
           "sequence": 14,
@@ -631,32 +516,34 @@
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
-          "operation": "page.login",
+          "workspace_id": "session-default",
+          "operation": "page.fill_secret",
           "browser_generation": 1,
           "queue_duration_us": 0,
-          "record_bytes": 220
+          "record_bytes": 201
         },
         {
           "sequence": 15,
-          "timestamp_us": 4102444800500000,
+          "timestamp_us": 4102444800000000,
           "event_type": "request.terminal",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
-          "operation": "page.login",
+          "workspace_id": "session-default",
+          "operation": "page.fill_secret",
           "browser_generation": 1,
           "outcome": "succeeded",
           "queue_duration_us": 0,
-          "execution_duration_us": 500000,
-          "record_bytes": 225,
+          "execution_duration_us": 0,
+          "record_bytes": 218,
           "usage_tab": "t1",
-          "gap_ms": 500
+          "ref_origin": "page.snapshot",
+          "ref_age": 1,
+          "gap_ms": 0
         },
         {
           "sequence": 16,
-          "timestamp_us": 4102444800500000,
+          "timestamp_us": 4102444800000000,
           "event_type": "browser.stopping",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "system",
@@ -669,21 +556,21 @@
         },
         {
           "sequence": 17,
-          "timestamp_us": 4102444800500000,
+          "timestamp_us": 4102444800000000,
           "event_type": "browser.stopping",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
+          "workspace_id": "session-default",
           "browser_generation": 2,
           "outcome": "succeeded",
           "state_domain": "browser",
           "state_from": "running",
           "state_to": "stopping",
-          "record_bytes": 189
+          "record_bytes": 164
         },
         {
           "sequence": 18,
-          "timestamp_us": 4102444800500000,
+          "timestamp_us": 4102444800000000,
           "event_type": "browser.stopped",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "system",
@@ -696,21 +583,21 @@
         },
         {
           "sequence": 19,
-          "timestamp_us": 4102444800500000,
+          "timestamp_us": 4102444800000000,
           "event_type": "browser.stopped",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "workspace",
-          "workspace_id": "session-1bc9e23477e95189e124499fa8846325",
+          "workspace_id": "session-default",
           "browser_generation": 2,
           "outcome": "succeeded",
           "state_domain": "browser",
           "state_from": "stopping",
           "state_to": "stopped",
-          "record_bytes": 188
+          "record_bytes": 163
         },
         {
           "sequence": 20,
-          "timestamp_us": 4102444800500000,
+          "timestamp_us": 4102444800000000,
           "event_type": "broker.clean_stopped",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "scope_kind": "system",
@@ -745,7 +632,7 @@
             "type": "request",
             "request_id": 2,
             "operation": "create_tab",
-            "deadline_ms": 60000,
+            "deadline_ms": null,
             "arguments": {
               "url": null,
               "tab_id": null,
@@ -755,27 +642,28 @@
           {
             "type": "request",
             "request_id": 3,
-            "operation": "get_url",
-            "deadline_ms": 60000,
+            "operation": "inertness",
+            "deadline_ms": null,
             "arguments": {
-              "tab_id": "tab-1"
+              "tab_id": "tab-1",
+              "dialogs": []
             }
           },
           {
             "type": "request",
             "request_id": 4,
-            "operation": "sign_in_form",
-            "deadline_ms": 60000,
+            "operation": "capture",
+            "deadline_ms": null,
             "arguments": {
               "tab_id": "tab-1",
-              "rules": []
+              "target": null
             }
           },
           {
             "type": "request",
             "request_id": 5,
             "operation": "field_context",
-            "deadline_ms": 60000,
+            "deadline_ms": 30000,
             "arguments": {
               "tab_id": "tab-1",
               "target": "p1"
@@ -784,99 +672,6 @@
           {
             "type": "request",
             "request_id": 6,
-            "operation": "get_url",
-            "deadline_ms": 60000,
-            "arguments": {
-              "tab_id": "tab-1"
-            }
-          },
-          {
-            "type": "request",
-            "request_id": 7,
-            "operation": "sign_in_form",
-            "deadline_ms": 60000,
-            "arguments": {
-              "tab_id": "tab-1",
-              "rules": []
-            }
-          },
-          {
-            "type": "request",
-            "request_id": 8,
-            "operation": "field_context",
-            "deadline_ms": 60000,
-            "arguments": {
-              "tab_id": "tab-1",
-              "target": "p1"
-            }
-          },
-          {
-            "type": "request",
-            "request_id": 9,
-            "operation": "fill_secret",
-            "deadline_ms": 60000,
-            "arguments": {
-              "tab_id": "tab-1",
-              "target": "u1",
-              "text": "alice@bank.test",
-              "origins": {
-                "top_origin": "https://bank.test",
-                "frame_origin": "https://bank.test",
-                "form_action_origin": "https://bank.test"
-              },
-              "password": false
-            }
-          },
-          {
-            "type": "request",
-            "request_id": 10,
-            "operation": "fill_secret",
-            "deadline_ms": 60000,
-            "arguments": {
-              "tab_id": "tab-1",
-              "target": "p1",
-              "text": "c0rrect horse",
-              "origins": {
-                "top_origin": "https://bank.test",
-                "frame_origin": "https://bank.test",
-                "form_action_origin": "https://bank.test"
-              },
-              "password": true
-            }
-          },
-          {
-            "type": "request",
-            "request_id": 11,
-            "operation": "click",
-            "deadline_ms": 60000,
-            "arguments": {
-              "tab_id": "tab-1",
-              "target": "s1",
-              "point": null
-            }
-          },
-          {
-            "type": "request",
-            "request_id": 12,
-            "operation": "get_url",
-            "deadline_ms": 59500,
-            "arguments": {
-              "tab_id": "tab-1"
-            }
-          },
-          {
-            "type": "request",
-            "request_id": 13,
-            "operation": "sign_in_form",
-            "deadline_ms": 59500,
-            "arguments": {
-              "tab_id": "tab-1",
-              "rules": []
-            }
-          },
-          {
-            "type": "request",
-            "request_id": 14,
             "operation": "stop",
             "deadline_ms": null,
             "arguments": {}

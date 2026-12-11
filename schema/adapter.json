@@ -73,8 +73,7 @@
     "window": {"doc": "The window's size."},
     "private_jars": {"doc": "Opening a tab in a named private jar. Without it the broker sends jar as null."},
     "serial_input": {"doc": "The engine takes one input action at a time in each jar. With it the broker sends a jar's input requests one at a time, and a request's wait for the one before it does not count against its deadline."},
-    "credentials": {"doc": "Reading a field's browser-owned origins and form, filling a secret into a field after checking them again, and finding a page's sign-in fields. The adapter takes origins from the engine, never from page script."},
-    "passkeys": {"doc": "Presenting a passkey through a virtual authenticator the adapter adds for one assertion and removes before it answers."},
+    "credentials": {"doc": "Reading a field's browser-owned origins and form, filling a secret into a field after checking them again. The adapter takes origins from the engine, never from page script."},
     "cookies": {"doc": "Reading the cookies the engine holds for a domain."}
   },
 
@@ -83,7 +82,7 @@
     "ProtocolChoice": {"kind": "struct", "fields": [["name", "string", "betake-adapter"], ["major", "int"], ["minor", "int"]]},
     "EngineInfo": {"kind": "struct", "fields": [["name", "string", "the engine this adapter serves, such as firefox-patched"], ["version", "string", "the engine's build"]]},
     "RefusalError": {"kind": "struct", "fields": [["code", "string", "incompatible_protocol"], ["detail", "string"]]},
-    "Capability": {"kind": "enum", "values": ["core", "observe", "page_script", "page_data", "page_signals", "page_activity", "view", "input", "uploads", "dialogs", "downloads", "frame_stream", "encoded_stream", "handoff_input", "window", "private_jars", "serial_input", "credentials", "passkeys", "cookies"]},
+    "Capability": {"kind": "enum", "values": ["core", "observe", "page_script", "page_data", "page_signals", "page_activity", "view", "input", "uploads", "dialogs", "downloads", "frame_stream", "encoded_stream", "handoff_input", "window", "private_jars", "serial_input", "credentials", "cookies"]},
 
     "ElementTarget": {"kind": "token", "doc": "An element handle the adapter issued in a result. The broker only passes it back; it is valid until the element's document goes away."},
 
@@ -191,11 +190,6 @@
     "FieldContext": {"kind": "struct", "doc": "What the engine knows about a field: origins in scheme://host[:port] form, null for an opaque origin or one that is not http or https.", "fields": [["top_origin", {"option": "string"}], ["frame_origin", {"option": "string"}], ["sandboxed", "bool"], ["form_action_origin", {"option": "string"}, "null when the field has no form"], ["form_method", {"option": "string"}], ["input_type", "string"], ["autocomplete", "string"], ["visible", "bool"], ["unoccluded", "bool"]]},
     "FieldOrigins": {"kind": "struct", "fields": [["top_origin", "string"], ["frame_origin", "string"], ["form_action_origin", "string"]]},
     "SecretFill": {"kind": "enum", "values": ["filled", "origin_changed", "not_password", "hidden", "occluded", "untypable"]},
-    "FieldPurpose": {"kind": "enum", "values": ["username", "password", "totp", "submit"]},
-    "FormRule": {"kind": "struct", "fields": [["purpose", "FieldPurpose"], ["selector", "string"]]},
-    "SignInChallenge": {"kind": "enum", "values": ["delivered_code", "app_push", "totp"]},
-    "SignInForm": {"kind": "struct", "fields": [["username", {"option": "ElementTarget"}], ["password", {"option": "ElementTarget"}], ["totp", {"option": "ElementTarget"}], ["submit", {"option": "ElementTarget"}], ["challenge", {"option": "SignInChallenge"}]]},
-    "PasskeyCredential": {"kind": "struct", "doc": "Identifiers and the key are base64url without padding; the key is a PKCS#8 ES256 private key.", "fields": [["rp_id", "string"], ["credential_id", "string"], ["user_handle", "string"], ["private_key", "string"], ["sign_count", "int"]]},
     "Cookie": {"kind": "struct", "fields": [["name", "string"], ["value", "string"], ["domain", "string"], ["path", "string"], ["expires", {"option": "float"}, "seconds since the epoch; null for a session cookie"], ["secure", "bool"], ["http_only", "bool"]]},
 
     "ErrorCode": {"kind": "enum", "doc": "The client protocol's stable error codes a driver may raise.", "values": ["browser_crashed", "browser_page", "browser_state_changed", "identity_incompatible", "invalid_target", "navigation_failed", "not_found", "observation_failed", "output_too_large", "profile_in_use", "security_update_pending", "stale_ref", "unsupported_operation", "wait_timeout"]},
@@ -313,8 +307,6 @@
 
     "field_context": {"capabilities": ["credentials"], "arguments": [["tab_id", "string"], ["target", "ElementTarget"]], "result": "FieldContext"},
     "fill_secret": {"capabilities": ["credentials"], "doc": "Checks the field's origins against origins, and with password that it is a password input, that it is visible and nothing covers it, then replaces its value with text. The adapter never logs or echoes text.", "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["text", "string"], ["origins", "FieldOrigins"], ["password", "bool"]], "result": "SecretFill"},
-    "sign_in_form": {"capabilities": ["credentials"], "doc": "Finds the visible sign-in fields of the tab's page, trying rules first, and names the second-factor step the page shows.", "arguments": [["tab_id", "string"], ["rules", {"list": "FormRule"}]], "result": "SignInForm"},
-    "present_passkey": {"capabilities": ["passkeys"], "doc": "Adds a virtual authenticator holding credential, clicks trigger when given, waits up to timeout_ms for an assertion, and removes the authenticator before answering whether the page asserted.", "arguments": [["tab_id", "string"], ["credential", "PasskeyCredential"], ["trigger", {"option": "ElementTarget"}], ["timeout_ms", "int"]], "result": "bool"},
     "read_cookies": {"capabilities": ["cookies"], "doc": "The default jar's cookies whose domain is domain or one of its subdomains.", "arguments": [["domain", "string"]], "result": {"list": "Cookie"}}
   },
 
@@ -426,8 +418,6 @@
       "size_window": {"shape": "call", "request": "size_window"},
       "field_context": {"shape": "call", "request": "field_context"},
       "fill_secret": {"shape": "call", "request": "fill_secret"},
-      "sign_in_form": {"shape": "call", "request": "sign_in_form"},
-      "present_passkey": {"shape": "call", "request": "present_passkey"},
       "read_cookies": {"shape": "call", "request": "read_cookies"}
     }
   }

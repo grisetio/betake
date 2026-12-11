@@ -1,9 +1,9 @@
 use betake_protocol::Object;
 
 use super::{Invalid, Rendered};
-use crate::python::{list, string};
+use crate::python::{list, mapping, string};
 use crate::streams::Streams;
-use crate::text::{Text, text};
+use crate::text::text;
 
 pub fn render(result: &Object, streams: &mut Streams) -> Rendered {
     let status = result
@@ -17,17 +17,23 @@ pub fn render(result: &Object, streams: &mut Streams) -> Rendered {
     }
     if let Some(candidates) = result.get("candidates") {
         let candidates = list(candidates)
-            .and_then(|items| items.iter().map(string).collect::<Option<Vec<_>>>())
             .filter(|items| !items.is_empty())
             .ok_or(Invalid::SignIn)?;
-        let mut joined = Text::new();
+        let mut lines = text!("candidates:\n");
         for candidate in candidates {
-            if !joined.is_empty() {
-                joined.push(" ");
+            let candidate = mapping(candidate).ok_or(Invalid::SignIn)?;
+            let item = candidate
+                .get("item")
+                .and_then(string)
+                .ok_or(Invalid::SignIn)?;
+            lines.push(text!("  ", item));
+            if let Some(name) = candidate.get("name") {
+                let name = string(name).ok_or(Invalid::SignIn)?;
+                lines.push(text!("\t", name));
             }
-            joined.push(candidate);
+            lines.push("\n");
         }
-        streams.out(&text!("candidates: ", joined, "\n"));
+        streams.out(&lines);
     }
     if let Some(reason) = result.get("reason") {
         let reason = string(reason).ok_or(Invalid::SignIn)?;
@@ -86,24 +92,41 @@ mod tests {
         valid.then(|| String::from_utf8(written.borrow().clone()).expect("UTF-8"))
     }
 
+    fn candidate(item: &str, name: Option<&str>) -> Value {
+        let mut shown = Object::new();
+        shown.insert("item", text(item));
+        if let Some(name) = name {
+            shown.insert("name", text(name));
+        }
+        Value::Object(shown)
+    }
+
     #[test]
     fn a_sign_in_shows_its_status_and_only_what_the_next_step_needs() {
         assert_eq!(
-            Some("status: signed_in\n"),
-            rendered(vec![("status", text("signed_in"))]).as_deref()
+            Some("status: filled\n"),
+            rendered(vec![("status", text("filled"))]).as_deref()
         );
         assert_eq!(
             Some(
-                "status: ambiguous_item\ncandidates: 3f2a91c0 9b7e44d1\n\
-                 next: run this command again with --item ID\n"
+                "status: ambiguous_item\ncandidates:\n  b31345a3\tdash.cloudflare.com\n  \
+                 dd9a8321\tlatch: betake.cloudflare\n  9b7e44d1\n\
+                 next: run this command again with --item and one of the candidates\n"
             ),
             rendered(vec![
                 ("status", text("ambiguous_item")),
                 (
                     "candidates",
-                    Value::Array(vec![text("3f2a91c0"), text("9b7e44d1")])
+                    Value::Array(vec![
+                        candidate("b31345a3", Some("dash.cloudflare.com")),
+                        candidate("dd9a8321", Some("latch: betake.cloudflare")),
+                        candidate("9b7e44d1", None),
+                    ])
                 ),
-                ("next", text("run this command again with --item ID")),
+                (
+                    "next",
+                    text("run this command again with --item and one of the candidates")
+                ),
             ])
             .as_deref()
         );
@@ -126,14 +149,22 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_without_a_status_or_with_empty_candidates_is_invalid() {
+    fn a_sign_in_without_a_status_or_with_malformed_candidates_is_invalid() {
         assert_eq!(None, rendered(vec![]));
-        assert_eq!(
-            None,
+        let ambiguous = |candidates: Value| {
             rendered(vec![
                 ("status", text("ambiguous_item")),
-                ("candidates", Value::Array(Vec::new())),
+                ("candidates", candidates),
             ])
-        );
+        };
+        assert_eq!(None, ambiguous(Value::Array(Vec::new())));
+        assert_eq!(None, ambiguous(Value::Array(vec![text("b31345a3")])));
+        let mut nameless = Object::new();
+        nameless.insert("name", text("Mail"));
+        assert_eq!(None, ambiguous(Value::Array(vec![Value::Object(nameless)])));
+        let mut numbered = Object::new();
+        numbered.insert("item", text("b31345a3"));
+        numbered.insert("name", Value::Bool(true));
+        assert_eq!(None, ambiguous(Value::Array(vec![Value::Object(numbered)])));
     }
 }

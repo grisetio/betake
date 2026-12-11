@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use betake_adapter_protocol::FiniteF64;
@@ -50,8 +52,14 @@ pub(crate) async fn add(
             },
         })
         .await
-        .map_err(map_failure)?;
-    let id = added.authenticator_id;
+        .map_err(map_failure);
+    let id = match added {
+        Ok(added) => added.authenticator_id,
+        Err(failure) => {
+            drop(cdp.call(Disable {}).await);
+            return Err(failure);
+        }
+    };
     let stored = cdp
         .call(AddCredential {
             authenticator_id: id.clone(),
@@ -96,10 +104,19 @@ pub(crate) async fn remove(cdp: &CdpPage, id: AuthenticatorId) -> Result<(), Fai
     Ok(())
 }
 
-pub(crate) fn cookies(read: storage::Cookies, domain: &str) -> Vec<Cookie> {
-    read.cookies
+pub(crate) fn cookies(reads: Vec<storage::Cookies>, domain: &str) -> Vec<Cookie> {
+    let mut seen = HashSet::new();
+    reads
         .into_iter()
+        .flat_map(|read| read.cookies)
         .filter(|cookie| cookie_in_domain(&cookie.domain, domain))
+        .filter(|cookie| {
+            seen.insert((
+                cookie.name.clone(),
+                cookie.domain.clone(),
+                cookie.path.clone(),
+            ))
+        })
         .map(|cookie| Cookie {
             expires: (!cookie.session)
                 .then(|| FiniteF64::new(cookie.expires))
@@ -128,17 +145,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_domains_cookies_are_read_and_a_session_cookie_has_no_expiry() {
+    fn only_cookies_sent_to_the_host_are_read_and_a_session_cookie_has_no_expiry() {
         let read: storage::Cookies = serde_json::from_value(json!({"cookies": [
             {"name": "a", "value": "1", "domain": ".example.com", "path": "/", "expires": 1765410300.0,
              "httpOnly": true, "secure": true, "session": false},
             {"name": "b", "value": "2", "domain": "login.example.com", "path": "/", "expires": -1.0,
              "httpOnly": false, "secure": true, "session": true},
             {"name": "c", "value": "3", "domain": "other.test", "path": "/", "expires": -1.0,
+             "httpOnly": false, "secure": false, "session": true},
+            {"name": "d", "value": "4", "domain": "example.com", "path": "/", "expires": -1.0,
              "httpOnly": false, "secure": false, "session": true}
         ]}))
         .unwrap();
-        let read = cookies(read, "example.com");
+        let read = cookies(vec![read], "login.example.com");
         assert_eq!(
             vec!["a", "b"],
             read.iter()
@@ -147,5 +166,29 @@ mod tests {
         );
         assert!(read.first().unwrap().expires.is_some());
         assert!(read.get(1).unwrap().expires.is_none());
+    }
+
+    #[test]
+    fn cookies_of_every_browser_context_are_read_once_each() {
+        let context = |cookies: serde_json::Value| -> storage::Cookies {
+            serde_json::from_value(json!({ "cookies": cookies })).unwrap()
+        };
+        let default = context(json!([
+            {"name": "sid", "value": "default", "domain": ".example.com", "path": "/",
+             "expires": -1.0, "httpOnly": true, "secure": true, "session": true}]));
+        let dedicated = context(json!([
+            {"name": "sid", "value": "dedicated", "domain": ".example.com", "path": "/",
+             "expires": -1.0, "httpOnly": true, "secure": true, "session": true},
+            {"name": "sid", "value": "scoped", "domain": ".example.com", "path": "/app",
+             "expires": -1.0, "httpOnly": true, "secure": true, "session": true},
+            {"name": "auth", "value": "agent-tab", "domain": "api.example.com", "path": "/",
+             "expires": -1.0, "httpOnly": true, "secure": true, "session": true}]));
+        let read = cookies(vec![default, dedicated], "api.example.com");
+        assert_eq!(
+            vec![("sid", "default"), ("sid", "scoped"), ("auth", "agent-tab")],
+            read.iter()
+                .map(|cookie| (cookie.name.as_str(), cookie.value.as_str()))
+                .collect::<Vec<_>>()
+        );
     }
 }

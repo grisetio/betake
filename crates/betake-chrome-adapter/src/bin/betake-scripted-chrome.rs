@@ -37,6 +37,7 @@ enum Scenario {
     Activity,
     Proxied,
     Silent,
+    Credentials,
 }
 
 impl Scenario {
@@ -58,6 +59,7 @@ impl Scenario {
             "activity" => Self::Activity,
             "proxied" => Self::Proxied,
             "silent" => Self::Silent,
+            "credentials" => Self::Credentials,
             _ => return None,
         })
     }
@@ -652,6 +654,20 @@ impl Chrome {
                     None,
                 );
             }
+            "Storage.getCookies" if self.scenario == Scenario::Credentials => {
+                let cookie = |name: &str, value: &str, domain: &str| {
+                    json!({"name": name, "value": value, "domain": domain, "path": "/",
+                           "expires": -1.0, "httpOnly": true, "secure": true, "session": true})
+                };
+                let cookies = match params["browserContextId"].as_str() {
+                    Some(context) => json!([
+                        cookie("sid", &format!("in-{context}"), ".bank.test"),
+                        cookie("auth", &format!("in-{context}"), "login.bank.test"),
+                    ]),
+                    None => json!([cookie("sid", "in-default", ".bank.test")]),
+                };
+                self.answer(message, json!({ "cookies": cookies }));
+            }
             "Browser.close" => {
                 self.answer(message, json!({}));
                 self.closing = self.scenario != Scenario::Lingers;
@@ -1153,6 +1169,9 @@ impl Chrome {
                     message,
                     json!({"result": {"type": "string", "value": title}}),
                 );
+            }
+            "WebAuthn.addVirtualAuthenticator" if self.scenario == Scenario::Credentials => {
+                self.refuse(message, "Virtual authenticators are not available");
             }
             "Page.reload" => self.reload(message, &target_id),
             "Page.stopLoading" => {

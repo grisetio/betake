@@ -1,11 +1,17 @@
-pub fn cookie_in_domain(cookie_domain: &str, domain: &str) -> bool {
-    let cookie = cookie_domain.trim_start_matches('.').to_ascii_lowercase();
-    let domain = domain.trim_start_matches('.').to_ascii_lowercase();
-    !domain.is_empty()
-        && (cookie == domain
-            || cookie
-                .strip_suffix(domain.as_str())
-                .is_some_and(|head| head.ends_with('.')))
+pub fn cookie_in_domain(cookie_domain: &str, host: &str) -> bool {
+    let host = host.trim_start_matches('.').to_ascii_lowercase();
+    let cookie = cookie_domain.to_ascii_lowercase();
+    match cookie.strip_prefix('.') {
+        _ if host.is_empty() => false,
+        None => cookie == host,
+        Some(domain) => {
+            !domain.is_empty()
+                && (host == domain
+                    || host
+                        .strip_suffix(domain)
+                        .is_some_and(|head| head.ends_with('.')))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -13,11 +19,19 @@ mod tests {
     use super::cookie_in_domain;
 
     #[test]
-    fn a_cookie_belongs_to_its_domain_and_the_domains_above_it_only() {
+    fn a_cookie_belongs_to_a_host_exactly_when_the_browser_sends_it_there() {
+        assert!(cookie_in_domain("api.example.com", "api.example.com"));
+        assert!(cookie_in_domain(".example.com", "api.example.com"));
+        assert!(cookie_in_domain(".Example.com", "API.example.com"));
+        assert!(cookie_in_domain(".api.example.com", "api.example.com"));
         assert!(cookie_in_domain(".example.com", "example.com"));
-        assert!(cookie_in_domain("login.Example.com", "example.com"));
-        assert!(!cookie_in_domain("badexample.com", "example.com"));
-        assert!(!cookie_in_domain("example.com", "login.example.com"));
-        assert!(!cookie_in_domain("example.com", ""));
+        assert!(!cookie_in_domain("example.com", "api.example.com"));
+        assert!(!cookie_in_domain("login.example.com", "example.com"));
+        assert!(!cookie_in_domain(".login.example.com", "example.com"));
+        assert!(!cookie_in_domain("other.example.com", "api.example.com"));
+        assert!(!cookie_in_domain(".badexample.com", "example.com"));
+        assert!(!cookie_in_domain(".example.com", "badexample.com"));
+        assert!(!cookie_in_domain(".", "example.com"));
+        assert!(!cookie_in_domain(".example.com", ""));
     }
 }

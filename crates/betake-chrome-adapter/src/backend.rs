@@ -1088,14 +1088,29 @@ impl Backend for ChromeBackend {
 
     async fn cookies(&self, domain: &str) -> Result<Vec<Cookie>, Failure> {
         let running = self.current()?;
-        let read = running
-            .browser
-            .call(GetCookies {
-                browser_context_id: None,
-            })
-            .await
-            .map_err(map_failure)?;
-        Ok(crate::passkeys::cookies(read, domain))
+        let contexts: Vec<BrowserContextId> =
+            lock(&running.state).contexts.keys().cloned().collect();
+        let mut reads = vec![
+            running
+                .browser
+                .call(GetCookies {
+                    browser_context_id: None,
+                })
+                .await
+                .map_err(map_failure)?,
+        ];
+        for context in contexts {
+            if let Ok(read) = running
+                .browser
+                .call(GetCookies {
+                    browser_context_id: Some(context),
+                })
+                .await
+            {
+                reads.push(read);
+            }
+        }
+        Ok(crate::passkeys::cookies(reads, domain))
     }
 
     async fn insert_text(&self, page_key: PageKey, text: &str) -> Result<(), Failure> {

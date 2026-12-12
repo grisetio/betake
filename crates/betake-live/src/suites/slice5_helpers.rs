@@ -7,7 +7,7 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use betake_adapter_protocol::types::{self, AdapterError, ErrorCode};
 use betake_adapter_protocol::{FiniteF64, Json, TabId, ops};
@@ -1038,8 +1038,16 @@ pub fn onetrust_page() -> String {
 
 #[derive(Default)]
 struct Recorded {
-    requests: Vec<String>,
+    requests: Vec<(String, Instant)>,
     consents: Vec<Value>,
+}
+
+impl Recorded {
+    fn targets<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a (String, Instant)> {
+        self.requests
+            .iter()
+            .filter(move |(target, _)| target.starts_with(prefix))
+    }
 }
 
 #[derive(Default)]
@@ -1053,11 +1061,28 @@ impl Recording {
         self.recorded.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn answer(&self, request: &Request, rules: &[u8], page: &[u8]) -> Option<Response> {
+    fn answer(
+        &self,
+        request: &Request,
+        rules: &[u8],
+        page: &[u8],
+        pages: &[(String, String)],
+    ) -> Option<Response> {
         match request.method.as_str() {
             "GET" => {
-                self.lock().requests.push(request.target.clone());
+                {
+                    let mut recorded = self.lock();
+                    recorded
+                        .requests
+                        .push((request.target.clone(), clock::now()));
+                }
                 self.arrived.notify_all();
+                if let Some((_, markup)) = pages.iter().find(|(path, _)| *path == request.target) {
+                    return Some(
+                        Response::new(200, "text/html; charset=utf-8", markup.clone().into_bytes())
+                            .with_header("Cache-Control", "no-store"),
+                    );
+                }
                 Some(match request.target.as_str() {
                     RULES_PATH => Response::new(200, "application/json", rules.to_vec()),
                     FIXTURE_PATH => Response::new(200, "text/html; charset=utf-8", page.to_vec()),
@@ -1073,7 +1098,9 @@ impl Recording {
             }
             "POST" => {
                 let mut recorded = self.lock();
-                recorded.requests.push(request.target.clone());
+                recorded
+                    .requests
+                    .push((request.target.clone(), clock::now()));
                 if request.target == CONSENT_RECORD_PATH
                     && let Ok(consent) = serde_json::from_slice::<Value>(&request.body)
                 {
@@ -1114,12 +1141,19 @@ pub struct RecordingServer {
 
 impl RecordingServer {
     pub fn start() -> CaseOutcome<Self> {
+        Self::serving(Vec::new())
+    }
+
+    pub fn serving(pages: Vec<(String, String)>) -> CaseOutcome<Self> {
         let rules = fs::read(rules_fixture()).map_err(os_error)?;
         let page = onetrust_page().into_bytes();
         let recording = Arc::new(Recording::default());
         let shared = Arc::clone(&recording);
-        let server = HttpServer::start(move |request| shared.answer(request, &rules, &page), None)
-            .map_err(os_error)?;
+        let server = HttpServer::start(
+            move |request| shared.answer(request, &rules, &page, &pages),
+            None,
+        )
+        .map_err(os_error)?;
         Ok(Self { server, recording })
     }
 
@@ -1134,10 +1168,16 @@ impl RecordingServer {
     pub fn requests(&self, prefix: &str) -> Vec<String> {
         self.recording
             .lock()
-            .requests
-            .iter()
-            .filter(|path| path.starts_with(prefix))
-            .cloned()
+            .targets(prefix)
+            .map(|(target, _)| target.clone())
+            .collect()
+    }
+
+    pub fn arrivals(&self, prefix: &str) -> Vec<Instant> {
+        self.recording
+            .lock()
+            .targets(prefix)
+            .map(|(_, arrived)| *arrived)
             .collect()
     }
 
@@ -1157,12 +1197,7 @@ impl RecordingServer {
 
     pub fn wait_for_count(&self, prefix: &str, expected: usize, timeout: Duration) -> bool {
         self.recording.wait_until(timeout, |recorded| {
-            recorded
-                .requests
-                .iter()
-                .filter(|path| path.starts_with(prefix))
-                .count()
-                >= expected
+            recorded.targets(prefix).count() >= expected
         })
     }
 
@@ -1338,9 +1373,13 @@ pub struct AddonCase {
 
 impl AddonCase {
     pub fn new(root: &Path) -> CaseOutcome<Self> {
+        Self::serving(root, Vec::new())
+    }
+
+    pub fn serving(root: &Path, pages: Vec<(String, String)>) -> CaseOutcome<Self> {
         let ublock = addon_source(UBLOCK_PATH_ENV)?;
         let consent = addon_source(CONSENT_O_MATIC_PATH_ENV)?;
-        let server = RecordingServer::start()?;
+        let server = RecordingServer::serving(pages)?;
         let origin = server.origin();
         let addon_paths = vec![
             instrumented_ublock(&ublock, &root.join("ublock"), &origin)?,

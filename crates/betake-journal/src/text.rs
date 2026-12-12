@@ -15,6 +15,7 @@ pub const RETIRED_OPERATIONS: &[&str] = &[
     "admin.workspace.create",
     "admin.workspace.list",
     "admin.workspace.rotate",
+    "page.login",
 ];
 const SHORT_DIGEST_LENGTH: usize = 16;
 
@@ -58,6 +59,16 @@ macro_rules! listed_text {
 }
 
 listed_text!(Operation, [OPERATIONS, LAB_OPERATIONS], Invalid::Operation);
+
+impl Operation {
+    pub(crate) fn stored(text: &str) -> Result<Operation, Invalid> {
+        listed(OPERATIONS, text)
+            .or_else(|| listed(LAB_OPERATIONS, text))
+            .or_else(|| listed(RETIRED_OPERATIONS, text))
+            .map(Operation)
+            .ok_or(Invalid::Operation)
+    }
+}
 listed_text!(ErrorCode, [ERROR_CODES], Invalid::ErrorCode);
 listed_text!(RecoveryTag, [RECOVERY_TAGS], Invalid::Hint);
 listed_text!(RuleName, [RULE_NAMES], Invalid::Match);
@@ -222,6 +233,19 @@ fn python_hex(text: &str) -> Option<u128> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retired_operation_stays_readable_in_stored_rows_only() {
+        assert_eq!(Err(Invalid::Operation), Operation::new("page.login"));
+        assert_eq!(
+            "page.login",
+            Operation::stored("page.login").unwrap().as_str()
+        );
+        assert_eq!(
+            "page.login",
+            RequestOperation::new("page.login").unwrap().as_str()
+        );
+    }
 
     #[test]
     fn a_lab_operation_is_journaled_beside_the_python_registrys() {

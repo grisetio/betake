@@ -161,7 +161,7 @@ impl RequestUsage {
         let reference = match (origin.is_null(), age.is_null()) {
             (true, true) => None,
             (false, false) => Some(Reference {
-                origin: Operation::new(&text(origin)?)?,
+                origin: Operation::stored(&text(origin)?)?,
                 age: NonNegative::new(age.integer().ok_or(Invalid::RefPair)?, "ref age")?,
             }),
             (true, false) | (false, true) => return Err(Invalid::RefPair),
@@ -179,7 +179,7 @@ impl RequestUsage {
                     if action.is_empty() {
                         Ok(None)
                     } else {
-                        Operation::new(action)
+                        Operation::stored(action)
                             .map(Some)
                             .map_err(|_| Invalid::LateDownload)
                     }
@@ -398,7 +398,7 @@ impl UsageCount {
             .zip([betake_version, skill_hash])
             .chain(rollup.keys.iter().copied().zip(keys.iter().copied()));
         for ((column, kind), value) in checked {
-            if !holds(kind, &Cell::Text(value.to_owned())) {
+            if !holds(kind, &Cell::Text(value.to_owned()), false) {
                 return Err(Invalid::RollupValue { column, kind });
             }
         }
@@ -423,14 +423,21 @@ impl UsageCount {
     }
 }
 
-pub(crate) fn holds(kind: ValueKind, cell: &Cell) -> bool {
+pub(crate) fn holds(kind: ValueKind, cell: &Cell, allow_retired: bool) -> bool {
     let text = cell.text();
     let parsed = |parse: fn(&str) -> bool| text.is_some_and(parse);
     match kind {
         ValueKind::Day => parsed(|text| Day::parse(text).is_ok()),
         ValueKind::Version => parsed(|text| text == UNKNOWN_VALUE || is_version(text)),
         ValueKind::Skill => parsed(|text| text == UNKNOWN_VALUE || is_short_digest(text)),
-        ValueKind::Operation => parsed(|text| text.is_empty() || Operation::new(text).is_ok()),
+        ValueKind::Operation => text.is_some_and(|text| {
+            text.is_empty()
+                || if allow_retired {
+                    Operation::stored(text).is_ok()
+                } else {
+                    Operation::new(text).is_ok()
+                }
+        }),
         ValueKind::ErrorCode => {
             parsed(|text| text.is_empty() || listed(ERROR_CODES, text).is_some())
         }
@@ -502,4 +509,47 @@ pub(crate) fn is_usage_site(text: &str) -> bool {
                     .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         });
     text == LOOPBACK_SITE || text == PRIVATE_SITE || named || ipv6
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_operations_remain_valid_on_read_but_not_on_write() {
+        assert!(holds(
+            ValueKind::Operation,
+            &Cell::Text("page.login".to_owned()),
+            true,
+        ));
+        assert!(!holds(
+            ValueKind::Operation,
+            &Cell::Text("page.login".to_owned()),
+            false,
+        ));
+        assert!(!holds(
+            ValueKind::Operation,
+            &Cell::Text("page.not_a_real_operation".to_owned()),
+            true,
+        ));
+        let usage = RequestUsage::from_cells([
+            &Cell::Null,
+            &Cell::Text("page.login".to_owned()),
+            &Cell::Integer(1),
+            &Cell::Null,
+            &Cell::Text("page.login".to_owned()),
+            &Cell::Null,
+            &Cell::Null,
+            &Cell::Null,
+            &Cell::Null,
+            &Cell::Null,
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!("page.login", usage.reference.unwrap().origin.as_str());
+        assert_eq!(
+            vec![Some(Operation::stored("page.login").unwrap())],
+            usage.late_download_after
+        );
+    }
 }

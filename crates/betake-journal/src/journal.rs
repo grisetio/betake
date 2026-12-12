@@ -950,7 +950,7 @@ impl Journal {
             };
             for row in &rows {
                 for ((_, kind), cell) in columns.iter().zip(row) {
-                    if !holds(*kind, cell) {
+                    if !holds(*kind, cell, true) {
                         return Err(JournalError::RollupValue {
                             table: rollup.table,
                             kind: *kind,

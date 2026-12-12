@@ -1030,7 +1030,7 @@ impl<'a> Row<'a> {
         let outcome =
             || EventOutcome::parse(self.text("outcome")?).ok_or(Invalid::Undeclared("outcome"));
         let error_code = || self.optional("error_code", ErrorCode::new);
-        let operation = || Operation::new(self.text("operation")?);
+        let operation = || Operation::stored(self.text("operation")?);
         match event_type {
             "driver.failure" => {
                 return Ok(Kind::DriverFailure(DriverFailure {

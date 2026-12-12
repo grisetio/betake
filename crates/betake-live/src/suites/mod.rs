@@ -3,9 +3,13 @@ use crate::registry::LiveSuiteSpec;
 mod acceptance;
 mod action_changes;
 mod actions;
+mod broker_clock;
 mod capture;
+mod challenges;
 mod choices;
+mod crafted_addresses;
 mod date_input;
+mod detection;
 mod dialogs_uploads;
 mod downloads;
 mod find_misses;
@@ -37,6 +41,7 @@ mod firefox_webgpu;
 mod firefox_window_fit;
 mod firefox_window_focus;
 mod frame_changes;
+mod frame_navigation_ends;
 mod juggler_probe;
 mod kept_refs;
 mod lab_observation;
@@ -70,7 +75,9 @@ mod scroll_wheel_distance;
 mod search_fetch;
 mod security_warning;
 mod sessions;
+mod shared_harness;
 mod shown_documents;
+mod site_records;
 mod slice1_helpers;
 mod slice2_helpers;
 mod slice2_records;
@@ -97,8 +104,13 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &action_changes::SUITE,
     &actions::SUITE,
     &capture::SUITE,
+    &challenges::SUITE,
+    &challenges::TURNSTILE_SUITE,
     &choices::SUITE,
+    &crafted_addresses::SUITE,
     &date_input::SUITE,
+    &detection::SUITE,
+    &detection::PRIVATE_SUITE,
     &dialogs_uploads::SUITE,
     &downloads::SUITE,
     &find_misses::SUITE,
@@ -138,6 +150,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &firefox_window_fit::SUITE,
     &firefox_window_focus::SUITE,
     &frame_changes::SUITE,
+    &frame_navigation_ends::SUITE,
     &juggler_probe::SUITE,
     &kept_refs::SUITE,
     &lab_observation::SUITE,
@@ -173,6 +186,10 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &search_fetch::SUITE,
     &security_warning::SUITE,
     &sessions::SUITE,
+    &shared_harness::REUSE_SUITE,
+    &shared_harness::SESSION_END_SUITE,
+    &shared_harness::PROBE_SUITE,
+    &shared_harness::COOLDOWN_SUITE,
     &shown_documents::SUITE,
     &shown_documents::PRIVATE_SUITE,
     &swapped_input::SUITE,

@@ -162,6 +162,7 @@ aria_roles! {
     Tree => "tree",
     Treegrid => "treegrid",
     Treeitem => "treeitem",
+    Video => "video",
 }
 
 impl AriaRole {
@@ -204,7 +205,7 @@ impl AriaRole {
                 named_ref: true,
                 ..NONE
             },
-            Self::Figure | Self::Img => RoleSets {
+            Self::Figure | Self::Img | Self::Video => RoleSets {
                 named_ref: true,
                 media: true,
                 ..NONE

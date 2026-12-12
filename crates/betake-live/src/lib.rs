@@ -5,6 +5,7 @@ pub mod engine;
 pub mod firefox_case;
 pub mod fixtures;
 pub mod gate;
+pub mod handoff_viewer;
 pub mod harness;
 pub mod image;
 pub mod outside_requests;

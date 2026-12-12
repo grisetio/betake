@@ -28,6 +28,16 @@ fn unix_seconds() -> i64 {
         })
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the clock module is where the crate reads the wall clock"
+)]
+pub fn unix_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |elapsed| elapsed.as_secs_f64() * 1000.0)
+}
+
 pub fn seconds_since(started: Instant) -> f64 {
     now().saturating_duration_since(started).as_secs_f64()
 }

@@ -47,17 +47,13 @@ pub const GUIDANCE: &str = "betake is a real browser in the background that keep
     together, and any can carry a late download. On a security_update_pending warning, \
     tell the user a browser update is pending and keep going. Never retry a site that \
     blocked or challenged you before it reopens.\n\n\
-    A request decides the steps it implies; take them without asking. Sign in with fill \
-    --secret when a site asks, and when a flow sends an email verification code or \
-    confirmation link, open another tab to retrieve it from the user's webmail (check \
-    whether it is already signed in or sign in with fill --secret, using the address \
-    domain's MX record if the provider is not obvious) and finish the check yourself. \
-    Stop only when stuck on a step only the person can do, such as a puzzle betake did \
-    not clear, an SMS or phone-only code, a passkey, an inbox or secret you cannot \
-    reach, or a choice only they can make. Do all you can around that step, then run \
-    handoff once, unasked. Give a REASON naming all that is left for them. They can \
-    click, type, and paste, but not use passkeys or browser pop-ups. Put its link in \
-    your reply and end your turn; run takeback only after they reply.";
+    Take every step a request implies without asking, including sign-ins with fill \
+    --secret and checks across other tabs or accounts. Probe what your tools and \
+    accounts can reach before stopping; hand off only on a proven blocker (an uncleared \
+    puzzle, an unreachable code or secret, or an open choice). Do all you can around it, \
+    then run handoff once, unasked, with a REASON naming what is left. They can click, \
+    type, and paste, not use passkeys or browser pop-ups. Share the link, end your turn, \
+    and run takeback only after they reply.";
 
 const QUALIFIED: &[(Operation, &str)] = &[
     (Operation::PageData, "run data"),

@@ -14,7 +14,7 @@ use crate::race::{First, first};
 
 pub const VAULT_LINE_LIMIT: usize = 65_536;
 const VAULT_VERSION: i64 = 1;
-const ANSWER_MS: u64 = 15_000;
+pub(crate) const ANSWER_MS: u64 = 15_000;
 const READ_CHUNK: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -141,6 +141,17 @@ impl VaultClient {
     }
 
     pub async fn ask(&self, op: &str, fields: Object) -> Result<Object, VaultError> {
+        let _busy = self.clock.busy();
+        self.ask_with_timeout(op, fields, Span::from_millis(ANSWER_MS))
+            .await
+    }
+
+    pub async fn ask_with_timeout(
+        &self,
+        op: &str,
+        fields: Object,
+        timeout: Span,
+    ) -> Result<Object, VaultError> {
         let socket = self.socket.as_ref().ok_or(VaultError::NotConfigured)?;
         let number = self.asked.get().saturating_add(1);
         self.asked.set(number);
@@ -157,11 +168,7 @@ impl VaultClient {
             return Err(VaultError::TooLong);
         }
         line.push(b'\n');
-        let _busy = self.clock.busy();
-        let until = self
-            .clock
-            .monotonic()
-            .saturating_add(Span::from_millis(ANSWER_MS));
+        let until = self.clock.monotonic().saturating_add(timeout);
         let answered = match first(exchange(socket, &line), self.clock.sleep_until(until)).await {
             First::Left(answered) => answered?,
             First::Right(()) => return Err(VaultError::TimedOut),
@@ -178,13 +185,16 @@ impl VaultClient {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::rc::Rc;
 
-    use betake_protocol::{JsonString, Object, Value};
+    use betake_core::time::Span;
+    use betake_protocol::{ClockCommand, ClockStep, JsonString, Microseconds, Object, Value};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixListener;
 
     use super::{VAULT_LINE_LIMIT, VaultClient, VaultError};
     use crate::clock::Clock;
+    use crate::tasks::Tasks;
 
     fn socket(name: &str) -> PathBuf {
         let directory =
@@ -272,6 +282,60 @@ mod tests {
                 Err(VaultError::NotConfigured),
                 unset.ask("list_for_origin", fields()).await
             );
+        });
+    }
+
+    #[test]
+    fn a_waiting_ask_answers_in_time_and_times_out_only_when_its_own_span_passes() {
+        let path = socket("wait-answered");
+        run(async {
+            let listener = UnixListener::bind(&path).expect("bind");
+            let client = VaultClient::new(Some(path.clone()), Clock::system());
+            let served = serve_once(listener, |_| {
+                b"{\"v\":1,\"id\":\"req-1\",\"ok\":true}\n".to_vec()
+            });
+            let (answer, _) = tokio::join!(
+                client.ask_with_timeout("resolve_fill", fields(), Span::from_secs(50)),
+                served
+            );
+            assert_eq!(Some(&Value::Bool(true)), answer.expect("answer").get("ok"));
+        });
+        let path = socket("wait-silent");
+        run(async {
+            let listener = UnixListener::bind(&path).expect("bind");
+            let serving = Tasks::default();
+            serving.spawn(async move {
+                let (stream, _) = listener.accept().await.expect("accept");
+                std::future::pending::<()>().await;
+                drop(stream);
+            });
+            let clock = Clock::controllable();
+            let controls = Rc::clone(clock.controls().expect("a controllable clock"));
+            let client = VaultClient::new(Some(path.clone()), clock);
+            let span_us = 50_000_000;
+            let stepping = async {
+                controls
+                    .answer(ClockCommand::Read {
+                        until_wait_us: Microseconds::new(span_us),
+                    })
+                    .await;
+                let before = controls
+                    .answer(ClockCommand::Advance {
+                        us: ClockStep::new(span_us - 1).expect("a step"),
+                    })
+                    .await;
+                assert_eq!(1, before.waits_us.len());
+                controls
+                    .answer(ClockCommand::Advance {
+                        us: ClockStep::new(1).expect("a step"),
+                    })
+                    .await;
+            };
+            let (answer, ()) = tokio::join!(
+                client.ask_with_timeout("resolve_fill", fields(), Span::from_micros(span_us)),
+                stepping
+            );
+            assert_eq!(Err(VaultError::TimedOut), answer);
         });
     }
 }

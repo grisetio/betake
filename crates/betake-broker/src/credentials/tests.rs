@@ -2,11 +2,12 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use betake_core::Inspection;
 use betake_core::actions::Imaging;
 use betake_core::credentials::{OriginPolicy, SecretKind, SignIn};
 use betake_core::{Command, SessionId, SessionValue};
-use betake_protocol::{JsonString, Object};
+use betake_core::{Inspection, Lookup};
+use betake_observation::{FindExtent, LookupKind};
+use betake_protocol::{ClockCommand, JsonString, Microseconds, Object};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
@@ -16,7 +17,8 @@ use crate::broker::Broker;
 use crate::requests::Recorded;
 use crate::tasks::Tasks;
 use crate::workspace::tests::{
-    Scripted, advance, ask, created, failed, scenario_vaulted, session, settle, succeeded, text,
+    Scripted, advance, ask, ask_within, created, failed, scenario_vaulted, session, settle,
+    succeeded, text,
 };
 
 const ABLE: [&str; 6] = ["core", "observe", "input", "view", "credentials", "cookies"];
@@ -43,6 +45,7 @@ fn script(name: &str, replies: Vec<Value>) -> Scripted {
         json!({"operation": "settle", "result": null, "repeat": true}),
         json!({"operation": "await_download", "result": {"started": false, "loading": null}, "repeat": true}),
         json!({"operation": "take_downloads", "result": [], "repeat": true}),
+        json!({"operation": "check_health", "result": null, "repeat": true}),
         json!({"operation": "stop", "result": null}),
     ]);
     Scripted::able(name, &ABLE, &Value::Array(all))
@@ -68,6 +71,7 @@ fn serve_vault(path: &Path, replies: Vec<Value>) -> (Asked, Tasks) {
     let serving = Tasks::default();
     serving.spawn(async move {
         let mut replies = replies;
+        let mut held = Vec::new();
         while let Ok((stream, _)) = listener.accept().await {
             let (read, mut write) = stream.into_split();
             let mut line = String::new();
@@ -82,7 +86,12 @@ fn serve_vault(path: &Path, replies: Vec<Value>) -> (Asked, Tasks) {
             let Some(at) = at else {
                 continue;
             };
-            let mut reply = replies.remove(at)["reply"].clone();
+            let scripted = replies.remove(at);
+            if scripted["hold"] == json!(true) {
+                held.push(write);
+                continue;
+            }
+            let mut reply = scripted["reply"].clone();
             reply["v"] = json!(1);
             reply["id"] = request["id"].clone();
             let mut written = reply.to_string().into_bytes();
@@ -117,7 +126,11 @@ fn context(input_type: &str, action: Option<&str>, method: Option<&str>) -> Valu
 }
 
 fn filled() -> Value {
-    json!({"operation": "fill_secret", "result": "filled"})
+    filled_as("filled", &[])
+}
+
+fn filled_as(status: &str, targets: &[&str]) -> Value {
+    json!({"operation": "fill_secret", "result": {"status": status, "filled_targets": targets}})
 }
 
 fn fill_as(
@@ -270,7 +283,10 @@ fn a_username_and_a_password_fill_blind_and_tell_the_vault_the_checked_origins()
             );
             assert_eq!("https://bank.test", asked[0]["origin"]);
             assert_eq!("https://bank.test", asked[0]["frame_origin"]);
+            assert_eq!(json!(["username"]), asked[0]["fields"]);
             assert_eq!(json!(["username"]), asked[1]["fields"]);
+            assert_eq!(json!(35), asked[1]["wait_timeout_secs"]);
+            assert_eq!(json!(["password"]), asked[2]["fields"]);
             assert_eq!("bw-3f2a91c0-aaaa", asked[1]["item_id"]);
             assert_eq!("https://bank.test", asked[1]["form_action_origin"]);
             assert_eq!("fill username on https://bank.test", asked[1]["purpose"]);
@@ -285,10 +301,10 @@ fn a_username_and_a_password_fill_blind_and_tell_the_vault_the_checked_origins()
     assert_eq!(2, fills.len());
     assert_eq!(json!("u1"), fills[0]["target"]);
     assert_eq!(json!(USER), fills[0]["text"]);
-    assert_eq!(json!(false), fills[0]["password"]);
+    assert_eq!(json!("general"), fills[0]["kind"]);
     assert_eq!(json!("p1"), fills[1]["target"]);
     assert_eq!(json!(PASSWORD), fills[1]["text"]);
-    assert_eq!(json!(true), fills[1]["password"]);
+    assert_eq!(json!("password"), fills[1]["kind"]);
     assert_eq!(
         json!({"top_origin": "https://bank.test", "frame_origin": "https://bank.test",
                "form_action_origin": "https://bank.test"}),
@@ -635,7 +651,7 @@ fn several_items_without_item_are_ambiguous_and_list_short_ids_with_names() {
     let shown = String::from_utf8(crate::json::compact(&result).expect("json")).expect("utf8");
     assert!(
         shown.contains(
-            r#""candidates":[{"item":"bw-11111","name":"Personal checking"},{"item":"bw-22222","name":"Work"}]"#
+            r#""candidates":[{"item":"bw-11111","name":"Personal checking","fields":["password"]},{"item":"bw-22222","name":"Work","fields":["password"]}]"#
         ),
         "{shown}"
     );
@@ -661,6 +677,7 @@ fn an_item_prefix_picks_one_of_several_items() {
         fill_as("@e2", SecretKind::Password, Some("bw-2222"), None),
     );
     assert_eq!("filled", status);
+    assert_eq!(None, asked[0].get("fields"));
     assert_eq!("bw-22222222-bbbb", asked[1]["item_id"]);
     assert!(operations.contains(&"fill_secret".to_owned()));
 }
@@ -699,22 +716,26 @@ fn a_totp_fill_asks_the_vault_for_a_fresh_code() {
         fill("@e1", SecretKind::Totp),
     );
     assert_eq!("filled", status);
+    assert_eq!(json!(["totp"]), asked[0]["fields"]);
     assert_eq!(json!(["totp"]), asked[1]["fields"]);
 }
 
 #[test]
 fn an_item_without_a_code_reports_totp_missing() {
-    let (status, result, _, operations) = refused(
+    let (status, result, asked, operations) = refused(
         "vault-no-totp",
         vec![sign_in_page(), context("text", None, None)],
         vec![
             listed(&bank_item()),
             json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
                     "origin": "https://bank.test", "values": {}, "scrub_values": []}}),
+            listed(&bank_item()),
         ],
         fill("@e1", SecretKind::Totp),
     );
     assert_eq!("needs_2fa/totp_missing", status);
+    assert_eq!(3, asked.len());
+    assert_eq!(json!(["totp"]), asked[2]["fields"]);
     assert_eq!(
         "the vault holds no authenticator code for this login; ask the user for the code",
         text(&result, "next")
@@ -916,7 +937,8 @@ fn fill_page(name: &str) -> Scripted {
                 "top_origin": PAGE, "frame_origin": PAGE, "sandboxed": false,
                 "form_action_origin": null, "form_method": null,
                 "input_type": "password", "autocomplete": "", "visible": true, "unoccluded": true}}),
-            json!({"operation": "fill_secret", "result": "filled", "repeat": true}),
+            json!({"operation": "fill_secret", "repeat": true,
+                   "result": {"status": "filled", "filled_targets": ["p1"]}}),
         ],
     )
 }
@@ -1121,4 +1143,566 @@ fn a_custom_field_named_like_a_login_field_is_asked_for_as_a_custom_field() {
     assert_eq!("filled", status);
     assert_eq!(json!(["field:password"]), asked[1]["fields"]);
     assert!(operations.contains(&"fill_secret".to_owned()));
+}
+
+fn item_with(id: &str, name: &str, fields: Option<&[&str]>) -> Value {
+    let mut item = json!({"item_id": id, "name": name, "origin": "https://bank.test"});
+    if let Some(fields) = fields {
+        item["fields"] = json!(fields);
+    }
+    item
+}
+
+fn resolved_for(id: &str, values: &Value) -> Value {
+    json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": id,
+            "origin": "https://bank.test", "values": values, "scrub_values": []}})
+}
+
+fn shown(result: &Object) -> String {
+    String::from_utf8(crate::json::compact(result).expect("json")).expect("utf8")
+}
+
+#[test]
+fn a_fill_without_item_picks_the_one_item_that_holds_the_field() {
+    let (status, _, asked, _) = refused(
+        "vault-picks",
+        vec![sign_in_page(), context("text", None, None), filled()],
+        vec![
+            listed(&json!([
+                item_with(
+                    "bw-11111111-aaaa",
+                    "Personal",
+                    Some(&["username", "password"])
+                ),
+                item_with("bw-22222222-bbbb", "Work", Some(&["password", "totp"])),
+            ])),
+            resolved_for("bw-22222222-bbbb", &json!({"totp": CODE})),
+        ],
+        fill("@e1", SecretKind::Totp),
+    );
+    assert_eq!("filled", status);
+    assert_eq!(json!(["totp"]), asked[0]["fields"]);
+    assert_eq!("bw-22222222-bbbb", asked[1]["item_id"]);
+    let (status, result, asked, _) = refused(
+        "vault-older",
+        vec![sign_in_page(), context("text", None, None)],
+        vec![listed(&json!([
+            item_with("bw-11111111-aaaa", "Personal", Some(&["password"])),
+            item_with("bw-22222222-bbbb", "Work", None),
+            item_with("bw-33333333-cccc", "Shared", Some(&["totp"])),
+        ]))],
+        fill("@e1", SecretKind::Totp),
+    );
+    assert_eq!("ambiguous_item", status);
+    assert_eq!(1, asked.len());
+    let shown = shown(&result);
+    assert!(
+        shown.contains(
+            r#""candidates":[{"item":"bw-22222","name":"Work"},{"item":"bw-33333","name":"Shared","fields":["totp"]}]"#
+        ),
+        "{shown}"
+    );
+    let full: Vec<String> = (0..32).map(|at| format!("field:f{at}")).collect();
+    let full: Vec<&str> = full.iter().map(String::as_str).collect();
+    let (status, _, asked, _) = refused(
+        "vault-capped",
+        vec![sign_in_page(), context("text", None, None), filled()],
+        vec![
+            listed(&json!([
+                item_with("bw-11111111-aaaa", "Personal", Some(&["password"])),
+                item_with("bw-22222222-bbbb", "Work", Some(&full)),
+            ])),
+            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-22222222-bbbb",
+                    "origin": "https://bank.test", "values": {"custom": {"pin": "8841"}},
+                    "scrub_values": []}}),
+        ],
+        fill("@e1", SecretKind::Field("pin".to_owned())),
+    );
+    assert_eq!("filled", status);
+    assert_eq!(json!(["field:pin"]), asked[0]["fields"]);
+    assert_eq!("bw-22222222-bbbb", asked[1]["item_id"]);
+}
+
+#[test]
+fn an_origin_whose_items_lack_the_field_says_so_and_an_origin_without_items_is_a_mismatch() {
+    let password_only = || listed(&json!([item_with("bw-1", "Personal", Some(&["password"]))]));
+    let (status, result, asked, operations) = refused(
+        "vault-lacks-code",
+        vec![sign_in_page(), context("text", None, None)],
+        vec![listed(&json!([])), password_only()],
+        fill("@e1", SecretKind::Totp),
+    );
+    assert_eq!("needs_2fa/totp_missing", status);
+    assert_eq!(None, result.get("candidates"));
+    assert_eq!(2, asked.len());
+    assert_eq!(json!(["totp"]), asked[0]["fields"]);
+    assert_eq!(None, asked[1].get("fields"));
+    assert!(!operations.contains(&"fill_secret".to_owned()));
+    let (status, result, _, _) = refused(
+        "vault-lacks-pin",
+        vec![sign_in_page(), context("text", None, None)],
+        vec![password_only(), password_only()],
+        fill("@e1", SecretKind::Field("pin".to_owned())),
+    );
+    assert_eq!("denied", status);
+    assert_eq!(
+        "the vault item has no value for that field",
+        text(&result, "reason")
+    );
+    let (status, result, asked, _) = refused(
+        "vault-no-items",
+        vec![sign_in_page(), context("password", None, None)],
+        vec![listed(&json!([])), listed(&json!([]))],
+        fill("@e2", SecretKind::Password),
+    );
+    assert_eq!("origin_mismatch", status);
+    assert_eq!(
+        "the vault has no item for this origin",
+        text(&result, "reason")
+    );
+    assert_eq!(2, asked.len());
+}
+
+#[test]
+fn an_item_without_a_code_points_at_the_items_that_hold_one() {
+    let redirected = |result: &Object| {
+        assert_eq!(
+            "that item has no authenticator code, but another matching item does",
+            text(result, "reason")
+        );
+        shown(result)
+    };
+    let (status, result, asked, operations) = refused(
+        "vault-other-code",
+        vec![sign_in_page(), context("text", None, None)],
+        vec![
+            listed(&bank_item()),
+            json!({"op": "resolve_fill", "reply": {"ok": false, "code": "no_totp",
+                    "candidates": [{"item_id": "bw-22222222-bbbb", "name": "Work",
+                                    "fields": ["password", "totp"]}]}}),
+        ],
+        fill("@e1", SecretKind::Totp),
+    );
+    assert_eq!("ambiguous_item", status);
+    assert!(
+        redirected(&result)
+            .contains(r#"[{"item":"bw-22222","name":"Work","fields":["password","totp"]}]"#)
+    );
+    assert_eq!(2, asked.len());
+    assert!(!operations.contains(&"fill_secret".to_owned()));
+    let (status, result, asked, _) = refused(
+        "vault-code-lookup",
+        vec![sign_in_page(), context("text", None, None)],
+        vec![
+            listed(&bank_item()),
+            resolved_for("bw-3f2a91c0-aaaa", &json!({})),
+            listed(&json!([
+                item_with("bw-3f2a91c0-aaaa", TITLE, Some(&["totp"])),
+                item_with("bw-22222222-bbbb", "Work", Some(&["password", "totp"])),
+                item_with("bw-33333333-cccc", "Shared", None),
+            ])),
+        ],
+        fill("@e1", SecretKind::Totp),
+    );
+    assert_eq!("ambiguous_item", status);
+    assert!(redirected(&result).contains(
+        r#""candidates":[{"item":"bw-22222","name":"Work","fields":["password","totp"]}],"#
+    ));
+    assert_eq!(json!(["totp"]), asked[2]["fields"]);
+    let (status, _, asked, _) = refused(
+        "vault-code-none",
+        vec![sign_in_page(), context("text", None, None)],
+        vec![
+            listed(&bank_item()),
+            json!({"op": "resolve_fill", "reply": {"ok": false, "code": "no_totp"}}),
+            listed(&json!([
+                item_with("bw-3f2a91c0-aaaa", TITLE, Some(&["totp"])),
+                item_with("bw-33333333-cccc", "Shared", None),
+            ])),
+        ],
+        fill("@e1", SecretKind::Totp),
+    );
+    assert_eq!("needs_2fa/totp_missing", status);
+    assert_eq!(3, asked.len());
+}
+
+#[test]
+fn the_vault_waits_for_approval_as_long_as_the_request_deadline_leaves_room_to_fill() {
+    let script = fill_page("vault-budget");
+    let socket = socket_of(&script);
+    let agent = session("agent");
+    let deadlines = [
+        None,
+        Some(55_000),
+        Some(30_000),
+        Some(20_500),
+        Some(900_000),
+    ];
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let replies = deadlines
+                .iter()
+                .flat_map(|_| [listed(&bank_item()), needs_approval()])
+                .collect();
+            let (asked, _serving) = serve_vault(&socket, replies);
+            ask(&broker, agent, "r0", snapshot()).await;
+            for (at, deadline) in deadlines.into_iter().enumerate() {
+                let name = format!("r{}", at + 1);
+                let waiting = ask_within(
+                    &broker,
+                    agent,
+                    &name,
+                    fill("@e2", SecretKind::Password),
+                    deadline,
+                )
+                .await;
+                assert_eq!("needs_approval", status(&waiting));
+            }
+            let waits: Vec<Value> = asked
+                .borrow()
+                .iter()
+                .filter(|request| request["op"] == "resolve_fill")
+                .map(|request| {
+                    request
+                        .get("wait_timeout_secs")
+                        .cloned()
+                        .unwrap_or(Value::Null)
+                })
+                .collect();
+            assert_eq!(
+                vec![json!(35), json!(35), json!(10), Value::Null, json!(300)],
+                waits
+            );
+        },
+    );
+}
+
+#[test]
+fn a_wait_the_vault_never_answers_keeps_its_nonce_for_the_next_fill() {
+    let script = fill_page("vault-wait-gone");
+    let socket = socket_of(&script);
+    let agent = session("agent");
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (asked, _serving) = serve_vault(
+                &socket,
+                vec![
+                    listed(&bank_item()),
+                    json!({"op": "resolve_fill", "hold": true}),
+                    listed(&bank_item()),
+                    resolved(&json!({"password": PASSWORD})),
+                ],
+            );
+            ask(&broker, agent, "r0", snapshot()).await;
+            let controls = broker.clock.controls().expect("a controllable clock");
+            let gives_up = broker.clock.monotonic().as_micros() + 50_000_000;
+            let stepping = async {
+                controls
+                    .answer(ClockCommand::Read {
+                        until_wait_us: Microseconds::new(gives_up),
+                    })
+                    .await;
+                advance(&broker, 50_000_000).await;
+            };
+            let (timed_out, ()) = tokio::join!(
+                ask(&broker, agent, "r1", fill("@e2", SecretKind::Password)),
+                stepping
+            );
+            assert_eq!("vault_unavailable", status(&timed_out));
+            assert_eq!(
+                "the vault did not answer in time",
+                text(succeeded(&timed_out), "reason")
+            );
+            let filled = ask(&broker, agent, "r2", fill("@e2", SecretKind::Password)).await;
+            assert_eq!("filled", status(&filled));
+            let asked = asked.borrow();
+            assert_eq!(json!(35), asked[1]["wait_timeout_secs"]);
+            assert_eq!(43, asked[1]["nonce"].as_str().map_or(0, str::len));
+            assert_eq!(asked[1]["nonce"], asked[3]["nonce"]);
+        },
+    );
+}
+
+fn read() -> Command {
+    Command::PageRead {
+        tab: None,
+        scope: None,
+        full: false,
+    }
+}
+
+fn get_value(reference: &str) -> Command {
+    Command::PageInspect {
+        tab: None,
+        reference: JsonString::from(reference),
+        inspection: Inspection::Value,
+        full: false,
+    }
+}
+
+fn find_text(query: &str) -> Command {
+    Command::PageFind {
+        tab: None,
+        lookup: Lookup {
+            kind: LookupKind::Text,
+            query: query.to_owned(),
+            name: None,
+        },
+        extent: FindExtent::Limit(std::num::NonZeroUsize::new(20).expect("a limit")),
+        with_url: false,
+    }
+}
+
+fn look() -> Command {
+    Command::PageImage {
+        tab: None,
+        imaging: Imaging::Look {
+            reference: None,
+            region: None,
+        },
+    }
+}
+
+fn plain_view() -> Value {
+    json!({"operation": "capture_view", "repeat": true,
+           "result": {"png": 0, "width": 16, "height": 16, "marks": [null, null, null],
+                      "clickables": [], "origin": {"x": 0, "y": 0}, "scroll": {"x": 0, "y": 0},
+                      "media": [], "redactions": []},
+           "attachments_hex": [WHITE_PNG]})
+}
+
+fn control(target: &str, value: &str) -> Value {
+    json!({"kind": "control", "target": target, "value": value, "placeholder": null,
+           "shown_text": value})
+}
+
+async fn said(broker: &Rc<Broker>, name: &str, command: Command) -> String {
+    let recorded = ask(broker, session("agent"), name, command).await;
+    frame_text(&recorded)
+}
+
+fn occurrences(shown: &str, secret: &str) -> usize {
+    shown.matches(secret).count()
+}
+
+#[test]
+fn a_filled_username_is_masked_in_its_field_but_stays_readable_where_the_page_echoes_it() {
+    let echo = format!("Signed in as {USER}");
+    let script = script(
+        "vault-echo",
+        vec![
+            sign_in_page(),
+            context("email", None, None),
+            filled_as("filled", &["u1"]),
+            json!({"operation": "read_rendered_text", "result": {"parts": [
+                {"kind": "text", "text": echo}, control("u1", USER)]}}),
+            json!({"operation": "inspect_element", "result":
+                   {"kind": "value", "input_type": "email", "value": USER}}),
+            json!({"operation": "find", "result": [
+                {"role": "textbox", "name": "Email", "target": "u1", "text": USER,
+                 "name_mismatch": false},
+                {"role": "text", "name": null, "target": "s1", "text": echo,
+                 "name_mismatch": false}]}),
+            plain_view(),
+        ],
+    );
+    let socket = socket_of(&script);
+    let agent = session("agent");
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (_asked, _serving) = serve_vault(
+                &socket,
+                vec![listed(&bank_item()), resolved(&json!({"username": USER}))],
+            );
+            ask(&broker, agent, "r0", snapshot()).await;
+            let user = ask(&broker, agent, "r1", fill("@e1", SecretKind::Username)).await;
+            assert_eq!("filled", status(&user));
+            let read = said(&broker, "r2", read()).await;
+            assert!(read.contains(&echo), "{read}");
+            assert_eq!(1, occurrences(&read, USER), "{read}");
+            assert!(read.contains("[REDACTED]"), "{read}");
+            let value = said(&broker, "r3", get_value("@e1")).await;
+            assert!(!value.contains(USER), "{value}");
+            assert!(value.contains("[REDACTED]"), "{value}");
+            let found = said(&broker, "r4", find_text(USER)).await;
+            assert_eq!(1, occurrences(&found, USER), "{found}");
+            assert!(found.contains(&echo), "{found}");
+            assert!(found.contains("[REDACTED]"), "{found}");
+            let snapshot = said(&broker, "r5", snapshot()).await;
+            assert!(!snapshot.contains(PASSWORD), "{snapshot}");
+            ask(&broker, agent, "r6", look()).await;
+        },
+    );
+    let capture = asked_arguments(&script, "capture_view")[0].clone();
+    assert_eq!(json!(["u1"]), capture["redact_targets"]);
+}
+
+#[test]
+fn a_filled_code_leaves_page_text_two_minutes_after_the_fill() {
+    let echo = format!("Your code is {CODE}");
+    let script = script(
+        "vault-expiry",
+        vec![
+            sign_in_page(),
+            context("text", None, None),
+            filled_as("filled", &["u1"]),
+            json!({"operation": "read_rendered_text", "repeat": true,
+                   "result": {"parts": [{"kind": "text", "text": echo}]}}),
+        ],
+    );
+    let socket = socket_of(&script);
+    let agent = session("agent");
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (_asked, _serving) = serve_vault(
+                &socket,
+                vec![
+                    listed(&bank_item()),
+                    json!({"op": "resolve_fill", "reply": {"ok": true,
+                            "item_id": "bw-3f2a91c0-aaaa", "origin": "https://bank.test",
+                            "values": {"totp": CODE}, "scrub_values": [CODE, PASSWORD]}}),
+                ],
+            );
+            ask(&broker, agent, "r0", snapshot()).await;
+            let code = ask(&broker, agent, "r1", fill("@e1", SecretKind::Totp)).await;
+            assert_eq!("filled", status(&code));
+            advance(&broker, 119_000_000).await;
+            let early = said(&broker, "r2", read()).await;
+            assert!(!early.contains(CODE), "{early}");
+            assert!(early.contains("Your code is [REDACTED]"), "{early}");
+            advance(&broker, 2_000_000).await;
+            let late = said(&broker, "r3", read()).await;
+            assert!(late.contains(&echo), "{late}");
+            let snapshot = said(&broker, "r4", snapshot()).await;
+            assert!(!snapshot.contains(PASSWORD), "{snapshot}");
+        },
+    );
+}
+
+fn code_boxes_page() -> Value {
+    json!({"operation": "capture", "repeat": true,
+           "result": {"url": PAGE, "document": {"entries": [
+               {"kind": "node", "depth": 0, "role": "textbox", "name": "Code", "states": [],
+                "target": "c1", "interactive": true},
+               {"kind": "node", "depth": 0, "role": "textbox", "name": "Code digits", "states": [],
+                "target": "c2", "interactive": true},
+               {"kind": "node", "depth": 0, "role": "button", "name": "Verify", "states": [],
+                "target": "s1", "interactive": true}]}}})
+}
+
+#[test]
+fn every_target_the_adapter_filled_stays_masked_in_read_get_find_and_look() {
+    let script = script(
+        "vault-boxes",
+        vec![
+            code_boxes_page(),
+            context("text", None, None),
+            filled_as("filled", &["c1", "c2"]),
+            json!({"operation": "read_rendered_text", "result": {"parts": [
+                control("c1", "492"), control("c2", "039")]}}),
+            json!({"operation": "inspect_element", "result":
+                   {"kind": "value", "input_type": "text", "value": "039"}}),
+            json!({"operation": "find", "result": [
+                {"role": "textbox", "name": "Code digits", "target": "c2", "text": "039",
+                 "name_mismatch": false}]}),
+            plain_view(),
+        ],
+    );
+    let socket = socket_of(&script);
+    let agent = session("agent");
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (_asked, _serving) = serve_vault(
+                &socket,
+                vec![
+                    listed(&bank_item()),
+                    resolved_for("bw-3f2a91c0-aaaa", &json!({"totp": CODE})),
+                ],
+            );
+            ask(&broker, agent, "r0", snapshot()).await;
+            let code = ask(&broker, agent, "r1", fill("@e1", SecretKind::Totp)).await;
+            assert_eq!("filled", status(&code));
+            let read = said(&broker, "r2", read()).await;
+            let value = said(&broker, "r3", get_value("@e2")).await;
+            let found = said(&broker, "r4", find_text("039")).await;
+            for shown in [&read, &value, &found] {
+                assert!(!shown.contains("492"), "{shown}");
+                assert!(!shown.contains("039\""), "{shown}");
+                assert!(shown.contains("[REDACTED]"), "{shown}");
+            }
+            ask(&broker, agent, "r5", look()).await;
+        },
+    );
+    let capture = asked_arguments(&script, "capture_view")[0].clone();
+    assert_eq!(json!(["c1", "c2"]), capture["redact_targets"]);
+}
+
+#[test]
+fn a_partial_fill_stays_masked_and_a_fill_refused_before_typing_masks_nothing() {
+    let script = script(
+        "vault-partial",
+        vec![
+            code_boxes_page(),
+            context("text", None, None),
+            filled_as("hidden", &[]),
+            context("text", None, None),
+            filled_as("not_applied", &["c2"]),
+        ],
+    );
+    let socket = socket_of(&script);
+    let agent = session("agent");
+    scenario_vaulted(
+        &script,
+        (false, false, false),
+        settings(socket.clone()),
+        |broker| async move {
+            let (_asked, _serving) = serve_vault(
+                &socket,
+                vec![
+                    listed(&bank_item()),
+                    resolved_for("bw-3f2a91c0-aaaa", &json!({"totp": CODE})),
+                    listed(&bank_item()),
+                    resolved_for("bw-3f2a91c0-aaaa", &json!({"totp": CODE})),
+                ],
+            );
+            ask(&broker, agent, "r0", snapshot()).await;
+            let tab = betake_core::TabId::parse("tab-1").expect("tab");
+            let hidden = ask(&broker, agent, "r1", fill("@e1", SecretKind::Totp)).await;
+            assert_eq!("not_sign_in", status(&hidden));
+            assert_eq!(
+                "the field is not visible",
+                text(succeeded(&hidden), "reason")
+            );
+            assert!(broker.secrets.borrow().filled_in(tab).is_empty());
+            let partial = ask(&broker, agent, "r2", fill("@e1", SecretKind::Totp)).await;
+            assert_eq!("not_sign_in", status(&partial));
+            assert_eq!(
+                "the field did not accept the value",
+                text(succeeded(&partial), "reason")
+            );
+            let filled: Vec<String> = broker
+                .secrets
+                .borrow()
+                .filled_in(tab)
+                .iter()
+                .map(|target| target.as_str().to_owned())
+                .collect();
+            assert_eq!(vec!["c1".to_owned(), "c2".to_owned()], filled);
+        },
+    );
 }

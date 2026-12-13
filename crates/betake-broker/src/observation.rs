@@ -726,8 +726,17 @@ impl Broker {
         )
         .await
         .map_err(adapter_observation)?;
-        let matches = CheckedMatches::check(found.into_iter().map(element_match).collect())
-            .map_err(observed)?;
+        let found = {
+            let secrets = self.secrets.borrow();
+            found
+                .into_iter()
+                .map(|mut found| {
+                    secrets.mask_match(shown.id, &mut found);
+                    element_match(found)
+                })
+                .collect()
+        };
+        let matches = CheckedMatches::check(found).map_err(observed)?;
         let listed = matches.listed();
         let held = self.held(at, document, &listed).await?;
         let unfinished = self

@@ -630,7 +630,7 @@ impl Broker {
             lab: Lab::new(setup.lab, clock.clone()),
             vault: VaultClient::new(setup.vault.socket.clone(), clock.clone()),
             vault_settings: setup.vault,
-            secrets: RefCell::new(Secrets::default()),
+            secrets: RefCell::new(Secrets::new(clock.clone())),
             clock,
         }
     }

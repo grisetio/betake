@@ -1453,9 +1453,9 @@ async fn a_stopped_engine_takes_its_tabs_and_a_closed_input_stops_the_engine() {
 }
 
 macro_rules! delegate_backend {
-    ($name:ident, $engine:literal, $capabilities:expr) => {
+    ($name:ident, $engine:literal, $capabilities:expr $(, $scenario:ty)?) => {
         #[derive(Clone, Default)]
-        struct $name(FakeBackend);
+        struct $name(FakeBackend $(, $scenario)?);
 
         impl Backend for $name {
             const ENGINE: &'static str = $engine;
@@ -1521,6 +1521,11 @@ macro_rules! delegate_backend {
                 frame: &FrameKey,
                 evaluation: Evaluation,
             ) -> Result<Value, EvaluateFailure> {
+                $(
+                    if let Some(reply) = <$scenario>::evaluate(&self.1, &self.0, &evaluation) {
+                        return reply;
+                    }
+                )?
                 self.0.evaluate(page, frame, evaluation).await
             }
 
@@ -1653,6 +1658,9 @@ macro_rules! delegate_backend {
         }
     };
 }
+
+#[path = "protocol/credentials.rs"]
+mod credentials;
 
 delegate_backend!(CoreOnly, "core-only", &[Capability::Core]);
 delegate_backend!(

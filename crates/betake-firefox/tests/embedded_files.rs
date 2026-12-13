@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use betake_firefox::{extension, scripts};
 use serde_json::Value;
@@ -47,6 +48,23 @@ fn every_script_python_records_has_a_constant() {
         "list the recorded scripts in crates/betake-firefox/src/scripts.rs"
     );
     assert!(scripts::ALL.iter().all(|(_, source)| source.contains("=>")));
+}
+
+#[test]
+fn split_codes_and_secret_checks_use_the_pages_element_markers() {
+    let completed = Command::new("node")
+        .arg("tests/secret_fields.cjs")
+        .arg(scripts::OTP_GROUP_SCRIPT)
+        .arg(scripts::SECRET_MATCH_SCRIPT)
+        .arg(scripts::OTP_BOX_SCRIPT)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    assert!(
+        completed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&completed.stderr)
+    );
 }
 
 fn embedded(name: &str) -> &'static str {

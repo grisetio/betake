@@ -956,18 +956,22 @@ impl Input {
         .map(drop)
     }
 
-    async fn capture_pixels(
-        &self,
-        watch: &Bounds,
-    ) -> Result<Option<betake_adapter_protocol::Bytes>, Failure> {
-        let mut host = AdapterPageHost::new(
+    pub(crate) fn page_host(&self) -> AdapterPageHost {
+        AdapterPageHost::new(
             Rc::clone(&self.adapter),
             Rc::clone(&self.request),
             self.browser,
             Rc::clone(&self.channel),
             self.tab_id.clone(),
             self.tab.as_str().to_owned(),
-        );
+        )
+    }
+
+    async fn capture_pixels(
+        &self,
+        watch: &Bounds,
+    ) -> Result<Option<betake_adapter_protocol::Bytes>, Failure> {
+        let mut host = self.page_host();
         Page::new(&mut host, self.tab.clone())
             .capture_pixels(watch)
             .await

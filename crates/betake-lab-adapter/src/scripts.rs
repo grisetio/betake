@@ -29,6 +29,10 @@ pub(crate) const LOOK_SETTLE: &str = script!("look_settle");
 pub(crate) const MEDIA: &str = script!("media");
 pub(crate) const NEAR_ANIMATIONS: &str = script!("near_animations");
 pub(crate) const OBSERVE: &str = script!("observe");
+pub(crate) const OTP_BOX: &str =
+    include_str!("../../../fixtures/firefox/scripts/OTP_BOX_SCRIPT.js");
+pub(crate) const OTP_GROUP: &str =
+    include_str!("../../../fixtures/firefox/scripts/OTP_GROUP_SCRIPT.js");
 pub(crate) const RENDERED_BODY: &str = script!("rendered_body");
 pub(crate) const RENDERED_ELEMENT: &str = script!("rendered_element");
 pub(crate) const ROW_TEXT: &str = script!("row_text");
@@ -37,6 +41,8 @@ pub(crate) const SAME_ELEMENTS: &str = script!("same_elements");
 pub(crate) const SAVEABLE_MEDIA: &str = script!("saveable_media");
 pub(crate) const SCALE: &str = script!("scale");
 pub(crate) const SCROLL: &str = script!("scroll");
+pub(crate) const SECRET_MATCH: &str =
+    include_str!("../../../fixtures/firefox/scripts/SECRET_MATCH_SCRIPT.js");
 pub(crate) const SETTLE: &str = script!("settle");
 pub(crate) const UNCOVERED: &str = script!("uncovered");
 pub(crate) const VALUE: &str = script!("value");

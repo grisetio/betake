@@ -191,16 +191,6 @@ fn all_scoped(tokens: &[ElementTarget]) -> Result<Vec<Target>, Refusal> {
     tokens.iter().map(scoped).collect()
 }
 
-fn target_from_wire(value: &Value, frame: u32) -> Option<Target> {
-    let object = value.as_object()?;
-    if object.len() != 2 {
-        return None;
-    }
-    let handle = object.get("$element")?.as_str()?;
-    let document = object.get("$document")?.as_str()?;
-    Target::new(frame, document, handle)
-}
-
 fn candidate_index(candidates: &[usize], index: i64) -> Option<usize> {
     let length = i64::try_from(candidates.len()).ok()?;
     if index >= length {
@@ -367,7 +357,7 @@ async fn clickables_in<B: Backend>(
     };
     let mut clickables = Vec::new();
     for (element, detail) in elements.iter().zip(details) {
-        let Some(element) = target_from_wire(element, frame) else {
+        let Some(element) = Target::from_wire(element, frame) else {
             continue;
         };
         let Some(fields) = detail.as_array().filter(|fields| fields.len() == 5) else {

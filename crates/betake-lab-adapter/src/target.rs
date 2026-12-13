@@ -32,6 +32,16 @@ impl Target {
             .flatten()
     }
 
+    pub(crate) fn from_wire(value: &Value, frame: u32) -> Option<Self> {
+        let object = value.as_object()?;
+        if object.len() != 2 {
+            return None;
+        }
+        let handle = object.get("$element")?.as_str()?;
+        let document = object.get("$document")?.as_str()?;
+        Self::new(frame, document, handle)
+    }
+
     pub(crate) fn token(&self) -> Option<ElementTarget> {
         ElementTarget::new(format!("{}:{}:{}", self.frame, self.document, self.handle))
     }

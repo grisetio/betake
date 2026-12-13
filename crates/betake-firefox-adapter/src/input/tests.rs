@@ -1,3 +1,5 @@
+mod credentials;
+
 use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
 use std::path::PathBuf;

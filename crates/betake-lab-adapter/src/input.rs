@@ -172,16 +172,6 @@ fn scoped(token: &ElementTarget) -> Result<Target, Refusal> {
     Target::parse(token).ok_or(Refusal::Detached)
 }
 
-fn target_from_wire(value: &Value, frame: u32) -> Option<Target> {
-    let object = value.as_object()?;
-    if object.len() != 2 {
-        return None;
-    }
-    let handle = object.get("$element")?.as_str()?;
-    let document = object.get("$document")?.as_str()?;
-    Target::new(frame, document, handle)
-}
-
 fn unready_detail(state: &str) -> Option<&'static str> {
     match state {
         "visible" => Some("the ref is hidden"),
@@ -449,6 +439,16 @@ async fn send_chord<B: Backend>(
     Ok(serial)
 }
 
+fn printable_chord(character: char) -> Option<Chord> {
+    let key = Key::printable(character)?;
+    let held = if key.needs_shift() {
+        vec![Key::SHIFT]
+    } else {
+        Vec::new()
+    };
+    Some(Chord::new(held, key))
+}
+
 async fn send_typed<B: Backend>(
     core: &Arc<Shared<B>>,
     tab_id: &TabId,
@@ -458,16 +458,11 @@ async fn send_typed<B: Backend>(
     let page = core.page(tab_id)?;
     let mut non_ascii = String::new();
     for ch in text.chars() {
-        if let Some(key) = Key::printable(ch) {
+        if let Some(chord) = printable_chord(ch) {
             if !non_ascii.is_empty() {
                 core.backend.insert_text(page, &non_ascii).await?;
                 non_ascii.clear();
             }
-            let chord = if key.needs_shift() {
-                Chord::new(vec![Key::SHIFT], key)
-            } else {
-                Chord::new(Vec::new(), key)
-            };
             serial = send_chord(core, tab_id, serial, &chord).await?;
         } else {
             non_ascii.push(ch);
@@ -1574,7 +1569,7 @@ async fn focus_editable<B: Backend>(
     let Some(replacement) = focus.get("replacement").filter(|value| !value.is_null()) else {
         return Ok((serial, None));
     };
-    let replacement = target_from_wire(replacement, target.frame)
+    let replacement = Target::from_wire(replacement, target.frame)
         .and_then(|target| target.token())
         .ok_or(Refusal::InvalidTarget(FOCUS_MISSED_DETAIL))?;
     Ok((serial, Some(replacement)))
@@ -1751,6 +1746,91 @@ async fn read_typable<B: Backend>(
         .ok_or(Refusal::InvalidTarget(UNTYPABLE_TARGET_DETAIL))
 }
 
+struct OtpBox {
+    focused: bool,
+    occupied: bool,
+}
+
+async fn otp_box<B: Backend>(runner: &Runner<'_, B>, target: &Target) -> Result<OtpBox, Refusal> {
+    let state = match runner
+        .run(target.frame, scripts::OTP_BOX, Value::Null, Some(target))
+        .await
+    {
+        Ok(Value::Null) => return Err(Refusal::Detached),
+        Ok(state) => state,
+        Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
+    };
+    let flag = |name: &str| {
+        state
+            .get(name)
+            .and_then(Value::as_bool)
+            .ok_or(Refusal::InvalidReply(
+                "the browser returned an invalid code box",
+            ))
+    };
+    Ok(OtpBox {
+        focused: flag("focused")?,
+        occupied: flag("occupied")?,
+    })
+}
+
+async fn clear_field<B: Backend>(
+    core: &Arc<Shared<B>>,
+    tab_id: &TabId,
+    serial: OwnedMutexGuard<()>,
+) -> Result<OwnedMutexGuard<()>, Refusal> {
+    let serial = send_chord(core, tab_id, serial, &Editing::current().select_all()).await?;
+    send_chord(
+        core,
+        tab_id,
+        serial,
+        &Chord::new(Vec::new(), Key::BACKSPACE),
+    )
+    .await
+}
+
+pub(crate) async fn type_digit<B: Backend>(
+    core: &Arc<Shared<B>>,
+    tab_id: &TabId,
+    runner: &Runner<'_, B>,
+    visible: &VisibleInput,
+    mut serial: OwnedMutexGuard<()>,
+    target: &Target,
+    digit: char,
+) -> Result<(OwnedMutexGuard<()>, Option<ElementTarget>), Refusal> {
+    let chord = printable_chord(digit).ok_or(Refusal::InvalidTarget(UNTYPABLE_TARGET_DETAIL))?;
+    let mut state = otp_box(runner, target).await?;
+    let mut replacement = None;
+    let mut effective = target.clone();
+    if !state.focused {
+        let action = Action {
+            core,
+            tab_id,
+            runner,
+            grace: ReadyGrace::start(),
+            visible,
+        };
+        let kind = read_typable(runner, target).await?;
+        (serial, replacement) = focus_editable(&action, target, serial, Some(&kind), None).await?;
+        if let Some(token) = &replacement {
+            effective = scoped(token)?;
+        }
+        state = otp_box(runner, &effective).await?;
+        if !state.focused {
+            return Err(Refusal::InvalidTarget(FOCUS_MISSED_DETAIL));
+        }
+    }
+    visible.mark();
+    if state.occupied {
+        serial = clear_field(core, tab_id, serial).await?;
+        if !otp_box(runner, &effective).await?.focused {
+            return Err(Refusal::InvalidTarget(FOCUS_MISSED_DETAIL));
+        }
+    }
+    let serial = send_chord(core, tab_id, serial, &chord).await?;
+    Ok((serial, replacement))
+}
+
 pub(crate) async fn fill<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::Fill,
@@ -1771,20 +1851,7 @@ pub(crate) async fn fill<B: Backend>(
         return key_segments(&action, &target, serial, &call.text, &kind).await;
     }
     let (serial, replacement) = focus_editable(&action, &target, serial, Some(&kind), None).await?;
-    let serial = send_chord(
-        &core,
-        &call.tab_id,
-        serial,
-        &Editing::current().select_all(),
-    )
-    .await?;
-    let _serial = send_chord(
-        &core,
-        &call.tab_id,
-        serial,
-        &Chord::new(Vec::new(), Key::BACKSPACE),
-    )
-    .await?;
+    let _serial = clear_field(&core, &call.tab_id, serial).await?;
     if !call.text.is_empty() {
         let page = core.page(&call.tab_id)?;
         core.backend.insert_text(page, &call.text).await?;

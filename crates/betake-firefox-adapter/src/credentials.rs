@@ -1,10 +1,13 @@
 use std::rc::Rc;
 
-use betake_adapter_protocol::ops;
-use betake_adapter_protocol::types::{Cookie, FieldContext, SecretFill};
+use betake_adapter_protocol::types::{
+    Cookie, FieldContext, SecretFillKind, SecretFillResult, SecretFillStatus,
+};
+use betake_adapter_protocol::{ElementTarget, ops};
 use betake_core::credentials::{cookie_in_domain, fill_refusal};
 use betake_firefox::page::{self, Page};
 use betake_firefox::wire::command::Command as FirefoxCommand;
+use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::ids::TabHandle;
 
 use crate::adapter::Adapter;
@@ -16,18 +19,6 @@ use crate::tabs::TabBinding;
 
 const MALFORMED_COOKIES: &str = "the browser answered the cookies malformed";
 
-async fn read_context(
-    adapter: &Rc<Adapter>,
-    request: &Rc<Request>,
-    call: &ops::FillSecret,
-) -> Result<FieldContext, Failure> {
-    let tab_id = call.tab_id.clone();
-    let target = call.target.clone();
-    page_operation!(adapter, request, tab_id, |page| {
-        page.field_context(&target, true)
-    })
-}
-
 pub async fn field_context(
     adapter: Rc<Adapter>,
     request: Rc<Request>,
@@ -38,25 +29,119 @@ pub async fn field_context(
     })
 }
 
+fn record_fill(
+    filled: &mut Vec<ElementTarget>,
+    field: &mut ElementTarget,
+    replacement: Option<ElementTarget>,
+) {
+    if !filled.contains(field) {
+        filled.push(field.clone());
+    }
+    if let Some(replacement) = replacement {
+        if !filled.contains(&replacement) {
+            filled.push(replacement.clone());
+        }
+        *field = replacement;
+    }
+}
+
 pub async fn fill_secret(
     adapter: Rc<Adapter>,
     request: Rc<Request>,
     call: ops::FillSecret,
-) -> Result<SecretFill, Failure> {
-    let context = read_context(&adapter, &request, &call).await?;
-    if let Some(refused) = fill_refusal(&context, &call.origins, call.password) {
-        return Ok(refused);
-    }
-    let fill = ops::Fill {
-        tab_id: call.tab_id,
-        text: call.text,
-        target: call.target,
+) -> Result<SecretFillResult, Failure> {
+    let input = input::Input::open(&adapter, &request, &call.tab_id)?;
+    let mut host = input.page_host();
+    let mut page = Page::new(&mut host, input.tab().clone());
+    let mut result = SecretFillResult {
+        status: SecretFillStatus::NotApplied,
+        filled_targets: Vec::new(),
     };
-    match input::fill(adapter, request, fill).await {
-        Ok(_) => Ok(SecretFill::Filled),
-        Err(Failure::InvalidTarget(_)) => Ok(SecretFill::Untypable),
-        Err(other) => Err(other),
+    let context = page
+        .field_context(&call.target, true)
+        .await
+        .map_err(Failure::Page)?;
+    if let Some(refused) = fill_refusal(&context, &call.origins, call.kind) {
+        result.status = refused;
+        return Ok(result);
     }
+    let length = call.text.chars().count();
+    let mut fields = if call.kind == SecretFillKind::Totp && (4..=8).contains(&length) {
+        page.otp_group(&call.target, length)
+            .await
+            .map_err(Failure::Page)?
+    } else {
+        Vec::new()
+    };
+    if fields.is_empty() {
+        let fill = ops::Fill {
+            tab_id: call.tab_id,
+            text: call.text.clone(),
+            target: call.target.clone(),
+        };
+        let mut field = call.target;
+        let replacement = match input::fill(adapter, request, fill).await {
+            Ok(replacement) => replacement,
+            Err(Failure::InvalidTarget(_)) => {
+                result.status = SecretFillStatus::Untypable;
+                return Ok(result);
+            }
+            Err(other) => return Err(other),
+        };
+        record_fill(&mut result.filled_targets, &mut field, replacement);
+        fields.push(field);
+    } else {
+        for field in &fields[1..] {
+            let context = page
+                .field_context(field, false)
+                .await
+                .map_err(Failure::Page)?;
+            if let Some(refused) = fill_refusal(&context, &call.origins, call.kind) {
+                result.status = refused;
+                return Ok(result);
+            }
+        }
+        for (index, (field, digit)) in fields.iter_mut().zip(call.text.chars()).enumerate() {
+            let replacement = match input.type_digit(&mut page, field, digit).await {
+                Ok(replacement) => replacement,
+                Err(Failure::InvalidTarget(_)) => {
+                    result.status = SecretFillStatus::Untypable;
+                    return Ok(result);
+                }
+                Err(
+                    Failure::Detached
+                    | Failure::Extension(
+                        ExtensionError::Stale
+                        | ExtensionError::FocusMoved
+                        | ExtensionError::FocusChanged { .. },
+                    ),
+                ) => return Ok(result),
+                Err(other) => return Err(other),
+            };
+            record_fill(&mut result.filled_targets, field, replacement);
+            if index + 1 < length
+                && !page
+                    .secret_matches(
+                        std::slice::from_ref(field),
+                        &digit.to_string(),
+                        call.kind,
+                        false,
+                    )
+                    .await
+                    .map_err(Failure::Page)?
+            {
+                return Ok(result);
+            }
+        }
+    }
+    if page
+        .secret_matches(&fields, &call.text, call.kind, true)
+        .await
+        .map_err(Failure::Page)?
+    {
+        result.status = SecretFillStatus::Filled;
+    }
+    Ok(result)
 }
 
 pub async fn read_cookies(

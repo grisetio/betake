@@ -5,7 +5,7 @@ use betake_adapter_protocol::{ElementTarget, ops};
 use betake_firefox::keys::{
     Key as NamedKey, SegmentedKind, dropdown_keys, segment_keys, typeahead_prefix,
 };
-use betake_firefox::page::Target;
+use betake_firefox::page::{Page, Target};
 use betake_firefox::plan::{self, Draws, KEY_GAP, PAUSE_BEFORE_KEYS, Pace, Plan, Point};
 use betake_firefox::wire::command::Command;
 use betake_firefox::wire::error::ExtensionError;
@@ -26,6 +26,7 @@ use super::{
 use crate::adapter::Adapter;
 use crate::clock::Stopwatch;
 use crate::failure::Failure;
+use crate::reading::AdapterPageHost;
 use crate::request::Request;
 
 const DROPDOWN_OPEN: Duration = Duration::from_secs(2);
@@ -190,13 +191,12 @@ impl Input {
         }
     }
 
-    async fn focus_editable(
+    async fn click_editable(
         &self,
         target: &Target,
-        typing: Typing,
         kind: Option<&str>,
         aim: Aim,
-    ) -> Result<Option<Target>, Failure> {
+    ) -> Result<(InputTurn<'_>, Stopwatch, Option<Target>), Failure> {
         let pointed = self
             .pointer_target(target, EDITABLE_STATES, None, aim)
             .await?;
@@ -225,6 +225,17 @@ impl Input {
             )
         });
         let replacement = self.typing_focus(target, pointed.spot, stand_in).await?;
+        Ok((turn, pressed, replacement))
+    }
+
+    async fn focus_editable(
+        &self,
+        target: &Target,
+        typing: Typing,
+        kind: Option<&str>,
+        aim: Aim,
+    ) -> Result<Option<Target>, Failure> {
+        let (turn, pressed, replacement) = self.click_editable(target, kind, aim).await?;
         let plan = self.draw(|draws| {
             let mut plan = Plan::new();
             let pause =
@@ -238,6 +249,59 @@ impl Input {
         };
         self.send(&turn, plan, run).await?;
         Ok(replacement)
+    }
+
+    pub(crate) async fn type_digit(
+        &self,
+        page: &mut Page<'_, AdapterPageHost>,
+        field: &ElementTarget,
+        digit: char,
+    ) -> Result<Option<ElementTarget>, Failure> {
+        let target = scoped(field)?;
+        let turn = self.turn().await?;
+        let state = page
+            .otp_box(&target)
+            .await
+            .map_err(Failure::Page)?
+            .ok_or(Failure::Detached)?;
+        let (turn, replacement, state) = if state.focused {
+            (turn, None, state)
+        } else {
+            drop(turn);
+            let kind = self.typable(&target).await?;
+            let (turn, _, replacement) = self
+                .click_editable(&target, Some(&kind), Aim::Inside)
+                .await?;
+            let state = page
+                .otp_box(replacement.as_ref().unwrap_or(&target))
+                .await
+                .map_err(Failure::Page)?
+                .ok_or(Failure::Detached)?;
+            if !state.focused {
+                return Err(invalid(FOCUS_MISSED_DETAIL));
+            }
+            (turn, replacement, state)
+        };
+        let run = Run {
+            focus: Some(replacement.clone().unwrap_or_else(|| target.clone())),
+            ..Run::on(&[target.frame()])
+        };
+        self.mark_visible();
+        if state.occupied {
+            let clear = self.draw(|draws| {
+                let mut plan = Plan::new();
+                Typing::Replace(String::new()).plan(&mut plan, 0.0, target.frame(), draws);
+                plan
+            })?;
+            self.send(&turn, clear, run.clone()).await?;
+        }
+        let key = self.draw(|draws| {
+            let mut plan = Plan::new();
+            plan.character(digit, &editing(), draws);
+            plan
+        })?;
+        self.send(&turn, key, run).await?;
+        token(replacement)
     }
 
     async fn typable(&self, target: &Target) -> Result<String, Failure> {

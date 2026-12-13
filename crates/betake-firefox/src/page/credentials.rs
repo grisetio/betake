@@ -1,15 +1,20 @@
-use betake_adapter_protocol::types::{AdapterError, Cookie, FieldContext};
+use betake_adapter_protocol::types::{AdapterError, Cookie, FieldContext, SecretFillKind};
 use betake_adapter_protocol::{ElementTarget, FiniteF64};
 use betake_core::credentials::{FieldReading, FrameTruth};
 
 use super::fault::{Fault, Step, detached};
-use super::reply::{field, int, is_true, list, number, object, text};
-use super::target::{TOP_FRAME, Target, scoped};
+use super::reply::{field, int, is_true, list, number, object, target, text};
+use super::target::{TOP_FRAME, Target, markers, scoped};
 use super::{Host, Page};
-use crate::scripts::FIELD_CONTEXT_SCRIPT;
+use crate::scripts::{FIELD_CONTEXT_SCRIPT, OTP_BOX_SCRIPT, OTP_GROUP_SCRIPT, SECRET_MATCH_SCRIPT};
 use crate::wire::json::{Json, Object};
 
 const CONTEXT_FAILURE: &str = "the field could not be read";
+
+pub struct OtpBox {
+    pub focused: bool,
+    pub occupied: bool,
+}
 
 struct FrameState {
     frame: i64,
@@ -81,6 +86,105 @@ pub fn cookies(found: &Json) -> Option<Vec<Cookie>> {
 }
 
 impl<H: Host> Page<'_, H> {
+    pub async fn otp_box(&mut self, target: &Target) -> Result<Option<OtpBox>, AdapterError> {
+        let read = self
+            .run(target.frame(), OTP_BOX_SCRIPT, Json::Null, Some(target))
+            .await;
+        let fields = match read {
+            Ok(Json::Object(ref fields)) => fields,
+            Ok(Json::Null) | Err(Fault::Stale | Fault::Gone) => return Ok(None),
+            Ok(_) => return Err(Fault::Malformed.into_error()),
+            Err(fault) => return Err(fault.into_error()),
+        };
+        let flag = |name| {
+            field(fields, name)
+                .as_bool()
+                .ok_or_else(|| Fault::Malformed.into_error())
+        };
+        Ok(Some(OtpBox {
+            focused: flag("focused")?,
+            occupied: flag("occupied")?,
+        }))
+    }
+
+    pub async fn otp_group(
+        &mut self,
+        first: &ElementTarget,
+        length: usize,
+    ) -> Result<Vec<ElementTarget>, AdapterError> {
+        let element = scoped(first).ok_or_else(|| detached().into_error())?;
+        let frame = element.frame();
+        let found = match self
+            .run(
+                frame,
+                OTP_GROUP_SCRIPT,
+                Json::from(length as u64),
+                Some(&element),
+            )
+            .await
+        {
+            Ok(found) => found,
+            Err(fault) => {
+                return Err(self
+                    .element_failure(fault, Some(&element), CONTEXT_FAILURE)
+                    .await
+                    .into_error());
+            }
+        };
+        let malformed = || Fault::Malformed.into_error();
+        let fields = list(&found).ok_or_else(malformed)?;
+        if fields.is_empty() {
+            return Ok(Vec::new());
+        }
+        if fields.len() != length || target(&fields[0], frame).as_ref() != Some(&element) {
+            return Err(malformed());
+        }
+        let mut tokens = vec![first.clone()];
+        for field in &fields[1..] {
+            let token = target(field, frame)
+                .filter(|field| field.document() == element.document())
+                .and_then(|field| field.token())
+                .ok_or_else(malformed)?;
+            if tokens.contains(&token) {
+                return Err(malformed());
+            }
+            tokens.push(token);
+        }
+        Ok(tokens)
+    }
+
+    pub async fn secret_matches(
+        &mut self,
+        fields: &[ElementTarget],
+        expected: &str,
+        kind: SecretFillKind,
+        complete: bool,
+    ) -> Result<bool, AdapterError> {
+        let targets = fields
+            .iter()
+            .map(scoped)
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| detached().into_error())?;
+        let first = targets
+            .first()
+            .ok_or_else(|| Fault::Malformed.into_error())?;
+        let totp = kind == SecretFillKind::Totp;
+        let arg = Object::new()
+            .with("fields", markers(&targets))
+            .with("expected", expected)
+            .with("totp", totp)
+            .with("complete", complete);
+        match self
+            .run(first.frame(), SECRET_MATCH_SCRIPT, arg.into(), None)
+            .await
+        {
+            Ok(Json::Bool(matches)) => Ok(matches),
+            Ok(Json::Null) | Err(Fault::Stale | Fault::Gone) => Ok(complete && totp),
+            Ok(_) => Err(Fault::Malformed.into_error()),
+            Err(fault) => Err(fault.into_error()),
+        }
+    }
+
     pub async fn field_context(
         &mut self,
         target: &ElementTarget,

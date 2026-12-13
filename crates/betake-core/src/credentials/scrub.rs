@@ -106,11 +106,25 @@ impl Scrubber {
         self.needles.is_empty()
     }
 
-    pub fn scrub_bytes(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let matcher = self.matcher.as_ref()?;
-        let found: Vec<Range<usize>> = matcher
-            .find_overlapping_iter(bytes)
+    fn ranges<'h>(&'h self, bytes: &'h [u8]) -> impl Iterator<Item = Range<usize>> + 'h {
+        self.matcher
+            .iter()
+            .flat_map(move |matcher| matcher.find_overlapping_iter(bytes))
             .map(|found| found.range())
+    }
+
+    pub fn scrub_bytes(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        self.scrub_bytes_with(bytes, [])
+    }
+
+    pub fn scrub_bytes_with<'a>(
+        &self,
+        bytes: &[u8],
+        extras: impl IntoIterator<Item = &'a Scrubber>,
+    ) -> Option<Vec<u8>> {
+        let found: Vec<Range<usize>> = self
+            .ranges(bytes)
+            .chain(extras.into_iter().flat_map(|extra| extra.ranges(bytes)))
             .collect();
         if found.is_empty() {
             return None;
@@ -127,7 +141,15 @@ impl Scrubber {
     }
 
     pub fn scrub(&self, text: &str) -> Option<String> {
-        self.scrub_bytes(text.as_bytes())
+        self.scrub_with(text, [])
+    }
+
+    pub fn scrub_with<'a>(
+        &self,
+        text: &str,
+        extras: impl IntoIterator<Item = &'a Scrubber>,
+    ) -> Option<String> {
+        self.scrub_bytes_with(text.as_bytes(), extras)
             .map(|scrubbed| String::from_utf8_lossy(&scrubbed).into_owned())
     }
 
@@ -207,5 +229,60 @@ mod tests {
         assert_eq!(Some(expected), scrubber.scrub_bytes(&bytes));
         assert_eq!(None, scrubber.scrub_bytes(&[0xff, b'x']));
         assert_eq!(None, Scrubber::default().scrub_bytes(b"hunter2"));
+    }
+
+    #[test]
+    fn extra_scrubbers_mask_together_with_the_permanent_one() {
+        let permanent = scrubber(&["hunter2"]);
+        let code = scrubber(&["2fa123"]);
+        let other = scrubber(&["987654"]);
+        assert_eq!(
+            Some(format!("pw={REDACTED} code={REDACTED} next={REDACTED}")),
+            permanent.scrub_with("pw=hunter2 code=2fa123 next=987654", [&code, &other])
+        );
+        assert_eq!(
+            None,
+            permanent.scrub_with("nothing to see", [&code, &other])
+        );
+        assert_eq!(
+            Some(format!("<{REDACTED}>").into_bytes()),
+            permanent.scrub_bytes_with(b"<MmZhMTIz>", [&code])
+        );
+    }
+
+    #[test]
+    fn a_needle_overlapping_across_scrubbers_is_masked_whole() {
+        let permanent = scrubber(&["hunter2"]);
+        let code = scrubber(&["r2fa1"]);
+        assert_eq!(
+            Some(format!("<{REDACTED}>")),
+            permanent.scrub_with("<hunter2fa1>", [&code])
+        );
+        assert_eq!(
+            Some(format!("<{REDACTED}>").into_bytes()),
+            permanent.scrub_bytes_with(b"<hunter2fa1>", [&code])
+        );
+    }
+
+    #[test]
+    fn an_empty_scrubber_masks_with_its_extras_and_no_extras_masks_as_alone() {
+        let code = scrubber(&["123456"]);
+        let empty = Scrubber::default();
+        assert_eq!(
+            Some(format!("code {REDACTED}")),
+            Scrubber::default().scrub_with("code 123456", [&code])
+        );
+        assert_eq!(
+            None,
+            Scrubber::default().scrub_with("code 123456", [&empty])
+        );
+        let permanent = scrubber(&["hunter2"]);
+        let text = "pw=hunter2 code=123456";
+        assert_eq!(permanent.scrub(text), permanent.scrub_with(text, []));
+        assert_eq!(
+            permanent.scrub_bytes(text.as_bytes()),
+            permanent.scrub_bytes_with(text.as_bytes(), [])
+        );
+        assert_eq!(None, Scrubber::default().scrub_bytes_with(b"123456", []));
     }
 }

@@ -397,6 +397,6 @@ operations! {
     WindowRoom = "window_room" [Window] { tab_id: TabId } -> Option<types::WindowRoom>;
     SizeWindow = "size_window" [Window] { tab_id: TabId, size: Option<types::WindowSize> } -> ();
     FieldContext = "field_context" [Credentials] { tab_id: TabId, target: ElementTarget } -> types::FieldContext;
-    FillSecret = "fill_secret" [Credentials] { tab_id: TabId, target: ElementTarget, text: String, origins: types::FieldOrigins, password: bool } -> types::SecretFill;
+    FillSecret = "fill_secret" [Credentials] { tab_id: TabId, target: ElementTarget, text: String, origins: types::FieldOrigins, kind: types::SecretFillKind } -> types::SecretFillResult;
     ReadCookies = "read_cookies" [Cookies] { domain: String } -> Vec<types::Cookie>;
 }

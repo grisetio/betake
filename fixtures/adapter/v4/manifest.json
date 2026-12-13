@@ -1,6 +1,6 @@
 {
   "protocol": "betake-adapter",
-  "major": 3,
+  "major": 4,
   "minors": [
     0
   ],
@@ -109,7 +109,9 @@
     "values/Scroll.json",
     "values/ScrollDirection.json",
     "values/ScrollStop.json",
-    "values/SecretFill.json",
+    "values/SecretFillKind.json",
+    "values/SecretFillResult.json",
+    "values/SecretFillStatus.json",
     "values/ShownDocument.json",
     "values/ShownDocumentState.json",
     "values/ShownFile.json",

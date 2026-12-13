@@ -1127,13 +1127,29 @@ wire_struct! {
 }
 
 wire_enum! {
-    SecretFill {
+    SecretFillKind {
+        General = "general",
+        Password = "password",
+        Totp = "totp",
+    }
+}
+
+wire_enum! {
+    SecretFillStatus {
         Filled = "filled",
         OriginChanged = "origin_changed",
         NotPassword = "not_password",
         Hidden = "hidden",
         Occluded = "occluded",
         Untypable = "untypable",
+        NotApplied = "not_applied",
+    }
+}
+
+wire_struct! {
+    SecretFillResult {
+        status: SecretFillStatus,
+        filled_targets: Vec<ElementTarget>,
     }
 }
 

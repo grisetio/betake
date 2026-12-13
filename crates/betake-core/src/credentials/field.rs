@@ -1,4 +1,6 @@
-use betake_adapter_protocol::types::{FieldContext, FieldOrigins, SecretFill};
+use betake_adapter_protocol::types::{
+    FieldContext, FieldOrigins, SecretFillKind, SecretFillStatus,
+};
 use serde_json::{Map, Value};
 
 use super::origin::{OriginPolicy, WebOrigin};
@@ -150,8 +152,8 @@ pub fn field_origins(
 pub fn fill_refusal(
     context: &FieldContext,
     expected: &FieldOrigins,
-    password: bool,
-) -> Option<SecretFill> {
+    kind: SecretFillKind,
+) -> Option<SecretFillStatus> {
     let same = |seen: &Option<String>, wanted: &str| {
         seen.as_deref()
             .and_then(WebOrigin::of_url)
@@ -172,13 +174,13 @@ pub fn fill_refusal(
                 Some(GET_METHOD | DIALOG_METHOD)
             ));
     if !origins_hold {
-        Some(SecretFill::OriginChanged)
-    } else if password && context.input_type != PASSWORD_INPUT {
-        Some(SecretFill::NotPassword)
+        Some(SecretFillStatus::OriginChanged)
+    } else if kind == SecretFillKind::Password && context.input_type != PASSWORD_INPUT {
+        Some(SecretFillStatus::NotPassword)
     } else if !context.visible {
-        Some(SecretFill::Hidden)
+        Some(SecretFillStatus::Hidden)
     } else if !context.unoccluded {
-        Some(SecretFill::Occluded)
+        Some(SecretFillStatus::Occluded)
     } else {
         None
     }
@@ -186,7 +188,9 @@ pub fn fill_refusal(
 
 #[cfg(test)]
 mod tests {
-    use betake_adapter_protocol::types::{FieldContext, FieldOrigins, SecretFill};
+    use betake_adapter_protocol::types::{
+        FieldContext, FieldOrigins, SecretFillKind, SecretFillStatus,
+    };
 
     use super::{
         FieldReading, FieldRefusal, FrameTruth, OriginPolicy, field_origins, fill_refusal,
@@ -305,7 +309,10 @@ mod tests {
     fn a_same_origin_https_post_form_gives_its_origins() {
         let origins = field_origins(&context(), OriginPolicy::default()).unwrap();
         assert_eq!("https://example.com", origins.form_action_origin);
-        assert_eq!(None, fill_refusal(&context(), &origins, true));
+        assert_eq!(
+            None,
+            fill_refusal(&context(), &origins, SecretFillKind::Password)
+        );
     }
 
     type Change = fn(&mut FieldContext);
@@ -357,11 +364,14 @@ mod tests {
             form_action_origin: "https://login.example.net".to_owned(),
         };
         assert_eq!(
-            Some(SecretFill::OriginChanged),
-            fill_refusal(&framed, &split, true)
+            Some(SecretFillStatus::OriginChanged),
+            fill_refusal(&framed, &split, SecretFillKind::Password)
         );
         let same = field_origins(&context(), OriginPolicy::default()).unwrap();
-        assert_eq!(None, fill_refusal(&context(), &same, true));
+        assert_eq!(
+            None,
+            fill_refusal(&context(), &same, SecretFillKind::Password)
+        );
     }
 
     #[test]
@@ -390,27 +400,28 @@ mod tests {
         let mut moved = context();
         moved.top_origin = Some("https://other.example".to_owned());
         assert_eq!(
-            Some(SecretFill::OriginChanged),
-            fill_refusal(&moved, &origins, true)
+            Some(SecretFillStatus::OriginChanged),
+            fill_refusal(&moved, &origins, SecretFillKind::Password)
         );
         let mut text = context();
         text.input_type = "text".to_owned();
         assert_eq!(
-            Some(SecretFill::NotPassword),
-            fill_refusal(&text, &origins, true)
+            Some(SecretFillStatus::NotPassword),
+            fill_refusal(&text, &origins, SecretFillKind::Password)
         );
-        assert_eq!(None, fill_refusal(&text, &origins, false));
+        assert_eq!(None, fill_refusal(&text, &origins, SecretFillKind::General));
+        assert_eq!(None, fill_refusal(&text, &origins, SecretFillKind::Totp));
         let mut hidden = context();
         hidden.visible = false;
         assert_eq!(
-            Some(SecretFill::Hidden),
-            fill_refusal(&hidden, &origins, true)
+            Some(SecretFillStatus::Hidden),
+            fill_refusal(&hidden, &origins, SecretFillKind::Password)
         );
         let mut covered = context();
         covered.unoccluded = false;
         assert_eq!(
-            Some(SecretFill::Occluded),
-            fill_refusal(&covered, &origins, true)
+            Some(SecretFillStatus::Occluded),
+            fill_refusal(&covered, &origins, SecretFillKind::Password)
         );
     }
 }

@@ -12,6 +12,7 @@ mod json;
 mod message;
 pub mod ops;
 pub mod reflect;
+mod secret;
 pub mod types;
 mod wire;
 
@@ -34,4 +35,5 @@ pub use message::{
 pub use ops::{
     AnyCall, AnyOutcome, Call, Incoming, Operation, Outcome, Received, Responder, SessionEffect,
 };
+pub use secret::SecretText;
 pub use wire::{AttachmentsIn, AttachmentsOut, Definition, Named, Shape, Wire};

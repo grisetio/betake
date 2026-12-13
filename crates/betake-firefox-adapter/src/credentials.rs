@@ -1,11 +1,14 @@
 use std::rc::Rc;
 
 use betake_adapter_protocol::types::{
-    Cookie, FieldContext, SecretFillKind, SecretFillResult, SecretFillStatus,
+    CaptureCandidatesResult, CaptureSecretResult, CaptureSecretStatus, CaptureSource, Cookie,
+    FieldContext, SecretFillKind, SecretFillResult, SecretFillStatus,
 };
 use betake_adapter_protocol::{ElementTarget, ops};
-use betake_core::credentials::{cookie_in_domain, fill_refusal};
-use betake_firefox::page::{self, Page};
+use betake_core::credentials::{
+    capture_refusal, cookie_in_domain, fill_refusal, is_masked_secret_placeholder,
+};
+use betake_firefox::page::{self, CaptureRead, Page};
 use betake_firefox::wire::command::Command as FirefoxCommand;
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::ids::TabHandle;
@@ -26,6 +29,117 @@ pub async fn field_context(
 ) -> Result<FieldContext, Failure> {
     page_operation!(adapter, request, call.tab_id, |page| {
         page.field_context(&call.target, false)
+    })
+}
+
+pub async fn capture_candidates(
+    adapter: Rc<Adapter>,
+    request: Rc<Request>,
+    call: ops::CaptureCandidates,
+) -> Result<CaptureCandidatesResult, Failure> {
+    page_operation!(adapter, request, call.tab_id, |page| {
+        page.capture_candidates(64)
+    })
+}
+
+fn refused(status: CaptureSecretStatus) -> CaptureSecretResult {
+    CaptureSecretResult {
+        status,
+        source: None,
+        value: None,
+    }
+}
+
+async fn capture_check(
+    page: &mut Page<'_, AdapterPageHost>,
+    call: &ops::CaptureSecret,
+    frame: i64,
+    reveal: bool,
+) -> Result<Option<CaptureSecretStatus>, Failure> {
+    let context = page
+        .field_context(&call.target, reveal)
+        .await
+        .map_err(Failure::Page)?;
+    if let Some(status) = capture_refusal(&context, &call.origins) {
+        return Ok(Some(status));
+    }
+    let matches = page
+        .check_capture_origins(frame, &call.origins)
+        .await
+        .map_err(Failure::Page)?;
+    Ok((!matches).then_some(CaptureSecretStatus::OriginChanged))
+}
+
+pub async fn capture_secret(
+    adapter: Rc<Adapter>,
+    request: Rc<Request>,
+    call: ops::CaptureSecret,
+) -> Result<CaptureSecretResult, Failure> {
+    let input = input::Input::open(&adapter, &request, &call.tab_id)?;
+    let target = input::scoped(&call.target)?;
+    let mut host = input.page_host();
+    let mut page = Page::new(&mut host, input.tab().clone());
+    if let Some(status) = capture_check(&mut page, &call, target.frame(), true).await? {
+        return Ok(refused(status));
+    }
+    let read = page
+        .capture_read(&call.target, call.via)
+        .await
+        .map_err(Failure::Page)?;
+    let (source, value) = match read {
+        CaptureRead::Dom { masked, value } => {
+            if let Some(status) = capture_check(&mut page, &call, target.frame(), false).await? {
+                return Ok(refused(status));
+            }
+            if masked
+                || value
+                    .as_ref()
+                    .is_some_and(|text| is_masked_secret_placeholder(text.as_str()))
+            {
+                return Ok(CaptureSecretResult {
+                    source: Some(CaptureSource::Dom),
+                    ..refused(CaptureSecretStatus::Masked)
+                });
+            }
+            (CaptureSource::Dom, value.filter(|text| !text.is_empty()))
+        }
+        CaptureRead::Clipboard => {
+            let value = match input
+                .capture_clipboard(&mut page, &target, &call.origins)
+                .await?
+            {
+                input::ClipboardRead::NotHeadless => {
+                    return Ok(CaptureSecretResult {
+                        source: Some(CaptureSource::Clipboard),
+                        ..refused(CaptureSecretStatus::NotHeadless)
+                    });
+                }
+                input::ClipboardRead::OriginChanged => {
+                    return Ok(refused(CaptureSecretStatus::OriginChanged));
+                }
+                input::ClipboardRead::Text(value) => value,
+            };
+            if !page
+                .check_capture_origins(target.frame(), &call.origins)
+                .await
+                .map_err(Failure::Page)?
+            {
+                return Ok(refused(CaptureSecretStatus::OriginChanged));
+            }
+            (
+                CaptureSource::Clipboard,
+                value.filter(|text| !text.as_str().trim().is_empty()),
+            )
+        }
+    };
+    Ok(CaptureSecretResult {
+        status: if value.is_some() {
+            CaptureSecretStatus::Captured
+        } else {
+            CaptureSecretStatus::Empty
+        },
+        source: Some(source),
+        value,
     })
 }
 

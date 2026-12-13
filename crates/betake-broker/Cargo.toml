@@ -31,6 +31,7 @@ jiff = { workspace = true, features = ["std"] }
 rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+zeroize.workspace = true
 
 [dev-dependencies]
 betake-chrome-adapter = { path = "../betake-chrome-adapter" }

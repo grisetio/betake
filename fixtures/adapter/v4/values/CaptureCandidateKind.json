@@ -1,0 +1,33 @@
+{
+  "type": "CaptureCandidateKind",
+  "cases": [
+    {
+      "value": "input",
+      "attachments_hex": []
+    },
+    {
+      "value": "code",
+      "attachments_hex": []
+    },
+    {
+      "value": "pre",
+      "attachments_hex": []
+    },
+    {
+      "value": "button",
+      "attachments_hex": []
+    },
+    {
+      "value": "heading",
+      "attachments_hex": []
+    },
+    {
+      "value": "dialog",
+      "attachments_hex": []
+    },
+    {
+      "value": "text",
+      "attachments_hex": []
+    }
+  ]
+}

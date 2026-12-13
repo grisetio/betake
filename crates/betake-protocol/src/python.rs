@@ -8,7 +8,7 @@ fn category(code_point: u32) -> GeneralCategory {
     char::from_u32(code_point).map_or(GeneralCategory::Surrogate, get_general_category)
 }
 
-pub(crate) fn is_printable(code_point: u32) -> bool {
+pub fn is_printable(code_point: u32) -> bool {
     code_point == u32::from(' ')
         || !matches!(
             category(code_point),

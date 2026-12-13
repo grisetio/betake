@@ -43,6 +43,7 @@ use crate::request::Request;
 use crate::tabs::TabBinding;
 
 pub use keyboard::{fill, press, select, type_text};
+pub(crate) use pointer::ClipboardRead;
 pub use pointer::{
     check, click, click_at, click_challenge_checkbox, drag, drag_at, drag_held, hover,
     release_drag, uncheck,
@@ -640,22 +641,22 @@ impl Input {
         })
     }
 
-    async fn send(&self, _turn: &InputTurn<'_>, mut plan: Plan, run: Run) -> Result<Json, Failure> {
-        if plan.is_empty() {
-            return Ok(Json::Null);
-        }
+    fn prepare_plan(&self, plan: &mut Plan) -> Result<u64, Failure> {
         let clock = self.clock();
         {
             let mut state = self.adapter.input.borrow_mut();
             let (draws, known) = state.draws()?;
-            known.pressed.space(&mut plan, &clock, draws);
+            known.pressed.space(plan, &clock, draws);
         }
         let budget_ms = self.remaining_ms();
-        if admitted_ms(&plan) >= budget_ms as f64 {
+        if admitted_ms(plan) >= budget_ms as f64 {
             return Err(Failure::DeadlineExpired);
         }
-        let command = self.command(&plan, budget_ms, run)?;
-        match self.call(command).await {
+        Ok(budget_ms)
+    }
+
+    async fn finish_plan<T>(&self, plan: &Plan, outcome: Result<T, Failure>) -> Result<T, Failure> {
+        match outcome {
             Ok(ran) => {
                 if let Some(pointer) = plan.pointer().filter(|_| self.still_bound()) {
                     self.adapter
@@ -665,17 +666,26 @@ impl Input {
                         .pointers
                         .insert(self.tab_id.clone(), pointer);
                 }
-                self.record_press(&plan);
+                self.record_press(plan);
                 Ok(ran)
             }
             Err(failure) => {
                 self.recover_pointer().await;
                 if failure.leaves_input_unknown() {
-                    self.record_press(&plan);
+                    self.record_press(plan);
                 }
                 Err(failure)
             }
         }
+    }
+
+    async fn send(&self, _turn: &InputTurn<'_>, mut plan: Plan, run: Run) -> Result<Json, Failure> {
+        if plan.is_empty() {
+            return Ok(Json::Null);
+        }
+        let budget_ms = self.prepare_plan(&mut plan)?;
+        let command = self.command(&plan, budget_ms, run)?;
+        self.finish_plan(&plan, self.call(command).await).await
     }
 
     async fn send_alone(&self, plan: Plan, run: Run) -> Result<Json, Failure> {

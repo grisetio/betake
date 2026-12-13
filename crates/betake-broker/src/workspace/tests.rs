@@ -245,6 +245,16 @@ pub async fn ask_within(
     command: Command,
     execution_timeout_ms: Option<u64>,
 ) -> Rc<Recorded> {
+    ask_as(broker, (session, None), name, command, execution_timeout_ms).await
+}
+
+pub async fn ask_as(
+    broker: &Rc<Broker>,
+    (session, vault_session): (SessionId, Option<&str>),
+    name: &str,
+    command: Command,
+    execution_timeout_ms: Option<u64>,
+) -> Rc<Recorded> {
     let operation = match &command {
         Command::PageGetUrl { .. } => Operation::PageGetUrl,
         Command::PageGetTitle { .. } => Operation::PageGetTitle,
@@ -288,6 +298,9 @@ pub async fn ask_within(
         Command::ViewStatus => Operation::ViewStatus,
         Command::PageInput { input, .. } => input.operation(),
         Command::PageFillSecret { .. } => Operation::PageFillSecret,
+        Command::PageCaptureSecret { .. } => Operation::PageCaptureSecret,
+        Command::PageCaptureReveal { .. } => Operation::PageCaptureReveal,
+        Command::PageCaptureEnd { .. } => Operation::PageCaptureEnd,
         Command::DialogAnswer { answer, .. } => answer.operation(),
         Command::PageImage { imaging, .. } => imaging.operation(),
         Command::PageWaitDownload => Operation::PageWaitDownload,
@@ -313,7 +326,14 @@ pub async fn ask_within(
         execution_timeout_ms,
     };
     let Submitted { mut progress, .. } = broker
-        .submit(session, &id, admitted, ClientUsage::default(), slot)
+        .submit(
+            session,
+            &id,
+            admitted,
+            ClientUsage::default(),
+            vault_session.map(|value| SessionValue::new(value).expect("vault session")),
+            slot,
+        )
         .expect("submitted");
     let progress = progress
         .wait_for(|progress| progress.terminal().is_some())

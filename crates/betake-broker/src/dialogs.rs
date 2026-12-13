@@ -11,6 +11,7 @@ use crate::action_changes::{Baseline, MAX_TEXT_CHARS, clip_text, without};
 use crate::adapter_client::{EngineError, EngineLink};
 use crate::broker::Broker;
 use crate::convert::engine_tab;
+use crate::credentials::{BLIND_DIALOG_TEXT, Secrets};
 use crate::engine::EngineFailure;
 use crate::failure::RequestFailure;
 use crate::input::InputRefusal;
@@ -70,10 +71,15 @@ pub fn with_loading(report: Object, url: String) -> Object {
     shown
 }
 
-fn dialog_row(dialog: &types::Dialog) -> Object {
+fn dialog_row(secrets: &Secrets, tab: TabId, dialog: &types::Dialog) -> Object {
     let mut row = Object::new();
     row.insert("kind", text(dialog.kind.as_str()));
-    row.insert("message", text(clip_text(&dialog.message, MAX_TEXT_CHARS)));
+    let message = if secrets.is_blind(tab) {
+        BLIND_DIALOG_TEXT.to_owned()
+    } else {
+        clip_text(secrets, &dialog.message, MAX_TEXT_CHARS)
+    };
+    row.insert("message", text(message));
     row
 }
 
@@ -170,7 +176,7 @@ impl Broker {
                 )
                 .await;
             if answered.is_ok() {
-                dismissed.push(dialog_row(&dialog));
+                dismissed.push(dialog_row(&self.secrets.borrow(), tab, &dialog));
             }
         }
         dismissed

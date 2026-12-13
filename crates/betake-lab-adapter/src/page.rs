@@ -46,6 +46,14 @@ impl<'a, B: Backend> Runner<'a, B> {
         self.row(frame).map(|row| row.url.as_str())
     }
 
+    pub(crate) fn frames(&self) -> impl Iterator<Item = u32> + '_ {
+        self.rows.iter().map(|row| row.index)
+    }
+
+    pub(crate) fn ancestry(&self, frame: u32) -> Option<Vec<&FrameRow>> {
+        ancestry(&self.rows, frame)
+    }
+
     pub(crate) fn parent(&self, frame: u32) -> Option<u32> {
         self.row(frame).and_then(|row| row.parent)
     }
@@ -269,14 +277,14 @@ impl<'a, B: Backend> Runner<'a, B> {
     }
 
     pub(crate) async fn owner_sandboxed(&self, frame: u32) -> Result<bool, Failure> {
-        let Some(links) = owner_links(&self.rows, frame) else {
+        let Some(rows) = self.ancestry(frame) else {
             return Ok(true);
         };
-        for (child, parent) in links {
+        for pair in rows.windows(2) {
             if self
                 .core
                 .backend
-                .owner_sandboxed(self.page, &child, &parent)
+                .owner_sandboxed(self.page, &pair[0].key, &pair[1].key)
                 .await?
             {
                 return Ok(true);
@@ -286,19 +294,18 @@ impl<'a, B: Backend> Runner<'a, B> {
     }
 }
 
-fn owner_links(rows: &[FrameRow], frame: u32) -> Option<Vec<(FrameKey, FrameKey)>> {
+fn ancestry(rows: &[FrameRow], frame: u32) -> Option<Vec<&FrameRow>> {
     let row = |index: u32| rows.iter().find(|row| row.index == index);
-    let mut links = Vec::new();
+    let mut chain = Vec::new();
     let mut current = row(frame)?;
-    while current.index != crate::target::TOP_FRAME {
-        if links.len() >= rows.len() {
-            return None;
+    for _ in 0..rows.len() {
+        chain.push(current);
+        if current.index == crate::target::TOP_FRAME {
+            return Some(chain);
         }
-        let parent = row(current.parent?)?;
-        links.push((current.key.clone(), parent.key.clone()));
-        current = parent;
+        current = row(current.parent?)?;
     }
-    Some(links)
+    None
 }
 
 fn ran(failure: EvaluateFailure, left: &Ran) -> Ran {
@@ -343,7 +350,7 @@ pub(crate) fn pair(value: &Value) -> Option<(f64, f64)> {
 
 #[cfg(test)]
 mod tests {
-    use super::owner_links;
+    use super::ancestry;
     use crate::backend::FrameKey;
     use crate::tabs::FrameRow;
 
@@ -368,15 +375,11 @@ mod tests {
             row(6, Some(5)),
         ];
         let named = |frame: u32| {
-            owner_links(&rows, frame).map(|links| {
-                links
-                    .iter()
-                    .map(|(child, parent)| format!("{}<{}", child.as_str(), parent.as_str()))
-                    .collect::<Vec<_>>()
-            })
+            ancestry(&rows, frame)
+                .map(|chain| chain.iter().map(|row| row.key.as_str()).collect::<Vec<_>>())
         };
-        assert_eq!(Some(Vec::new()), named(0));
-        assert_eq!(Some(vec!["f2<f1".to_owned(), "f1<f0".to_owned()]), named(2));
+        assert_eq!(Some(vec!["f0"]), named(0));
+        assert_eq!(Some(vec!["f2", "f1", "f0"]), named(2));
         assert_eq!(None, named(3));
         assert_eq!(None, named(4));
         assert_eq!(None, named(5));

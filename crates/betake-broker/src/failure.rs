@@ -10,6 +10,7 @@ use betake_registry::Operation;
 use thiserror::Error;
 
 use crate::capture::CaptureRefusal;
+use crate::credentials::BlindRefusal;
 use crate::engine::EngineFailure;
 use crate::input::InputRefusal;
 use crate::lab::LabFailure;
@@ -85,6 +86,8 @@ pub enum RequestFailure {
     TimedOut(&'static str),
     #[error(transparent)]
     Input(#[from] InputRefusal),
+    #[error(transparent)]
+    Blind(#[from] BlindRefusal),
     #[error("{}", noted(.failure, .notices))]
     Noted {
         failure: Box<RequestFailure>,
@@ -133,6 +136,7 @@ impl RequestFailure {
                 ErrorCode::WaitTimeout
             }
             Self::Input(refusal) => refusal.code(),
+            Self::Blind(_) => ErrorCode::SensitiveInput,
             Self::Noted { failure, .. } => failure.code(),
         }
     }
@@ -193,6 +197,7 @@ impl RequestFailure {
             | Self::ViewRefused(_)
             | Self::TimedOut(_)
             | Self::Input(_)
+            | Self::Blind(_)
             | Self::Noted { .. } => EngineFailure::Failed {
                 code: self.code(),
                 detail: self.to_string(),

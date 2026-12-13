@@ -19,7 +19,7 @@ Points are pixels of the latest look's image, as each look says; use them only f
 
 betake dismisses cookie banners, waits out automatic bot checks, and answers single-click ones itself. A puzzle it does not clear ends the command with challenge_needs_human: give it to the person with handoff and never try it yourself, because a failed attempt puts the user's account at risk. Each page load can still trip a check, so get what you need from a page you already fetched, with another --find, before loading more from that site. Read every command's output whole, never through 2>/dev/null, tail or head: one that fails or warns prints why and what to run next together, and any can carry a late download. On a security_update_pending warning, tell the user a browser update is pending and keep going. Never retry a site that blocked or challenged you before it reopens.
 
-A request decides the steps it implies; take them without asking, including sign-ins (with fill --secret) and any intermediate steps you can complete yourself, and stop only when stuck on a step only the person can do, such as a puzzle betake did not clear, a secret or account you cannot reach, or a choice only they can make. Do all you can around that step, then run handoff once, unasked. Give a REASON naming all that is left for them. They can click, type, and paste, but not use passkeys or browser pop-ups. Put its link in your reply and end your turn; run takeback only after they reply.
+Take every step a request implies without asking, including sign-ins with fill --secret and checks across other tabs or accounts. Probe what your tools and accounts can reach before stopping; hand off only on a proven blocker (an uncleared puzzle, an unreachable code or secret, or an open choice). Do all you can around it, then run handoff once, unasked, with a REASON naming what is left. They can click, type, and paste, not use passkeys or browser pop-ups. Share the link, end your turn, and run takeback only after they reply.
 
 ```text
 Usage:
@@ -73,6 +73,12 @@ Commands:
       Replace a field's value; give dates and times as 2026-11-02T14:30.
   betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
       Fill a field from the user's vault without seeing the value; --secret is username, password, totp or field:NAME.
+  betake capture [@REF] [--label LABEL] [--via auto|clipboard|dom] [--tab TAB_ID]
+      Capture a revealed secret or copy-button clipboard write into latch without showing its value.
+  betake capture reveal [@REF] [--tab TAB_ID]
+      Preflight latch, hide tab output, optionally click an irreversible reveal/create control, and list safe secret candidates.
+  betake capture end [--tab TAB_ID]
+      Leave blind capture mode on the tab.
   betake type @REF TEXT [--tab TAB_ID]
       Type after a field's current value, a key at a time; --timeout defaults to 10s plus 0.3s per character.
   betake press [@REF] KEY [--tab TAB_ID]

@@ -1,5 +1,6 @@
 use betake_adapter_protocol::types::{
-    FieldContext, FieldOrigins, SecretFillKind, SecretFillStatus,
+    CaptureOrigins, CaptureSecretStatus, FieldContext, FieldOrigins, SecretFillKind,
+    SecretFillStatus,
 };
 use serde_json::{Map, Value};
 
@@ -149,16 +150,55 @@ pub fn field_origins(
     })
 }
 
+pub fn capture_origins(
+    context: &FieldContext,
+    policy: OriginPolicy,
+) -> Result<CaptureOrigins, FieldRefusal> {
+    let admitted = |origin: &Option<String>| origin.as_deref().and_then(|url| policy.admitted(url));
+    let top = admitted(&context.top_origin).ok_or(FieldRefusal::TopOrigin)?;
+    let frame = admitted(&context.frame_origin)
+        .filter(|frame| *frame == top)
+        .ok_or(FieldRefusal::FrameOrigin)?;
+    if context.sandboxed {
+        return Err(FieldRefusal::Sandboxed);
+    }
+    Ok(CaptureOrigins {
+        top_origin: top.to_string(),
+        frame_origin: frame.to_string(),
+    })
+}
+
+fn same_origin(seen: Option<&String>, wanted: &str) -> bool {
+    seen.map(String::as_str)
+        .and_then(WebOrigin::of_url)
+        .is_some_and(|seen| seen.to_string() == wanted)
+}
+
+pub fn capture_refusal(
+    context: &FieldContext,
+    expected: &CaptureOrigins,
+) -> Option<CaptureSecretStatus> {
+    let origins_hold = !context.sandboxed
+        && expected.top_origin == expected.frame_origin
+        && same_origin(context.top_origin.as_ref(), &expected.top_origin)
+        && same_origin(context.frame_origin.as_ref(), &expected.frame_origin);
+    if !origins_hold {
+        Some(CaptureSecretStatus::OriginChanged)
+    } else if !context.visible {
+        Some(CaptureSecretStatus::Hidden)
+    } else if !context.unoccluded {
+        Some(CaptureSecretStatus::Occluded)
+    } else {
+        None
+    }
+}
+
 pub fn fill_refusal(
     context: &FieldContext,
     expected: &FieldOrigins,
     kind: SecretFillKind,
 ) -> Option<SecretFillStatus> {
-    let same = |seen: &Option<String>, wanted: &str| {
-        seen.as_deref()
-            .and_then(WebOrigin::of_url)
-            .is_some_and(|seen| seen.to_string() == wanted)
-    };
+    let same = |seen: &Option<String>, wanted: &str| same_origin(seen.as_ref(), wanted);
     let action = context
         .form_action_origin
         .as_ref()
@@ -189,11 +229,13 @@ pub fn fill_refusal(
 #[cfg(test)]
 mod tests {
     use betake_adapter_protocol::types::{
-        FieldContext, FieldOrigins, SecretFillKind, SecretFillStatus,
+        CaptureOrigins, CaptureSecretStatus, FieldContext, FieldOrigins, SecretFillKind,
+        SecretFillStatus,
     };
 
     use super::{
-        FieldReading, FieldRefusal, FrameTruth, OriginPolicy, field_origins, fill_refusal,
+        FieldReading, FieldRefusal, FrameTruth, OriginPolicy, capture_origins, capture_refusal,
+        field_origins, fill_refusal,
     };
 
     fn reading() -> FieldReading {
@@ -422,6 +464,81 @@ mod tests {
         assert_eq!(
             Some(SecretFillStatus::Occluded),
             fill_refusal(&covered, &origins, SecretFillKind::Password)
+        );
+    }
+
+    #[test]
+    fn a_capture_needs_one_https_origin_and_ignores_the_form() {
+        let mut field = context();
+        field.form_action_origin = Some("https://evil.example".to_owned());
+        field.form_method = Some("get".to_owned());
+        let origins = capture_origins(&field, OriginPolicy::default()).unwrap();
+        assert_eq!(
+            CaptureOrigins {
+                top_origin: "https://example.com".to_owned(),
+                frame_origin: "https://example.com".to_owned(),
+            },
+            origins
+        );
+        assert_eq!(None, capture_refusal(&field, &origins));
+        let cases: [(Change, FieldRefusal); 4] = [
+            (|field| field.top_origin = None, FieldRefusal::TopOrigin),
+            (
+                |field| field.top_origin = Some("http://example.com".to_owned()),
+                FieldRefusal::TopOrigin,
+            ),
+            (
+                |field| field.frame_origin = Some("https://auth.example.com".to_owned()),
+                FieldRefusal::FrameOrigin,
+            ),
+            (|field| field.sandboxed = true, FieldRefusal::Sandboxed),
+        ];
+        for (change, refusal) in cases {
+            let mut field = context();
+            change(&mut field);
+            assert_eq!(
+                Err(refusal),
+                capture_origins(&field, OriginPolicy::default())
+            );
+        }
+    }
+
+    #[test]
+    fn a_capture_is_refused_when_the_element_moved_hid_or_was_covered() {
+        let origins = capture_origins(&context(), OriginPolicy::default()).unwrap();
+        let cases: [(Change, CaptureSecretStatus); 5] = [
+            (
+                |field| field.top_origin = Some("https://other.example".to_owned()),
+                CaptureSecretStatus::OriginChanged,
+            ),
+            (
+                |field| field.frame_origin = Some("https://other.example".to_owned()),
+                CaptureSecretStatus::OriginChanged,
+            ),
+            (
+                |field| field.sandboxed = true,
+                CaptureSecretStatus::OriginChanged,
+            ),
+            (|field| field.visible = false, CaptureSecretStatus::Hidden),
+            (
+                |field| field.unoccluded = false,
+                CaptureSecretStatus::Occluded,
+            ),
+        ];
+        for (change, status) in cases {
+            let mut field = context();
+            change(&mut field);
+            assert_eq!(Some(status), capture_refusal(&field, &origins));
+        }
+        let split = CaptureOrigins {
+            top_origin: "https://example.com".to_owned(),
+            frame_origin: "https://login.example.net".to_owned(),
+        };
+        let mut framed = context();
+        framed.frame_origin = Some("https://login.example.net".to_owned());
+        assert_eq!(
+            Some(CaptureSecretStatus::OriginChanged),
+            capture_refusal(&framed, &split)
         );
     }
 }

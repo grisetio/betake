@@ -964,7 +964,8 @@
               "name": "betake-adapter",
               "major": 4,
               "minors": [
-                0
+                0,
+                1
               ]
             }
           },

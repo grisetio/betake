@@ -88,6 +88,10 @@ impl Adapter {
             Received::SizeWindow(incoming) => self.run(incoming, handoff::size_window),
             Received::FieldContext(incoming) => self.run(incoming, credentials::field_context),
             Received::FillSecret(incoming) => self.run(incoming, credentials::fill_secret),
+            Received::CaptureSecret(incoming) => self.run(incoming, credentials::capture_secret),
+            Received::CaptureCandidates(incoming) => {
+                self.run(incoming, credentials::capture_candidates)
+            }
             Received::ReadCookies(incoming) => self.run(incoming, credentials::read_cookies),
         }
     }

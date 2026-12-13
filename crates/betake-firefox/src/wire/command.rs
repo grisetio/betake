@@ -55,6 +55,7 @@ named!(Method {
     InputCovered => "input_covered",
     InputDropdown => "input_dropdown",
     InputRun => "input_run",
+    InputCaptureClipboard => "input_capture_clipboard",
     InputStop => "input_stop",
     InputRelease => "input_release",
     InputCloseChoosersOnPress => "input_close_choosers_on_press",
@@ -391,6 +392,15 @@ pub enum Command {
         deadline: Finite,
         run: InputRun,
     },
+    InputCaptureClipboard {
+        tab: TabHandle,
+        frames: BTreeSet<FrameId>,
+        steps: Vec<Object>,
+        check: Object,
+        token: StopToken,
+        deadline: Finite,
+        wait_ms: Option<u64>,
+    },
     InputStop {
         token: StopToken,
     },
@@ -674,6 +684,7 @@ impl Command {
             Self::InputCovered { .. } => Method::InputCovered,
             Self::InputDropdown { .. } => Method::InputDropdown,
             Self::InputRun { .. } => Method::InputRun,
+            Self::InputCaptureClipboard { .. } => Method::InputCaptureClipboard,
             Self::InputStop { .. } => Method::InputStop,
             Self::InputRelease { .. } => Method::InputRelease,
             Self::InputCloseChoosersOnPress { .. } => Method::InputCloseChoosersOnPress,
@@ -796,6 +807,21 @@ impl Command {
                 deadline,
                 run: kind,
             } => run(tab, steps, *deadline, kind),
+            Self::InputCaptureClipboard {
+                tab,
+                frames,
+                steps,
+                check,
+                token,
+                deadline,
+                wait_ms,
+            } => on(tab)
+                .with("frames", frames.iter().copied().collect::<Vec<_>>())
+                .with("steps", steps.clone())
+                .with("check", check.clone())
+                .with("token", token)
+                .with("deadline", *deadline)
+                .with_some("waitMs", *wait_ms),
             Self::InputStop { token } => Object::new().with("token", token),
             Self::InputCloseChoosersOnPress { tab, frame }
             | Self::InputKeepChoosers { tab, frame }

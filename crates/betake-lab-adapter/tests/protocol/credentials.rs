@@ -1,5 +1,6 @@
 use betake_adapter_protocol::types::{
-    FieldOrigins, SecretFillKind, SecretFillResult, SecretFillStatus,
+    CaptureOrigins, CaptureSecretStatus, CaptureSource, CaptureVia, FieldOrigins, SecretFillKind,
+    SecretFillResult, SecretFillStatus,
 };
 use serde_json::json;
 
@@ -9,6 +10,10 @@ const CONTEXT: &str = include_str!("../../../../fixtures/lab-adapter/scripts/fie
 const BOX: &str = include_str!("../../../../fixtures/firefox/scripts/OTP_BOX_SCRIPT.js");
 const GROUP: &str = include_str!("../../../../fixtures/firefox/scripts/OTP_GROUP_SCRIPT.js");
 const CHECK: &str = include_str!("../../../../fixtures/firefox/scripts/SECRET_MATCH_SCRIPT.js");
+const CAPTURE_READ: &str =
+    include_str!("../../../../fixtures/firefox/scripts/CAPTURE_READ_SCRIPT.js");
+const CANDIDATES: &str =
+    include_str!("../../../../fixtures/firefox/scripts/CAPTURE_CANDIDATES_SCRIPT.js");
 const CODE: &str = "0023456";
 const ORIGIN: &str = "https://fake.test";
 
@@ -61,6 +66,28 @@ impl Form {
                 "actions": [], "methods": [], "input_type": "password", "autocomplete": "",
                 "visible": true, "unoccluded": !(matches!(self, Self::RefuseLast) && receiver == &marker(count))
             })
+        } else if function.contains(CAPTURE_READ) {
+            if arg["via"] == "clipboard" || (arg["via"] == "auto" && receiver == &marker(2)) {
+                json!({"action":"clipboard","masked":false,"value":null})
+            } else {
+                let value = match receiver["$element"].as_str() {
+                    Some("e1") => Some("  code\n"),
+                    Some("e3") => Some("•••123"),
+                    _ => None,
+                };
+                json!({"action":"dom","masked":receiver == &marker(4),"value":value})
+            }
+        } else if function.contains(CANDIDATES) {
+            let top = !evaluation.owners.is_empty();
+            assert_eq!(arg["limit"], if top { 64 } else { 63 });
+            let candidate = if top {
+                json!({"kind":"input","target":marker(1),"label":"hidden","byte_len":7,
+                    "masked":false,"multiline":true,"command_like":false})
+            } else {
+                json!({"kind":"button","target":{"$element":"e1","$document":"inner"},
+                    "label":"Copy sk_live_abc","byte_len":null,"masked":false,"multiline":false,"command_like":false})
+            };
+            json!({"candidates":[candidate]})
         } else if function.contains(GROUP) {
             assert_eq!(arg, count);
             assert_eq!(receiver, &marker(1));
@@ -130,7 +157,7 @@ delegate_backend!(
     Form
 );
 
-async fn fill(form: Form, kind: SecretFillKind) -> (SecretFillResult, Vec<String>) {
+async fn form_lab(form: Form, url: &str) -> Lab {
     let (pipe, theirs) = tokio::io::duplex(1 << 20);
     let (input, output) = tokio::io::split(theirs);
     let backend = FieldsBackend(FakeBackend::default(), form);
@@ -144,7 +171,101 @@ async fn fill(form: Form, kind: SecretFillKind) -> (SecretFillResult, Vec<String
     lab.flush().await;
     assert!(matches!(lab.next().await, FromAdapter::Welcomed(_)));
     let mut lab = lab.start().await;
-    lab.navigate(PAGE).await.1.unwrap();
+    lab.navigate(url).await.1.unwrap();
+    lab
+}
+
+#[tokio::test(start_paused = true)]
+async fn capture_candidates_scope_each_target_and_keep_only_redacted_labels() {
+    let mut lab = form_lab(Form::Advance, FRAMED).await;
+    let result = lab
+        .call(ops::CaptureCandidates { tab_id: tab() })
+        .await
+        .1
+        .unwrap();
+    assert_eq!(result.origin.as_deref(), Some(ORIGIN));
+    assert_eq!(result.candidates.len(), 2);
+    let first = &result.candidates[0];
+    assert_eq!(first.target.as_str(), "0:main:e1");
+    assert_eq!(first.label, None);
+    assert_eq!(first.byte_len, Some(7));
+    assert!(first.multiline);
+    let second = &result.candidates[1];
+    assert_eq!(second.target.as_str(), "1:inner:e1");
+    assert_eq!(second.label.as_deref(), Some("Copy [redacted]"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn capture_reads_dom_values_and_never_clicks_or_falls_back_from_clipboard() {
+    let mut lab = form_lab(Form::RefuseLast, PAGE).await;
+    for (index, via, status, source) in [
+        (
+            1,
+            CaptureVia::Auto,
+            CaptureSecretStatus::Captured,
+            Some(CaptureSource::Dom),
+        ),
+        (
+            1,
+            CaptureVia::Clipboard,
+            CaptureSecretStatus::Unsupported,
+            Some(CaptureSource::Clipboard),
+        ),
+        (
+            2,
+            CaptureVia::Auto,
+            CaptureSecretStatus::Unsupported,
+            Some(CaptureSource::Clipboard),
+        ),
+        (
+            2,
+            CaptureVia::Dom,
+            CaptureSecretStatus::Empty,
+            Some(CaptureSource::Dom),
+        ),
+        (
+            3,
+            CaptureVia::Dom,
+            CaptureSecretStatus::Masked,
+            Some(CaptureSource::Dom),
+        ),
+        (
+            4,
+            CaptureVia::Dom,
+            CaptureSecretStatus::Masked,
+            Some(CaptureSource::Dom),
+        ),
+        (
+            CODE.len(),
+            CaptureVia::Auto,
+            CaptureSecretStatus::Occluded,
+            None,
+        ),
+    ] {
+        let (events, result) = lab
+            .call(ops::CaptureSecret {
+                tab_id: tab(),
+                target: target(&format!("0:main:e{index}")).unwrap(),
+                origins: CaptureOrigins {
+                    top_origin: ORIGIN.into(),
+                    frame_origin: ORIGIN.into(),
+                },
+                via,
+            })
+            .await;
+        let result = result.unwrap();
+        assert!(events.is_empty());
+        assert_eq!((result.status, result.source), (status, source));
+        assert_eq!(
+            result.value.as_ref().map(|text| text.as_str()),
+            (status == CaptureSecretStatus::Captured).then_some("  code\n")
+        );
+    }
+    assert!(!lab.backend.calls().iter().any(|call| call == "mouse_press"));
+}
+
+async fn fill(form: Form, kind: SecretFillKind) -> (SecretFillResult, Vec<String>) {
+    let mut lab = form_lab(form, PAGE).await;
     let (events, result) = lab
         .call(ops::FillSecret {
             tab_id: tab(),

@@ -35,7 +35,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot, watch};
 use crate::adapter_client::EngineLink;
 use crate::capture::{CAPTURE_WARNING, Capture, Change, Start};
 use crate::clock::Clock;
-use crate::credentials::{Secrets, VaultClient, VaultSettings};
+use crate::credentials::{BlindAct, BlindRefusal, Secrets, VaultClient, VaultSettings};
 use crate::dialogs::DialogBaselines;
 use crate::downloads::DownloadClaims;
 use crate::downloads::{LATE_DOWNLOADS_KEY, late_downloads_value};
@@ -252,11 +252,19 @@ impl Drop for Presence<'_> {
 
 struct Job<'a> {
     session: SessionId,
+    vault_session: Option<&'a SessionValue>,
     request_id: &'a RequestId,
     operation: Operation,
     command: &'a Command,
     queue_deadline: &'a Deadline,
     execution_timeout_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+struct Asked<'a> {
+    session: SessionId,
+    vault_session: Option<&'a SessionValue>,
+    request_id: &'a RequestId,
 }
 
 struct Sealed {
@@ -408,6 +416,9 @@ fn requested_tab_json(command: &Command) -> Option<&JsonString> {
         | Command::TabTakeBack { tab }
         | Command::PageInput { tab, .. }
         | Command::PageFillSecret { tab, .. }
+        | Command::PageCaptureSecret { tab, .. }
+        | Command::PageCaptureReveal { tab, .. }
+        | Command::PageCaptureEnd { tab }
         | Command::DialogAnswer { tab, .. }
         | Command::PageImage { tab, .. } => tab.as_ref(),
         Command::TabSelect { tab } | Command::TabClose { tab } => Some(tab),
@@ -484,6 +495,12 @@ fn requested_ref(command: &Command) -> Option<String> {
             .reference()
             .and_then(betake_protocol::JsonString::to_utf8),
         Command::PageFillSecret { sign_in, .. } => sign_in.reference.to_utf8(),
+        Command::PageCaptureSecret { capture, .. } => {
+            capture.reference.as_ref().and_then(JsonString::to_utf8)
+        }
+        Command::PageCaptureReveal { reveal, .. } => {
+            reveal.reference.as_ref().and_then(JsonString::to_utf8)
+        }
         Command::PageImage {
             imaging:
                 Imaging::Look {
@@ -493,6 +510,7 @@ fn requested_ref(command: &Command) -> Option<String> {
             ..
         } => reference.to_utf8(),
         Command::PageImage { .. }
+        | Command::PageCaptureEnd { .. }
         | Command::DialogAnswer { .. }
         | Command::PageWaitDownload
         | Command::RequestStatus { .. }
@@ -529,6 +547,62 @@ fn requested_ref(command: &Command) -> Option<String> {
         | Command::TabTakeBack { .. }
         | Command::WebSearch { .. }
         | Command::WebFetch { .. } => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum BlindPolicy<'a> {
+    Allow,
+    Discover,
+    Act(BlindAct<'a>),
+    Refuse,
+}
+
+fn blind_policy(command: &Command) -> BlindPolicy<'_> {
+    match command {
+        Command::PageSnapshot { .. } | Command::PageRead { .. } => BlindPolicy::Discover,
+        Command::PageInput { input, .. } => BlindPolicy::Act(BlindAct::Input(input)),
+        Command::DialogAnswer { answer, .. } => BlindPolicy::Act(BlindAct::Dialog(answer)),
+        Command::PageGetUrl { .. }
+        | Command::PageGetTitle { .. }
+        | Command::PageData { .. }
+        | Command::PageSave { .. }
+        | Command::PageOpen { .. }
+        | Command::PageReload { .. }
+        | Command::PageTraverse { .. }
+        | Command::PageFind { .. }
+        | Command::PageInspect { .. }
+        | Command::PageWaitUrl { .. }
+        | Command::PageWaitText { .. }
+        | Command::PageWaitRef { .. }
+        | Command::PageImage { .. }
+        | Command::TabHandoff { .. }
+        | Command::TabTakeBack { .. } => BlindPolicy::Refuse,
+        Command::PageFillSecret { .. }
+        | Command::PageCaptureSecret { .. }
+        | Command::PageCaptureReveal { .. }
+        | Command::PageCaptureEnd { .. }
+        | Command::PageWaitDownload
+        | Command::TabList
+        | Command::TabNew { .. }
+        | Command::TabSelect { .. }
+        | Command::TabClose { .. }
+        | Command::LabOpen { .. }
+        | Command::WebSearch { .. }
+        | Command::WebFetch { .. }
+        | Command::RequestStatus { .. }
+        | Command::LogsList(_)
+        | Command::LogsExport(_)
+        | Command::UsageReport(_)
+        | Command::DetectionReport { .. }
+        | Command::ViewStatus
+        | Command::ViewSetup
+        | Command::CaptureStart { .. }
+        | Command::CaptureStop
+        | Command::CaptureStatus
+        | Command::CapturePurge
+        | Command::SecurityStatus
+        | Command::MachineSetup => BlindPolicy::Allow,
     }
 }
 
@@ -733,6 +807,11 @@ impl Broker {
             .map_or_else(|| session.to_string(), |value| value.as_str().to_owned())
     }
 
+    pub fn vault_session_of(&self, at: At<'_>) -> String {
+        at.vault_session
+            .map_or_else(|| self.vault_session(at.session), str::to_owned)
+    }
+
     pub fn begin(&self, session: SessionId) -> Presence<'_> {
         let new = self
             .requests
@@ -881,6 +960,7 @@ impl Broker {
         request_id: &RequestId,
         admitted: Admitted,
         client: ClientUsage,
+        vault_session: Option<SessionValue>,
         slot: OwnedSemaphorePermit,
     ) -> Result<Submitted, AdmissionError> {
         let key = (session, request_id.clone());
@@ -904,8 +984,13 @@ impl Broker {
         let broker = Rc::clone(self);
         let request_id = request_id.clone();
         self.requests_running.spawn(async move {
+            let asked = Asked {
+                session,
+                vault_session: vault_session.as_ref(),
+                request_id: &request_id,
+            };
             broker
-                .complete(session, &request_id, admitted, trace, &sender, accepted)
+                .complete(asked, admitted, trace, &sender, accepted)
                 .await;
             broker
                 .requests
@@ -943,13 +1028,17 @@ impl Broker {
 
     async fn complete(
         self: &Rc<Self>,
-        session: SessionId,
-        request_id: &RequestId,
+        asked: Asked<'_>,
         admitted: Admitted,
         trace: Trace<Queued>,
         progress: &watch::Sender<Progress>,
         accepted: oneshot::Receiver<()>,
     ) {
+        let Asked {
+            session,
+            vault_session,
+            request_id,
+        } = asked;
         let mut turn = None;
         let recorded = match admitted {
             Admitted::Unknown(refusal) => self.reject(request_id, trace, refusal.into()),
@@ -977,6 +1066,7 @@ impl Broker {
                         turn = Some(permit);
                         let job = Job {
                             session,
+                            vault_session,
                             request_id,
                             operation,
                             command: &command,
@@ -1075,7 +1165,9 @@ impl Broker {
                     )
                     .await
                     .ok()?;
-                if !self.tabs.borrow().is_public(session, tab.id) {
+                if !self.tabs.borrow().is_public(session, tab.id)
+                    || self.secrets.borrow().is_pixel_redacted(tab.id)
+                {
                     return None;
                 }
                 let at = At {
@@ -1083,6 +1175,7 @@ impl Broker {
                     generation: self.lifecycle.borrow().generation(),
                     link: &link,
                     acting: None,
+                    vault_session: None,
                 };
                 let request = SnapshotRequest {
                     mode: Mode::All,
@@ -1210,6 +1303,9 @@ impl Broker {
 
     async fn name_blocking_modal(&self, session: SessionId) -> Option<String> {
         let (tab, checked) = self.modal_checked.borrow().get(&session).cloned()?;
+        if self.secrets.borrow().is_pixel_redacted(tab) {
+            return None;
+        }
         let running = if let Browser::Running { engine, .. } = self.lifecycle.borrow().browser() {
             Some(engine.clone())
         } else {
@@ -1252,6 +1348,7 @@ impl Broker {
     async fn run(self: &Rc<Self>, job: &Job<'_>, trace: Trace<Queued>) -> Option<Recorded> {
         let Job {
             session,
+            vault_session,
             request_id,
             operation,
             command,
@@ -1294,7 +1391,7 @@ impl Broker {
             .within_acting(
                 &acting,
                 self.execute(
-                    session,
+                    (session, vault_session),
                     operation,
                     command,
                     &mut trace,
@@ -1519,7 +1616,7 @@ impl Broker {
 
     async fn execute(
         self: &Rc<Self>,
-        session: SessionId,
+        (session, vault_session): (SessionId, Option<&SessionValue>),
         operation: Operation,
         command: &Command,
         trace: &mut Trace<Running>,
@@ -1545,7 +1642,14 @@ impl Broker {
         }
         if command.uses_browser() {
             let browsed = self
-                .browse(session, operation, command, trace, deadline, pending)
+                .browse(
+                    (session, vault_session),
+                    operation,
+                    command,
+                    trace,
+                    deadline,
+                    pending,
+                )
                 .await?;
             return Ok(match command {
                 Command::TabList => self.lab.listed(session, browsed),
@@ -1574,6 +1678,9 @@ impl Broker {
                 | Command::LabOpen { .. }
                 | Command::PageInput { .. }
                 | Command::PageFillSecret { .. }
+                | Command::PageCaptureSecret { .. }
+                | Command::PageCaptureReveal { .. }
+                | Command::PageCaptureEnd { .. }
                 | Command::DialogAnswer { .. }
                 | Command::PageImage { .. }
                 | Command::WebSearch { .. }
@@ -1716,6 +1823,9 @@ impl Broker {
             }
             Command::PageInput { .. }
             | Command::PageFillSecret { .. }
+            | Command::PageCaptureSecret { .. }
+            | Command::PageCaptureReveal { .. }
+            | Command::PageCaptureEnd { .. }
             | Command::DialogAnswer { .. }
             | Command::PageImage { .. }
             | Command::PageGetUrl { .. }
@@ -1762,9 +1872,20 @@ impl Broker {
         }
     }
 
+    fn blind_tab(&self, session: SessionId, command: &Command) -> Option<TabId> {
+        let tabs = self.tabs.borrow();
+        let tab = match requested_tab(command) {
+            Some(requested) => {
+                TabId::parse(&requested).filter(|&tab| tabs.owner_of(tab) == Some(session))?
+            }
+            None => tabs.current_tab(session)?,
+        };
+        self.secrets.borrow().is_blind(tab).then_some(tab)
+    }
+
     async fn browse(
         self: &Rc<Self>,
-        session: SessionId,
+        (session, vault_session): (SessionId, Option<&SessionValue>),
         operation: Operation,
         command: &Command,
         trace: &mut Trace<Running>,
@@ -1794,8 +1915,23 @@ impl Broker {
             generation: self.lifecycle.borrow().generation(),
             link: &link,
             acting: acting.as_deref(),
+            vault_session: vault_session.map(SessionValue::as_str),
         };
         let engine_tab = |tab: TabId| betake_adapter_protocol::TabId::new(tab.to_string());
+        let policy = blind_policy(command);
+        let blind = match policy {
+            BlindPolicy::Allow => None,
+            BlindPolicy::Discover | BlindPolicy::Act(_) | BlindPolicy::Refuse => {
+                self.blind_tab(session, command)
+            }
+        };
+        if let Some(tab) = blind {
+            return match policy {
+                BlindPolicy::Discover => self.blind_discovery(at, tab).await,
+                BlindPolicy::Act(act) => self.blind_action(at, tab, act).await,
+                BlindPolicy::Allow | BlindPolicy::Refuse => Err(BlindRefusal::BlindTab.into()),
+            };
+        }
         let result = match command {
             Command::PageGetUrl { tab } => {
                 let tab = self
@@ -2018,6 +2154,13 @@ impl Broker {
             Command::PageFillSecret { tab, sign_in } => {
                 self.page_fill_secret(at, tab.as_ref(), sign_in).await
             }
+            Command::PageCaptureSecret { tab, capture } => {
+                self.page_capture_secret(at, tab.as_ref(), capture).await
+            }
+            Command::PageCaptureReveal { tab, reveal } => {
+                self.page_capture_reveal(at, tab.as_ref(), reveal).await
+            }
+            Command::PageCaptureEnd { tab } => self.page_capture_end(at, tab.as_ref()).await,
             Command::DialogAnswer { tab, answer } => {
                 self.answer_dialog(session, tab.as_ref(), answer, &link)
                     .await
@@ -2193,6 +2336,7 @@ pub mod tests {
                 id,
                 admitted,
                 ClientUsage::default(),
+                None,
                 slot,
             )
             .expect("submitted");
@@ -2228,6 +2372,7 @@ pub mod tests {
                             &id,
                             view_status(&broker),
                             ClientUsage::default(),
+                            None,
                             slot,
                         )
                         .expect("submitted")
@@ -2261,6 +2406,7 @@ pub mod tests {
                     &request_id("accepted-first"),
                     admitted,
                     ClientUsage::default(),
+                    None,
                     slot,
                 )
                 .expect("submitted");

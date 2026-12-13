@@ -1409,6 +1409,51 @@
       },
       "attachments_hex": [],
       "bytes_hex": "000000707b2274797065223a22726573756c74222c22726571756573745f6964223a37302c22737461747573223a22737563636565646564222c22726573756c74223a7b22737461747573223a2266696c6c6564222c2266696c6c65645f74617267657473223a5b226531222c226532225d7d7d"
+    },
+    {
+      "name": "capture_secret",
+      "operations": {
+        "71": "capture_secret"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 71,
+        "status": "succeeded",
+        "result": {
+          "status": "captured",
+          "source": "dom",
+          "value": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000007c7b2274797065223a22726573756c74222c22726571756573745f6964223a37312c22737461747573223a22737563636565646564222c22726573756c74223a7b22737461747573223a226361707475726564222c22736f75726365223a22646f6d222c2276616c7565223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "capture_candidates",
+      "operations": {
+        "72": "capture_candidates"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 72,
+        "status": "succeeded",
+        "result": {
+          "origin": "https://example.com",
+          "candidates": [
+            {
+              "target": "e1",
+              "kind": "input",
+              "byte_len": 32,
+              "multiline": false,
+              "masked": true,
+              "command_like": false,
+              "label": "Secret key"
+            }
+          ]
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000e67b2274797065223a22726573756c74222c22726571756573745f6964223a37322c22737461747573223a22737563636565646564222c22726573756c74223a7b226f726967696e223a2268747470733a2f2f6578616d706c652e636f6d222c2263616e64696461746573223a5b7b22746172676574223a226531222c226b696e64223a22696e707574222c22627974655f6c656e223a33322c226d756c74696c696e65223a66616c73652c226d61736b6564223a747275652c22636f6d6d616e645f6c696b65223a66616c73652c226c6162656c223a22536563726574206b6579227d5d7d7d"
     }
   ]
 }

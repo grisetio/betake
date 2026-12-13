@@ -581,3 +581,119 @@ fn telling_failure(mut failures: Vec<UsageError>) -> Option<UsageError> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use betake_protocol::{Object, decode_payload};
+    use betake_registry::{Installed, Operation};
+
+    use super::{UsageError, parse_command};
+
+    fn parsed(line: &str) -> Result<(Operation, Object), UsageError> {
+        let tokens: Vec<String> = line.split(' ').map(str::to_owned).collect();
+        parse_command(&tokens, Installed::SIGNED_IN)
+            .map(|parsed| (parsed.command.operation, parsed.arguments))
+    }
+
+    fn sent(operation: Operation, json: &str) -> Result<(Operation, Object), String> {
+        Ok((operation, decode_payload(json.as_bytes()).unwrap()))
+    }
+
+    fn shown(line: &str) -> Result<(Operation, Object), String> {
+        parsed(line).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn capture_takes_an_optional_ref_label_and_way() {
+        assert_eq!(
+            sent(
+                Operation::PageCaptureSecret,
+                r#"{"via": "auto", "timeout_ms": 25000, "queue_timeout_ms": 120000}"#
+            ),
+            shown("capture")
+        );
+        assert_eq!(
+            sent(
+                Operation::PageCaptureSecret,
+                r#"{"ref": "@e3", "label": "foo", "via": "clipboard", "timeout_ms": 25000, "queue_timeout_ms": 120000}"#
+            ),
+            shown("capture @e3 --label foo --via clipboard")
+        );
+        assert_eq!(
+            sent(
+                Operation::PageCaptureSecret,
+                r#"{"ref": "@e3", "via": "dom", "tab_id": "tab-2", "timeout_ms": 25000, "queue_timeout_ms": 120000}"#
+            ),
+            shown("capture @e3 --via dom --tab tab-2")
+        );
+    }
+
+    #[test]
+    fn capture_reveal_and_end_are_their_own_operations() {
+        assert_eq!(
+            sent(
+                Operation::PageCaptureReveal,
+                r#"{"timeout_ms": 25000, "queue_timeout_ms": 120000}"#
+            ),
+            shown("capture reveal")
+        );
+        assert_eq!(
+            sent(
+                Operation::PageCaptureReveal,
+                r#"{"ref": "@e12", "timeout_ms": 25000, "queue_timeout_ms": 120000}"#
+            ),
+            shown("capture reveal @e12")
+        );
+        assert_eq!(
+            sent(
+                Operation::PageCaptureEnd,
+                r#"{"timeout_ms": 10000, "queue_timeout_ms": 120000}"#
+            ),
+            shown("capture end")
+        );
+    }
+
+    #[test]
+    fn capture_refuses_another_way_a_bad_label_or_extra_words() {
+        for (line, refusal) in [
+            (
+                "capture @e3 --via screen",
+                "auto|clipboard|dom must be one of: auto, clipboard, dom",
+            ),
+            ("capture --label", "option requires a value: --label"),
+            (
+                "capture end @e3",
+                "arguments do not match betake capture end",
+            ),
+            ("capture reveal --via dom", "unrecognized option: --via"),
+        ] {
+            assert_eq!(Err(refusal.to_owned()), shown(line), "{line}");
+        }
+        assert_eq!(
+            Err("LABEL must be 1 to 128 printable characters".to_owned()),
+            parse_command(
+                &[
+                    "capture".to_owned(),
+                    "--label".to_owned(),
+                    "a\tb".to_owned()
+                ],
+                Installed::SIGNED_IN
+            )
+            .map(|parsed| parsed.command.operation)
+            .map_err(|error| error.to_string())
+        );
+    }
+
+    #[test]
+    fn diagnostics_capture_is_not_a_secret_capture() {
+        assert_eq!(
+            Ok(Operation::DiagnosticsCaptureStart),
+            shown("diagnostics capture start --operation page.read --duration 60m --next-failure")
+                .map(|(operation, _)| operation)
+        );
+        assert_eq!(
+            Ok(Operation::DiagnosticsCaptureStatus),
+            shown("diagnostics capture status").map(|(operation, _)| operation)
+        );
+    }
+}

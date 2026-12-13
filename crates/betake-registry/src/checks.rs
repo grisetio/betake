@@ -1,4 +1,4 @@
-use betake_protocol::{Integer, JsonString, Object, Value};
+use betake_protocol::{Integer, JsonString, Object, Value, is_printable};
 
 use crate::argument::{ArgumentName, WIRE_INTEGER_LIMIT};
 use crate::command::Command;
@@ -8,6 +8,7 @@ use crate::secret::SecretKind;
 
 pub const HANDOFF_REASON_CHARS: usize = 200;
 pub const HANDOFF_MAX_TIMEOUT_MS: u64 = 60 * 60_000;
+pub const CAPTURE_LABEL_CHARS: usize = 128;
 
 const DRAG_ENDS: &[ArgumentName] = &[
     ArgumentName::By,
@@ -46,6 +47,7 @@ pub enum Check {
     KeyIsNotRef,
     DragEnds,
     SecretKind,
+    CaptureLabel,
 }
 
 pub trait DataPathSyntax {
@@ -106,6 +108,7 @@ impl Operation {
             Self::PagePress => &[Check::KeyIsNotRef],
             Self::PageDrag => &[Check::DragEnds],
             Self::PageFillSecret => &[Check::SecretKind],
+            Self::PageCaptureSecret => &[Check::CaptureLabel],
             Self::WebSearch
             | Self::WebFetch
             | Self::PageOpen
@@ -158,7 +161,9 @@ impl Operation {
             | Self::DiagnosticsCaptureStart
             | Self::DiagnosticsCaptureStatus
             | Self::DiagnosticsCaptureStop
-            | Self::DiagnosticsCapturePurge => &[],
+            | Self::DiagnosticsCapturePurge
+            | Self::PageCaptureReveal
+            | Self::PageCaptureEnd => &[],
         }
     }
 }
@@ -241,6 +246,19 @@ fn handoff_reason(arguments: &Object) -> Result<(), Refusal> {
     )
 }
 
+pub fn is_capture_label(label: &JsonString) -> bool {
+    let points: Vec<u32> = code_points(label).collect();
+    let first = points.iter().position(|point| !is_space(*point));
+    let last = points.iter().rposition(|point| !is_space(*point));
+    let Some(kept) = first
+        .zip(last)
+        .and_then(|(first, last)| points.get(first..=last))
+    else {
+        return false;
+    };
+    kept.len() <= CAPTURE_LABEL_CHARS && kept.iter().copied().all(is_printable)
+}
+
 fn drag_ends(arguments: &Object) -> Result<(), Refusal> {
     let has = |name| given(arguments, name);
     if is_true(arguments, ArgumentName::Release) {
@@ -318,6 +336,12 @@ impl Check {
                 Some(_) | None => Ok(()),
             },
             Self::DragEnds => drag_ends(arguments),
+            Self::CaptureLabel => text(arguments, ArgumentName::Label).map_or(Ok(()), |label| {
+                refuse_unless(
+                    is_capture_label(label),
+                    "LABEL must be 1 to 128 printable characters",
+                )
+            }),
             Self::SecretKind => match text(arguments, ArgumentName::Secret)
                 .and_then(JsonString::to_utf8)
                 .map(|kind| SecretKind::parse(&kind))

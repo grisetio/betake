@@ -11,6 +11,7 @@ use betake_protocol::{FiniteF64, Integer, Object, Value};
 
 use crate::broker::Broker;
 use crate::convert::{engine_tab, engine_target, engine_targets};
+use crate::credentials::Secrets;
 use crate::engine::EngineFailure;
 use crate::failure::RequestFailure;
 use crate::json::{integer, rounded, text};
@@ -141,7 +142,9 @@ struct GeometryChanges {
     still: bool,
 }
 
-pub fn clip_text(value: &str, limit: usize) -> String {
+pub fn clip_text(secrets: &Secrets, value: &str, limit: usize) -> String {
+    let scrubbed = secrets.scrub_text(value);
+    let value = scrubbed.as_deref().unwrap_or(value);
     if value.chars().count() <= limit {
         return value.to_owned();
     }
@@ -275,21 +278,28 @@ fn frame_of(element: &DescribedElement) -> Option<i64> {
         .next_back()
 }
 
-fn name_value(element: &DescribedElement) -> Value {
+fn name_value(secrets: &Secrets, element: &DescribedElement) -> Value {
     element
         .descriptor
         .name
         .as_deref()
-        .map_or(Value::Null, |name| text(clip_text(name, MAX_TEXT_CHARS)))
+        .map_or(Value::Null, |name| {
+            text(clip_text(secrets, name, MAX_TEXT_CHARS))
+        })
 }
 
-fn row(element: &DescribedElement, among: usize, reference: Option<Ref>) -> Object {
+fn row(
+    secrets: &Secrets,
+    element: &DescribedElement,
+    among: usize,
+    reference: Option<Ref>,
+) -> Object {
     let mut row = Object::new();
     if let Some(reference) = reference {
         row.insert("ref", text(reference.to_string()));
     }
     row.insert("role", text(element.descriptor.role.as_str()));
-    row.insert("name", name_value(element));
+    row.insert("name", name_value(secrets, element));
     if among > 1 {
         row.insert("among", integer(i64::try_from(among).unwrap_or(i64::MAX)));
     }
@@ -335,14 +345,17 @@ fn started_on(baseline: &Baseline) -> Option<&Tracked> {
     best
 }
 
-fn dialog_value(dialog: &types::Dialog, with_default: bool) -> Object {
+fn dialog_value(secrets: &Secrets, dialog: &types::Dialog, with_default: bool) -> Object {
     let mut shown = Object::new();
     shown.insert("kind", text(dialog.kind.as_str()));
-    shown.insert("message", text(clip_text(&dialog.message, MAX_TEXT_CHARS)));
+    shown.insert(
+        "message",
+        text(clip_text(secrets, &dialog.message, MAX_TEXT_CHARS)),
+    );
     if with_default && dialog.kind == types::DialogKind::Prompt {
         shown.insert(
             "default",
-            text(clip_text(&dialog.default_value, MAX_TEXT_CHARS)),
+            text(clip_text(secrets, &dialog.default_value, MAX_TEXT_CHARS)),
         );
     }
     shown
@@ -626,7 +639,7 @@ impl Broker {
         self.held_dialog(spot).unwrap_or(report)
     }
 
-    async fn settle_after(&self, spot: Spot<'_>) -> Result<(), RequestFailure> {
+    pub(crate) async fn settle_after(&self, spot: Spot<'_>) -> Result<(), RequestFailure> {
         let budget = SETTLE_MS.min(self.engine_timeout_ms(spot.session) / 2);
         if budget < MIN_BUDGET_MS {
             return Ok(());
@@ -682,7 +695,8 @@ impl Broker {
             .with_mirrors(|mirrors| mirrors.open_dialog(&engine).cloned())?;
         let mut report = Object::new();
         report.insert("changed", Value::Bool(true));
-        report.insert("dialog", Value::Object(dialog_value(&dialog, true)));
+        let shown = dialog_value(&self.secrets.borrow(), &dialog, true);
+        report.insert("dialog", Value::Object(shown));
         Some(report)
     }
 
@@ -709,7 +723,9 @@ impl Broker {
                     dialogs
                         .iter()
                         .take(MAX_DIALOGS)
-                        .map(|dialog| Value::Object(dialog_value(dialog, false)))
+                        .map(|dialog| {
+                            Value::Object(dialog_value(&self.secrets.borrow(), dialog, false))
+                        })
                         .collect(),
                 ),
             );
@@ -1231,7 +1247,12 @@ impl Broker {
                         .iter()
                         .zip(refs)
                         .map(|((_, change), reference)| {
-                            row(&after_elements[change.index], change.among, reference)
+                            row(
+                                &self.secrets.borrow(),
+                                &after_elements[change.index],
+                                change.among,
+                                reference,
+                            )
                         })
                         .collect(),
                 ),
@@ -1264,6 +1285,7 @@ impl Broker {
                 .enumerate()
                 .map(|(id, change)| {
                     row(
+                        &self.secrets.borrow(),
                         &before_elements[change.index],
                         change.among,
                         claimed.get(&id).copied(),
@@ -1702,7 +1724,7 @@ impl Broker {
                 entry.insert("ref", text(reference.to_string()));
                 entry.insert("by", pair(arrival.by));
                 entry.insert("role", text(element.descriptor.role.as_str()));
-                entry.insert("name", name_value(element));
+                entry.insert("name", name_value(&self.secrets.borrow(), element));
                 entry.insert(
                     "onto",
                     baseline
@@ -1887,7 +1909,10 @@ impl Broker {
         }
         let mut navigated = Object::new();
         navigated.insert("url", text(url));
-        navigated.insert("title", text(clip_text(&title, MAX_TEXT_CHARS)));
+        navigated.insert(
+            "title",
+            text(clip_text(&self.secrets.borrow(), &title, MAX_TEXT_CHARS)),
+        );
         navigated
     }
 
@@ -1929,7 +1954,10 @@ impl Broker {
             let mut entry = Object::new();
             entry.insert("tab_id", text(tab.id.to_string()));
             entry.insert("url", text(url));
-            entry.insert("title", text(clip_text(&title, MAX_TEXT_CHARS)));
+            entry.insert(
+                "title",
+                text(clip_text(&self.secrets.borrow(), &title, MAX_TEXT_CHARS)),
+            );
             opened.push(entry);
         }
         opened

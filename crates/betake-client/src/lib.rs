@@ -26,12 +26,41 @@ pub const REFUSED: u8 = setup::REFUSED;
 
 const FORMER_NAME_NOTICE: &str = "live-web is now betake and this name stopped working on 2026-11-25; run the same command with betake\n";
 
+const FILLED: &[&str] = &["filled"];
+const CAPTURE_DONE: &[&str] = &["captured", "revealed", "ended"];
+
 fn exit_status(operation: Operation, result: &Object) -> u8 {
-    if operation.command().plain_result != PlainResult::SignIn {
-        return SUCCEEDED;
-    }
+    let succeeded = match operation.command().plain_result {
+        PlainResult::SignIn => FILLED,
+        PlainResult::Capture => CAPTURE_DONE,
+        PlainResult::Nothing
+        | PlainResult::Content(_)
+        | PlainResult::Field(_)
+        | PlainResult::Navigation
+        | PlainResult::ActionChanges
+        | PlainResult::MatchList
+        | PlainResult::LogList
+        | PlainResult::LogExport(_)
+        | PlainResult::CaptureStatus
+        | PlainResult::SecurityStatus
+        | PlainResult::TabList
+        | PlainResult::DetectionReport
+        | PlainResult::UsageReport
+        | PlainResult::SearchResults
+        | PlainResult::FetchPages
+        | PlainResult::Image
+        | PlainResult::ImageMatches
+        | PlainResult::ImageChange
+        | PlainResult::RoundTurns
+        | PlainResult::Saved
+        | PlainResult::Handoff
+        | PlainResult::HandoffStarted
+        | PlainResult::LateDownloads => return SUCCEEDED,
+    };
     if let Some(Value::String(status)) = result.get("status")
-        && status.to_utf8().as_deref() == Some("filled")
+        && status
+            .to_utf8()
+            .is_some_and(|status| succeeded.contains(&status.as_str()))
     {
         SUCCEEDED
     } else {
@@ -124,5 +153,47 @@ mod tests {
         assert_eq!(0, exit_status(Operation::PageFill, &result));
         result.insert("status", Value::String("denied".into()));
         assert_eq!(0, exit_status(Operation::PageFill, &result));
+    }
+
+    #[test]
+    fn only_a_captured_revealed_or_ended_capture_exits_successfully() {
+        let operations = [
+            Operation::PageCaptureSecret,
+            Operation::PageCaptureReveal,
+            Operation::PageCaptureEnd,
+        ];
+        let mut result = Object::new();
+        for operation in operations {
+            assert_eq!(1, exit_status(operation, &result), "{operation:?}");
+        }
+        result.insert("status", Value::Bool(true));
+        for operation in operations {
+            assert_eq!(1, exit_status(operation, &result), "{operation:?}");
+        }
+        for (status, expected) in [
+            ("captured", 0),
+            ("revealed", 0),
+            ("ended", 0),
+            ("empty", 1),
+            ("masked", 1),
+            ("invalid_value", 1),
+            ("quota_reached", 1),
+            ("origin_mismatch", 1),
+            ("not_capturable", 1),
+            ("vault_locked", 1),
+            ("vault_unavailable", 1),
+            ("capture_unknown", 1),
+            ("denied", 1),
+            ("filled", 1),
+        ] {
+            result.insert("status", Value::String(status.into()));
+            for operation in operations {
+                assert_eq!(
+                    expected,
+                    exit_status(operation, &result),
+                    "{operation:?} {status}"
+                );
+            }
+        }
     }
 }

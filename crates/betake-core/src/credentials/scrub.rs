@@ -1,16 +1,33 @@
+use std::fmt;
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use aho_corasick::AhoCorasick;
+use aho_corasick::{AhoCorasick, AhoCorasickKind};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
+use zeroize::Zeroize;
 
 pub const REDACTED: &str = "[REDACTED]";
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Scrubber {
     needles: Vec<String>,
     matcher: Option<AhoCorasick>,
+}
+
+impl fmt::Debug for Scrubber {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Scrubber")
+            .field("needles", &self.needles.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for Scrubber {
+    fn drop(&mut self) {
+        self.needles.zeroize();
+    }
 }
 
 fn merged(mut found: Vec<Range<usize>>) -> Vec<Range<usize>> {
@@ -73,7 +90,7 @@ fn json_escaped(secret: &str, ascii: bool, solidus: bool) -> String {
 }
 
 impl Scrubber {
-    pub fn add(&mut self, secret: &str) {
+    fn push_forms(&mut self, secret: &str) {
         if secret.is_empty() {
             return;
         }
@@ -91,14 +108,35 @@ impl Scrubber {
             json_escaped(secret, true, false),
             json_escaped(secret, true, true),
         ];
-        let before = self.needles.len();
         for form in forms {
             if !self.needles.contains(&form) {
                 self.needles.push(form);
             }
         }
+    }
+
+    fn rebuild(&mut self) {
+        self.matcher = AhoCorasick::builder()
+            .kind(Some(AhoCorasickKind::NoncontiguousNFA))
+            .build(&self.needles)
+            .ok();
+    }
+
+    pub fn add(&mut self, secret: &str) {
+        let before = self.needles.len();
+        self.push_forms(secret);
         if self.needles.len() != before {
-            self.matcher = AhoCorasick::new(&self.needles).ok();
+            self.rebuild();
+        }
+    }
+
+    pub fn add_all<'a>(&mut self, secrets: impl IntoIterator<Item = &'a str>) {
+        let before = self.needles.len();
+        for secret in secrets {
+            self.push_forms(secret);
+        }
+        if self.needles.len() != before {
+            self.rebuild();
         }
     }
 
@@ -168,6 +206,15 @@ mod tests {
             scrubber.add(secret);
         }
         scrubber
+    }
+
+    #[test]
+    fn debug_output_counts_needles_without_showing_them() {
+        let scrubber = scrubber(&["hunter2"]);
+        let shown = format!("{scrubber:?} {scrubber:#?}");
+        assert!(!shown.contains("hunter2"));
+        assert!(!shown.contains("aHVudGVyMg"));
+        assert!(shown.starts_with("Scrubber { needles: 3, .. }"));
     }
 
     #[test]
@@ -284,5 +331,16 @@ mod tests {
             permanent.scrub_bytes_with(text.as_bytes(), [])
         );
         assert_eq!(None, Scrubber::default().scrub_bytes_with(b"123456", []));
+    }
+
+    #[test]
+    fn a_large_repetitive_secret_builds_and_scrubs_quickly() {
+        let large = "a".repeat(20_000);
+        let mut scrubber = Scrubber::default();
+        scrubber.add(&large);
+        assert_eq!(
+            Some(format!("<{REDACTED}>")),
+            scrubber.scrub(&format!("<{large}>"))
+        );
     }
 }

@@ -1,0 +1,13 @@
+{
+  "type": "CaptureSource",
+  "cases": [
+    {
+      "value": "clipboard",
+      "attachments_hex": []
+    },
+    {
+      "value": "dom",
+      "attachments_hex": []
+    }
+  ]
+}

@@ -27,6 +27,7 @@ use crate::failure::RequestFailure;
 use crate::json::{integer, text};
 use crate::look::{LookFrame, bounds, engine_point, image_point, page_offset, whole};
 use crate::modals::{Dismissal, Spot, expired};
+use crate::observation::At;
 use crate::race::{First, first};
 use crate::workspace::TabLoad;
 
@@ -1072,6 +1073,39 @@ impl Broker {
             drove.typed_into = now;
         }
         Ok(())
+    }
+
+    pub(crate) async fn drive_blind(
+        &self,
+        at: At<'_>,
+        tab: TabId,
+        input: &Input,
+    ) -> Result<(), RequestFailure> {
+        let spot = Spot {
+            session: at.session,
+            tab,
+            link: at.link,
+        };
+        let acted = Acted {
+            spot,
+            input,
+            open: None,
+            covering: None,
+            drove: RefCell::new(Drove::default()),
+        };
+        let acted = &acted;
+        self.run_action(spot, None, |_| async move {
+            match input.reference() {
+                None => self.drive_input(acted, None).await.map(|_| ()),
+                Some(reference) => {
+                    self.run_scoped_ref(at, tab, reference, |target| async move {
+                        self.drive_input(acted, Some(&target)).await.map(|_| ())
+                    })
+                    .await
+                }
+            }
+        })
+        .await
     }
 
     pub async fn page_input(

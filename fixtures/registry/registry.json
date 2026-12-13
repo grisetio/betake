@@ -1541,6 +1541,189 @@
     },
     {
       "path": [
+        "capture"
+      ],
+      "operation": "page.capture_secret",
+      "summary": "Capture a revealed secret or copy-button clipboard write into latch without showing its value.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "label",
+          "kind": "text",
+          "metavar": "LABEL",
+          "flags": [
+            "--label"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "via",
+          "kind": "choice",
+          "metavar": "auto|clipboard|dom",
+          "flags": [
+            "--via"
+          ],
+          "required": false,
+          "choices": [
+            "auto",
+            "clipboard",
+            "dom"
+          ],
+          "default": "auto",
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "capture",
+      "plain_result_field": null,
+      "timeout_default_ms": 25000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "capture @REF hands latch the secret that a revealed element shows or that a Copy button writes to the clipboard; the result is a capture ID, never the value. --via clipboard or --via dom forces one way, and --label names the capture in latch. Before clicking a button that creates a secret only once, such as Create Token, run capture reveal @REF: it checks latch, hides the tab's output, clicks, and lists the candidates to capture. Bare capture rescans a blind tab or retries a held capture once latch is unlocked or has a free slot; capture end leaves blind mode. Use the secret with latch run --capture ID --env NAME -- CMD, or keep it with latch capture save ID --name NAME.",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake capture [@REF] [--label LABEL] [--via auto|clipboard|dom]"
+    },
+    {
+      "path": [
+        "capture",
+        "reveal"
+      ],
+      "operation": "page.capture_reveal",
+      "summary": "Preflight latch, hide tab output, optionally click an irreversible reveal/create control, and list safe secret candidates.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "capture",
+      "plain_result_field": null,
+      "timeout_default_ms": 25000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake capture reveal [@REF]"
+    },
+    {
+      "path": [
+        "capture",
+        "end"
+      ],
+      "operation": "page.capture_end",
+      "summary": "Leave blind capture mode on the tab.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "capture",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake capture end"
+    },
+    {
+      "path": [
         "type"
       ],
       "operation": "page.type",

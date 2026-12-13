@@ -50,6 +50,7 @@ pub struct At<'a> {
     pub generation: BrowserGeneration,
     pub link: &'a EngineLink,
     pub acting: Option<&'a Acting>,
+    pub vault_session: Option<&'a str>,
 }
 
 impl At<'_> {
@@ -531,12 +532,12 @@ impl Broker {
                 Ok((target, inspection))
             })
             .await?;
-        let filled = self.secrets.borrow().is_filled(tab, target.as_str());
+        let masked = self.secrets.borrow().is_masked_target(tab, target.as_str());
         let inspection = self
             .secrets
             .borrow()
             .redact_inspection(tab, &target, inspection);
-        if !filled && sensitive(input_type(&inspection), kind) {
+        if !masked && sensitive(input_type(&inspection), kind) {
             return Err(PageError::SensitiveInspection.into());
         }
         Ok(inspection)

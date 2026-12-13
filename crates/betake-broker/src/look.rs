@@ -15,6 +15,7 @@ use betake_protocol::{JsonString, Object, Value};
 use crate::action_changes::{PagePoint, float, python_round};
 use crate::broker::Broker;
 use crate::convert::{engine_tab, engine_target};
+use crate::credentials::BlindRefusal;
 use crate::engine::EngineFailure;
 use crate::failure::RequestFailure;
 use crate::input::InputRefusal;
@@ -858,6 +859,9 @@ impl Broker {
         let shown = self
             .resolve(session, tab, TabLoad::Restored, link, deadline.as_ref())
             .await?;
+        if self.secrets.borrow().is_pixel_redacted(shown.id) {
+            return Err(BlindRefusal::RevealedPixels.into());
+        }
         let spot = Spot {
             session,
             tab: shown.id,

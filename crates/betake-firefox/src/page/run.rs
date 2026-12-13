@@ -82,20 +82,20 @@ impl<H: Host> Page<'_, H> {
                 arg,
             })
             .await?;
-        let result = object(&outcome).ok_or(Fault::Malformed)?;
-        if let Some(value) = result.get("value") {
-            return Ok(value.clone());
+        let mut result = outcome.into_object().ok_or(Fault::Malformed)?;
+        if let Some(value) = result.take("value") {
+            return Ok(value);
         }
-        if is_true(field(result, "stale")) {
+        if is_true(field(&result, "stale")) {
             return Err(Fault::Stale);
         }
-        if is_true(field(result, "gone")) {
+        if is_true(field(&result, "gone")) {
             return Err(Fault::Gone);
         }
-        if is_true(field(result, "unavailable")) {
+        if is_true(field(&result, "unavailable")) {
             return Err(Fault::BrowserPage);
         }
-        if is_true(field(result, "viewer")) {
+        if is_true(field(&result, "viewer")) {
             return Err(Fault::Viewer);
         }
         if result.get("thrown").is_some() {

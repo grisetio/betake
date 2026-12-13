@@ -1,0 +1,29 @@
+{
+  "type": "CaptureCandidate",
+  "cases": [
+    {
+      "value": {
+        "target": "e1",
+        "kind": "code",
+        "byte_len": 40,
+        "multiline": false,
+        "masked": false,
+        "command_like": false,
+        "label": "API token"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "target": "e2",
+        "kind": "button",
+        "byte_len": null,
+        "multiline": false,
+        "masked": false,
+        "command_like": false,
+        "label": null
+      },
+      "attachments_hex": []
+    }
+  ]
+}

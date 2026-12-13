@@ -17,7 +17,8 @@ pub use argument::{
 };
 pub use betake_adapter_protocol::types::Capability;
 pub use checks::{
-    Check, DataPathSyntax, HANDOFF_MAX_TIMEOUT_MS, HANDOFF_REASON_CHARS, Refusal, is_ref,
+    CAPTURE_LABEL_CHARS, Check, DataPathSyntax, HANDOFF_MAX_TIMEOUT_MS, HANDOFF_REASON_CHARS,
+    Refusal, is_capture_label, is_ref,
 };
 pub use command::{
     AfterHandoff, Audience, Command, CommandKind, Gate, InputLane, OutputBound, PlainResult,

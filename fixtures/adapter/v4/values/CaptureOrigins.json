@@ -1,0 +1,12 @@
+{
+  "type": "CaptureOrigins",
+  "cases": [
+    {
+      "value": {
+        "top_origin": "https://dash.example.com",
+        "frame_origin": "https://dash.example.com"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

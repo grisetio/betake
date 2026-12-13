@@ -1,13 +1,15 @@
 use std::num::NonZeroUsize;
 
+use betake_adapter_protocol::types::CaptureVia;
 use betake_observation::{FindExtent, LookupKind};
 use betake_protocol::{Integer, JsonString};
-use betake_registry::{ArgumentName, Engine, Installed, Operation};
+use betake_registry::python_text::{code_points, is_space};
+use betake_registry::{ArgumentName, Engine, Installed, Operation, is_capture_label};
 use betake_values::CanonicalUrl;
 use thiserror::Error;
 
 use crate::actions::{DialogAnswer, Imaging, Input};
-use crate::credentials::{SecretKind, SignIn};
+use crate::credentials::{CaptureReveal, CaptureSecret, SecretKind, SignIn};
 use crate::error_code::ErrorCode;
 use crate::navigation::Direction;
 use crate::python_text::Repr;
@@ -200,6 +202,17 @@ pub enum Command {
         tab: Option<JsonString>,
         sign_in: SignIn,
     },
+    PageCaptureSecret {
+        tab: Option<JsonString>,
+        capture: CaptureSecret,
+    },
+    PageCaptureReveal {
+        tab: Option<JsonString>,
+        reveal: CaptureReveal,
+    },
+    PageCaptureEnd {
+        tab: Option<JsonString>,
+    },
     DialogAnswer {
         tab: Option<JsonString>,
         answer: DialogAnswer,
@@ -247,6 +260,9 @@ impl Command {
             | Self::TabHandoff { .. }
             | Self::PageInput { .. }
             | Self::PageFillSecret { .. }
+            | Self::PageCaptureSecret { .. }
+            | Self::PageCaptureReveal { .. }
+            | Self::PageCaptureEnd { .. }
             | Self::DialogAnswer { .. }
             | Self::PageImage { .. }
             | Self::WebSearch { .. }
@@ -330,6 +346,34 @@ fn addresses(arguments: &CheckedArguments) -> Option<Vec<CanonicalUrl>> {
             | betake_protocol::Value::Object(_) => None,
         })
         .collect()
+}
+
+fn capture_label(arguments: &CheckedArguments) -> Result<Option<String>, NotBuilt> {
+    let refused = NotBuilt(Operation::PageCaptureSecret);
+    let Some(label) = arguments.text(ArgumentName::Label) else {
+        return Ok(None);
+    };
+    if !is_capture_label(label) {
+        return Err(refused);
+    }
+    let points: Vec<u32> = code_points(label).collect();
+    let first = points.iter().position(|point| !is_space(*point));
+    let last = points.iter().rposition(|point| !is_space(*point));
+    first
+        .zip(last)
+        .and_then(|(first, last)| points.get(first..=last))
+        .and_then(|kept| {
+            kept.iter()
+                .map(|point| char::from_u32(*point))
+                .collect::<Option<String>>()
+        })
+        .map(Some)
+        .ok_or(refused)
+}
+
+fn capture_via(arguments: &CheckedArguments) -> Option<CaptureVia> {
+    utf8(arguments, ArgumentName::Via)
+        .map_or(Some(CaptureVia::Auto), |via| CaptureVia::from_name(&via))
 }
 
 fn find(arguments: &CheckedArguments, kind: LookupKind, query: ArgumentName) -> Command {
@@ -551,6 +595,21 @@ impl Command {
                     },
                 })
             }
+            Operation::PageCaptureSecret => Ok(Self::PageCaptureSecret {
+                tab: tab(),
+                capture: CaptureSecret {
+                    reference: arguments.text(ArgumentName::Ref).cloned(),
+                    label: capture_label(arguments)?,
+                    via: capture_via(arguments).ok_or(NotBuilt(operation))?,
+                },
+            }),
+            Operation::PageCaptureReveal => Ok(Self::PageCaptureReveal {
+                tab: tab(),
+                reveal: CaptureReveal {
+                    reference: arguments.text(ArgumentName::Ref).cloned(),
+                },
+            }),
+            Operation::PageCaptureEnd => Ok(Self::PageCaptureEnd { tab: tab() }),
             Operation::DialogAccept => Ok(Self::DialogAnswer {
                 tab: tab(),
                 answer: DialogAnswer::Accept {
@@ -585,6 +644,7 @@ impl Command {
 
 #[cfg(test)]
 mod tests {
+    use betake_adapter_protocol::types::CaptureVia;
     use betake_observation::{FindExtent, LookupKind};
     use betake_protocol::{Integer, JsonString, Object, Value};
     use betake_registry::{Component, Engine, Installed, Operation};
@@ -594,7 +654,7 @@ mod tests {
     use crate::actions::{
         DialogAnswer, Drag, ImageBox, ImageOffset, ImagePoint, Imaging, Input, ScrollWay,
     };
-    use crate::credentials::{SecretKind, SignIn};
+    use crate::credentials::{CaptureReveal, CaptureSecret, SecretKind, SignIn};
     use crate::navigation::Direction;
     use crate::wire::{WireError, check};
 
@@ -672,6 +732,101 @@ mod tests {
         unknown.insert("ref", text("@e4"));
         unknown.insert("secret", text("pin"));
         assert!(check(Operation::PageFillSecret.command(), &unknown).is_err());
+    }
+
+    #[test]
+    fn capture_builds_its_ref_trimmed_label_and_way_with_auto_by_default() {
+        let text = |value: &str| Value::String(JsonString::from(value));
+        assert_eq!(
+            Ok(Command::PageCaptureSecret {
+                tab: Some(JsonString::from("tab-2")),
+                capture: CaptureSecret {
+                    reference: Some(JsonString::from("@e4")),
+                    label: Some("Cloudflare API token".to_owned()),
+                    via: CaptureVia::Clipboard,
+                },
+            }),
+            parsed(
+                Operation::PageCaptureSecret,
+                &[
+                    ("ref", text("@e4")),
+                    ("label", text("  Cloudflare API token ")),
+                    ("via", text("clipboard")),
+                    ("tab_id", text("tab-2")),
+                ],
+            )
+        );
+        assert_eq!(
+            Ok(Command::PageCaptureSecret {
+                tab: None,
+                capture: CaptureSecret {
+                    reference: None,
+                    label: None,
+                    via: CaptureVia::Auto,
+                },
+            }),
+            parsed(Operation::PageCaptureSecret, &[])
+        );
+        assert_eq!(
+            Ok(Command::PageCaptureReveal {
+                tab: None,
+                reveal: CaptureReveal {
+                    reference: Some(JsonString::from("@e9")),
+                },
+            }),
+            parsed(Operation::PageCaptureReveal, &[("ref", text("@e9"))])
+        );
+        assert_eq!(
+            Ok(Command::PageCaptureEnd {
+                tab: Some(JsonString::from("tab-3")),
+            }),
+            parsed(Operation::PageCaptureEnd, &[("tab_id", text("tab-3"))])
+        );
+        for command in [
+            Command::PageCaptureSecret {
+                tab: None,
+                capture: CaptureSecret {
+                    reference: None,
+                    label: None,
+                    via: CaptureVia::Dom,
+                },
+            },
+            Command::PageCaptureReveal {
+                tab: None,
+                reveal: CaptureReveal { reference: None },
+            },
+            Command::PageCaptureEnd { tab: None },
+        ] {
+            assert!(command.uses_browser());
+        }
+    }
+
+    #[test]
+    fn capture_refuses_an_unknown_way_and_a_label_that_is_blank_long_or_unprintable() {
+        let text = |value: &str| Value::String(JsonString::from(value));
+        let refused = |name: &str, value: &str| {
+            let mut arguments = Object::new();
+            arguments.insert(name, text(value));
+            check(Operation::PageCaptureSecret.command(), &arguments)
+                .err()
+                .map(|refusal| refusal.to_string())
+        };
+        assert!(refused("via", "screen").is_some());
+        for label in [
+            "",
+            "   ",
+            "tab\tlabel",
+            "zero\u{200b}width",
+            &"a".repeat(129),
+        ] {
+            assert_eq!(
+                Some("LABEL must be 1 to 128 printable characters".to_owned()),
+                refused("label", label),
+                "{label:?}"
+            );
+        }
+        assert_eq!(None, refused("label", &"a".repeat(128)));
+        assert_eq!(None, refused("via", "dom"));
     }
 
     #[test]

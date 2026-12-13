@@ -132,6 +132,10 @@ pub enum HandshakeError {
     UnknownRole(JsonString),
     #[error("session must be a string")]
     SessionNotString,
+    #[error("vault_session must be a string")]
+    VaultSessionNotString,
+    #[error("vault_{0}")]
+    VaultSessionInvalid(SessionError),
     #[error("client must be a string")]
     ClientNotString,
     #[error("package_version must be a string")]
@@ -229,6 +233,7 @@ pub struct Hello {
     pub protocol: ProtocolRange,
     pub role: ConnectionRole,
     pub session: Option<Session>,
+    pub vault_session: Option<Session>,
     pub client: Option<JsonString>,
     pub package_version: Option<JsonString>,
     pub skill_hash: Option<SkillHash>,
@@ -237,11 +242,12 @@ pub struct Hello {
 }
 
 impl Hello {
-    const FIELDS: [&str; 8] = [
+    const FIELDS: [&str; 9] = [
         "type",
         "protocol",
         "role",
         "session",
+        "vault_session",
         "client",
         "package_version",
         "skill_hash",
@@ -266,6 +272,20 @@ impl Hello {
                 | Value::Array(_)
                 | Value::Object(_),
             ) => return Err(HandshakeError::SessionNotString.into()),
+        };
+        let vault_session = match fields.get("vault_session") {
+            None => None,
+            Some(Value::String(text)) => {
+                Some(Session::new(text).map_err(HandshakeError::VaultSessionInvalid)?)
+            }
+            Some(
+                Value::Null
+                | Value::Bool(_)
+                | Value::Integer(_)
+                | Value::Float(_)
+                | Value::Array(_)
+                | Value::Object(_),
+            ) => return Err(HandshakeError::VaultSessionNotString.into()),
         };
         let client = optional_text(fields, "client", HandshakeError::ClientNotString)?;
         let package_version = optional_text(
@@ -297,6 +317,7 @@ impl Hello {
             protocol,
             role,
             session,
+            vault_session,
             client,
             package_version,
             skill_hash,
@@ -314,6 +335,12 @@ impl Message for Hello {
         object.insert("role", Value::from(self.role));
         if let Some(session) = &self.session {
             object.insert("session", Value::String(JsonString::from(session.as_str())));
+        }
+        if let Some(vault_session) = &self.vault_session {
+            object.insert(
+                "vault_session",
+                Value::String(JsonString::from(vault_session.as_str())),
+            );
         }
         if let Some(client) = &self.client {
             object.insert("client", Value::String(client.clone()));
@@ -348,6 +375,7 @@ fn range_value(range: &ProtocolRange) -> Value {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandHello {
     pub session: Option<JsonString>,
+    pub vault_session: Option<JsonString>,
     pub skill_hash: SkillHash,
     pub stderr_discarded: Option<bool>,
 }
@@ -364,6 +392,9 @@ impl Message for CommandHello {
         object.insert("role", Value::from(ConnectionRole::Command));
         if let Some(session) = &self.session {
             object.insert("session", Value::String(session.clone()));
+        }
+        if let Some(vault_session) = &self.vault_session {
+            object.insert("vault_session", Value::String(vault_session.clone()));
         }
         object.insert("client", Value::String(JsonString::from(Self::CLIENT)));
         object.insert(
@@ -462,8 +493,89 @@ impl Message for Welcome {
 
 #[cfg(test)]
 mod tests {
-    use super::{Session, SessionError};
-    use crate::value::JsonString;
+    use super::{
+        CommandHello, HandshakeError, Hello, HelloError, Session, SessionError, SkillHash,
+    };
+    use crate::message::Message;
+    use crate::value::{JsonString, Object, Value};
+
+    fn command_hello(vault_session: Option<&str>) -> CommandHello {
+        CommandHello {
+            session: Some(JsonString::from("agent")),
+            vault_session: vault_session.map(JsonString::from),
+            skill_hash: SkillHash::new("0123456789abcdef").unwrap(),
+            stderr_discarded: None,
+        }
+    }
+
+    fn with_vault_session(value: Value) -> Object {
+        let mut object = command_hello(None).to_object();
+        object.insert("vault_session", value);
+        object
+    }
+
+    #[test]
+    fn a_vault_session_round_trips_through_the_command_hello() {
+        let hello = command_hello(Some("vault-session-1"));
+        let parsed = Hello::parse(&hello.to_object()).unwrap();
+        assert_eq!(
+            Some("vault-session-1"),
+            parsed.vault_session.as_ref().map(Session::as_str)
+        );
+        assert_eq!(Some("agent"), parsed.session.as_ref().map(Session::as_str));
+        assert!(parsed.extra.get("vault_session").is_none());
+        assert_eq!(hello.to_object(), parsed.to_object());
+    }
+
+    #[test]
+    fn a_command_hello_without_a_vault_session_omits_the_field() {
+        let hello = command_hello(None);
+        let encoded = hello.encode().unwrap();
+        assert_eq!(
+            Some(
+                br#"{"type":"hello","protocol":{"major":1,"minors":[0]},"role":"command","session":"agent","client":"betake","skill_hash":"0123456789abcdef"}"#
+                    .as_slice()
+            ),
+            encoded.get(4..)
+        );
+        let parsed = Hello::parse(&hello.to_object()).unwrap();
+        assert_eq!(None, parsed.vault_session);
+        assert!(parsed.to_object().get("vault_session").is_none());
+    }
+
+    #[test]
+    fn a_vault_session_that_is_not_a_string_is_refused() {
+        for value in [
+            Value::Null,
+            Value::Bool(true),
+            Value::Array(Vec::new()),
+            Value::Object(Object::new()),
+        ] {
+            assert_eq!(
+                Err(HelloError::Handshake(HandshakeError::VaultSessionNotString)),
+                Hello::parse(&with_vault_session(value))
+            );
+        }
+    }
+
+    #[test]
+    fn an_invalid_vault_session_is_a_handshake_error_naming_the_vault_session() {
+        for (text, error) in [
+            (String::new(), SessionError::Empty),
+            ("v".repeat(257), SessionError::TooLong),
+            ("tab\tseparated".to_owned(), SessionError::NotPrintable),
+        ] {
+            let refused = Hello::parse(&with_vault_session(Value::String(JsonString::from(
+                text.as_str(),
+            ))))
+            .unwrap_err();
+            assert_eq!(
+                HelloError::Handshake(HandshakeError::VaultSessionInvalid(error)),
+                refused
+            );
+            assert!(refused.to_string().starts_with("vault_session "));
+        }
+    }
 
     #[test]
     fn a_lone_surrogate_counts_one_byte_and_is_not_printable() {

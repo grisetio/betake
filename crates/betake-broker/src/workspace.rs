@@ -3,6 +3,7 @@ use std::rc::Rc;
 use betake_adapter_protocol::types::{PageOpened, Tab};
 use betake_adapter_protocol::{TabId as EngineTabId, ops};
 use betake_core::browser::Browser;
+use betake_core::credentials::WebOrigin;
 use betake_core::navigation::Route;
 use betake_core::tab_slot::Page;
 use betake_core::tabs::{
@@ -15,6 +16,7 @@ use betake_values::CanonicalUrl;
 
 use crate::adapter_client::EngineLink;
 use crate::broker::Broker;
+use crate::credentials::BLIND_TITLE;
 use crate::engine::{EngineFailure, PageEvent, call};
 use crate::failure::RequestFailure;
 use crate::json::text;
@@ -619,6 +621,14 @@ impl Broker {
                     tab.page = page;
                 }
             }
+            if self.secrets.borrow().is_blind(tab.id) {
+                tab.page = Page {
+                    url: WebOrigin::of_url(&tab.page.url)
+                        .map(|origin| origin.to_string())
+                        .unwrap_or_default(),
+                    title: BLIND_TITLE.to_owned(),
+                };
+            }
             let mut shown = Object::new();
             shown.insert("tab_id", text(tab.id.to_string()));
             shown.insert("url", text(tab.page.url));
@@ -731,6 +741,7 @@ impl Broker {
         drop(turn);
         let closed = closed?;
         self.invalidate_refs(tab);
+        self.secrets.borrow_mut().forget_closed_tab(tab);
         self.record_closed(base, &closed);
         if let Some(error) = closed.replacement_error {
             return Err(error.into());
@@ -767,6 +778,9 @@ impl Broker {
             .opener_tab_id
             .as_ref()
             .and_then(|opener| TabId::parse(opener.as_str()));
+        if let Some(opener) = opener {
+            self.secrets.borrow_mut().inherit_blind(opener, tab.id);
+        }
         let decided = self
             .tabs
             .borrow_mut()
@@ -862,6 +876,7 @@ impl Broker {
             return;
         }
         self.invalidate_refs(tab);
+        self.secrets.borrow_mut().forget_closed_tab(tab);
         self.dialog_baselines
             .borrow_mut()
             .forget(|key| key.1 == tab);
@@ -912,6 +927,7 @@ impl Broker {
             closed?;
             self.tabs.borrow_mut().unloaded(*tab);
             self.invalidate_refs(*tab);
+            self.secrets.borrow_mut().forget_closed_tab(*tab);
         }
         Ok(loaded)
     }

@@ -1,7 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 
-use betake_adapter_protocol::ElementTarget;
-use betake_adapter_protocol::types::{ElementInspection, ElementMatch, RenderedPart, RenderedText};
+use betake_adapter_protocol::types::{
+    CaptureSource, ElementInspection, ElementMatch, RenderedPart, RenderedText,
+};
+use betake_adapter_protocol::{ElementTarget, SecretText};
 use betake_core::credentials::{REDACTED, Scrubber};
 use betake_core::time::Span;
 use betake_core::{Monotonic, TabId};
@@ -9,12 +12,78 @@ use betake_protocol::{Failure, JsonString, NonEmptyText, Object, Outcome, Value,
 
 use crate::clock::Clock;
 
+pub const LEARNED_CAPTURE_BYTES: usize = 8;
+pub const LEARNED_WINDOW_BYTES: usize = 4_095;
+pub const LEARNED_CAPTURE_LINES: usize = 32;
+pub const LEARNED_CAPTURE_CEILING: usize = super::vault::VAULT_LINE_LIMIT;
+const LEARNED_WINDOW_STRIDE: usize = 2_046;
+
+fn boundary_at_or_before(text: &str, mut at: usize) -> usize {
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+fn windows(secret: &str) -> Vec<&str> {
+    if secret.len() <= LEARNED_WINDOW_BYTES {
+        return vec![secret];
+    }
+    let last = (secret.len() - LEARNED_WINDOW_BYTES) / 3 * 3;
+    let mut found: Vec<&str> = Vec::new();
+    for start in (0..last).step_by(LEARNED_WINDOW_STRIDE) {
+        let start = boundary_at_or_before(secret, start);
+        let end = boundary_at_or_before(secret, start + LEARNED_WINDOW_BYTES);
+        if let Some(window) = secret.get(start..end).filter(|window| !window.is_empty())
+            && !found.contains(&window)
+        {
+            found.push(window);
+        }
+    }
+    if let Some(tail) = secret.get(boundary_at_or_before(secret, last)..)
+        && !found.contains(&tail)
+    {
+        found.push(tail);
+    }
+    found
+}
+
 #[derive(Debug)]
+pub struct HeldCapture {
+    pub value: SecretText,
+    pub origin: String,
+    pub frame_origin: String,
+    pub source: CaptureSource,
+    pub label: Option<String>,
+    pub expires_at: Monotonic,
+}
+
 pub struct Secrets {
     clock: Clock,
     permanent: Scrubber,
+    captured: Vec<Scrubber>,
     ephemeral: Vec<(Monotonic, Scrubber)>,
     filled: HashMap<TabId, HashSet<String>>,
+    captured_targets: HashMap<TabId, HashSet<String>>,
+    blind_tabs: HashSet<TabId>,
+    pixel_redacted_tabs: HashSet<TabId>,
+    held_captures: HashMap<TabId, HeldCapture>,
+}
+
+impl fmt::Debug for Secrets {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Secrets")
+            .field("permanent", &self.permanent)
+            .field("captured", &self.captured.len())
+            .field("ephemeral", &self.ephemeral.len())
+            .field("filled_tabs", &self.filled.len())
+            .field("captured_target_tabs", &self.captured_targets.len())
+            .field("blind_tabs", &self.blind_tabs.len())
+            .field("pixel_redacted_tabs", &self.pixel_redacted_tabs.len())
+            .field("held_captures", &self.held_captures.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for Secrets {
@@ -28,8 +97,13 @@ impl Secrets {
         Self {
             clock,
             permanent: Scrubber::default(),
+            captured: Vec::new(),
             ephemeral: Vec::new(),
             filled: HashMap::new(),
+            captured_targets: HashMap::new(),
+            blind_tabs: HashSet::new(),
+            pixel_redacted_tabs: HashSet::new(),
+            held_captures: HashMap::new(),
         }
     }
 
@@ -40,20 +114,44 @@ impl Secrets {
 
     pub fn learn<'a>(&mut self, values: impl IntoIterator<Item = &'a str>) {
         self.prune();
-        for value in values {
-            self.permanent.add(value);
-        }
+        self.permanent.add_all(values);
     }
 
     pub fn learn_expiring<'a>(&mut self, values: impl IntoIterator<Item = &'a str>, ttl: Span) {
         self.prune();
         let mut scrubber = Scrubber::default();
-        for value in values {
-            scrubber.add(value);
-        }
+        scrubber.add_all(values);
         if !scrubber.is_empty() {
             let expires_at = self.clock.monotonic().saturating_add(ttl);
             self.ephemeral.push((expires_at, scrubber));
+        }
+    }
+
+    pub fn learn_captured(&mut self, secret: &str) {
+        if secret.len() < LEARNED_CAPTURE_BYTES
+            || secret.len() > LEARNED_CAPTURE_CEILING
+            || secret.trim().is_empty()
+        {
+            return;
+        }
+        self.prune();
+        let mut needles = windows(secret);
+        let lines = secret
+            .lines()
+            .map(str::trim)
+            .filter(|line| (LEARNED_CAPTURE_BYTES..=LEARNED_WINDOW_BYTES).contains(&line.len()))
+            .take(LEARNED_CAPTURE_LINES);
+        for line in lines {
+            if !needles.contains(&line) {
+                needles.push(line);
+            }
+        }
+        for needle in needles {
+            if self.scrub_text(needle).as_deref() != Some(REDACTED) {
+                let mut scrubber = Scrubber::default();
+                scrubber.add(needle);
+                self.captured.push(scrubber);
+            }
         }
     }
 
@@ -63,13 +161,14 @@ impl Secrets {
             .iter()
             .filter(move |(expires_at, _)| now < *expires_at)
             .map(|(_, scrubber)| scrubber)
+            .chain(&self.captured)
     }
 
     fn nothing_to_scrub(&self) -> bool {
         self.permanent.is_empty() && self.live().next().is_none()
     }
 
-    fn scrub_text(&self, text: &str) -> Option<String> {
+    pub fn scrub_text(&self, text: &str) -> Option<String> {
         self.permanent.scrub_with(text, self.live())
     }
 
@@ -92,25 +191,109 @@ impl Secrets {
             .is_some_and(|filled| filled.contains(target))
     }
 
+    pub fn captured_target(&mut self, tab: TabId, target: &ElementTarget) {
+        self.captured_targets
+            .entry(tab)
+            .or_default()
+            .insert(target.as_str().to_owned());
+    }
+
+    pub fn is_masked_target(&self, tab: TabId, target: &str) -> bool {
+        self.is_filled(tab, target)
+            || self
+                .captured_targets
+                .get(&tab)
+                .is_some_and(|captured| captured.contains(target))
+    }
+
     pub fn filled_in(&self, tab: TabId) -> Vec<ElementTarget> {
         let mut found: Vec<&String> = self
             .filled
             .get(&tab)
-            .map(|filled| filled.iter().collect())
-            .unwrap_or_default();
+            .into_iter()
+            .flatten()
+            .chain(self.captured_targets.get(&tab).into_iter().flatten())
+            .collect();
         found.sort_unstable();
+        found.dedup();
         found
             .into_iter()
             .filter_map(|token| ElementTarget::new(token.as_str()))
             .collect()
     }
 
+    pub fn enter_blind(&mut self, tab: TabId) {
+        self.blind_tabs.insert(tab);
+        self.pixel_redacted_tabs.insert(tab);
+    }
+
+    pub fn leave_blind(&mut self, tab: TabId) {
+        self.blind_tabs.remove(&tab);
+    }
+
+    pub fn is_blind(&self, tab: TabId) -> bool {
+        self.blind_tabs.contains(&tab)
+    }
+
+    pub fn inherit_blind(&mut self, opener: TabId, child: TabId) {
+        if self.is_blind(opener) {
+            self.enter_blind(child);
+        }
+    }
+
+    pub fn mark_pixel_redacted(&mut self, tab: TabId) {
+        self.pixel_redacted_tabs.insert(tab);
+    }
+
+    pub fn is_pixel_redacted(&self, tab: TabId) -> bool {
+        self.pixel_redacted_tabs.contains(&tab)
+    }
+
+    fn prune_held(&mut self) {
+        let now = self.clock.monotonic();
+        self.held_captures.retain(|_, held| now < held.expires_at);
+    }
+
+    pub fn hold_capture(&mut self, tab: TabId, held: HeldCapture) {
+        self.prune_held();
+        self.held_captures.insert(tab, held);
+    }
+
+    pub fn take_held_capture(&mut self, tab: TabId) -> Option<HeldCapture> {
+        self.prune_held();
+        self.held_captures.remove(&tab)
+    }
+
+    pub fn has_held_capture(&self, tab: TabId) -> bool {
+        let now = self.clock.monotonic();
+        self.held_captures
+            .get(&tab)
+            .is_some_and(|held| now < held.expires_at)
+    }
+
     pub fn forget_tab(&mut self, tab: TabId) {
         self.filled.remove(&tab);
+        self.captured_targets.remove(&tab);
+        if !self.is_blind(tab) {
+            self.pixel_redacted_tabs.remove(&tab);
+            self.held_captures.remove(&tab);
+        }
+    }
+
+    pub fn forget_closed_tab(&mut self, tab: TabId) {
+        self.filled.remove(&tab);
+        self.captured_targets.remove(&tab);
+        self.blind_tabs.remove(&tab);
+        self.pixel_redacted_tabs.remove(&tab);
+        self.held_captures.remove(&tab);
     }
 
     pub fn forget_all_tabs(&mut self) {
         self.filled.clear();
+        self.captured_targets.clear();
+        self.blind_tabs.clear();
+        self.pixel_redacted_tabs.clear();
+        self.held_captures.clear();
     }
 
     pub fn mask_rendered(&self, tab: TabId, rendered: &mut RenderedText) {
@@ -118,7 +301,7 @@ impl Secrets {
             match part {
                 RenderedPart::Text(_) => {}
                 RenderedPart::Control(mark) => {
-                    if self.is_filled(tab, mark.target.as_str()) {
+                    if self.is_masked_target(tab, mark.target.as_str()) {
                         mark.value = mark.value.as_ref().map(|_| redacted());
                         mark.shown_text = mark.shown_text.as_ref().map(|_| redacted());
                     }
@@ -136,7 +319,7 @@ impl Secrets {
         if found
             .target
             .as_ref()
-            .is_some_and(|target| self.is_filled(tab, target.as_str()))
+            .is_some_and(|target| self.is_masked_target(tab, target.as_str()))
         {
             found.text = found.text.as_ref().map(|_| redacted());
         }
@@ -148,13 +331,13 @@ impl Secrets {
         target: &ElementTarget,
         inspection: ElementInspection,
     ) -> ElementInspection {
-        let filled = self.is_filled(tab, target.as_str());
+        let masked = self.is_masked_target(tab, target.as_str());
         match inspection {
-            ElementInspection::Value(mut found) if filled => {
+            ElementInspection::Value(mut found) if masked => {
                 found.value = redacted();
                 ElementInspection::Value(found)
             }
-            ElementInspection::Attribute(mut found) if filled => {
+            ElementInspection::Attribute(mut found) if masked => {
                 found.value = redacted();
                 ElementInspection::Attribute(found)
             }
@@ -295,7 +478,7 @@ mod tests {
         UnstableErrorCode, Value, Warning, WarningCode,
     };
 
-    use super::Secrets;
+    use super::{LEARNED_CAPTURE_CEILING, LEARNED_WINDOW_BYTES, Secrets};
     use crate::clock::Clock;
 
     fn text(value: &str) -> Value {
@@ -551,5 +734,48 @@ mod tests {
         secrets.filled(tab, &target);
         secrets.forget_all_tabs();
         assert!(!secrets.is_filled(tab, "0:d1:7"));
+    }
+
+    fn varied(length: usize) -> String {
+        (0..length)
+            .map(|at| char::from(b'!' + u8::try_from(at * 7919 % 9973 % 94).unwrap_or(0)))
+            .collect()
+    }
+
+    #[test]
+    fn a_long_captured_value_is_learned_in_windows_that_mask_it_whole_and_in_part() {
+        use base64::Engine as _;
+        let value = varied(LEARNED_WINDOW_BYTES * 3 + 17);
+        let mut secrets = Secrets::default();
+        secrets.learn_captured(&value);
+        assert_eq!(
+            Some("<[REDACTED]>".to_owned()),
+            secrets.scrub_text(&format!("<{value}>"))
+        );
+        let fragment = value
+            .get(1_000..1_000 + LEARNED_WINDOW_BYTES + 2_046)
+            .unwrap_or_default();
+        let shown = secrets.scrub_text(fragment).unwrap_or_default();
+        assert!(shown.contains("[REDACTED]"), "{}", shown.len());
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&value);
+        assert_eq!(Some("[REDACTED]".to_owned()), secrets.scrub_text(&encoded));
+        let again = secrets.captured.len();
+        secrets.learn_captured(&value);
+        assert_eq!(again, secrets.captured.len());
+    }
+
+    #[test]
+    fn each_indented_line_of_a_captured_value_is_learned_and_an_oversized_value_is_not() {
+        let mut secrets = Secrets::default();
+        secrets.learn_captured(
+            "-----BEGIN KEY-----\n    MIIEvQIBADANBgkq\n    hkiG9w0BAQEFAASC\n-----END KEY-----",
+        );
+        assert_eq!(
+            Some("[REDACTED] [REDACTED]".to_owned()),
+            secrets.scrub_text("MIIEvQIBADANBgkq hkiG9w0BAQEFAASC")
+        );
+        let mut oversized = Secrets::default();
+        oversized.learn_captured(&"z".repeat(LEARNED_CAPTURE_CEILING + 1));
+        assert!(oversized.captured.is_empty());
     }
 }

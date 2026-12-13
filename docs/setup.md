@@ -180,7 +180,7 @@ The broker keeps one set of tabs per value of `BETAKE_SESSION`. Agents that run 
 }
 ```
 
-The hook writes nothing when Claude Code passes no session id or no `CLAUDE_ENV_FILE`. It needs `jq`, which ships with macOS 15 and later. On macOS 14, install `jq` first, or the hook sets nothing. Subagents that a session starts inherit its value and share its tabs.
+The hook writes nothing when Claude Code passes no session id or no `CLAUDE_ENV_FILE`. It needs `jq`, which ships with macOS 15 and later. On macOS 14, install `jq` first, or the hook sets nothing. Subagents that a session starts inherit its value and share its tabs. If you also use `latch` for blind secret capture outside T3 Code, export `LATCH_SESSION_ID` with the same value so each session keeps its own captures instead of sharing `cli-session`.
 
 **Codex and other harnesses.** Set the variable in the environment the harness starts in, so the commands it runs inherit it:
 
@@ -188,7 +188,7 @@ The hook writes nothing when Claude Code passes no session id or no `CLAUDE_ENV_
 BETAKE_SESSION="codex-$(uuidgen)" codex
 ```
 
-A harness that exposes its own session id should use that id instead, so a resumed session finds its tabs again.
+Set `LATCH_SESSION_ID` to the same value if you also isolate `latch` captures per session outside T3 Code. A harness that exposes its own session id should use that id instead, so a resumed session finds its tabs again.
 
 ## 6. Verify the install
 

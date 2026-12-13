@@ -30,9 +30,9 @@ const CODE: &str = "492039";
 const PAGE: &str = "https://bank.test/login";
 const THREAD: &str = "f3dd9ece-5186-45f3-b5ac-bbce00a983cf";
 
-type Asked = Rc<RefCell<Vec<Value>>>;
+pub(super) type Asked = Rc<RefCell<Vec<Value>>>;
 
-fn script(name: &str, replies: Vec<Value>) -> Scripted {
+pub(super) fn script(name: &str, replies: Vec<Value>) -> Scripted {
     let mut all = vec![
         json!({"operation": "start", "result": null}),
         created("tab-1"),
@@ -51,7 +51,7 @@ fn script(name: &str, replies: Vec<Value>) -> Scripted {
     Scripted::able(name, &ABLE, &Value::Array(all))
 }
 
-fn settings(socket: PathBuf) -> VaultSettings {
+pub(super) fn settings(socket: PathBuf) -> VaultSettings {
     VaultSettings {
         socket: Some(socket),
         policy: OriginPolicy::default(),
@@ -60,11 +60,11 @@ fn settings(socket: PathBuf) -> VaultSettings {
     }
 }
 
-fn socket_of(script: &Scripted) -> PathBuf {
+pub(super) fn socket_of(script: &Scripted) -> PathBuf {
     script.directory().join("vault.sock")
 }
 
-fn serve_vault(path: &Path, replies: Vec<Value>) -> (Asked, Tasks) {
+pub(super) fn serve_vault(path: &Path, replies: Vec<Value>) -> (Asked, Tasks) {
     let asked: Asked = Rc::new(RefCell::new(Vec::new()));
     let listener = UnixListener::bind(path).expect("vault socket");
     let seen = Rc::clone(&asked);
@@ -102,11 +102,11 @@ fn serve_vault(path: &Path, replies: Vec<Value>) -> (Asked, Tasks) {
     (asked, serving)
 }
 
-fn listed(items: &Value) -> Value {
+pub(super) fn listed(items: &Value) -> Value {
     json!({"op": "list_for_origin", "reply": {"ok": true, "items": items}})
 }
 
-fn bank_item() -> Value {
+pub(super) fn bank_item() -> Value {
     json!([{"item_id": "bw-3f2a91c0-aaaa", "name": TITLE, "origin": "https://bank.test",
             "fields": ["username", "password", "totp"], "has_passkey": false,
             "requires_approval": false}])
@@ -118,7 +118,7 @@ fn resolved(values: &Value) -> Value {
             "scrub_values": [USER, PASSWORD]}})
 }
 
-fn context(input_type: &str, action: Option<&str>, method: Option<&str>) -> Value {
+pub(super) fn context(input_type: &str, action: Option<&str>, method: Option<&str>) -> Value {
     json!({"operation": "field_context", "result": {
         "top_origin": PAGE, "frame_origin": PAGE, "sandboxed": false,
         "form_action_origin": action, "form_method": method,
@@ -133,7 +133,7 @@ fn filled_as(status: &str, targets: &[&str]) -> Value {
     json!({"operation": "fill_secret", "result": {"status": status, "filled_targets": targets}})
 }
 
-fn fill_as(
+pub(super) fn fill_as(
     reference: &str,
     secret: SecretKind,
     item: Option<&str>,
@@ -150,11 +150,11 @@ fn fill_as(
     }
 }
 
-fn fill(reference: &str, secret: SecretKind) -> Command {
+pub(super) fn fill(reference: &str, secret: SecretKind) -> Command {
     fill_as(reference, secret, None, Some("pay the invoice"))
 }
 
-fn snapshot() -> Command {
+pub(super) fn snapshot() -> Command {
     Command::PageSnapshot {
         tab: None,
         scope: None,
@@ -174,11 +174,11 @@ fn sign_in_page() -> Value {
                 "target": "s1", "interactive": true}]}}})
 }
 
-fn frame_text(recorded: &Recorded) -> String {
+pub(super) fn frame_text(recorded: &Recorded) -> String {
     String::from_utf8_lossy(&recorded.frame).into_owned()
 }
 
-fn status(recorded: &Recorded) -> String {
+pub(super) fn status(recorded: &Recorded) -> String {
     text(succeeded(recorded), "status")
 }
 
@@ -195,7 +195,7 @@ fn assert_no_secrets(shown: &str) {
     }
 }
 
-fn asked_operations(script: &Scripted) -> Vec<String> {
+pub(super) fn asked_operations(script: &Scripted) -> Vec<String> {
     script
         .asked()
         .iter()
@@ -203,7 +203,7 @@ fn asked_operations(script: &Scripted) -> Vec<String> {
         .collect()
 }
 
-fn asked_arguments(script: &Scripted, operation: &str) -> Vec<Value> {
+pub(super) fn asked_arguments(script: &Scripted, operation: &str) -> Vec<Value> {
     script
         .asked()
         .into_iter()
@@ -928,7 +928,7 @@ fn latch_reads_named_cookies_on_the_cookie_socket_and_agents_never_can() {
     );
 }
 
-fn fill_page(name: &str) -> Scripted {
+pub(super) fn fill_page(name: &str) -> Scripted {
     script(
         name,
         vec![
@@ -943,7 +943,7 @@ fn fill_page(name: &str) -> Scripted {
     )
 }
 
-fn needs_approval() -> Value {
+pub(super) fn needs_approval() -> Value {
     json!({"op": "resolve_fill", "reply": {"ok": false, "code": "needs_approval",
             "request_id": "r_42", "message": "approve"}})
 }

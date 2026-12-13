@@ -1,0 +1,78 @@
+{
+  "args": [
+    "capture",
+    "@e3"
+  ],
+  "env": {
+    "BETAKE_SESSION": "agent-7",
+    "LATCH_SESSION_ID": "latch-thread-9",
+    "T3CODE_THREAD_ID": "t3-1"
+  },
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "session": "agent-7",
+          "vault_session": "latch-thread-9",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.capture_secret",
+          "arguments": {
+            "ref": "@e3",
+            "via": "auto",
+            "timeout_ms": 25000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "status": "captured",
+              "capture_id": "cap_19c2",
+              "origin": "https://dash.cloudflare.com",
+              "byte_len": 40,
+              "source": "dom"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

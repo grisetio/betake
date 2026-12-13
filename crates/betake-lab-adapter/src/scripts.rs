@@ -13,6 +13,10 @@ macro_rules! script {
 pub(crate) const ATTRIBUTE: &str = script!("attribute");
 pub(crate) const BEHIND_DIALOG: &str = script!("behind_dialog");
 pub(crate) const BOX: &str = script!("box");
+pub(crate) const CAPTURE_CANDIDATES: &str =
+    include_str!("../../../fixtures/firefox/scripts/CAPTURE_CANDIDATES_SCRIPT.js");
+pub(crate) const CAPTURE_READ: &str =
+    include_str!("../../../fixtures/firefox/scripts/CAPTURE_READ_SCRIPT.js");
 pub(crate) const CLICKABLES: &str = script!("clickables");
 pub(crate) const CONNECTED: &str = script!("connected");
 pub(crate) const EMBEDDED_DATA: &str = script!("embedded_data");

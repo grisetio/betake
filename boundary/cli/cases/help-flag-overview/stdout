@@ -49,6 +49,12 @@ Commands:
       Replace a field's value; give dates and times as 2026-11-02T14:30.
   betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
       Fill a field from the user's vault without seeing the value; --secret is username, password, totp or field:NAME.
+  betake capture [@REF] [--label LABEL] [--via auto|clipboard|dom] [--tab TAB_ID]
+      Capture a revealed secret or copy-button clipboard write into latch without showing its value.
+  betake capture reveal [@REF] [--tab TAB_ID]
+      Preflight latch, hide tab output, optionally click an irreversible reveal/create control, and list safe secret candidates.
+  betake capture end [--tab TAB_ID]
+      Leave blind capture mode on the tab.
   betake type @REF TEXT [--tab TAB_ID]
       Type after a field's current value, a key at a time; --timeout defaults to 10s plus 0.3s per character.
   betake press [@REF] KEY [--tab TAB_ID]

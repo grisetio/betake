@@ -278,6 +278,9 @@ impl Lab {
                 | Command::TabTakeBack { .. }
                 | Command::PageInput { .. }
                 | Command::PageFillSecret { .. }
+                | Command::PageCaptureSecret { .. }
+                | Command::PageCaptureReveal { .. }
+                | Command::PageCaptureEnd { .. }
                 | Command::DialogAnswer { .. }
                 | Command::PageImage { .. }
                 | Command::WebSearch { .. }
@@ -368,6 +371,9 @@ impl Lab {
             | Aimed::PageScroll(_)
             | Aimed::PageUpload(_)
             | Aimed::PageFillSecret(_)
+            | Aimed::PageCaptureSecret(_)
+            | Aimed::PageCaptureReveal(_)
+            | Aimed::PageCaptureEnd(_)
             | Aimed::DialogAccept(_)
             | Aimed::DialogDismiss(_)
             | Aimed::PageWaitRef(_)

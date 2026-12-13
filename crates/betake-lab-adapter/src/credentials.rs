@@ -1,10 +1,15 @@
 use std::sync::Arc;
 
 use betake_adapter_protocol::types::{
-    Cookie, FieldContext, SecretFillKind, SecretFillResult, SecretFillStatus,
+    CaptureCandidate, CaptureCandidateKind, CaptureCandidatesResult, CaptureOrigins,
+    CaptureSecretResult, CaptureSecretStatus, CaptureSource, CaptureVia, Cookie, FieldContext,
+    SecretFillKind, SecretFillResult, SecretFillStatus,
 };
-use betake_adapter_protocol::{ElementTarget, ops};
-use betake_core::credentials::{FieldReading, FrameTruth, fill_refusal};
+use betake_adapter_protocol::{ElementTarget, SecretText, ops};
+use betake_core::credentials::{
+    FieldReading, FrameTruth, WebOrigin, capture_refusal, fill_refusal,
+    is_masked_secret_placeholder, redact_blind_label,
+};
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
@@ -18,6 +23,23 @@ use crate::target::{TOP_FRAME, Target};
 
 const CONTEXT_FAILURE: &str = "the field could not be read";
 const MALFORMED_CONTEXT: &str = "the field reading was malformed";
+const MALFORMED_CAPTURE: &str = "the browser returned an invalid capture reply";
+const CANDIDATE_LIMIT: usize = 64;
+
+async fn reveal<B: Backend>(runner: &Runner<'_, B>, target: &Target) -> Result<(), Refusal> {
+    match runner
+        .run(
+            target.frame,
+            scripts::INPUT_REVEAL,
+            Value::Null,
+            Some(target),
+        )
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(ran) => Err(element_failure(runner, ran, Some(target), CONTEXT_FAILURE).await),
+    }
+}
 
 async fn read_context<B: Backend>(
     runner: &Runner<'_, B>,
@@ -51,6 +73,178 @@ pub(crate) async fn field_context<B: Backend>(
     let target = scoped(&call.target)?;
     let runner = Runner::open(&core, &call.tab_id).await?;
     read_context(&runner, &target).await
+}
+
+fn same_origin_ancestry<B: Backend>(runner: &Runner<'_, B>, frame: u32, origin: &str) -> bool {
+    runner.ancestry(frame).is_some_and(|chain| {
+        chain
+            .iter()
+            .all(|row| WebOrigin::of_url(&row.url).is_some_and(|seen| seen.to_string() == origin))
+    })
+}
+
+fn candidate(item: &Value, frame: u32) -> Option<CaptureCandidate> {
+    let kind = CaptureCandidateKind::from_name(item.get("kind")?.as_str()?)?;
+    let label = match kind {
+        CaptureCandidateKind::Input
+        | CaptureCandidateKind::Code
+        | CaptureCandidateKind::Pre
+        | CaptureCandidateKind::Text => None,
+        CaptureCandidateKind::Button
+        | CaptureCandidateKind::Heading
+        | CaptureCandidateKind::Dialog => item
+            .get("label")
+            .and_then(Value::as_str)
+            .and_then(redact_blind_label),
+    };
+    let length = item.get("byte_len")?;
+    let byte_len = if length.is_null() {
+        None
+    } else {
+        Some(length.as_i64().filter(|length| *length >= 0)?)
+    };
+    Some(CaptureCandidate {
+        target: Target::from_wire(item.get("target")?, frame)?.token()?,
+        kind,
+        byte_len,
+        multiline: item.get("multiline")?.as_bool()?,
+        masked: item.get("masked")?.as_bool()?,
+        command_like: item.get("command_like")?.as_bool()?,
+        label,
+    })
+}
+
+pub(crate) async fn capture_candidates<B: Backend>(
+    core: Arc<Shared<B>>,
+    call: ops::CaptureCandidates,
+) -> Result<CaptureCandidatesResult, Refusal> {
+    let runner = Runner::open(&core, &call.tab_id).await?;
+    let origin = runner
+        .url(TOP_FRAME)
+        .and_then(WebOrigin::of_url)
+        .map(|origin| origin.to_string());
+    let children = runner.frames().filter(|frame| *frame != TOP_FRAME);
+    let mut candidates = Vec::new();
+    for frame in std::iter::once(TOP_FRAME).chain(children) {
+        let remaining = CANDIDATE_LIMIT - candidates.len();
+        if remaining == 0 {
+            break;
+        }
+        if frame != TOP_FRAME
+            && (!origin
+                .as_deref()
+                .is_some_and(|expected| same_origin_ancestry(&runner, frame, expected))
+                || runner.owner_sandboxed(frame).await?)
+        {
+            continue;
+        }
+        let found = match runner
+            .run(
+                frame,
+                scripts::CAPTURE_CANDIDATES,
+                json!({"limit": remaining}),
+                None,
+            )
+            .await
+        {
+            Ok(found) => found,
+            Err(Ran::Stale | Ran::Gone) if frame != TOP_FRAME => continue,
+            Err(ran) => return Err(element_failure(&runner, ran, None, CONTEXT_FAILURE).await),
+        };
+        let items = found
+            .get("candidates")
+            .and_then(Value::as_array)
+            .ok_or(Refusal::InvalidReply(MALFORMED_CAPTURE))?;
+        for item in items.iter().take(remaining) {
+            candidates
+                .push(candidate(item, frame).ok_or(Refusal::InvalidReply(MALFORMED_CAPTURE))?);
+        }
+    }
+    Ok(CaptureCandidatesResult { origin, candidates })
+}
+
+async fn capture_check<B: Backend>(
+    runner: &Runner<'_, B>,
+    target: &Target,
+    origins: &CaptureOrigins,
+) -> Result<Option<CaptureSecretResult>, Refusal> {
+    let status = if same_origin_ancestry(runner, target.frame, &origins.frame_origin) {
+        capture_refusal(&read_context(runner, target).await?, origins)
+    } else {
+        Some(CaptureSecretStatus::OriginChanged)
+    };
+    Ok(status.map(|status| CaptureSecretResult {
+        status,
+        source: None,
+        value: None,
+    }))
+}
+
+pub(crate) async fn capture_secret<B: Backend>(
+    core: Arc<Shared<B>>,
+    call: ops::CaptureSecret,
+) -> Result<CaptureSecretResult, Refusal> {
+    let target = scoped(&call.target)?;
+    let _serial = core.input.lock().await;
+    let runner = Runner::open(&core, &call.tab_id).await?;
+    reveal(&runner, &target).await?;
+    if let Some(refused) = capture_check(&runner, &target, &call.origins).await? {
+        return Ok(refused);
+    }
+    let arg = json!({"via": call.via.as_str()});
+    let mut read = match runner
+        .run(target.frame, scripts::CAPTURE_READ, arg, Some(&target))
+        .await
+    {
+        Ok(read) => read,
+        Err(ran) => {
+            return Err(element_failure(&runner, ran, Some(&target), CONTEXT_FAILURE).await);
+        }
+    };
+    let malformed = Refusal::InvalidReply(MALFORMED_CAPTURE);
+    let value = match read.get_mut("value").map(Value::take) {
+        Some(Value::String(text)) => Some(SecretText::new(text)),
+        Some(Value::Null) => None,
+        _ => return Err(malformed),
+    };
+    let masked = read
+        .get("masked")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| malformed.clone())?;
+    match (read.get("action").and_then(Value::as_str), call.via) {
+        (Some("clipboard"), CaptureVia::Auto | CaptureVia::Clipboard)
+            if value.is_none() && !masked =>
+        {
+            return Ok(CaptureSecretResult {
+                status: CaptureSecretStatus::Unsupported,
+                source: Some(CaptureSource::Clipboard),
+                value: None,
+            });
+        }
+        (Some("dom"), CaptureVia::Auto | CaptureVia::Dom) => {}
+        _ => return Err(malformed),
+    }
+    let runner = Runner::open(&core, &call.tab_id).await?;
+    if let Some(refused) = capture_check(&runner, &target, &call.origins).await? {
+        return Ok(refused);
+    }
+    let value = value.filter(|text| !text.is_empty());
+    let (status, value) = if masked
+        || value
+            .as_ref()
+            .is_some_and(|text| is_masked_secret_placeholder(text.as_str()))
+    {
+        (CaptureSecretStatus::Masked, None)
+    } else if value.is_some() {
+        (CaptureSecretStatus::Captured, value)
+    } else {
+        (CaptureSecretStatus::Empty, None)
+    };
+    Ok(CaptureSecretResult {
+        status,
+        source: Some(CaptureSource::Dom),
+        value,
+    })
 }
 
 async fn otp_group<B: Backend>(
@@ -142,17 +336,7 @@ pub(crate) async fn fill_secret<B: Backend>(
 ) -> Result<SecretFillResult, Refusal> {
     let mut target = scoped(&call.target)?;
     let runner = Runner::open(&core, &call.tab_id).await?;
-    if let Err(ran) = runner
-        .run(
-            target.frame,
-            scripts::INPUT_REVEAL,
-            Value::Null,
-            Some(&target),
-        )
-        .await
-    {
-        return Err(element_failure(&runner, ran, Some(&target), CONTEXT_FAILURE).await);
-    }
+    reveal(&runner, &target).await?;
     let mut result = SecretFillResult {
         status: SecretFillStatus::NotApplied,
         filled_targets: Vec::new(),

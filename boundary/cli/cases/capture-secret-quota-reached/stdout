@@ -1,0 +1,4 @@
+status: quota_reached
+blind: active
+held: true
+next: ask the user to save or drop a capture in latch, then run capture again

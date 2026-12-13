@@ -1,0 +1,29 @@
+{
+  "type": "CaptureCandidatesResult",
+  "cases": [
+    {
+      "value": {
+        "origin": "https://dash.example.com",
+        "candidates": [
+          {
+            "target": "e1",
+            "kind": "pre",
+            "byte_len": 120,
+            "multiline": true,
+            "masked": false,
+            "command_like": true,
+            "label": "[redacted]"
+          }
+        ]
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "origin": null,
+        "candidates": []
+      },
+      "attachments_hex": []
+    }
+  ]
+}

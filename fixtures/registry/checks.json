@@ -617,6 +617,116 @@
     "secret": "field:a b"
    },
    "refusal": "field:NAME needs a name of letters, digits, '_', '-' or '.', at most 128 long"
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "API token"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "  API token  "
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "label": "é ✓",
+    "via": "dom"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "refusal": "LABEL must be 1 to 128 printable characters"
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": ""
+   },
+   "refusal": "LABEL must be 1 to 128 printable characters"
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "   "
+   },
+   "refusal": "LABEL must be 1 to 128 printable characters"
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "tab\tlabel"
+   },
+   "refusal": "LABEL must be 1 to 128 printable characters"
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "zero​width"
+   },
+   "refusal": "LABEL must be 1 to 128 printable characters"
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {
+    "ref": "@e1",
+    "label": "line\nbreak"
+   },
+   "refusal": "LABEL must be 1 to 128 printable characters"
+  },
+  {
+   "operation": "page.capture_secret",
+   "arguments": {},
+   "refusal": null
+  },
+  {
+   "operation": "page.capture_reveal",
+   "arguments": {
+    "ref": "@e1"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.capture_reveal",
+   "arguments": {},
+   "refusal": null
+  },
+  {
+   "operation": "page.capture_end",
+   "arguments": {},
+   "refusal": null
   }
  ]
 }

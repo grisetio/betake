@@ -630,7 +630,7 @@ impl Broker {
             at,
             tab: shown.id,
             sign_in,
-            session_id: self.vault_session(at.session),
+            session_id: self.vault_session_of(at),
         };
         Ok(self.fill_one(&signing).await?.result())
     }
@@ -801,6 +801,7 @@ impl Broker {
         fields.insert("tab_id", string(&signing.tab.to_string()));
         let key = Pending {
             session: signing.at.session,
+            vault_session: signing.session_id.clone(),
             origin: origins.top_origin.clone(),
             item: item.id.clone(),
         };

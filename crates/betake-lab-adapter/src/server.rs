@@ -437,6 +437,10 @@ impl<B: Backend> Server<B> {
             Received::FocusedField(incoming) => self.unserved(incoming),
             Received::FieldContext(incoming) => self.run(incoming, credentials::field_context),
             Received::FillSecret(incoming) => self.run_input(incoming, credentials::fill_secret),
+            Received::CaptureSecret(incoming) => self.run(incoming, credentials::capture_secret),
+            Received::CaptureCandidates(incoming) => {
+                self.run(incoming, credentials::capture_candidates)
+            }
             Received::ReadCookies(incoming) => {
                 if B::CAPABILITIES.contains(&Capability::Cookies) {
                     self.run(incoming, credentials::read_cookies);

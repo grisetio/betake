@@ -39,6 +39,7 @@ pub use handshake::{
 };
 pub use harness::{HarnessError, HarnessOperation};
 pub use message::Message;
+pub use python::is_printable;
 pub use reply::{
     ErrorReply, InvalidMessage, Refusal, Reply, ReplyError, accepted_reply, result_reply,
     welcome_reply,

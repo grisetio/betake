@@ -13,10 +13,11 @@ use betake_protocol::{
     Outcome, Reply, ReplyError, Request, RequestId, Value, accepted_reply, decode_payload,
     result_reply, welcome_reply,
 };
+use betake_registry::Operation;
 
 use crate::command::{ParsedCommand, Usage};
 use crate::install_config;
-use crate::session::agent_session;
+use crate::session::{agent_session, explicit_vault_session, vault_session};
 use crate::text::{Text, text};
 use crate::violation::python_detail;
 
@@ -226,9 +227,25 @@ fn json_string(text: &Text) -> Option<JsonString> {
     }
 }
 
+fn os_json_string(value: &OsString) -> Option<JsonString> {
+    json_string(&Text::from_os_bytes(value.as_bytes()))
+}
+
 fn session() -> Option<JsonString> {
-    let session = agent_session()?;
-    json_string(&Text::from_os_bytes(session.value.as_bytes()))
+    os_json_string(&agent_session()?.value)
+}
+
+fn vault_session_for(operation: Operation) -> Option<JsonString> {
+    if matches!(
+        operation,
+        Operation::PageCaptureSecret | Operation::PageCaptureReveal | Operation::PageCaptureEnd
+    ) {
+        os_json_string(&vault_session())
+    } else if operation == Operation::PageFillSecret {
+        explicit_vault_session().as_ref().and_then(os_json_string)
+    } else {
+        None
+    }
 }
 
 pub fn stderr_discarded() -> Option<bool> {
@@ -331,6 +348,7 @@ pub fn dispatch_to(
 ) -> Result<Succeeded, DispatchError> {
     let hello = CommandHello {
         session: session(),
+        vault_session: vault_session_for(command.operation),
         skill_hash: usage.skill_hash.clone(),
         stderr_discarded: stderr_discarded(),
     };

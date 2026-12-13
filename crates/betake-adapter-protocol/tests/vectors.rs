@@ -352,3 +352,45 @@ fn a_frame_past_the_message_limit_is_refused_at_its_length() {
         Err("frame_too_large")
     );
 }
+
+#[test]
+fn a_captured_secret_never_shows_in_debug_output() {
+    let secret = "sk_live_9f8e7d6c5b4a3210";
+    let payload = format!(
+        r#"{{"type":"result","request_id":1,"status":"succeeded","result":{{"status":"captured","source":"clipboard","value":"{secret}"}}}}"#
+    );
+    let mut bytes = u32::try_from(payload.len()).unwrap().to_be_bytes().to_vec();
+    bytes.extend_from_slice(payload.as_bytes());
+    let raw = read_one(&bytes).unwrap();
+    let pending = |id: RequestId| (id == RequestId::MIN).then_some(Operation::CaptureSecret);
+    let AdapterMessage::Reply(reply) = decode_from_adapter(&raw, pending).unwrap() else {
+        panic!("not a reply");
+    };
+    assert!(!format!("{reply:?}").contains(secret));
+    let Ok(Ok(result)) = ops::CaptureSecret::claim(Box::new(reply.outcome)) else {
+        panic!("not a capture result");
+    };
+    assert!(!format!("{result:?} {result:#?}").contains(secret));
+    assert_eq!(
+        Some(secret),
+        result
+            .value
+            .as_ref()
+            .map(betake_adapter_protocol::SecretText::as_str)
+    );
+    assert_eq!(
+        result.status,
+        betake_adapter_protocol::types::CaptureSecretStatus::Captured
+    );
+}
+
+#[test]
+fn a_capture_secret_value_that_is_not_a_string_is_refused_without_its_value() {
+    let payload = r#"{"type":"result","request_id":1,"status":"succeeded","result":{"status":"captured","source":"dom","value":918273645}}"#;
+    let mut bytes = u32::try_from(payload.len()).unwrap().to_be_bytes().to_vec();
+    bytes.extend_from_slice(payload.as_bytes());
+    let raw = read_one(&bytes).unwrap();
+    let pending = |id: RequestId| (id == RequestId::MIN).then_some(Operation::CaptureSecret);
+    let violation = decode_from_adapter(&raw, pending).unwrap_err();
+    assert!(!format!("{violation} {violation:?}").contains("918273645"));
+}

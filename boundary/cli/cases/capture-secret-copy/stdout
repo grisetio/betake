@@ -1,0 +1,9 @@
+status: captured
+capture_id: cap_7f3a
+origin: https://dash.cloudflare.com
+byte_len: 40
+expires_at: 2026-12-13T12:30:00Z
+source: clipboard
+label: cf-dns
+blind: active
+next: run latch run --capture cap_7f3a --env NAME -- CMD, or latch capture save cap_7f3a --name NAME

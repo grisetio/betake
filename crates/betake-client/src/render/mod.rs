@@ -1,4 +1,5 @@
 mod action;
+mod capture;
 mod lab;
 mod pages;
 mod reports;
@@ -82,6 +83,8 @@ pub enum Invalid {
     SecurityStatus,
     #[error("broker returned an invalid sign-in result")]
     SignIn,
+    #[error("broker returned an invalid capture result")]
+    Capture,
     #[error("broker returned an invalid bounded content result")]
     BoundedContent,
     #[error("broker returned an invalid navigation result")]
@@ -615,6 +618,7 @@ fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams)
         PlainResult::SecurityStatus => reports::render_security_status(result, streams),
         PlainResult::CaptureStatus => render_capture_status(result, streams),
         PlainResult::SignIn => sign_in::render(result, streams),
+        PlainResult::Capture => capture::render(result, streams),
         PlainResult::Field(field) => {
             let value = string(get(result, field)).ok_or(Invalid::Field(field))?;
             streams.out(&text!(value, "\n"));

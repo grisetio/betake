@@ -2,7 +2,8 @@
   "protocol": "betake-adapter",
   "major": 4,
   "minors": [
-    0
+    0,
+    1
   ],
   "frame_limit_bytes": 67108864,
   "encoding": "bytes_hex is the encoding the Python codec writes. Another codec must decode it to the value it describes, and its own encoding must decode to the same value. received_hex is a frame a peer may send in another form; a codec must decode it and encode it as bytes_hex.",
@@ -22,6 +23,14 @@
     "values/Box.json",
     "values/BrowserMode.json",
     "values/Capability.json",
+    "values/CaptureCandidate.json",
+    "values/CaptureCandidateKind.json",
+    "values/CaptureCandidatesResult.json",
+    "values/CaptureOrigins.json",
+    "values/CaptureSecretResult.json",
+    "values/CaptureSecretStatus.json",
+    "values/CaptureSource.json",
+    "values/CaptureVia.json",
     "values/ChildFrame.json",
     "values/Clickable.json",
     "values/ControlMark.json",

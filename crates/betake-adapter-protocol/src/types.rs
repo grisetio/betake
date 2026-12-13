@@ -7,6 +7,7 @@ use bytes::Bytes;
 use crate::error::{Violation, invalid};
 use crate::ids::{ElementTarget, TabId};
 use crate::json::Json;
+use crate::secret::SecretText;
 
 use crate::wire::{AttachmentsIn, AttachmentsOut, Shape, Wire, wire_enum, wire_struct, wire_union};
 
@@ -1150,6 +1151,80 @@ wire_struct! {
     SecretFillResult {
         status: SecretFillStatus,
         filled_targets: Vec<ElementTarget>,
+    }
+}
+
+wire_struct! {
+    CaptureOrigins {
+        top_origin: String,
+        frame_origin: String,
+    }
+}
+
+wire_enum! {
+    CaptureVia {
+        Auto = "auto",
+        Clipboard = "clipboard",
+        Dom = "dom",
+    }
+}
+
+wire_enum! {
+    CaptureSource {
+        Clipboard = "clipboard",
+        Dom = "dom",
+    }
+}
+
+wire_enum! {
+    CaptureSecretStatus {
+        Captured = "captured",
+        Empty = "empty",
+        Masked = "masked",
+        OriginChanged = "origin_changed",
+        Hidden = "hidden",
+        Occluded = "occluded",
+        NotHeadless = "not_headless",
+        Unsupported = "unsupported",
+    }
+}
+
+wire_struct! {
+    CaptureSecretResult {
+        status: CaptureSecretStatus,
+        source: Option<CaptureSource>,
+        value: Option<SecretText>,
+    }
+}
+
+wire_enum! {
+    CaptureCandidateKind {
+        Input = "input",
+        Code = "code",
+        Pre = "pre",
+        Button = "button",
+        Heading = "heading",
+        Dialog = "dialog",
+        Text = "text",
+    }
+}
+
+wire_struct! {
+    CaptureCandidate {
+        target: ElementTarget,
+        kind: CaptureCandidateKind,
+        byte_len: Option<i64>,
+        multiline: bool,
+        masked: bool,
+        command_like: bool,
+        label: Option<String>,
+    }
+}
+
+wire_struct! {
+    CaptureCandidatesResult {
+        origin: Option<String>,
+        candidates: Vec<CaptureCandidate>,
     }
 }
 

@@ -1,0 +1,109 @@
+{
+  "args": [
+    "capture",
+    "reveal",
+    "@e12"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "vault_session": "cli-session",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.capture_reveal",
+          "arguments": {
+            "ref": "@e12",
+            "timeout_ms": 25000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "status": "revealed",
+              "origin": "https://dash.cloudflare.com",
+              "blind": true,
+              "candidates": [
+                {
+                  "ref": "@e20",
+                  "kind": "code",
+                  "byte_len": 40,
+                  "multiline": false,
+                  "masked": false,
+                  "command_like": false,
+                  "label": "API token"
+                },
+                {
+                  "ref": "@e21",
+                  "kind": "pre",
+                  "byte_len": 142,
+                  "multiline": true,
+                  "masked": false,
+                  "command_like": true,
+                  "label": null
+                },
+                {
+                  "ref": "@e22",
+                  "kind": "button",
+                  "byte_len": null,
+                  "multiline": false,
+                  "masked": false,
+                  "command_like": false,
+                  "label": "Copy"
+                },
+                {
+                  "ref": "@e24",
+                  "kind": "input",
+                  "byte_len": 64,
+                  "multiline": false,
+                  "masked": true,
+                  "command_like": false,
+                  "label": null
+                }
+              ],
+              "next": "run capture @REF on the candidate that holds the secret, then capture end"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

@@ -1,14 +1,17 @@
 use std::rc::Rc;
 
-use betake_adapter_protocol::types::Point as ProtocolPoint;
-use betake_adapter_protocol::{Bytes, ops};
+use betake_adapter_protocol::types::{CaptureOrigins, Point as ProtocolPoint};
+use betake_adapter_protocol::{Bytes, SecretText, ops};
 use betake_firefox::keys::Key as NamedKey;
-use betake_firefox::page::Target;
+use betake_firefox::page::{Page, Target};
 use betake_firefox::plan::{
     Action, CHOICE_AVOID_MARGIN_PX, GLIDE_AIM_WIDTH_PX, KEY_GAP, Plan, Point, Settling,
     WIDGET_FRAME_URL, WIDGET_READY_DELAY_SECONDS, aim_clear, aim_inside, clear_areas,
     widget_checkbox,
 };
+use betake_firefox::wire::command::Command;
+use betake_firefox::wire::error::ExtensionError;
+use betake_firefox::wire::ids::StopToken;
 use betake_firefox::wire::json::{Json, Object};
 
 use super::details::{
@@ -20,13 +23,47 @@ use super::details::{
 use super::reply::{choice_area, rect, whole};
 use super::{
     Aim, ENABLED_STATES, HOVER_STATES, Input, POINTER_STATES, Run, TAB_LIMIT, VISIBLE_STATES,
-    client_point, protocol_point, scoped, target_args, target_check, truthy,
+    client_point, finite, frame_id, protocol_point, scoped, step_object, target_args, target_check,
+    truthy,
 };
 use crate::adapter::Adapter;
+use crate::clock::wall_ms;
 use crate::failure::Failure;
+use crate::reading::AdapterPageHost;
 use crate::request::Request;
 
 const SCROLL_TOLERANCE_PX: f64 = 1.0;
+const CLIPBOARD_WAIT_MS: u64 = 1500;
+
+pub(crate) enum ClipboardRead {
+    Text(Option<SecretText>),
+    NotHeadless,
+    OriginChanged,
+}
+
+fn clipboard_reply(reply: Json) -> Result<ClipboardRead, Failure> {
+    let malformed = Failure::Unexpected("the browser returned an invalid clipboard reply");
+    let mut fields = reply.into_object().ok_or_else(|| malformed.clone())?;
+    let value = match fields.take("text") {
+        Some(text) if !text.is_null() => Some(SecretText::new(
+            text.into_string().ok_or_else(|| malformed.clone())?,
+        )),
+        Some(_) => None,
+        None if fields.get("cancelled") == Some(&Json::Bool(true)) => {
+            return Err(Failure::Cancelled);
+        }
+        None if fields.get("ok") == Some(&Json::Bool(false))
+            && fields.get("not_headless") == Some(&Json::Bool(true)) =>
+        {
+            return Ok(ClipboardRead::NotHeadless);
+        }
+        None => return Err(malformed),
+    };
+    if fields.get("ok") != Some(&Json::Bool(true)) {
+        return Err(malformed);
+    }
+    Ok(ClipboardRead::Text(value))
+}
 
 fn invalid(detail: &str) -> Failure {
     Failure::InvalidTarget(detail.to_owned())
@@ -41,16 +78,15 @@ fn in_view(point: Point, width: f64, height: f64) -> bool {
 }
 
 impl Input {
-    async fn press_target(
+    async fn click_plan(
         &self,
         target: &Target,
-        states: &[&str],
         point: Option<ProtocolPoint>,
-    ) -> Result<(), Failure> {
+    ) -> Result<(Plan, Object), Failure> {
         let pointed = self
             .guarded(
                 target.frame(),
-                self.pointer_target(target, states, point, Aim::Inside),
+                self.pointer_target(target, POINTER_STATES, point, Aim::Inside),
             )
             .await?;
         let shown = self.view().await?;
@@ -60,12 +96,67 @@ impl Input {
             plan.click(known, pointed.spot, &shown, aim_width, draws);
             plan
         })?;
+        Ok((plan, pointed.check))
+    }
+
+    async fn press_target(
+        &self,
+        target: &Target,
+        point: Option<ProtocolPoint>,
+    ) -> Result<(), Failure> {
+        let (plan, check) = self.click_plan(target, point).await?;
         self.mark_visible();
         let run = Run {
-            check: Some(pointed.check),
+            check: Some(check),
             ..Run::on(&[target.frame()])
         };
         self.send_alone(plan, run).await.map(drop)
+    }
+
+    pub(crate) async fn capture_clipboard(
+        &self,
+        page: &mut Page<'_, AdapterPageHost>,
+        target: &Target,
+        origins: &CaptureOrigins,
+    ) -> Result<ClipboardRead, Failure> {
+        let (mut plan, check) = match self.click_plan(target, None).await {
+            Err(Failure::Extension(ExtensionError::Other(class))) if class == "not_headless" => {
+                return Ok(ClipboardRead::NotHeadless);
+            }
+            other => other?,
+        };
+        let _turn = self.turn().await?;
+        if !page
+            .check_capture_origins(target.frame(), origins)
+            .await
+            .map_err(Failure::Page)?
+        {
+            return Ok(ClipboardRead::OriginChanged);
+        }
+        let budget_ms = self.prepare_plan(&mut plan)?;
+        let token = StopToken::new(format!("capture-{}", self.request.id.get()));
+        let command = Command::InputCaptureClipboard {
+            tab: self.tab.clone(),
+            frames: [frame_id(target.frame())?].into(),
+            steps: plan.steps().iter().map(step_object).collect(),
+            check,
+            token: token.clone(),
+            deadline: finite(wall_ms() as f64 + budget_ms as f64)?,
+            wait_ms: Some(CLIPBOARD_WAIT_MS.min(budget_ms)),
+        };
+        self.mark_visible();
+        let outcome = match self.call(command).await {
+            Err(failure @ (Failure::Cancelled | Failure::DeadlineExpired)) => {
+                let _ = self.channel.request_command(&Command::InputStop { token });
+                Err(failure)
+            }
+            Err(failure) => Err(failure),
+            Ok(reply) => clipboard_reply(reply),
+        };
+        if matches!(outcome, Ok(ClipboardRead::NotHeadless)) {
+            return outcome;
+        }
+        self.finish_plan(&plan, outcome).await
     }
 
     async fn press_choice_point(&self, target: &Target) -> Result<bool, Failure> {
@@ -168,7 +259,7 @@ impl Input {
             return Err(invalid(INVALID_CHECK_DETAIL));
         }
         if hidden.is_none() {
-            self.press_target(target, POINTER_STATES, None).await?;
+            self.press_target(target, None).await?;
         } else if !self.press_choice_point(target).await? {
             self.press_hidden_choice(target).await?;
         }
@@ -261,9 +352,7 @@ pub async fn click(
             return Ok(());
         }
     }
-    input
-        .press_target(&target, POINTER_STATES, call.point)
-        .await
+    input.press_target(&target, call.point).await
 }
 
 pub async fn click_at(

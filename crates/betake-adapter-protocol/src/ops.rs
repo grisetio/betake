@@ -398,5 +398,7 @@ operations! {
     SizeWindow = "size_window" [Window] { tab_id: TabId, size: Option<types::WindowSize> } -> ();
     FieldContext = "field_context" [Credentials] { tab_id: TabId, target: ElementTarget } -> types::FieldContext;
     FillSecret = "fill_secret" [Credentials] { tab_id: TabId, target: ElementTarget, text: String, origins: types::FieldOrigins, kind: types::SecretFillKind } -> types::SecretFillResult;
+    CaptureSecret = "capture_secret" [Credentials] { tab_id: TabId, target: ElementTarget, origins: types::CaptureOrigins, via: types::CaptureVia } -> types::CaptureSecretResult;
+    CaptureCandidates = "capture_candidates" [Credentials] { tab_id: TabId } -> types::CaptureCandidatesResult;
     ReadCookies = "read_cookies" [Cookies] { domain: String } -> Vec<types::Cookie>;
 }

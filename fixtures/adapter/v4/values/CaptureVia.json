@@ -1,0 +1,17 @@
+{
+  "type": "CaptureVia",
+  "cases": [
+    {
+      "value": "auto",
+      "attachments_hex": []
+    },
+    {
+      "value": "clipboard",
+      "attachments_hex": []
+    },
+    {
+      "value": "dom",
+      "attachments_hex": []
+    }
+  ]
+}

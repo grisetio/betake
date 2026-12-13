@@ -9,6 +9,7 @@ publish.workspace = true
 betake-protocol = { path = "../betake-protocol" }
 bytes.workspace = true
 thiserror.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 

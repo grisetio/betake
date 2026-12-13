@@ -1,0 +1,9 @@
+status: revealed
+origin: https://dash.cloudflare.com
+blind: active
+candidates:
+  @e20  code  40 bytes  single-line  "API token"
+  @e21  pre  142 bytes  multiline  command
+  @e22  button  "Copy"
+  @e24  input  64 bytes  single-line  masked
+next: run capture @REF on the candidate that holds the secret, then capture end

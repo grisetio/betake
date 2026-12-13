@@ -209,6 +209,9 @@ async fn ask(
         Command::LogsExport(_) => Operation::LogsExport,
         Command::PageInput { input, .. } => input.operation(),
         Command::PageFillSecret { .. } => Operation::PageFillSecret,
+        Command::PageCaptureSecret { .. } => Operation::PageCaptureSecret,
+        Command::PageCaptureReveal { .. } => Operation::PageCaptureReveal,
+        Command::PageCaptureEnd { .. } => Operation::PageCaptureEnd,
         Command::DialogAnswer { answer, .. } => answer.operation(),
         Command::PageImage { imaging, .. } => imaging.operation(),
         Command::PageWaitDownload => Operation::PageWaitDownload,
@@ -234,7 +237,7 @@ async fn ask(
         execution_timeout_ms: Some(15_000),
     };
     let Submitted { mut progress, .. } = broker
-        .submit(session, &id, admitted, ClientUsage::default(), slot)
+        .submit(session, &id, admitted, ClientUsage::default(), None, slot)
         .expect("submitted");
     progress
         .wait_for(|progress| progress.terminal().is_some())

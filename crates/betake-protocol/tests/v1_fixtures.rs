@@ -227,6 +227,7 @@ mod v1 {
         let fixture = load(&root().join("v1.0/handshake/command-hello-with-usage.json"));
         let hello = CommandHello {
             session: Some(JsonString::from("synthetic-session-not-secret")),
+            vault_session: None,
             skill_hash: SkillHash::new("0123456789abcdef").unwrap(),
             stderr_discarded: Some(false),
         };

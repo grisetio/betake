@@ -2,11 +2,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use betake_adapter_protocol::SecretText;
+use betake_adapter_protocol::types::CaptureOrigins;
 use betake_core::SessionId;
 use betake_core::time::Span;
 use betake_protocol::{Integer, JsonString, Object, Value, decode_payload};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::clock::Clock;
 use crate::json::compact;
@@ -31,11 +34,46 @@ pub enum VaultError {
     Malformed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CaptureVaultError {
+    #[error("no vault socket is configured")]
+    NotConfigured,
+    #[error("the vault socket did not answer")]
+    Unreachable,
+    #[error("the captured value exceeds the vault line limit")]
+    LineTooLong,
+    #[error("the vault did not confirm a capture it may have received")]
+    Ambiguous,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Pending {
     pub session: SessionId,
+    pub vault_session: String,
     pub origin: String,
     pub item: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureLimits {
+    pub min_bytes: usize,
+    pub max_bytes: usize,
+    pub ttl_secs: u64,
+    pub available_slots: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaptureCheck {
+    Ready(CaptureLimits),
+    Refused(Option<String>),
+}
+
+pub struct CaptureSubmission<'a> {
+    pub origins: &'a CaptureOrigins,
+    pub session_id: &'a str,
+    pub tab_id: &'a str,
+    pub label: Option<&'a str>,
+    pub value: &'a SecretText,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +97,10 @@ async fn exchange(socket: &PathBuf, line: &[u8]) -> Result<Vec<u8>, VaultError> 
         .write_all(line)
         .await
         .map_err(|_| VaultError::Unreachable)?;
+    read_answer(&mut stream).await
+}
+
+async fn read_answer(stream: &mut UnixStream) -> Result<Vec<u8>, VaultError> {
     let mut answer = Vec::new();
     let mut chunk = [0_u8; READ_CHUNK];
     loop {
@@ -85,6 +127,123 @@ async fn exchange(socket: &PathBuf, line: &[u8]) -> Result<Vec<u8>, VaultError> 
             return Err(VaultError::TooLong);
         }
     }
+}
+
+fn escaped_len(text: &str) -> usize {
+    text.chars()
+        .map(|character| match character {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            '\0'..='\u{1f}' => 6,
+            other => other.len_utf8(),
+        })
+        .sum::<usize>()
+        + 2
+}
+
+fn push_escaped(line: &mut Vec<u8>, text: &str) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    line.push(b'"');
+    let mut encoded = [0_u8; 4];
+    for character in text.chars() {
+        match character {
+            '"' => line.extend_from_slice(b"\\\""),
+            '\\' => line.extend_from_slice(b"\\\\"),
+            '\n' => line.extend_from_slice(b"\\n"),
+            '\r' => line.extend_from_slice(b"\\r"),
+            '\t' => line.extend_from_slice(b"\\t"),
+            '\u{8}' => line.extend_from_slice(b"\\b"),
+            '\u{c}' => line.extend_from_slice(b"\\f"),
+            '\0'..='\u{1f}' => {
+                let code = usize::from(u8::try_from(u32::from(character)).unwrap_or(0));
+                line.extend_from_slice(b"\\u00");
+                line.push(HEX.get(code >> 4).copied().unwrap_or(b'0'));
+                line.push(HEX.get(code & 0xf).copied().unwrap_or(b'0'));
+            }
+            other => line.extend_from_slice(other.encode_utf8(&mut encoded).as_bytes()),
+        }
+    }
+    encoded.zeroize();
+    line.push(b'"');
+}
+
+fn capture_line(id: &str, submission: &CaptureSubmission<'_>) -> Option<Zeroizing<Vec<u8>>> {
+    let mut fields: Vec<(&str, &str)> = vec![
+        ("id", id),
+        ("op", "capture_secret"),
+        ("origin", &submission.origins.top_origin),
+        ("frame_origin", &submission.origins.frame_origin),
+        ("session_id", submission.session_id),
+        ("tab_id", submission.tab_id),
+    ];
+    if let Some(label) = submission.label {
+        fields.push(("label", label));
+    }
+    fields.push(("value", submission.value.as_str()));
+    let opening = format!("{{\"v\":{VAULT_VERSION}");
+    let length = opening.len()
+        + fields
+            .iter()
+            .map(|(key, value)| 2 + escaped_len(key) + escaped_len(value))
+            .sum::<usize>()
+        + 2;
+    if length > VAULT_LINE_LIMIT {
+        return None;
+    }
+    let mut line = Zeroizing::new(Vec::with_capacity(length));
+    line.extend_from_slice(opening.as_bytes());
+    for (key, value) in fields {
+        line.push(b',');
+        push_escaped(&mut line, key);
+        line.push(b':');
+        push_escaped(&mut line, value);
+    }
+    line.extend_from_slice(b"}\n");
+    (line.len() == length).then_some(line)
+}
+
+fn count(answer: &Object, key: &str) -> Option<u64> {
+    match answer.get(key) {
+        Some(Value::Integer(number)) => number.as_i64().and_then(|n| u64::try_from(n).ok()),
+        Some(
+            Value::Null
+            | Value::Bool(_)
+            | Value::Float(_)
+            | Value::String(_)
+            | Value::Array(_)
+            | Value::Object(_),
+        )
+        | None => None,
+    }
+}
+
+fn code_of(answer: &Object) -> Option<String> {
+    match answer.get("code") {
+        Some(Value::String(code)) => code.to_utf8(),
+        Some(
+            Value::Null
+            | Value::Bool(_)
+            | Value::Integer(_)
+            | Value::Float(_)
+            | Value::Array(_)
+            | Value::Object(_),
+        )
+        | None => None,
+    }
+}
+
+fn limits(answer: &Object) -> Option<CaptureLimits> {
+    let size = |key| count(answer, key).and_then(|found| usize::try_from(found).ok());
+    Some(CaptureLimits {
+        min_bytes: size("min_bytes")?,
+        max_bytes: size("max_bytes")?,
+        ttl_secs: count(answer, "ttl_secs")?,
+        available_slots: size("available_slots")?,
+    })
+}
+
+fn answers(answer: &Object, id: &str) -> bool {
+    let echoed = matches!(answer.get("id"), Some(Value::String(echoed)) if echoed.to_utf8().as_deref() == Some(id));
+    version_of(answer) == Some(VAULT_VERSION) && echoed
 }
 
 fn version_of(answer: &Object) -> Option<i64> {
@@ -140,6 +299,75 @@ impl VaultClient {
         self.pending.borrow_mut().remove(key);
     }
 
+    fn next_id(&self) -> String {
+        let number = self.asked.get().saturating_add(1);
+        self.asked.set(number);
+        format!("req-{number}")
+    }
+
+    pub async fn capture_check(
+        &self,
+        origins: &CaptureOrigins,
+        session_id: &str,
+    ) -> Result<CaptureCheck, VaultError> {
+        let mut fields = Object::new();
+        fields.insert(
+            "origin",
+            Value::String(JsonString::from(origins.top_origin.as_str())),
+        );
+        fields.insert(
+            "frame_origin",
+            Value::String(JsonString::from(origins.frame_origin.as_str())),
+        );
+        fields.insert("session_id", Value::String(JsonString::from(session_id)));
+        let answer = self.ask("capture_check", fields).await?;
+        if answer.get("ok") == Some(&Value::Bool(true)) {
+            return limits(&answer)
+                .map(CaptureCheck::Ready)
+                .ok_or(VaultError::Malformed);
+        }
+        Ok(CaptureCheck::Refused(code_of(&answer)))
+    }
+
+    pub async fn capture_secret(
+        &self,
+        submission: &CaptureSubmission<'_>,
+    ) -> Result<Object, CaptureVaultError> {
+        let socket = self
+            .socket
+            .as_ref()
+            .ok_or(CaptureVaultError::NotConfigured)?;
+        let id = self.next_id();
+        let line = capture_line(&id, submission).ok_or(CaptureVaultError::LineTooLong)?;
+        let _busy = self.clock.busy();
+        let until = self
+            .clock
+            .monotonic()
+            .saturating_add(Span::from_millis(ANSWER_MS));
+        let connected = first(UnixStream::connect(socket), self.clock.sleep_until(until)).await;
+        let mut stream = match connected {
+            First::Left(Ok(stream)) => stream,
+            First::Left(Err(_)) | First::Right(()) => return Err(CaptureVaultError::Unreachable),
+        };
+        let talked = async {
+            stream
+                .write_all(&line)
+                .await
+                .map_err(|_| VaultError::Unreachable)?;
+            read_answer(&mut stream).await
+        };
+        let answered = match first(talked, self.clock.sleep_until(until)).await {
+            First::Left(Ok(answered)) => answered,
+            First::Left(Err(_)) | First::Right(()) => return Err(CaptureVaultError::Ambiguous),
+        };
+        drop(line);
+        let answer = decode_payload(&answered).map_err(|_| CaptureVaultError::Ambiguous)?;
+        if !answers(&answer, &id) {
+            return Err(CaptureVaultError::Ambiguous);
+        }
+        Ok(answer)
+    }
+
     pub async fn ask(&self, op: &str, fields: Object) -> Result<Object, VaultError> {
         let _busy = self.clock.busy();
         self.ask_with_timeout(op, fields, Span::from_millis(ANSWER_MS))
@@ -153,9 +381,7 @@ impl VaultClient {
         timeout: Span,
     ) -> Result<Object, VaultError> {
         let socket = self.socket.as_ref().ok_or(VaultError::NotConfigured)?;
-        let number = self.asked.get().saturating_add(1);
-        self.asked.set(number);
-        let id = format!("req-{number}");
+        let id = self.next_id();
         let mut request = Object::new();
         request.insert("v", Value::Integer(Integer::from(VAULT_VERSION)));
         request.insert("id", Value::String(JsonString::from(id.as_str())));
@@ -174,8 +400,7 @@ impl VaultClient {
             First::Right(()) => return Err(VaultError::TimedOut),
         };
         let answer = decode_payload(&answered).map_err(|_| VaultError::Malformed)?;
-        let echoed = matches!(answer.get("id"), Some(Value::String(echoed)) if echoed.to_utf8().as_deref() == Some(id.as_str()));
-        if version_of(&answer) != Some(VAULT_VERSION) || !echoed {
+        if !answers(&answer, &id) {
             return Err(VaultError::Malformed);
         }
         Ok(answer)

@@ -212,6 +212,9 @@ served! {
         TabHandoff => SignedIn,
         TabTakeBack => SignedIn,
         PageFillSecret => SignedIn,
+        PageCaptureSecret => SignedIn,
+        PageCaptureReveal => SignedIn,
+        PageCaptureEnd => SignedIn,
     }
     opening {
         TabNew => SignedIn,

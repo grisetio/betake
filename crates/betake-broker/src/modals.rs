@@ -187,6 +187,7 @@ impl Broker {
             generation: self.lifecycle.borrow().generation(),
             link,
             acting: acting.as_deref(),
+            vault_session: None,
         }
     }
 

@@ -759,8 +759,33 @@ fn request_command(name: &str) -> Command {
     }
 }
 
+fn clipboard_request(wait_ms: Option<u64>) -> (Command, Value) {
+    let command = Command::InputCaptureClipboard {
+        tab: tab(),
+        frames: BTreeSet::from([FrameId::new(FRAME)]),
+        steps: vec![parsed(r#"{"kind":"move","at":0.0,"x":10.5,"y":20.0}"#)],
+        check: Object::new().with("frame", FRAME).with("target", &target()),
+        token: StopToken::new("capture-1"),
+        deadline: finite(DEADLINE),
+        wait_ms,
+    };
+    let mut request = json!({
+        "type": "request", "id": 1, "method": "input_capture_clipboard",
+        "params": {
+            "tab": "t1", "frames": [FRAME],
+            "steps": [{"kind": "move", "at": 0.0, "x": 10.5, "y": 20.0}],
+            "check": {"frame": FRAME, "target": {"$element": "element-3", "$document": "document-7"}},
+            "token": "capture-1", "deadline": DEADLINE, "timeoutMs": REQUEST_TIMEOUT_MS,
+        }
+    });
+    if let Some(wait) = wait_ms {
+        request["params"]["waitMs"] = json!(wait);
+    }
+    (command, request)
+}
+
 #[test]
-fn every_command_sends_the_request_python_sends() {
+fn every_command_sends_its_recorded_request() {
     let requests = vectors("requests.json");
     let mut covered = BTreeSet::new();
     for case in cases(&requests, "cases") {
@@ -781,6 +806,20 @@ fn every_command_sends_the_request_python_sends() {
             &only_frame(&request.encode().unwrap()),
             &json!({"message": case["request"]}),
             &case["name"],
+        );
+        covered.insert(request.command.method());
+    }
+    for wait_ms in [None, Some(1500)] {
+        let (command, expected) = clipboard_request(wait_ms);
+        let request = Request {
+            id: RequestId::FIRST,
+            command,
+            timeout_ms: Some(REQUEST_TIMEOUT_MS),
+        };
+        assert_frame(
+            &only_frame(&request.encode().unwrap()),
+            &json!({"message": expected}),
+            &json!("input-capture-clipboard"),
         );
         covered.insert(request.command.method());
     }

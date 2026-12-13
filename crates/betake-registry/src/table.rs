@@ -188,6 +188,16 @@ const SIGN_IN_DETAILS: &str = "The result is a status and never a username, pass
     why the agent needs the secret. Filled values read back as [REDACTED] and look shows \
     black boxes over the filled fields.";
 
+const CAPTURE_DETAILS: &str = "capture @REF hands latch the secret that a revealed \
+    element shows or that a Copy button writes to the clipboard; the result is a capture \
+    ID, never the value. --via clipboard or --via dom forces one way, and --label names \
+    the capture in latch. Before clicking a button that creates a secret only once, such \
+    as Create Token, run capture reveal @REF: it checks latch, hides the tab's output, \
+    clicks, and lists the candidates to capture. Bare capture rescans a blind tab or \
+    retries a held capture once latch is unlocked or has a free slot; capture end leaves \
+    blind mode. Use the secret with latch run --capture ID --env NAME -- CMD, or keep it \
+    with latch capture save ID --name NAME.";
+
 const BROWSER_RUNNING: &[Gate] = &[Gate::BrowserRunning];
 
 const fn observing(after_handoff: AfterHandoff) -> Session {
@@ -675,6 +685,53 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         ],
         plain_result: PlainResult::SignIn,
         timeout: Some(Timeout::of(55_000)),
+        ..MODEL_DEFAULTS
+    },
+    Command {
+        operation: Operation::PageCaptureSecret,
+        path: &["capture"],
+        summary: "Capture a revealed secret or copy-button clipboard write into latch \
+            without showing its value.",
+        details: Some(CAPTURE_DETAILS),
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
+        arguments: &[
+            OPTIONAL_REF,
+            option(ArgumentName::Label, "--label", "LABEL", ValueType::Text),
+            option(
+                ArgumentName::Via,
+                "--via",
+                "auto|clipboard|dom",
+                ValueType::Choice {
+                    choices: &["auto", "clipboard", "dom"],
+                    default: Some("auto"),
+                },
+            ),
+        ],
+        plain_result: PlainResult::Capture,
+        timeout: Some(Timeout::of(25_000)),
+        ..MODEL_DEFAULTS
+    },
+    Command {
+        operation: Operation::PageCaptureReveal,
+        path: &["capture", "reveal"],
+        summary: "Preflight latch, hide tab output, optionally click an irreversible \
+            reveal/create control, and list safe secret candidates.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
+        arguments: &[OPTIONAL_REF],
+        plain_result: PlainResult::Capture,
+        timeout: Some(Timeout::of(25_000)),
+        ..MODEL_DEFAULTS
+    },
+    Command {
+        operation: Operation::PageCaptureEnd,
+        path: &["capture", "end"],
+        summary: "Leave blind capture mode on the tab.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(acting(AfterHandoff::Unguarded)),
+        plain_result: PlainResult::Capture,
+        timeout: Some(Timeout::of(10_000)),
         ..MODEL_DEFAULTS
     },
     Command {

@@ -302,6 +302,13 @@ impl Json {
         }
     }
 
+    pub fn into_string(mut self) -> Option<String> {
+        match &mut self {
+            Self::String(text) => Some(mem::take(text)),
+            Self::Null | Self::Bool(_) | Self::Number(_) | Self::Array(_) | Self::Object(_) => None,
+        }
+    }
+
     pub fn into_object(mut self) -> Option<Object> {
         match &mut self {
             Self::Object(object) => Some(mem::take(object)),

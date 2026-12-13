@@ -1,6 +1,6 @@
 {
   "name": "betake-adapter",
-  "version": {"major": 4, "minors": [0]},
+  "version": {"major": 4, "minors": [0, 1]},
   "doc": "The seam between the broker core and one browser engine's adapter process. The broker starts the adapter as a child process and speaks this protocol over the child's standard input and output; standard error carries the adapter's own log. One adapter process serves one engine.",
 
   "frame": {
@@ -73,7 +73,7 @@
     "window": {"doc": "The window's size."},
     "private_jars": {"doc": "Opening a tab in a named private jar. Without it the broker sends jar as null."},
     "serial_input": {"doc": "The engine takes one input action at a time in each jar. With it the broker sends a jar's input requests one at a time, and a request's wait for the one before it does not count against its deadline."},
-    "credentials": {"doc": "Reading a field's browser-owned origins and form, filling a secret into a field after checking them again. The adapter takes origins from the engine, never from page script."},
+    "credentials": {"doc": "Reading a field's browser-owned origins and form, filling a secret into a field after checking them again, and reading a secret the page reveals or copies after checking the element's origins. The adapter takes origins from the engine, never from page script."},
     "cookies": {"doc": "Reading the cookies the engine holds for a domain."}
   },
 
@@ -192,6 +192,14 @@
     "SecretFillKind": {"kind": "enum", "values": ["general", "password", "totp"]},
     "SecretFillStatus": {"kind": "enum", "values": ["filled", "origin_changed", "not_password", "hidden", "occluded", "untypable", "not_applied"]},
     "SecretFillResult": {"kind": "struct", "fields": [["status", "SecretFillStatus"], ["filled_targets", {"list": "ElementTarget"}, "the fields that received input, in order, including partial fills and replacement nodes"]]},
+    "CaptureOrigins": {"kind": "struct", "fields": [["top_origin", "string"], ["frame_origin", "string"]]},
+    "CaptureVia": {"kind": "enum", "values": ["auto", "clipboard", "dom"]},
+    "CaptureSource": {"kind": "enum", "values": ["clipboard", "dom"]},
+    "CaptureSecretStatus": {"kind": "enum", "values": ["captured", "empty", "masked", "origin_changed", "hidden", "occluded", "not_headless", "unsupported"]},
+    "CaptureSecretResult": {"kind": "struct", "fields": [["status", "CaptureSecretStatus"], ["source", {"option": "CaptureSource"}, "null unless status is captured"], ["value", {"option": "string"}, "the secret, present only when status is captured; never logged or echoed"]]},
+    "CaptureCandidateKind": {"kind": "enum", "values": ["input", "code", "pre", "button", "heading", "dialog", "text"]},
+    "CaptureCandidate": {"kind": "struct", "fields": [["target", "ElementTarget"], ["kind", "CaptureCandidateKind"], ["byte_len", {"option": "int"}, "UTF-8 length of the element's text, null for a button"], ["multiline", "bool"], ["masked", "bool", "the element shows mask characters in place of its text"], ["command_like", "bool", "the text reads as a shell command or snippet around a secret"], ["label", {"option": "string"}, "the element's accessible name with secret-like tokens redacted"]]},
+    "CaptureCandidatesResult": {"kind": "struct", "fields": [["origin", {"option": "string"}, "the top origin in scheme://host[:port] form; null for an opaque origin"], ["candidates", {"list": "CaptureCandidate"}]]},
     "Cookie": {"kind": "struct", "fields": [["name", "string"], ["value", "string"], ["domain", "string"], ["path", "string"], ["expires", {"option": "float"}, "seconds since the epoch; null for a session cookie"], ["secure", "bool"], ["http_only", "bool"]]},
 
     "ErrorCode": {"kind": "enum", "doc": "The client protocol's stable error codes a driver may raise.", "values": ["browser_crashed", "browser_page", "browser_state_changed", "identity_incompatible", "invalid_target", "navigation_failed", "not_found", "observation_failed", "output_too_large", "profile_in_use", "security_update_pending", "stale_ref", "unsupported_operation", "wait_timeout"]},
@@ -309,6 +317,8 @@
 
     "field_context": {"capabilities": ["credentials"], "arguments": [["tab_id", "string"], ["target", "ElementTarget"]], "result": "FieldContext"},
     "fill_secret": {"capabilities": ["credentials"], "doc": "Checks the field's origins against origins, and for kind password that it is a password input, that it is visible and nothing covers it, then replaces its value with text. The status is not_applied when the field did not keep text. The adapter never logs or echoes text.", "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["text", "string"], ["origins", "FieldOrigins"], ["kind", "SecretFillKind"]], "result": "SecretFillResult"},
+    "capture_secret": {"capabilities": ["credentials"], "doc": "Checks the element's origins against origins, that it is visible and nothing covers it, then reads the secret it shows or copies: via clipboard takes the clipboard write that clicking it makes, via dom reads its text or value, and via auto takes either. value is present only when status is captured. The adapter never logs or echoes value.", "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["origins", "CaptureOrigins"], ["via", "CaptureVia"]], "result": "CaptureSecretResult"},
+    "capture_candidates": {"capabilities": ["credentials"], "doc": "Lists visible elements in the top frame that may hold or copy a secret, without their text.", "arguments": [["tab_id", "string"]], "result": "CaptureCandidatesResult"},
     "read_cookies": {"capabilities": ["cookies"], "doc": "The default jar's cookies whose domain is domain or one of its subdomains.", "arguments": [["domain", "string"]], "result": {"list": "Cookie"}}
   },
 
@@ -420,6 +430,8 @@
       "size_window": {"shape": "call", "request": "size_window"},
       "field_context": {"shape": "call", "request": "field_context"},
       "fill_secret": {"shape": "call", "request": "fill_secret"},
+      "capture_secret": {"shape": "call", "request": "capture_secret"},
+      "capture_candidates": {"shape": "call", "request": "capture_candidates"},
       "read_cookies": {"shape": "call", "request": "read_cookies"}
     }
   }

@@ -983,6 +983,7 @@ fn tailnet_broker_view_status_reflects_live_node_state() {
                     execution_timeout_ms: Some(15_000),
                 },
                 ClientUsage::default(),
+                None,
                 slot,
             )
             .expect("submit");
@@ -1426,6 +1427,7 @@ async fn answered(broker: &Rc<Broker>, id: &str, operation: Operation, command: 
                 execution_timeout_ms: Some(15_000),
             },
             ClientUsage::default(),
+            None,
             slot,
         )
         .expect("submit");

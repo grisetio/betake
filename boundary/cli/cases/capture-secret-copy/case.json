@@ -1,0 +1,81 @@
+{
+  "args": [
+    "capture",
+    "@e3",
+    "--label",
+    "cf-dns",
+    "--via",
+    "clipboard"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "vault_session": "cli-session",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.capture_secret",
+          "arguments": {
+            "ref": "@e3",
+            "label": "cf-dns",
+            "via": "clipboard",
+            "timeout_ms": 25000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "status": "captured",
+              "capture_id": "cap_7f3a",
+              "origin": "https://dash.cloudflare.com",
+              "byte_len": 40,
+              "expires_at": "2026-12-13T12:30:00Z",
+              "source": "clipboard",
+              "label": "cf-dns",
+              "blind": true,
+              "next": "run latch run --capture cap_7f3a --env NAME -- CMD, or latch capture save cap_7f3a --name NAME"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

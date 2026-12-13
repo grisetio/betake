@@ -1,8 +1,11 @@
+use betake_adapter_protocol::SecretText;
 use betake_adapter_protocol::types::{
+    CaptureOrigins, CaptureSecretResult, CaptureSecretStatus, CaptureSource, CaptureVia,
     FieldOrigins, SecretFillKind, SecretFillResult, SecretFillStatus,
 };
 use betake_firefox::scripts::{
-    FIELD_CONTEXT_SCRIPT, OTP_BOX_SCRIPT, OTP_GROUP_SCRIPT, SECRET_MATCH_SCRIPT,
+    CAPTURE_CANDIDATES_SCRIPT, CAPTURE_READ_SCRIPT, FIELD_CONTEXT_SCRIPT, OTP_BOX_SCRIPT,
+    OTP_GROUP_SCRIPT, SECRET_MATCH_SCRIPT,
 };
 
 use super::*;
@@ -46,6 +49,300 @@ fn context(method: &str, params: &Value, covered: Option<usize>) -> Option<Reply
         }))),
         _ => None,
     }
+}
+
+fn capture(via: CaptureVia) -> ops::CaptureSecret {
+    ops::CaptureSecret {
+        tab_id: tab("tab-1"),
+        target: token(),
+        origins: CaptureOrigins {
+            top_origin: ORIGIN.into(),
+            frame_origin: ORIGIN.into(),
+        },
+        via,
+    }
+}
+
+fn captured(
+    status: CaptureSecretStatus,
+    source: Option<CaptureSource>,
+    text: Option<&str>,
+) -> CaptureSecretResult {
+    CaptureSecretResult {
+        status,
+        source,
+        value: text.map(|text| SecretText::new(text.to_owned())),
+    }
+}
+
+#[tokio::test]
+async fn dom_capture_rechecks_the_element_and_never_returns_a_mask_or_a_refused_value() {
+    local(async {
+        for (text, masked, covered, status) in [
+            (
+                Some("  token\n"),
+                false,
+                false,
+                CaptureSecretStatus::Captured,
+            ),
+            (None, false, false, CaptureSecretStatus::Empty),
+            (Some(""), false, false, CaptureSecretStatus::Empty),
+            (Some("sk-•••"), false, false, CaptureSecretStatus::Masked),
+            (None, true, false, CaptureSecretStatus::Masked),
+            (Some("private"), false, true, CaptureSecretStatus::Occluded),
+        ] {
+            let read = Cell::new(false);
+            let mut harness = Harness::new(move |method, params| {
+                if method == "page_run" && params["source"] == CAPTURE_READ_SCRIPT {
+                    assert_eq!(params["arg"], json!({"via": "dom"}));
+                    assert_eq!(params["receiver"], marker(1));
+                    read.set(true);
+                    return Some(content(
+                        json!({"action": "dom", "masked": masked, "value": text}),
+                    ));
+                }
+                context(method, params, (read.get() && covered).then_some(1))
+            })
+            .await;
+            let (outcome, events) = harness.call(capture(CaptureVia::Dom)).await;
+            assert_eq!(
+                outcome,
+                Ok(captured(
+                    status,
+                    (!covered).then_some(CaptureSource::Dom),
+                    text.filter(|_| status == CaptureSecretStatus::Captured)
+                ))
+            );
+            assert!(events.is_empty());
+            assert_eq!(harness.sent("page_run").len(), 3);
+            assert_eq!(harness.reads("revealRoute"), 1);
+            assert!(harness.sent("input_capture_clipboard").is_empty());
+        }
+    })
+    .await;
+}
+
+fn copy_button(method: &str, params: &Value) -> Option<Reply> {
+    if method == "page_run" && params["source"] == CAPTURE_READ_SCRIPT {
+        Some(content(
+            json!({"action":"clipboard","masked":false,"value":null}),
+        ))
+    } else {
+        context(method, params, None)
+    }
+}
+
+#[tokio::test]
+async fn clipboard_capture_uses_the_checked_native_click_and_never_rereads_the_button() {
+    local(async {
+        let mut clicks = Harness::new(|_, _| None).await;
+        clicks
+            .call(ops::Click {
+                tab_id: tab("tab-1"),
+                target: token(),
+                point: None,
+            })
+            .await
+            .0
+            .unwrap();
+        let click = &clicks.sent("input_run")[0];
+        for (reply, status, expected) in [
+            (
+                json!({"ok":true,"text":"  token\n"}),
+                CaptureSecretStatus::Captured,
+                Some("  token\n"),
+            ),
+            (
+                json!({"ok":true,"text":" \n "}),
+                CaptureSecretStatus::Empty,
+                None,
+            ),
+            (
+                json!({"ok":true,"text":null}),
+                CaptureSecretStatus::Empty,
+                None,
+            ),
+            (
+                json!({"ok":false,"not_headless":true}),
+                CaptureSecretStatus::NotHeadless,
+                None,
+            ),
+        ] {
+            let mut harness = Harness::new(move |method, params| match method {
+                "input_capture_clipboard" => Some(Reply::Done(reply.clone())),
+                _ => copy_button(method, params),
+            })
+            .await;
+            let (result, events) = harness.call(capture(CaptureVia::Auto)).await;
+            assert_eq!(
+                result,
+                Ok(captured(status, Some(CaptureSource::Clipboard), expected))
+            );
+            assert_eq!(visible(&events), 1);
+            assert_eq!(harness.sent("page_run").len(), 2);
+            assert!(harness.sent("input_run").is_empty());
+            let sent = harness.sent("input_capture_clipboard");
+            assert_eq!(sent.len(), 1);
+            let plan = &sent[0];
+            for name in ["frames", "check", "steps", "tab"] {
+                assert_eq!(plan[name], click[name], "{name}");
+            }
+            assert_eq!(plan["waitMs"], 1500);
+            assert_eq!(harness.sent("input_covered").len(), 1);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn clipboard_capture_rejects_a_foreign_parent_or_a_frame_removed_by_the_click() {
+    local(async {
+        for foreign in [true, false] {
+            let clicked = Cell::new(false);
+            let mut harness = Harness::new(move |method, params| match method {
+                "page_frames" => {
+                    let parent = if foreign {
+                        "https://other.example"
+                    } else {
+                        ORIGIN
+                    };
+                    let frames = if clicked.get() {
+                        json!([{"frame":0,"url":ORIGIN}])
+                    } else {
+                        json!([{"frame":0,"url":ORIGIN},{"frame":1,"parent":0,"url":parent},
+                            {"frame":2,"parent":1,"url":ORIGIN}])
+                    };
+                    Some(Reply::Done(frames))
+                }
+                "input_capture_clipboard" => {
+                    assert_eq!(params["frames"], json!([2]));
+                    clicked.set(true);
+                    Some(Reply::Done(json!({"ok": true, "text": "refuse"})))
+                }
+                _ => copy_button(method, params),
+            })
+            .await;
+            let mut call = capture(CaptureVia::Clipboard);
+            call.target = Target::new(2, "doc-1", "el-1").token().unwrap();
+            let (result, events) = harness.call(call).await;
+            assert_eq!(
+                result,
+                Ok(captured(CaptureSecretStatus::OriginChanged, None, None))
+            );
+            assert_eq!(visible(&events), usize::from(!foreign));
+            assert_eq!(
+                harness.sent("input_capture_clipboard").len(),
+                usize::from(!foreign)
+            );
+            assert_eq!(harness.sent("page_run").len(), if foreign { 1 } else { 2 });
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn cancelling_clipboard_capture_stops_the_matching_plan_and_recovers_the_pointer() {
+    local(async {
+        let mut harness = Harness::new(|method, params| match method {
+            "input_capture_clipboard" => Some(Reply::Never),
+            _ => copy_button(method, params),
+        })
+        .await;
+        let ticket = harness.send(capture(CaptureVia::Clipboard), 30_000);
+        harness.seen("input_capture_clipboard").await;
+        harness.cancel(&ticket);
+        assert_eq!(
+            harness.finish(&ticket).await.0,
+            Err(AdapterError::Cancelled)
+        );
+        let token = &harness.sent("input_capture_clipboard")[0]["token"];
+        assert!(token.is_string());
+        assert_eq!(&harness.sent("input_stop")[0]["token"], token);
+        assert_eq!(harness.sent("input_pointer").len(), 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn clipboard_capture_handles_headed_activation_and_browser_cancellation() {
+    local(async {
+        let mut headed = Harness::new(|method, params| match method {
+            "input_activate" => Some(Reply::Fail("not_headless")),
+            _ => copy_button(method, params),
+        })
+        .await;
+        assert_eq!(
+            headed.call(capture(CaptureVia::Clipboard)).await.0,
+            Ok(captured(
+                CaptureSecretStatus::NotHeadless,
+                Some(CaptureSource::Clipboard),
+                None
+            ))
+        );
+        assert!(headed.sent("input_capture_clipboard").is_empty());
+        let mut cancelled = Harness::new(|method, params| match method {
+            "input_capture_clipboard" => Some(Reply::Done(json!({"ok": false, "cancelled": true}))),
+            _ => copy_button(method, params),
+        })
+        .await;
+        assert_eq!(
+            cancelled.call(capture(CaptureVia::Clipboard)).await.0,
+            Err(AdapterError::Cancelled)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn candidate_limits_span_only_frames_with_same_origin_ancestry() {
+    local(async {
+        let mut harness = Harness::new(|method, params| match method {
+            "page_frames" => Some(Reply::Done(json!([
+                {"frame":1,"parent":0,"url":"https://other.example"},
+                {"frame":2,"parent":1,"url":ORIGIN},
+                {"frame":3,"parent":0,"url":ORIGIN,"sandboxed":true},
+                {"frame":4,"parent":0,"url":ORIGIN},
+                {"frame":0,"url":"https://LOGIN.example:443/secrets"},
+            ]))),
+            "page_run" => {
+                assert_eq!(params["source"], CAPTURE_CANDIDATES_SCRIPT);
+                let top = params["frame"] == 0;
+                let count = if top { 1 } else { 64 };
+                let items = (1..=count)
+                    .map(|id| {
+                        json!({"target":marker(id),"kind":"button",
+                    "byte_len":null,"multiline":false,"command_like":false,"masked":false,
+                    "label":"Copy sk_live_abc"})
+                    })
+                    .collect::<Vec<_>>();
+                Some(content(json!({"candidates":items})))
+            }
+            _ => None,
+        })
+        .await;
+        let (result, _) = harness
+            .call(ops::CaptureCandidates {
+                tab_id: tab("tab-1"),
+            })
+            .await;
+        let result = result.unwrap();
+        assert_eq!(result.origin.as_deref(), Some(ORIGIN));
+        assert_eq!(result.candidates.len(), 64);
+        assert_eq!(result.candidates[0].target, token());
+        assert_eq!(
+            result.candidates[1].target,
+            Target::new(4, "doc-1", "el-1").token().unwrap()
+        );
+        assert_eq!(
+            result.candidates[1].label.as_deref(),
+            Some("Copy [redacted]")
+        );
+        let runs = harness.sent("page_run");
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0]["arg"]["limit"], 64);
+        assert_eq!(runs[1]["arg"]["limit"], 63);
+    })
+    .await;
 }
 
 #[derive(Clone, Copy)]

@@ -18,6 +18,9 @@ var betakeInput = (() => {
   const ACTIVATION_CHECK_MS = 10;
   const PASTE_SETTLE_MS = 2000;
   const PASTE_CHECK_MS = 10;
+  const CAPTURE_WAIT_MS = 1500;
+  const CAPTURE_MAX_MS = 5000;
+  const CAPTURE_CHECK_MS = 25;
   const MOVED_TOLERANCE_PX = 1;
   const FILE_PICKER_CONTRACT = "@mozilla.org/filepicker;1";
   const FILE_PICKER_CID = Components.ID(
@@ -107,16 +110,21 @@ var betakeInput = (() => {
     }
   }
 
-  function copy(win, text) {
-    const data = Cc["@mozilla.org/supports-string;1"].createInstance(
-      Ci.nsISupportsString
-    );
-    data.data = text;
+  function textTransferable(win) {
     const transferable = Cc["@mozilla.org/widget/transferable;1"].createInstance(
       Ci.nsITransferable
     );
     transferable.init(win.docShell.QueryInterface(Ci.nsILoadContext));
     transferable.addDataFlavor("text/plain");
+    return transferable;
+  }
+
+  function copy(win, text) {
+    const data = Cc["@mozilla.org/supports-string;1"].createInstance(
+      Ci.nsISupportsString
+    );
+    data.data = text;
+    const transferable = textTransferable(win);
     transferable.setTransferData("text/plain", data);
     Services.clipboard.setData(
       transferable,
@@ -129,7 +137,29 @@ var betakeInput = (() => {
     Services.clipboard.emptyClipboard(Ci.nsIClipboard.kGlobalClipboard);
   }
 
+  function readClipboardText(win) {
+    try {
+      const clipboard = Ci.nsIClipboard.kGlobalClipboard;
+      if (!Services.clipboard.hasDataMatchingFlavors(["text/plain"], clipboard)) {
+        return null;
+      }
+      const transferable = textTransferable(win);
+      Services.clipboard.getData(transferable, clipboard);
+      const data = {};
+      transferable.getTransferData("text/plain", data);
+      return data.value?.QueryInterface(Ci.nsISupportsString).data ?? null;
+    } catch (error) {
+      if (error?.result === Cr.NS_ERROR_FAILURE || error instanceof Ci.nsIException) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   function validPlan(steps) {
+    if (!Array.isArray(steps)) {
+      return false;
+    }
     let previous = 0;
     for (const step of steps) {
       if (
@@ -911,6 +941,105 @@ var betakeInput = (() => {
       ]);
     }
 
+    async function dispatchPlan(entry, plan, token) {
+      const { steps, deadline, frames, check, hold, queue, dropdown, noteFocus, focus } = plan;
+      checkDeadline(deadline);
+      const targets = [...new Set([0, ...(frames || [])])];
+      await activate(entry, deadline);
+      if (dropdown === true && !dropdownOf(entry)) {
+        throw new DriverError("dropdown_closed");
+      }
+      for (const frame of targets) {
+        await contentValue(entry, frame, "inputAllowed", {}, deadline);
+      }
+      await recheck(entry, check, deadline);
+      const scale = await contentValue(entry, 0, "scale", {}, deadline);
+      admit(
+        steps,
+        deadline,
+        dropdown !== true && openDropdowns(entry.win, PRESS_DROPDOWN_IDS).length
+          ? DROPDOWN_DISMISS_MS[1]
+          : 0
+      );
+      const ran = await run(
+        entry,
+        steps,
+        deadline,
+        scale,
+        check,
+        hold === true,
+        queue === true,
+        dropdown === true,
+        token,
+        noteFocus ?? null,
+        focus ?? null
+      );
+      await barrier(entry, targets);
+      return ran;
+    }
+
+    async function captureClipboard(entry, plan, token) {
+      try {
+        requireHeadless();
+      } catch (error) {
+        if (error instanceof DriverError && error.errorClass === "not_headless") {
+          return { ok: false, not_headless: true };
+        }
+        throw error;
+      }
+      const owner = Symbol("capture");
+      clipboardOwner = owner;
+      try {
+        clearClipboard();
+        if (!stops.get(token)) {
+          await dispatchPlan(entry, plan, token);
+        }
+        const until = Math.min(plan.deadline, Date.now() + plan.waitMs);
+        do {
+          if (stops.get(token) || Date.now() >= plan.deadline) {
+            break;
+          }
+          const text = readClipboardText(entry.win);
+          if (typeof text === "string" && text.length > 0) {
+            return { ok: true, text };
+          }
+          const remaining = until - Date.now();
+          if (remaining <= 0) {
+            break;
+          }
+          await sleep(Math.min(CAPTURE_CHECK_MS, remaining));
+        } while (Date.now() < until);
+        return stops.get(token) ? { ok: false, cancelled: true } : { ok: true, text: null };
+      } finally {
+        if (clipboardOwner === owner) {
+          clipboardOwner = null;
+        }
+        clearClipboard();
+      }
+    }
+
+    async function schedulePlan(plan, token, perform) {
+      const { tab, steps, deadline } = plan;
+      if (
+        !Number.isFinite(deadline) ||
+        (token !== null && (typeof token !== "string" || stops.has(token)))
+      ) {
+        throw new DriverError("invalid_plan");
+      }
+      tabs.get(tab);
+      admit(steps, deadline);
+      if (token !== null) {
+        stops.set(token, false);
+      }
+      try {
+        return await exclusive(() => perform(tabs.get(tab), plan, token));
+      } finally {
+        if (token !== null) {
+          stops.delete(token);
+        }
+      }
+    }
+
     return {
       async input_read({ tab, frame, name, args }) {
         return inContent(tabs.get(tab), frame, call(name, args));
@@ -991,30 +1120,12 @@ var betakeInput = (() => {
         }
         return {};
       },
-      async input_run({
-        tab,
-        frames,
-        steps,
-        deadline,
-        check,
-        hold,
-        queue,
-        dropdown,
-        stop,
-        noteFocus,
-        focus,
-      }) {
+      async input_run(plan) {
         requireHeadless();
+        const { steps, stop, noteFocus, focus } = plan;
         if (
-          !Array.isArray(steps) ||
           !validPlan(steps) ||
-          !Number.isFinite(deadline) ||
-          !(
-            stop == null ||
-            (typeof stop === "string" &&
-              !stops.has(stop) &&
-              steps.every(step => step.kind === "move"))
-          ) ||
+          (stop != null && steps.some(step => step.kind !== "move")) ||
           !(noteFocus == null || Number.isInteger(noteFocus)) ||
           !(
             focus == null ||
@@ -1026,53 +1137,33 @@ var betakeInput = (() => {
         ) {
           throw new DriverError("invalid_plan");
         }
-        tabs.get(tab);
-        admit(steps, deadline);
-        const token = stop ?? null;
-        if (token !== null) {
-          stops.set(token, false);
+        return schedulePlan(plan, stop ?? null, dispatchPlan);
+      },
+      async input_capture_clipboard({
+        tab,
+        steps,
+        frames,
+        check,
+        token = null,
+        deadline,
+        waitMs = CAPTURE_WAIT_MS,
+      }) {
+        if (
+          !validPlan(steps) ||
+          steps.some(step => FRAME_STEPS.has(step.kind)) ||
+          !Number.isFinite(waitMs)
+        ) {
+          throw new DriverError("invalid_plan");
         }
-        const running = exclusive(async () => {
-          checkDeadline(deadline);
-          const entry = tabs.get(tab);
-          const targets = [...new Set([0, ...(frames || [])])];
-          await activate(entry, deadline);
-          if (dropdown === true && !dropdownOf(entry)) {
-            throw new DriverError("dropdown_closed");
-          }
-          for (const frame of targets) {
-            await contentValue(entry, frame, "inputAllowed", {}, deadline);
-          }
-          await recheck(entry, check, deadline);
-          const scale = await contentValue(entry, 0, "scale", {}, deadline);
-          admit(
-            steps,
-            deadline,
-            dropdown !== true && openDropdowns(entry.win, PRESS_DROPDOWN_IDS).length
-              ? DROPDOWN_DISMISS_MS[1]
-              : 0
-          );
-          const ran = await run(
-            entry,
-            steps,
-            deadline,
-            scale,
-            check,
-            hold === true,
-            queue === true,
-            dropdown === true,
-            token,
-            noteFocus ?? null,
-            focus ?? null
-          );
-          await barrier(entry, targets);
-          return ran;
-        });
-        if (token !== null) {
-          const forget = () => stops.delete(token);
-          running.then(forget, forget);
-        }
-        return running;
+        const plan = {
+          tab,
+          steps,
+          frames,
+          check,
+          deadline,
+          waitMs: Math.max(0, Math.min(waitMs, CAPTURE_MAX_MS)),
+        };
+        return schedulePlan(plan, token, captureClipboard);
       },
     };
   }

@@ -256,7 +256,11 @@ fn a_refused_handshake_names_the_refusal_and_leaves_no_link() {
         fake.received(),
         [json!({
             "type": "hello",
-            "protocol": {"name": "betake-adapter", "major": 4, "minors": [0]},
+            "protocol": {
+                "name": betake_adapter_protocol::PROTOCOL,
+                "major": betake_adapter_protocol::MAJOR,
+                "minors": betake_adapter_protocol::MINORS,
+            },
         })]
     );
 }

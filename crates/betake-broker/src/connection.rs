@@ -78,9 +78,17 @@ impl<Stream: AsyncRead + AsyncWrite + Unpin> Peer<Stream> {
 }
 
 fn session_value(hello: &Hello) -> Result<Option<SessionValue>, Stop> {
-    Ok(hello
-        .session
-        .as_ref()
+    checked_session(hello.session.as_ref())
+}
+
+fn vault_session_value(hello: &Hello) -> Result<Option<SessionValue>, Stop> {
+    checked_session(hello.vault_session.as_ref())
+}
+
+fn checked_session(
+    session: Option<&betake_protocol::Session>,
+) -> Result<Option<SessionValue>, Stop> {
+    Ok(session
         .map(|session| SessionValue::new(session.as_str()))
         .transpose()
         .map_err(|rule| match rule {
@@ -149,6 +157,7 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
         broker.harness_control,
     )?;
     let value = session_value(&hello)?;
+    let vault_session = vault_session_value(&hello)?;
     let session = SessionId::for_session(value.as_ref());
     if let Admission::Clock = admission {
         return serve_clock(broker, peer, &hello, session).await;
@@ -188,7 +197,14 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
                 First::Left(None) | First::Right(_) => return Err(Stop::PeerGone),
             };
             broker
-                .submit(session, &request.request_id, admitted, client, slot)
+                .submit(
+                    session,
+                    &request.request_id,
+                    admitted,
+                    client,
+                    vault_session,
+                    slot,
+                )
                 .map_err(Stop::Failed)?
         }
     };

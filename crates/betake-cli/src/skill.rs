@@ -5,7 +5,7 @@ use crate::help::render_overview;
 pub const SKILL_NAME: &str = "betake";
 pub const SKILL_DESCRIPTION: &str = "Use to search the internet, read pages, and act on sites that need the user's \
     accounts, and before you say what you can do on a site, including sign-ins, sign-ups, \
-    verification codes, and bot checks; the user can take over a tab.";
+    verification codes, capturing API tokens, and bot checks; the user can take over a tab.";
 pub const GUIDANCE: &str = "betake is a real browser in the background that keeps the accounts the user has \
     signed in to through it. Other agents cannot see your tabs.\n\n\
     To look something up, search, then fetch the best results together in one call. Open \
@@ -47,6 +47,12 @@ pub const GUIDANCE: &str = "betake is a real browser in the background that keep
     together, and any can carry a late download. On a security_update_pending warning, \
     tell the user a browser update is pending and keep going. Never retry a site that \
     blocked or challenged you before it reopens.\n\n\
+    Before clicking a button that creates or reveals an API token, key, or recovery \
+    secret, run capture reveal @REF instead of click, and do not hand off just because \
+    a secret is about to appear. capture reveal checks latch, hides the tab's output, \
+    clicks once, and lists safe candidates without showing any secret. Then run capture \
+    @REF on the token element or its Copy button to send the value straight to latch, \
+    and run capture end when you are done with the page.\n\n\
     Take every step a request implies without asking, including sign-ins with fill \
     --secret and checks across other tabs or accounts. Probe what your tools and \
     accounts can reach before stopping; hand off only on a proven blocker (an uncleared \

@@ -24,6 +24,7 @@ const UNCLEARED_PUZZLE: &str = "A puzzle it does not clear ends the command with
 const PUZZLE_HANDOFF: &str = "hand off only on a proven blocker (an uncleared puzzle, an unreachable code or secret, or an open choice). Do all you can around it, then run handoff once, unasked, with a REASON naming what is left.";
 const PENDING_UPDATE: &str = "On a security_update_pending warning, tell the user a browser update is pending and keep going.";
 const OWN_SIGN_INS: &str = "Take every step a request implies without asking, including sign-ins with fill --secret and checks across other tabs or accounts.";
+const BLIND_CAPTURE: &str = "Before clicking a button that creates or reveals an API token, key, or recovery secret, run capture reveal @REF instead of click";
 const PAGE_WIDGETS: &str = "The page's own widgets and custom controls, such as sliders, croppers, configurators, and maps, take more.";
 const VISUAL_COMMANDS: &[&str] = &["drag", "match", "orient"];
 const CHALLENGE_WORDS: &[&str] = &["challenge", "puzzle", "bot check", "captcha"];
@@ -377,7 +378,7 @@ fn the_skill_gives_an_uncleared_puzzle_to_the_person_and_keeps_visual_commands_f
 #[test]
 fn the_skill_says_the_agent_signs_in_itself_and_what_a_pending_update_asks_of_it() {
     let skill = render_skill(Installed::SIGNED_IN);
-    for wording in [OWN_SIGN_INS, PENDING_UPDATE] {
+    for wording in [OWN_SIGN_INS, BLIND_CAPTURE, PENDING_UPDATE] {
         assert_eq!(1, skill.matches(wording).count(), "{wording}");
     }
     assert!(PENDING_UPDATE.contains(StableWarningCode::SecurityUpdatePending.as_str()));

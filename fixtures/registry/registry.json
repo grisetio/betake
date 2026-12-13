@@ -1613,7 +1613,7 @@
       "recovery_tags": [],
       "targets_existing_tab": true,
       "mutually_exclusive_arguments": [],
-      "details": "capture @REF hands latch the secret that a revealed element shows or that a Copy button writes to the clipboard; the result is a capture ID, never the value. --via clipboard or --via dom forces one way, and --label names the capture in latch. Before clicking a button that creates a secret only once, such as Create Token, run capture reveal @REF: it checks latch, hides the tab's output, clicks, and lists the candidates to capture. Bare capture rescans a blind tab or retries a held capture once latch is unlocked or has a free slot; capture end leaves blind mode. Use the secret with latch run --capture ID --env NAME -- CMD, or keep it with latch capture save ID --name NAME.",
+      "details": "capture @REF hands latch the secret that a revealed element shows or that a Copy button writes to the clipboard; the result is a capture ID, never the value. --via clipboard or --via dom forces one way, and --label names the capture in latch. Before clicking a button that creates a secret only once, such as Create Token, run capture reveal @REF: it checks latch, hides the tab's output, clicks, and lists the candidates to capture. Bare capture rescans a blind tab or retries a held capture once latch is unlocked or has a free slot; capture end leaves blind mode. Use the secret with latch run --capture ID --stdin -- CMD or --env NAME -- CMD, or keep it with latch capture save ID --name NAME.",
       "after_handoff": "needs_ref_or_view",
       "wait_timeout_detail": null,
       "accepted_common_options": [

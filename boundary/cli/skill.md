@@ -1,6 +1,6 @@
 ---
 name: betake
-description: Use to search the internet, read pages, and act on sites that need the user's accounts, and before you say what you can do on a site, including sign-ins, sign-ups, verification codes, and bot checks; the user can take over a tab.
+description: Use to search the internet, read pages, and act on sites that need the user's accounts, and before you say what you can do on a site, including sign-ins, sign-ups, verification codes, capturing API tokens, and bot checks; the user can take over a tab.
 ---
 
 # Betake
@@ -18,6 +18,8 @@ When meaning is visual, such as canvases, charts, colours, layout, or controls w
 Points are pixels of the latest look's image, as each look says; use them only for what no ref reaches, from a look taken since the page last changed. To read or hit small detail, look --region with a box in plain-look pixels and point in the enlarged image; regions need no plain look between them. The page's own widgets and custom controls, such as sliders, croppers, configurators, and maps, take more. To line something up, drag --hold, check, correct with drag --by --hold, then drag --release. Calibrate a control that may not move one to one with drag --measure. To choose where a part fits among similar places, match the part and look again at close scores, with --loose for copies shown turned, resized or recoloured. To turn a round part to fit its surroundings, orient it in a plain look. help COMMAND says more.
 
 betake dismisses cookie banners, waits out automatic bot checks, and answers single-click ones itself. A puzzle it does not clear ends the command with challenge_needs_human: give it to the person with handoff and never try it yourself, because a failed attempt puts the user's account at risk. Each page load can still trip a check, so get what you need from a page you already fetched, with another --find, before loading more from that site. Read every command's output whole, never through 2>/dev/null, tail or head: one that fails or warns prints why and what to run next together, and any can carry a late download. On a security_update_pending warning, tell the user a browser update is pending and keep going. Never retry a site that blocked or challenged you before it reopens.
+
+Before clicking a button that creates or reveals an API token, key, or recovery secret, run capture reveal @REF instead of click, and do not hand off just because a secret is about to appear. capture reveal checks latch, hides the tab's output, clicks once, and lists safe candidates without showing any secret. Then run capture @REF on the token element or its Copy button to send the value straight to latch, and run capture end when you are done with the page.
 
 Take every step a request implies without asking, including sign-ins with fill --secret and checks across other tabs or accounts. Probe what your tools and accounts can reach before stopping; hand off only on a proven blocker (an uncleared puzzle, an unreachable code or secret, or an open choice). Do all you can around it, then run handoff once, unasked, with a REASON naming what is left. They can click, type, and paste, not use passkeys or browser pop-ups. Share the link, end your turn, and run takeback only after they reply.
 

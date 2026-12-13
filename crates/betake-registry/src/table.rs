@@ -195,8 +195,8 @@ const CAPTURE_DETAILS: &str = "capture @REF hands latch the secret that a reveal
     as Create Token, run capture reveal @REF: it checks latch, hides the tab's output, \
     clicks, and lists the candidates to capture. Bare capture rescans a blind tab or \
     retries a held capture once latch is unlocked or has a free slot; capture end leaves \
-    blind mode. Use the secret with latch run --capture ID --env NAME -- CMD, or keep it \
-    with latch capture save ID --name NAME.";
+    blind mode. Use the secret with latch run --capture ID --stdin -- CMD or --env NAME \
+    -- CMD, or keep it with latch capture save ID --name NAME.";
 
 const BROWSER_RUNNING: &[Gate] = &[Gate::BrowserRunning];
 

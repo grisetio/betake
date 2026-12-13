@@ -50,7 +50,7 @@
             "secret": "password",
             "item": "dd9a",
             "purpose": "rotate the API token",
-            "timeout_ms": 30000,
+            "timeout_ms": 55000,
             "queue_timeout_ms": 120000
           }
         },

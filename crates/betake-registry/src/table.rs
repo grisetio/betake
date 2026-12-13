@@ -674,7 +674,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             VAULT_PURPOSE,
         ],
         plain_result: PlainResult::SignIn,
-        timeout: Some(Timeout::of(30_000)),
+        timeout: Some(Timeout::of(55_000)),
         ..MODEL_DEFAULTS
     },
     Command {

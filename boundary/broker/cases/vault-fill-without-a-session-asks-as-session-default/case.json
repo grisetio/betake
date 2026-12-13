@@ -326,7 +326,10 @@
           "op": "list_for_origin",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
-          "session_id": "session-default"
+          "session_id": "session-default",
+          "fields": [
+            "password"
+          ]
         },
         {
           "v": 1,
@@ -342,7 +345,8 @@
           "purpose": "fill password on https://bank.test",
           "session_id": "session-default",
           "tab_id": "tab-1",
-          "nonce": "<nonce>"
+          "nonce": "<nonce>",
+          "wait_timeout_secs": 35
         }
       ]
     },
@@ -615,7 +619,7 @@
             "type": "hello",
             "protocol": {
               "name": "betake-adapter",
-              "major": 3,
+              "major": 4,
               "minors": [
                 0
               ]
@@ -663,7 +667,7 @@
             "type": "request",
             "request_id": 5,
             "operation": "field_context",
-            "deadline_ms": 30000,
+            "deadline_ms": 55000,
             "arguments": {
               "tab_id": "tab-1",
               "target": "p1"

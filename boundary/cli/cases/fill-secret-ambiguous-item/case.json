@@ -44,7 +44,7 @@
           "arguments": {
             "ref": "@e2",
             "secret": "password",
-            "timeout_ms": 30000,
+            "timeout_ms": 55000,
             "queue_timeout_ms": 120000
           }
         },
@@ -79,5 +79,5 @@
       }
     ]
   ],
-  "exit": 0
+  "exit": 1
 }

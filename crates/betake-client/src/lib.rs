@@ -12,7 +12,8 @@ mod streams;
 mod text;
 mod violation;
 
-use betake_registry::Operation;
+use betake_protocol::{Object, Value};
+use betake_registry::{Operation, PlainResult};
 
 pub use crate::client::{DispatchError, dispatch_to};
 pub use crate::command::{ParsedCommand, Usage};
@@ -25,12 +26,28 @@ pub const REFUSED: u8 = setup::REFUSED;
 
 const FORMER_NAME_NOTICE: &str = "live-web is now betake and this name stopped working on 2026-11-25; run the same command with betake\n";
 
+fn exit_status(operation: Operation, result: &Object) -> u8 {
+    if operation.command().plain_result != PlainResult::SignIn {
+        return SUCCEEDED;
+    }
+    if let Some(Value::String(status)) = result.get("status")
+        && status.to_utf8().as_deref() == Some("filled")
+    {
+        SUCCEEDED
+    } else {
+        FAILED
+    }
+}
+
 fn completed(command: &ParsedCommand, usage: &Usage, streams: &mut Streams) -> u8 {
     if command.operation == Operation::ViewSetup {
         return setup::view_setup(streams);
     }
     let (rendered, status) = match client::dispatch(command, usage) {
-        Ok(response) => (render::success(command, &response, streams), SUCCEEDED),
+        Ok(response) => {
+            let status = exit_status(command.operation, &response.result);
+            (render::success(command, &response, streams), status)
+        }
         Err(DispatchError::Operation(failure)) => {
             (render::failure(command, &failure, streams), FAILED)
         }
@@ -65,4 +82,47 @@ pub fn refuse_former_name() -> u8 {
         streams.err(&Text::from(FORMER_NAME_NOTICE));
         REFUSED
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_protocol::{Object, Value};
+    use betake_registry::Operation;
+
+    use super::exit_status;
+
+    #[test]
+    fn only_a_filled_secret_exits_successfully() {
+        let mut result = Object::new();
+        assert_eq!(1, exit_status(Operation::PageFillSecret, &result));
+        result.insert("status", Value::Bool(true));
+        assert_eq!(1, exit_status(Operation::PageFillSecret, &result));
+        for (status, expected) in [
+            ("filled", 0),
+            ("needs_approval", 1),
+            ("ambiguous_item", 1),
+            ("needs_2fa/totp_missing", 1),
+            ("denied", 1),
+            ("origin_mismatch", 1),
+            ("not_sign_in", 1),
+            ("vault_locked", 1),
+            ("vault_unavailable", 1),
+            ("unknown", 1),
+        ] {
+            result.insert("status", Value::String(status.into()));
+            assert_eq!(
+                expected,
+                exit_status(Operation::PageFillSecret, &result),
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn ordinary_fills_do_not_require_a_sign_in_status() {
+        let mut result = Object::new();
+        assert_eq!(0, exit_status(Operation::PageFill, &result));
+        result.insert("status", Value::String("denied".into()));
+        assert_eq!(0, exit_status(Operation::PageFill, &result));
+    }
 }

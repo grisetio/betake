@@ -80,8 +80,16 @@
           },
           {
             "operation": "fill_secret",
-            "result": "filled",
-            "repeat": true
+            "arguments": {
+              "target": "p1",
+              "kind": "password"
+            },
+            "result": {
+              "status": "filled",
+              "filled_targets": [
+                "p1"
+              ]
+            }
           },
           {
             "operation": "inertness",
@@ -154,7 +162,6 @@
               "password": "c0rrect horse"
             },
             "scrub_values": [
-              "alice@bank.test",
               "c0rrect horse"
             ]
           }
@@ -412,7 +419,10 @@
           "op": "list_for_origin",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
-          "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf"
+          "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf",
+          "fields": [
+            "password"
+          ]
         },
         {
           "v": 1,
@@ -428,7 +438,8 @@
           "purpose": "fill password on https://bank.test",
           "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf",
           "tab_id": "tab-1",
-          "nonce": "<nonce>"
+          "nonce": "<nonce>",
+          "wait_timeout_secs": 35
         },
         {
           "v": 1,
@@ -436,7 +447,10 @@
           "op": "list_for_origin",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
-          "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf"
+          "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf",
+          "fields": [
+            "password"
+          ]
         },
         {
           "v": 1,
@@ -452,7 +466,8 @@
           "purpose": "fill password on https://bank.test",
           "session_id": "f3dd9ece-5186-45f3-b5ac-bbce00a983cf",
           "tab_id": "tab-1",
-          "nonce": "<nonce>"
+          "nonce": "<nonce>",
+          "wait_timeout_secs": 35
         }
       ]
     },
@@ -781,7 +796,7 @@
             "type": "hello",
             "protocol": {
               "name": "betake-adapter",
-              "major": 3,
+              "major": 4,
               "minors": [
                 0
               ]
@@ -829,7 +844,7 @@
             "type": "request",
             "request_id": 5,
             "operation": "field_context",
-            "deadline_ms": 30000,
+            "deadline_ms": 55000,
             "arguments": {
               "tab_id": "tab-1",
               "target": "p1"
@@ -840,7 +855,7 @@
             "type": "request",
             "request_id": 7,
             "operation": "fill_secret",
-            "deadline_ms": 30000,
+            "deadline_ms": 55000,
             "arguments": {
               "tab_id": "tab-1",
               "target": "p1",
@@ -850,7 +865,7 @@
                 "frame_origin": "https://bank.test",
                 "form_action_origin": "https://bank.test"
               },
-              "password": true
+              "kind": "password"
             }
           },
           {

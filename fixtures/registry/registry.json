@@ -1522,7 +1522,7 @@
       "output_bound_field": null,
       "plain_result": "sign_in",
       "plain_result_field": null,
-      "timeout_default_ms": 30000,
+      "timeout_default_ms": 55000,
       "timeout_ms_per_character": 0,
       "recovery_tags": [],
       "targets_existing_tab": true,

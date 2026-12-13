@@ -4,7 +4,7 @@ How the agent signs in with the user's vault without seeing a secret. latch owns
 
 ## The agent asks for a fill, never for a value (2026-12-11, orchestrator for the user)
 
-An agent that reads a password can leak it into any later output, so `betake fill @REF --secret KIND` returns only a status. The broker checks the origins the browser reports before it asks latch, and latch checks them again, so a page that lies to one still meets the other.
+An agent that reads a password can leak it into any later output, so `betake fill @REF --secret KIND` reports the outcome without revealing the value. The broker checks the origins the browser reports before it asks latch, and latch checks them again, so a page that lies to one still meets the other.
 
 Rejected: a command that prints a secret for the agent to type, and letting the agent name the origin, because a prompt-injected page could then ask for any site's login.
 
@@ -16,17 +16,23 @@ Rejected: a login command that found and submitted the form and presented passke
 
 Accepted risk: a failed sign-in can leave a filled password in the page. The broker still masks that field in every read and look, and scrubs the value from every result.
 
-## An ambiguous item lists each candidate's name (2026-12-12, orchestrator for the user)
+## Only a completed fill lets a chained submit run (2026-12-13, orchestrator for the user)
 
-When more than one vault item matches the origin, `ambiguous_item` lists each candidate's shortest unique id prefix with its item name, so the agent can choose with `--item` without asking the user. A name is metadata the user wrote, not a secret: the broker keeps it to one line without control or bidirectional characters and at most 64 characters, and drops every other field latch sends, such as its message.
+`betake fill @REF --secret KIND` exits nonzero for every status except `filled`. A submit chained with && cannot send an empty form while approval is pending, the item is ambiguous or the fill is refused. Plain text and `--json` keep the full result on stdout so the agent can decide what to do next.
 
-Accepted risk: a name can say more than the user meant an agent to see, such as the name of their bank.
+## An ambiguous item lists what distinguishes each candidate (2026-12-13, orchestrator for the user)
 
-## Filled values are hidden by both the filled field and the value itself (2026-12-11, orchestrator for the user)
+Names alone may leave the agent unable to choose with `--item`. Alongside each candidate's shortest unique id prefix and sanitized name, `ambiguous_item` can show validated metadata without field values (`fields`, `match_kind`, `saved_host`, `revision_date`, `has_passkey` and `requires_approval`). The broker drops arbitrary vault messages.
 
-The broker remembers which fields it filled until their document goes away, and masks them in reads, inspections and looks. It also remembers every value latch gave it, in the encodings a page commonly echoes, and replaces them in every result, warning and diagnostics capture. A page can copy a value into places no field tracking sees, such as its title or a URL, and the value list catches those.
+We accept that a name can say more than the user meant an agent to see, such as the name of their bank.
 
-Accepted risk: the broker holds those values in memory until it stops, since it cannot scrub what it has forgotten. An encoding outside the list, such as a hash or a value split across two strings, passes through.
+## Filled fields stay masked even when the value scrubber forgets a code (2026-12-13, orchestrator for the user)
+
+The broker masks every filled input for the life of its document, including username fields, each box in a split code and any replacement nodes. A page can copy a secret into a title or URL, so the broker also scrubs common encodings of the value from results, warnings and diagnostics.
+
+The global scrubber skips usernames because removing an email address or handle corrupts unrelated pages. It forgets TOTP codes after 120 seconds so old six-digit numbers do not hide unrelated text indefinitely.
+
+We accept that a page can expose an expired code by echoing it outside a masked field. The broker keeps longer-lived secrets in memory until it stops. An encoding it does not recognize, such as a hash or a value split across two strings, passes through.
 
 ## latch reads cookies on a socket of its own, not through the agent socket (2026-12-11, orchestrator for the user)
 

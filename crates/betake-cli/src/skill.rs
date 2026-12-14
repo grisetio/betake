@@ -52,7 +52,9 @@ pub const GUIDANCE: &str = "betake is a real browser in the background that keep
     a secret is about to appear. capture reveal checks latch, hides the tab's output, \
     clicks once, and lists safe candidates without showing any secret. Then run capture \
     @REF on the token element or its Copy button to send the value straight to latch, \
-    and run capture end when you are done with the page.\n\n\
+    and run capture end when you are done with the page. When a sign-up needs a new \
+    password, username, or email alias, run latch generate login first and fill the \
+    form with fill --secret instead of inventing a password in context or handing off.\n\n\
     Take every step a request implies without asking, including sign-ins with fill \
     --secret and checks across other tabs or accounts. Probe what your tools and \
     accounts can reach before stopping; hand off only on a proven blocker (an uncleared \

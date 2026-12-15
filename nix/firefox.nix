@@ -59,6 +59,8 @@ let
     "1.95.0-aarch64-apple-darwin" = "ec23ad2e0e15a7397d2c3c232356149cc871b7df7f47e25c2acb1070157f5398";
     "1.95.0-aarch64-unknown-linux-gnu" =
       "3b9385d3144ac57616befa0ccbac524f857ba1b4ab074226e73a24d43568a98e";
+    "1.95.0-x86_64-unknown-linux-gnu" =
+      "a47ac940abd12399d59ad15c877e7113fa35f2b9ec7e6a8a045d4fd8b9741dea";
   };
 
   src = pkgs.fetchurl {
@@ -155,6 +157,7 @@ let
       platforms = [
         "aarch64-darwin"
         "aarch64-linux"
+        "x86_64-linux"
       ];
       timeout = 24 * 60 * 60;
     };

@@ -15,7 +15,7 @@ use crate::text::{PYTHON_SPACE, compiled, repr_value};
 pub const PIN: &str = "engine/chrome/pin.json";
 pub const LAST_KNOWN_GOOD_URL: &str = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json";
 const CHANNEL: &str = "Stable";
-pub const PLATFORMS: [&str; 2] = ["linux-arm64", "mac-arm64"];
+pub const PLATFORMS: [&str; 3] = ["linux-arm64", "linux64", "mac-arm64"];
 const CHUNK_BYTES: usize = 1 << 20;
 
 static VERSION: LazyLock<Regex> = LazyLock::new(|| compiled(r"^\d+(?:\.\d+){3}$"));
@@ -266,15 +266,23 @@ mod tests {
         })
     }
 
-    fn digests(linux: &str, mac: &str) -> Vec<(&'static str, String)> {
+    fn digests(linux_arm64: &str, linux64: &str, mac: &str) -> Vec<(&'static str, String)> {
         vec![
-            ("linux-arm64", linux.repeat(64)),
+            ("linux-arm64", linux_arm64.repeat(64)),
+            ("linux64", linux64.repeat(64)),
             ("mac-arm64", mac.repeat(64)),
         ]
     }
 
     fn by_platform(url: &str) -> Result<String, ListingError> {
-        Ok(if url.contains("linux") { "a" } else { "b" }.repeat(64))
+        Ok(if url.contains("linux-arm64") {
+            "a"
+        } else if url.contains("linux64") {
+            "b"
+        } else {
+            "c"
+        }
+        .repeat(64))
     }
 
     #[test]
@@ -283,7 +291,7 @@ mod tests {
         let pin: Value = serde_json::from_str(&text).unwrap();
         let release = stable_release(&listing(
             pin["version"].as_str().unwrap(),
-            &["linux-arm64", "mac-arm64", "win64"],
+            &["linux-arm64", "linux64", "mac-arm64", "win64"],
         ))
         .unwrap();
         let pinned: Vec<(&str, String)> = super::PLATFORMS
@@ -328,6 +336,7 @@ mod tests {
         assert_eq!(
             vec![
                 ("linux-arm64", "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux-arm64/chrome-linux-arm64.zip".to_owned()),
+                ("linux64", "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip".to_owned()),
                 ("mac-arm64", "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/mac-arm64/chrome-mac-arm64.zip".to_owned()),
             ],
             release.urls
@@ -335,22 +344,22 @@ mod tests {
     }
 
     #[test]
-    fn a_stable_version_without_a_linux_arm64_archive_is_refused() {
-        let error = stable_release(&listing(
-            "149.0.7827.55",
-            &["linux64", "mac-arm64", "mac-x64"],
-        ))
-        .unwrap_err();
-
-        assert_eq!(
-            "Stable 149.0.7827.55 publishes no chrome archive for linux-arm64",
-            error.to_string()
-        );
+    fn a_stable_version_without_a_pinned_linux_archive_is_refused() {
+        for (available, missing) in [
+            (&["linux64", "mac-arm64", "mac-x64"][..], "linux-arm64"),
+            (&["linux-arm64", "mac-arm64", "mac-x64"][..], "linux64"),
+        ] {
+            let error = stable_release(&listing("149.0.7827.55", available)).unwrap_err();
+            assert_eq!(
+                format!("Stable 149.0.7827.55 publishes no chrome archive for {missing}"),
+                error.to_string()
+            );
+        }
     }
 
     #[test]
     fn a_listing_without_stable_or_with_an_odd_version_or_url_is_refused() {
-        let mut odd_url = listing("158.0.8127.88", &["linux-arm64", "mac-arm64"]);
+        let mut odd_url = listing("158.0.8127.88", &["linux-arm64", "linux64", "mac-arm64"]);
         odd_url["channels"]["Stable"]["downloads"]["chrome"][0]["url"] =
             json!("http://example.test/chrome.zip");
         let cases = [
@@ -360,7 +369,7 @@ mod tests {
             ),
             (
                 "the last known good list names Stable version '158'",
-                listing("158", &["linux-arm64", "mac-arm64"]),
+                listing("158", &["linux-arm64", "linux64", "mac-arm64"]),
             ),
             (
                 "Stable 158.0.8127.88 names 'http://example.test/chrome.zip' as the linux-arm64 archive",
@@ -381,7 +390,7 @@ mod tests {
 
         let (release, changed) = update(
             &pin,
-            &listing("158.0.8127.88", &["linux-arm64", "mac-arm64"]),
+            &listing("158.0.8127.88", &["linux-arm64", "linux64", "mac-arm64"]),
             &mut |url| {
                 fetched.push(url.to_owned());
                 by_platform(url)
@@ -399,7 +408,8 @@ mod tests {
                 "version": "158.0.8127.88",
                 "archives": {
                     "linux-arm64": {"url": release.url("linux-arm64"), "sha256": "a".repeat(64)},
-                    "mac-arm64": {"url": release.url("mac-arm64"), "sha256": "b".repeat(64)},
+                    "linux64": {"url": release.url("linux64"), "sha256": "b".repeat(64)},
+                    "mac-arm64": {"url": release.url("mac-arm64"), "sha256": "c".repeat(64)},
                 },
             }),
             serde_json::from_str::<Value>(&std::fs::read_to_string(&pin).unwrap()).unwrap()
@@ -408,11 +418,11 @@ mod tests {
 
     #[test]
     fn a_valid_pin_of_the_stable_version_keeps_its_digests_without_a_download() {
-        let stable = listing("158.0.8127.88", &["linux-arm64", "mac-arm64"]);
+        let stable = listing("158.0.8127.88", &["linux-arm64", "linux64", "mac-arm64"]);
         let release = stable_release(&stable).unwrap();
         let scratch = Scratch::new("betake-engine-test-").unwrap();
         let pin = scratch.path().join("pin.json");
-        let before = pin_text(&release, &digests("c", "d"));
+        let before = pin_text(&release, &digests("d", "e", "f"));
         std::fs::write(&pin, &before).unwrap();
 
         let (_, changed) = update(&pin, &stable, &mut |url| panic!("downloaded {url}")).unwrap();
@@ -423,9 +433,10 @@ mod tests {
 
     #[test]
     fn an_invalid_pin_of_the_stable_version_is_downloaded_again() {
-        let stable = listing("158.0.8127.88", &["linux-arm64", "mac-arm64"]);
+        let stable = listing("158.0.8127.88", &["linux-arm64", "linux64", "mac-arm64"]);
         let release = stable_release(&stable).unwrap();
-        let valid: Value = serde_json::from_str(&pin_text(&release, &digests("c", "d"))).unwrap();
+        let valid: Value =
+            serde_json::from_str(&pin_text(&release, &digests("d", "e", "f"))).unwrap();
         let edited = |edit: &dyn Fn(&mut Value)| {
             let mut pinned = valid.clone();
             edit(&mut pinned);
@@ -439,6 +450,12 @@ mod tests {
                         .as_object_mut()
                         .unwrap()
                         .remove("linux-arm64");
+                }),
+            ),
+            (
+                "no linux64 archive",
+                edited(&|pin| {
+                    pin["archives"].as_object_mut().unwrap().remove("linux64");
                 }),
             ),
             (
@@ -471,7 +488,7 @@ mod tests {
             ),
             (
                 "archives that are a list",
-                json!({"version": "158.0.8127.88", "archives": ["linux-arm64", "mac-arm64"]}),
+                json!({"version": "158.0.8127.88", "archives": ["linux-arm64", "linux64", "mac-arm64"]}),
             ),
         ];
         for (name, pinned) in cases {
@@ -483,7 +500,7 @@ mod tests {
 
             assert!(changed, "{name}");
             assert_eq!(
-                pin_text(&release, &digests("a", "b")),
+                pin_text(&release, &digests("a", "b", "c")),
                 std::fs::read_to_string(&pin).unwrap(),
                 "{name}"
             );

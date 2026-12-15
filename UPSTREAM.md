@@ -715,7 +715,7 @@ is missing or differs.
 - Pinned version: c8f90650c15282fa8656a041bfbbd2403997a9a7, the nixpkgs that
   `devenv.lock`'s devenv-nixpkgs imports
   (`pkgs/development/web/playwright/webkit.nix`, `webkit-linux` and `libjxl'`)
-- Adapted into `engine/webkit/package.nix` for Linux arm64:
+- Adapted into `engine/webkit/package.nix` for Linux:
   - Fetches the archive `engine/webkit/pin.json` pins by its SHA-256 instead
     of nixpkgs's `browser-downloads.nix`.
   - Copies only `minibrowser-wpe` and `protocol.json`, drops `minibrowser-gtk`
@@ -740,7 +740,8 @@ is missing or differs.
   from Playwright `v1.62.0`, WebKit base commit
   `343e13bf22dca9d0ec227801419aab0f9001a32f`), pinned in
   `engine/webkit/pin.json`
-- Copied unchanged: `protocol.json` from `webkit-ubuntu-24.04-arm64.zip` as
+- Copied unchanged: `protocol.json` from `webkit-ubuntu-24.04-arm64.zip`
+  (identical in `webkit-ubuntu-24.04.zip`) as
   `crates/betake-webkit/data/protocol.json`, SHA-256
   `448bdfe4851c841182a686d85cf3080672adbebf5dfc54d516eb3e3cd967e5fe`.
   `crates/betake-webkit/build.rs` generates the Rust protocol types from this

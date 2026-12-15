@@ -61,6 +61,7 @@ let
   pin = lib.importJSON ./pin.json;
   platforms = {
     aarch64-linux = "linux-arm64";
+    x86_64-linux = "linux64";
   };
   system = stdenv.hostPlatform.system;
   archive =

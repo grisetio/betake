@@ -85,6 +85,7 @@ fn malformed_pins_are_rejected() {
 fn the_tracked_pin_is_well_formed() {
     let pin = load_pin().unwrap();
     assert!(pin.archives.contains_key("linux-arm64"));
+    assert!(pin.archives.contains_key("linux64"));
 }
 
 #[test]

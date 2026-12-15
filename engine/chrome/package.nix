@@ -41,6 +41,7 @@ let
   platforms = {
     aarch64-darwin = "mac-arm64";
     aarch64-linux = "linux-arm64";
+    x86_64-linux = "linux64";
   };
   system = stdenv.hostPlatform.system;
   archive =

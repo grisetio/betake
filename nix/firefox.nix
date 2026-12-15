@@ -80,12 +80,32 @@ let
     tar -xJf ${pgoArchive} -C "$out" merged.profdata en-US.log
   '';
 
-  rust = pkgs.callPackage "${pkgs.path}/pkgs/development/compilers/rust/bootstrap.nix" {
+  rustBootstrap = pkgs.callPackage "${pkgs.path}/pkgs/development/compilers/rust/bootstrap.nix" {
     version = rustVersion;
     hashes.${rustTarget} =
       pinned rustSha256 "${rustVersion}-${rustTarget}" "Rust"
         "https://static.rust-lang.org/dist/rust-${rustVersion}-${rustTarget}.tar.gz.sha256";
   };
+  rust =
+    rustBootstrap
+    // lib.optionalAttrs (rustTarget == "x86_64-unknown-linux-gnu") {
+      rustc =
+        pkgs.runCommand "rustc-bootstrap-nix-linker-${rustVersion}"
+          {
+            preferLocalBuild = true;
+            inherit (rustBootstrap.rustc) meta passthru;
+          }
+          ''
+            mkdir -p "$out/bin"
+            ln -s ${rustBootstrap.rustc}/bin/* "$out/bin/"
+            rm "$out/bin/rustc"
+            printf '#!%s\nexec %s -Clinker-features=-lld -Clink-self-contained=-linker "$@"\n' \
+              ${lib.escapeShellArg pkgs.runtimeShell} \
+              ${lib.escapeShellArg "${rustBootstrap.rustc}/bin/rustc"} \
+              > "$out/bin/rustc"
+            chmod +x "$out/bin/rustc"
+          '';
+    };
   llvmPackages = pkgs.llvmPackages_22;
   toolchain = {
     rustc = rust.rustc // {

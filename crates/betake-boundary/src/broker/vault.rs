@@ -11,7 +11,7 @@ use crate::clock;
 use crate::json::{self, Value};
 
 pub const VAULT_VARIABLE: &str = "BETAKE_VAULT_SOCKET";
-const SOCKET_NAME: &str = "betake.sock";
+const SOCKET_NAME: &str = "browser.sock";
 const LINE_LIMIT: usize = 65_536;
 const NONCE_LENGTH: usize = 43;
 const NONCE: &str = "<nonce>";
@@ -213,7 +213,7 @@ mod tests {
         let scratch = Scratch::new("bvt-").expect("scratch");
         let directory = scratch.path().join("vault");
         let script = json::parse(
-            r#"{"replies":[{"op":"list_for_origin","match":{"origin":"https://a.test"},"reply":{"ok":true,"items":[]}},{"op":"resolve_fill","reply":{"ok":false,"code":"denied"},"repeat":true}]}"#,
+            r#"{"replies":[{"op":"origin.list","match":{"origin":"https://a.test"},"reply":{"ok":true,"items":[]}},{"op":"fill.resolve","reply":{"ok":false,"code":"denied"},"repeat":true}]}"#,
         )
         .expect("script");
         let vault = MockVault::start(&directory, &script).expect("vault");
@@ -222,18 +222,18 @@ mod tests {
             "{\"v\":1,\"id\":\"req-1\",\"ok\":true,\"items\":[]}\n",
             ask(
                 &directory,
-                "{\"v\":1,\"id\":\"req-1\",\"op\":\"list_for_origin\",\"origin\":\"https://a.test\"}\n"
+                "{\"v\":1,\"id\":\"req-1\",\"op\":\"origin.list\",\"origin\":\"https://a.test\"}\n"
             )
         );
         assert_eq!(
             "",
             ask(
                 &directory,
-                "{\"v\":1,\"id\":\"req-2\",\"op\":\"list_for_origin\",\"origin\":\"https://a.test\"}\n"
+                "{\"v\":1,\"id\":\"req-2\",\"op\":\"origin.list\",\"origin\":\"https://a.test\"}\n"
             )
         );
         let line =
-            format!("{{\"v\":1,\"id\":\"req-3\",\"op\":\"resolve_fill\",\"nonce\":\"{nonce}\"}}\n");
+            format!("{{\"v\":1,\"id\":\"req-3\",\"op\":\"fill.resolve\",\"nonce\":\"{nonce}\"}}\n");
         assert!(ask(&directory, &line).contains("denied"));
         assert!(ask(&directory, &line).contains("denied"));
         let asked = vault.asked();

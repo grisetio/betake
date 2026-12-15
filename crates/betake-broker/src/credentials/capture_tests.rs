@@ -129,7 +129,7 @@ fn read_secret(value: &str, source: &str) -> Value {
 }
 
 fn check(max_bytes: usize, available_slots: usize) -> Value {
-    json!({"op": "capture_check", "reply": {"ok": true, "max_bytes": max_bytes, "min_bytes": 8,
+    json!({"op": "capture.check", "reply": {"ok": true, "max_bytes": max_bytes, "min_bytes": 8,
             "ttl_secs": 600, "available_slots": available_slots}})
 }
 
@@ -142,7 +142,7 @@ fn refused_with(op: &str, code: &str) -> Value {
 }
 
 fn stored(byte_len: usize) -> Value {
-    json!({"op": "capture_secret", "reply": {"ok": true, "capture_id": "cap_7f3a",
+    json!({"op": "capture.submit", "reply": {"ok": true, "capture_id": "cap_7f3a",
             "origin": ORIGIN, "byte_len": byte_len, "expires_at": 1_797_165_000_i64}})
 }
 
@@ -346,7 +346,7 @@ fn a_cloudflare_token_is_revealed_blind_captured_by_its_copy_button_and_scrubbed
             }
             let asked = asked.borrow();
             assert_eq!(
-                vec!["capture_check", "capture_check", "capture_secret"],
+                vec!["capture.check", "capture.check", "capture.submit"],
                 vault_ops(&asked)
             );
             for request in asked.iter() {
@@ -378,12 +378,12 @@ fn a_locked_vault_a_foreign_origin_or_a_full_quota_stops_the_reveal_before_its_c
     for (name, vault, expected) in [
         (
             "capture-preflight-locked",
-            refused_with("capture_check", "locked"),
+            refused_with("capture.check", "locked"),
             "vault_locked",
         ),
         (
             "capture-preflight-origin",
-            refused_with("capture_check", "origin_mismatch"),
+            refused_with("capture.check", "origin_mismatch"),
             "origin_mismatch",
         ),
         ("capture-preflight-quota", check(4096, 0), "quota_reached"),
@@ -458,7 +458,7 @@ fn each_request_names_its_own_vault_session_without_changing_the_workspace() {
         (false, false, false),
         settings(socket.clone()),
         |broker| async move {
-            let locked = || refused_with("capture_check", "locked");
+            let locked = || refused_with("capture.check", "locked");
             let (asked, _serving) = serve_vault(&socket, vec![locked(), locked(), locked()]);
             let fallback = broker.vault_session(agent);
             for (name, vault) in [
@@ -532,7 +532,7 @@ fn two_vault_sessions_in_one_workspace_never_share_a_held_fill_nonce() {
             let asked = asked.borrow();
             let resolves: Vec<&Value> = asked
                 .iter()
-                .filter(|request| request["op"] == "resolve_fill")
+                .filter(|request| request["op"] == "fill.resolve")
                 .collect();
             assert_eq!(2, resolves.len());
             assert_eq!("thread-a", resolves[0]["session_id"]);
@@ -579,7 +579,7 @@ fn held_flow(name: &str, vault: Vec<Value>, refused: &'static str) {
             let asked = asked.borrow();
             let submitted: Vec<&Value> = asked
                 .iter()
-                .filter(|request| request["op"] == "capture_secret")
+                .filter(|request| request["op"] == "capture.submit")
                 .collect();
             assert_eq!(2, submitted.len());
             for request in submitted {
@@ -598,7 +598,7 @@ fn a_capture_refused_by_a_locked_vault_is_held_and_submitted_by_a_bare_capture_a
         vec![
             ready(),
             ready(),
-            refused_with("capture_secret", "locked"),
+            refused_with("capture.submit", "locked"),
             ready(),
             stored(TOKEN.len()),
         ],
@@ -613,7 +613,7 @@ fn a_capture_forbidden_by_a_full_quota_is_held_and_submitted_once_a_slot_frees()
         vec![
             ready(),
             ready(),
-            refused_with("capture_secret", "forbidden"),
+            refused_with("capture.submit", "forbidden"),
             check(4096, 0),
             check(4096, 1),
             stored(TOKEN.len()),
@@ -651,7 +651,7 @@ fn a_vault_that_drops_the_line_after_reading_it_leaves_the_capture_unknown_and_u
             let again = as_cli(&broker, "r3", capture(None, None)).await;
             assert_eq!("revealed", status(&again));
             assert_eq!(
-                vec!["capture_check", "capture_check", "capture_secret"],
+                vec!["capture.check", "capture.check", "capture.submit"],
                 vault_ops(&asked.borrow())
             );
         },
@@ -945,7 +945,7 @@ fn masked_short_long_and_nul_values_are_refused_and_only_values_of_eight_bytes_a
                 text(succeeded(&over_line), "reason")
             );
             assert!(
-                !vault_ops(&asked.borrow()).contains(&"capture_secret".to_owned()),
+                !vault_ops(&asked.borrow()).contains(&"capture.submit".to_owned()),
                 "no invalid value reaches the vault"
             );
         },
@@ -1124,7 +1124,7 @@ fn a_dom_capture_can_be_retried_and_an_explicit_capture_clears_a_stale_held_secr
                 vec![
                     check(16_384, 4),
                     check(16_384, 4),
-                    refused_with("capture_secret", "locked"),
+                    refused_with("capture.submit", "locked"),
                     check(16_384, 4),
                     stored(second.len()),
                 ],
@@ -1142,7 +1142,7 @@ fn a_dom_capture_can_be_retried_and_an_explicit_capture_clears_a_stale_held_secr
             let secret_calls: Vec<String> = asked
                 .borrow()
                 .iter()
-                .filter(|req| req["op"] == "capture_secret")
+                .filter(|req| req["op"] == "capture.submit")
                 .filter_map(|req| req["value"].as_str().map(str::to_owned))
                 .collect();
             assert_eq!(vec![TOKEN.to_owned(), second.to_owned()], secret_calls);

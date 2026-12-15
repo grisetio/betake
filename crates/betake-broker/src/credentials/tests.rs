@@ -103,7 +103,7 @@ pub(super) fn serve_vault(path: &Path, replies: Vec<Value>) -> (Asked, Tasks) {
 }
 
 pub(super) fn listed(items: &Value) -> Value {
-    json!({"op": "list_for_origin", "reply": {"ok": true, "items": items}})
+    json!({"op": "origin.list", "reply": {"ok": true, "items": items}})
 }
 
 pub(super) fn bank_item() -> Value {
@@ -113,7 +113,7 @@ pub(super) fn bank_item() -> Value {
 }
 
 fn resolved(values: &Value) -> Value {
-    json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
+    json!({"op": "fill.resolve", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
             "origin": "https://bank.test", "values": values,
             "scrub_values": [USER, PASSWORD]}})
 }
@@ -273,12 +273,7 @@ fn a_username_and_a_password_fill_blind_and_tell_the_vault_the_checked_origins()
             let asked = asked.borrow();
             let operations: Vec<&Value> = asked.iter().map(|request| &request["op"]).collect();
             assert_eq!(
-                vec![
-                    "list_for_origin",
-                    "resolve_fill",
-                    "list_for_origin",
-                    "resolve_fill"
-                ],
+                vec!["origin.list", "fill.resolve", "origin.list", "fill.resolve"],
                 operations
             );
             assert_eq!("https://bank.test", asked[0]["origin"]);
@@ -600,7 +595,7 @@ fn needs_approval_carries_the_request_id_and_the_latch_wait_hint() {
         vec![sign_in_page(), context("password", None, None)],
         vec![
             listed(&bank_item()),
-            json!({"op": "resolve_fill", "reply": {"ok": false, "code": "needs_approval",
+            json!({"op": "fill.resolve", "reply": {"ok": false, "code": "needs_approval",
                     "request_id": "r_42", "message": format!("approve {TITLE} for {USER}")}}),
         ],
         fill("@e2", SecretKind::Password),
@@ -622,7 +617,7 @@ fn a_denied_fill_fills_nothing() {
         vec![sign_in_page(), context("password", None, None)],
         vec![
             listed(&bank_item()),
-            json!({"op": "resolve_fill", "reply": {"ok": false, "code": "denied",
+            json!({"op": "fill.resolve", "reply": {"ok": false, "code": "denied",
                     "message": "the user said no"}}),
         ],
         fill("@e2", SecretKind::Password),
@@ -670,7 +665,7 @@ fn an_item_prefix_picks_one_of_several_items() {
         vec![sign_in_page(), context("password", None, None), filled()],
         vec![
             listed(&two_bank_items()),
-            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-22222222-bbbb",
+            json!({"op": "fill.resolve", "reply": {"ok": true, "item_id": "bw-22222222-bbbb",
                     "origin": "https://bank.test", "values": {"password": PASSWORD},
                     "scrub_values": [PASSWORD]}}),
         ],
@@ -689,7 +684,7 @@ fn a_vault_answer_for_another_item_fills_nothing() {
         vec![sign_in_page(), context("password", None, None)],
         vec![
             listed(&bank_item()),
-            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-elsewhere",
+            json!({"op": "fill.resolve", "reply": {"ok": true, "item_id": "bw-elsewhere",
                     "origin": "https://bank.test", "values": {"password": PASSWORD},
                     "scrub_values": [PASSWORD]}}),
         ],
@@ -710,7 +705,7 @@ fn a_totp_fill_asks_the_vault_for_a_fresh_code() {
         vec![sign_in_page(), context("text", None, None), filled()],
         vec![
             listed(&bank_item()),
-            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
+            json!({"op": "fill.resolve", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
                     "origin": "https://bank.test", "values": {"totp": CODE}, "scrub_values": [CODE]}}),
         ],
         fill("@e1", SecretKind::Totp),
@@ -727,7 +722,7 @@ fn an_item_without_a_code_reports_totp_missing() {
         vec![sign_in_page(), context("text", None, None)],
         vec![
             listed(&bank_item()),
-            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
+            json!({"op": "fill.resolve", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
                     "origin": "https://bank.test", "values": {}, "scrub_values": []}}),
             listed(&bank_item()),
         ],
@@ -885,7 +880,7 @@ fn latch_reads_named_cookies_on_the_cookie_socket_and_agents_never_can() {
             let answers = cookie_exchange(
                 &listening,
                 &[
-                    r#"{"op":"read_domain_cookies","v":1,"id":"k1","domain":"app.bank.test","allowed_cookie_names":["sid","csrf"]}"#,
+                    r#"{"op":"session.read_cookies","v":1,"id":"k1","domain":"app.bank.test","allowed_cookie_names":["sid","csrf"]}"#,
                     r#"{"op":"read_domain_cookies","v":1,"id":"k2","domain":"mail.test","allowed_cookie_names":["sid"]}"#,
                 ],
             )
@@ -904,11 +899,16 @@ fn latch_reads_named_cookies_on_the_cookie_socket_and_agents_never_can() {
                        "message": "the domain is not listed in BETAKE_COOKIE_BROKER_DOMAINS"}),
                 answers[1]
             );
-            for role in ["command", "vault"] {
+            for (role, operation) in [
+                ("command", "session.read_cookies"),
+                ("command", "read_domain_cookies"),
+                ("vault", "session.read_cookies"),
+                ("vault", "read_domain_cookies"),
+            ] {
                 let as_agent = converse(
                     &broker,
                     role,
-                    "read_domain_cookies",
+                    operation,
                     json!({"domain": "bank.test", "allowed_cookie_names": ["sid"]}),
                 )
                 .await;
@@ -944,7 +944,7 @@ pub(super) fn fill_page(name: &str) -> Scripted {
 }
 
 pub(super) fn needs_approval() -> Value {
-    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "needs_approval",
+    json!({"op": "fill.resolve", "reply": {"ok": false, "code": "needs_approval",
             "request_id": "r_42", "message": "approve"}})
 }
 
@@ -968,16 +968,16 @@ fn a_retry_after_approval_and_later_fills_reuse_the_nonce_and_retry_once_when_st
                     listed(&bank_item()),
                     resolved(&json!({"password": PASSWORD})),
                     listed(&bank_item()),
-                    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "denied",
+                    json!({"op": "fill.resolve", "reply": {"ok": false, "code": "denied",
                            "message": "lease exhausted"}}),
                     needs_approval(),
                     listed(&bank_item()),
-                    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "denied",
+                    json!({"op": "fill.resolve", "reply": {"ok": false, "code": "denied",
                            "message": "user denied"}}),
                     listed(&bank_item()),
                     resolved(&json!({"password": PASSWORD})),
                     listed(&bank_item()),
-                    json!({"op": "resolve_fill", "reply": {"ok": false, "code": "forbidden",
+                    json!({"op": "fill.resolve", "reply": {"ok": false, "code": "forbidden",
                            "message": "policy forbids"}}),
                 ],
             );
@@ -999,7 +999,7 @@ fn a_retry_after_approval_and_later_fills_reuse_the_nonce_and_retry_once_when_st
             let asked = asked.borrow();
             let nonces: Vec<&Value> = asked
                 .iter()
-                .filter(|request| request["op"] == "resolve_fill")
+                .filter(|request| request["op"] == "fill.resolve")
                 .map(|request| &request["nonce"])
                 .collect();
             assert_eq!(8, nonces.len());
@@ -1044,12 +1044,7 @@ fn a_t3_thread_reaches_the_vault_verbatim_while_its_tabs_stay_under_the_hashed_s
             let asked = asked.borrow();
             let operations: Vec<&Value> = asked.iter().map(|request| &request["op"]).collect();
             assert_eq!(
-                vec![
-                    "list_for_origin",
-                    "resolve_fill",
-                    "list_for_origin",
-                    "resolve_fill"
-                ],
+                vec!["origin.list", "fill.resolve", "origin.list", "fill.resolve"],
                 operations
             );
             for request in asked.iter() {
@@ -1134,7 +1129,7 @@ fn a_custom_field_named_like_a_login_field_is_asked_for_as_a_custom_field() {
                             "origin": "https://bank.test",
                             "fields": ["username", "password", "field:password"],
                             "has_passkey": false, "requires_approval": false}])),
-            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
+            json!({"op": "fill.resolve", "reply": {"ok": true, "item_id": "bw-3f2a91c0-aaaa",
                     "origin": "https://bank.test", "values": {"custom": {"password": CODE}},
                     "scrub_values": [CODE]}}),
         ],
@@ -1154,7 +1149,7 @@ fn item_with(id: &str, name: &str, fields: Option<&[&str]>) -> Value {
 }
 
 fn resolved_for(id: &str, values: &Value) -> Value {
-    json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": id,
+    json!({"op": "fill.resolve", "reply": {"ok": true, "item_id": id,
             "origin": "https://bank.test", "values": values, "scrub_values": []}})
 }
 
@@ -1212,7 +1207,7 @@ fn a_fill_without_item_picks_the_one_item_that_holds_the_field() {
                 item_with("bw-11111111-aaaa", "Personal", Some(&["password"])),
                 item_with("bw-22222222-bbbb", "Work", Some(&full)),
             ])),
-            json!({"op": "resolve_fill", "reply": {"ok": true, "item_id": "bw-22222222-bbbb",
+            json!({"op": "fill.resolve", "reply": {"ok": true, "item_id": "bw-22222222-bbbb",
                     "origin": "https://bank.test", "values": {"custom": {"pin": "8841"}},
                     "scrub_values": []}}),
         ],
@@ -1277,7 +1272,7 @@ fn an_item_without_a_code_points_at_the_items_that_hold_one() {
         vec![sign_in_page(), context("text", None, None)],
         vec![
             listed(&bank_item()),
-            json!({"op": "resolve_fill", "reply": {"ok": false, "code": "no_totp",
+            json!({"op": "fill.resolve", "reply": {"ok": false, "code": "no_totp",
                     "candidates": [{"item_id": "bw-22222222-bbbb", "name": "Work",
                                     "fields": ["password", "totp"]}]}}),
         ],
@@ -1314,7 +1309,7 @@ fn an_item_without_a_code_points_at_the_items_that_hold_one() {
         vec![sign_in_page(), context("text", None, None)],
         vec![
             listed(&bank_item()),
-            json!({"op": "resolve_fill", "reply": {"ok": false, "code": "no_totp"}}),
+            json!({"op": "fill.resolve", "reply": {"ok": false, "code": "no_totp"}}),
             listed(&json!([
                 item_with("bw-3f2a91c0-aaaa", TITLE, Some(&["totp"])),
                 item_with("bw-33333333-cccc", "Shared", None),
@@ -1364,7 +1359,7 @@ fn the_vault_waits_for_approval_as_long_as_the_request_deadline_leaves_room_to_f
             let waits: Vec<Value> = asked
                 .borrow()
                 .iter()
-                .filter(|request| request["op"] == "resolve_fill")
+                .filter(|request| request["op"] == "fill.resolve")
                 .map(|request| {
                     request
                         .get("wait_timeout_secs")
@@ -1394,7 +1389,7 @@ fn a_wait_the_vault_never_answers_keeps_its_nonce_for_the_next_fill() {
                 &socket,
                 vec![
                     listed(&bank_item()),
-                    json!({"op": "resolve_fill", "hold": true}),
+                    json!({"op": "fill.resolve", "hold": true}),
                     listed(&bank_item()),
                     resolved(&json!({"password": PASSWORD})),
                 ],
@@ -1570,7 +1565,7 @@ fn a_filled_code_leaves_page_text_two_minutes_after_the_fill() {
                 &socket,
                 vec![
                     listed(&bank_item()),
-                    json!({"op": "resolve_fill", "reply": {"ok": true,
+                    json!({"op": "fill.resolve", "reply": {"ok": true,
                             "item_id": "bw-3f2a91c0-aaaa", "origin": "https://bank.test",
                             "values": {"totp": CODE}, "scrub_values": [CODE, PASSWORD]}}),
                 ],

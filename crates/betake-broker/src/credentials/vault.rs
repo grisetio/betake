@@ -169,7 +169,7 @@ fn push_escaped(line: &mut Vec<u8>, text: &str) {
 fn capture_line(id: &str, submission: &CaptureSubmission<'_>) -> Option<Zeroizing<Vec<u8>>> {
     let mut fields: Vec<(&str, &str)> = vec![
         ("id", id),
-        ("op", "capture_secret"),
+        ("op", "capture.submit"),
         ("origin", &submission.origins.top_origin),
         ("frame_origin", &submission.origins.frame_origin),
         ("session_id", submission.session_id),
@@ -320,7 +320,7 @@ impl VaultClient {
             Value::String(JsonString::from(origins.frame_origin.as_str())),
         );
         fields.insert("session_id", Value::String(JsonString::from(session_id)));
-        let answer = self.ask("capture_check", fields).await?;
+        let answer = self.ask("capture.check", fields).await?;
         if answer.get("ok") == Some(&Value::Bool(true)) {
             return limits(&answer)
                 .map(CaptureCheck::Ready)
@@ -467,9 +467,9 @@ mod tests {
             let served = serve_once(listener, |_| {
                 b"{\"v\":1,\"id\":\"req-1\",\"ok\":true,\"items\":[]}\n".to_vec()
             });
-            let (answer, line) = tokio::join!(client.ask("list_for_origin", fields()), served);
+            let (answer, line) = tokio::join!(client.ask("origin.list", fields()), served);
             assert_eq!(
-                "{\"v\":1,\"id\":\"req-1\",\"op\":\"list_for_origin\",\"origin\":\"https://a.example\"}\n",
+                "{\"v\":1,\"id\":\"req-1\",\"op\":\"origin.list\",\"origin\":\"https://a.example\"}\n",
                 line
             );
             assert_eq!(Some(&Value::Bool(true)), answer.expect("answer").get("ok"));
@@ -485,7 +485,7 @@ mod tests {
             let served = serve_once(listener, |_| {
                 b"{\"v\":1,\"id\":\"req-9\",\"ok\":true}\n".to_vec()
             });
-            let (answer, _) = tokio::join!(client.ask("list_for_origin", fields()), served);
+            let (answer, _) = tokio::join!(client.ask("origin.list", fields()), served);
             assert_eq!(Err(VaultError::Malformed), answer);
         });
         let path = socket("long");
@@ -493,19 +493,19 @@ mod tests {
             let listener = UnixListener::bind(&path).expect("bind");
             let client = VaultClient::new(Some(path.clone()), Clock::system());
             let served = serve_once(listener, |_| vec![b'x'; VAULT_LINE_LIMIT + 2]);
-            let (answer, _) = tokio::join!(client.ask("list_for_origin", fields()), served);
+            let (answer, _) = tokio::join!(client.ask("origin.list", fields()), served);
             assert_eq!(Err(VaultError::TooLong), answer);
         });
         run(async {
             let client = VaultClient::new(Some(socket("absent")), Clock::system());
             assert_eq!(
                 Err(VaultError::Unreachable),
-                client.ask("list_for_origin", fields()).await
+                client.ask("origin.list", fields()).await
             );
             let unset = VaultClient::new(None, Clock::system());
             assert_eq!(
                 Err(VaultError::NotConfigured),
-                unset.ask("list_for_origin", fields()).await
+                unset.ask("origin.list", fields()).await
             );
         });
     }
@@ -520,7 +520,7 @@ mod tests {
                 b"{\"v\":1,\"id\":\"req-1\",\"ok\":true}\n".to_vec()
             });
             let (answer, _) = tokio::join!(
-                client.ask_with_timeout("resolve_fill", fields(), Span::from_secs(50)),
+                client.ask_with_timeout("fill.resolve", fields(), Span::from_secs(50)),
                 served
             );
             assert_eq!(Some(&Value::Bool(true)), answer.expect("answer").get("ok"));
@@ -557,7 +557,7 @@ mod tests {
                     .await;
             };
             let (answer, ()) = tokio::join!(
-                client.ask_with_timeout("resolve_fill", fields(), Span::from_micros(span_us)),
+                client.ask_with_timeout("fill.resolve", fields(), Span::from_micros(span_us)),
                 stepping
             );
             assert_eq!(Err(VaultError::TimedOut), answer);

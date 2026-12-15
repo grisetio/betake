@@ -676,10 +676,10 @@ impl Broker {
                     request.insert("wait_timeout_secs", Value::Integer(Integer::from(wait)));
                     let timeout = Span::from_millis(wait.saturating_mul(1_000) + ANSWER_MS);
                     self.vault
-                        .ask_with_timeout("resolve_fill", request, timeout)
+                        .ask_with_timeout("fill.resolve", request, timeout)
                         .await
                 }
-                None => self.vault.ask("resolve_fill", request).await,
+                None => self.vault.ask("fill.resolve", request).await,
             };
             match asked {
                 Ok(answer) if flag(&answer, "ok") => {
@@ -731,7 +731,7 @@ impl Broker {
         if let Some(field) = field {
             fields.insert("fields", Value::Array(vec![string(field)]));
         }
-        let answer = self.vault_answer("list_for_origin", fields).await?;
+        let answer = self.vault_answer("origin.list", fields).await?;
         Ok(items_in(&answer, "items"))
     }
 

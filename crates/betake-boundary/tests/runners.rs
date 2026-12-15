@@ -778,7 +778,7 @@ fn a_case_sets_and_unsets_betake_variables() {
     );
     assert_eq!(
         value("BETAKE_VAULT_SOCKET"),
-        Some("/nonexistent/scratch/vault/betake.sock")
+        Some("/nonexistent/scratch/vault/browser.sock")
     );
 }
 

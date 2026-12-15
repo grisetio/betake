@@ -7,8 +7,9 @@ pub const VAULT_SOCKET: &str = "BETAKE_VAULT_SOCKET";
 pub const ALLOW_LOOPBACK_HTTP: &str = "BETAKE_VAULT_ALLOW_LOOPBACK_HTTP";
 pub const COOKIE_DOMAINS: &str = "BETAKE_COOKIE_BROKER_DOMAINS";
 pub const COOKIE_SOCKET: &str = "BETAKE_COOKIE_SOCKET";
+pub const LATCH_BROWSER_SOCKET: &str = "LATCH_BROWSER_SOCKET";
 
-const LATCH_SOCKET: &str = "betake.sock";
+const LATCH_SOCKET: &str = "browser.sock";
 const LATCH_DIRECTORY: &str = "latch";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +65,7 @@ impl VaultSettings {
         let filled = |name: &str| variable(name).filter(|value| !value.is_empty());
         let text = |name: &str| filled(name).and_then(|value| value.into_string().ok());
         let socket = filled(VAULT_SOCKET)
+            .or_else(|| filled(LATCH_BROWSER_SOCKET))
             .map(PathBuf::from)
             .or_else(|| default_socket(&variable));
         let cookie_domains = text(COOKIE_DOMAINS)
@@ -113,17 +115,55 @@ mod tests {
         VaultSettings::read(|name| variables.get(name).cloned())
     }
 
-    #[test]
-    fn the_socket_follows_its_variable_and_otherwise_the_platform() {
-        let set = read(&[("BETAKE_VAULT_SOCKET", "/run/vault.sock")]);
-        assert_eq!(Some(PathBuf::from("/run/vault.sock")), set.socket);
-        let defaulted = read(&[("HOME", "/Users/u"), ("XDG_RUNTIME_DIR", "/run/user/1")]);
-        let expected = if cfg!(target_os = "macos") {
-            "/Users/u/Library/Caches/latch/betake.sock"
+    fn platform_socket() -> PathBuf {
+        PathBuf::from(if cfg!(target_os = "macos") {
+            "/Users/u/Library/Caches/latch/browser.sock"
         } else {
-            "/run/user/1/latch/betake.sock"
-        };
-        assert_eq!(Some(PathBuf::from(expected)), defaulted.socket);
+            "/run/user/1/latch/browser.sock"
+        })
+    }
+
+    const PLATFORM: [(&str, &str); 2] = [("HOME", "/Users/u"), ("XDG_RUNTIME_DIR", "/run/user/1")];
+
+    #[test]
+    fn the_betake_socket_wins_over_latchs_and_the_platform() {
+        let set = read(&[
+            ("BETAKE_VAULT_SOCKET", "/run/vault.sock"),
+            ("LATCH_BROWSER_SOCKET", "/run/latch/browser.sock"),
+            PLATFORM[0],
+            PLATFORM[1],
+        ]);
+        assert_eq!(Some(PathBuf::from("/run/vault.sock")), set.socket);
+    }
+
+    #[test]
+    fn latchs_socket_serves_when_the_betake_socket_is_unset_or_empty() {
+        let expected = Some(PathBuf::from("/run/latch/browser.sock"));
+        let unset = read(&[
+            ("LATCH_BROWSER_SOCKET", "/run/latch/browser.sock"),
+            PLATFORM[0],
+            PLATFORM[1],
+        ]);
+        assert_eq!(expected, unset.socket);
+        let empty = read(&[
+            ("BETAKE_VAULT_SOCKET", ""),
+            ("LATCH_BROWSER_SOCKET", "/run/latch/browser.sock"),
+            PLATFORM[0],
+            PLATFORM[1],
+        ]);
+        assert_eq!(expected, empty.socket);
+    }
+
+    #[test]
+    fn the_platform_socket_is_latchs_browser_socket() {
+        assert_eq!(Some(platform_socket()), read(&PLATFORM).socket);
+        let empty = read(&[
+            ("BETAKE_VAULT_SOCKET", ""),
+            ("LATCH_BROWSER_SOCKET", ""),
+            PLATFORM[0],
+            PLATFORM[1],
+        ]);
+        assert_eq!(Some(platform_socket()), empty.socket);
         assert_eq!(None, read(&[]).socket);
     }
 

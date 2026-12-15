@@ -14,6 +14,7 @@ use crate::engine::call;
 use crate::json::{compact, text};
 use crate::race::{First, first};
 
+pub const SESSION_READ_COOKIES: &str = "session.read_cookies";
 pub const READ_DOMAIN_COOKIES: &str = "read_domain_cookies";
 const COOKIE_VERSION: i64 = 1;
 const COOKIE_TIMEOUT_MS: u64 = 15_000;
@@ -31,13 +32,13 @@ pub enum CookieRefusal {
     TooLong,
     #[error("the cookie socket speaks version 1")]
     Version,
-    #[error("the cookie socket serves only read_domain_cookies")]
+    #[error("the cookie socket serves only session.read_cookies or read_domain_cookies")]
     UnknownOperation,
     #[error("domain must be a host name")]
     Domain,
     #[error("allowed_cookie_names must list 1 to 64 cookie names")]
     Names,
-    #[error("read_domain_cookies takes only v, id, op, domain and allowed_cookie_names")]
+    #[error("session.read_cookies takes only v, id, op, domain and allowed_cookie_names")]
     UnknownArgument,
     #[error("the domain is not listed in BETAKE_COOKIE_BROKER_DOMAINS")]
     NotAllowed,
@@ -133,7 +134,10 @@ impl CookieAsk {
         if version(&request) != Some(COOKIE_VERSION) {
             return Err(CookieRefusal::Version);
         }
-        if word(&request, "op").as_deref() != Some(READ_DOMAIN_COOKIES) {
+        if !matches!(
+            word(&request, "op").as_deref(),
+            Some(SESSION_READ_COOKIES | READ_DOMAIN_COOKIES)
+        ) {
             return Err(CookieRefusal::UnknownOperation);
         }
         let known = request.iter().all(|(name, _)| {
@@ -378,13 +382,19 @@ mod tests {
         let ask = |line: &str| CookieAsk::parse(line.as_bytes(), &settings());
         let wanted = |domain: &str, rest: &str| {
             format!(
-                r#"{{"v":1,"id":"k1","op":"read_domain_cookies","domain":"{domain}","allowed_cookie_names":["sid"]{rest}}}"#
+                r#"{{"v":1,"id":"k1","op":"session.read_cookies","domain":"{domain}","allowed_cookie_names":["sid"]{rest}}}"#
             )
         };
         assert!(ask(&wanted("login.example.com", "")).is_ok());
         assert!(
-            ask(r#"{"op":"read_domain_cookies","v":1,"id":"k","allowed_cookie_names":["a"],"domain":"example.com"}"#)
+            ask(r#"{"op":"session.read_cookies","v":1,"id":"k","allowed_cookie_names":["a"],"domain":"example.com"}"#)
                 .is_ok()
+        );
+        assert_eq!(
+            ask(&wanted("login.example.com", "")),
+            ask(
+                r#"{"v":1,"id":"k1","op":"read_domain_cookies","domain":"login.example.com","allowed_cookie_names":["sid"]}"#
+            )
         );
         assert_eq!(
             Err(CookieRefusal::NotAllowed),
@@ -402,16 +412,16 @@ mod tests {
         assert_eq!(
             Err(CookieRefusal::Names),
             ask(
-                r#"{"v":1,"id":"k","op":"read_domain_cookies","domain":"example.com","allowed_cookie_names":[]}"#
+                r#"{"v":1,"id":"k","op":"session.read_cookies","domain":"example.com","allowed_cookie_names":[]}"#
             )
         );
         assert_eq!(
             Err(CookieRefusal::UnknownOperation),
-            ask(r#"{"v":1,"id":"k","op":"resolve_fill"}"#)
+            ask(r#"{"v":1,"id":"k","op":"fill.resolve"}"#)
         );
         assert_eq!(
             Err(CookieRefusal::Version),
-            ask(r#"{"v":2,"id":"k","op":"read_domain_cookies"}"#)
+            ask(r#"{"v":2,"id":"k","op":"session.read_cookies"}"#)
         );
         assert_eq!(Err(CookieRefusal::Malformed), ask("not json"));
         assert_eq!(
@@ -428,7 +438,7 @@ mod tests {
     #[test]
     fn the_answer_is_latchs_ndjson_with_named_cookies_sent_to_the_host_and_the_earliest_expiry() {
         let ask = CookieAsk::parse(
-            br#"{"v":1,"id":"k1","op":"read_domain_cookies","domain":"app.example.com","allowed_cookie_names":["sid","csrf"]}"#,
+            br#"{"v":1,"id":"k1","op":"session.read_cookies","domain":"app.example.com","allowed_cookie_names":["sid","csrf"]}"#,
             &settings(),
         )
         .expect("ask");

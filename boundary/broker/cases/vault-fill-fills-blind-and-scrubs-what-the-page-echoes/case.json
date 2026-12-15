@@ -227,7 +227,7 @@
     "vault": {
       "replies": [
         {
-          "op": "list_for_origin",
+          "op": "origin.list",
           "reply": {
             "ok": true,
             "items": [
@@ -247,7 +247,7 @@
           "repeat": true
         },
         {
-          "op": "resolve_fill",
+          "op": "fill.resolve",
           "reply": {
             "ok": true,
             "item_id": "bw-3f2a91c0-aaaa",
@@ -261,7 +261,7 @@
           }
         },
         {
-          "op": "resolve_fill",
+          "op": "fill.resolve",
           "reply": {
             "ok": true,
             "item_id": "bw-3f2a91c0-aaaa",
@@ -704,7 +704,7 @@
         {
           "v": 1,
           "id": "req-1",
-          "op": "list_for_origin",
+          "op": "origin.list",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
           "session_id": "agent",
@@ -715,7 +715,7 @@
         {
           "v": 1,
           "id": "req-2",
-          "op": "resolve_fill",
+          "op": "fill.resolve",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
           "form_action_origin": "https://bank.test",
@@ -732,7 +732,7 @@
         {
           "v": 1,
           "id": "req-3",
-          "op": "list_for_origin",
+          "op": "origin.list",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
           "session_id": "agent",
@@ -743,7 +743,7 @@
         {
           "v": 1,
           "id": "req-4",
-          "op": "resolve_fill",
+          "op": "fill.resolve",
           "origin": "https://bank.test",
           "frame_origin": "https://bank.test",
           "form_action_origin": "https://bank.test",

@@ -138,7 +138,7 @@
       "send": "k",
       "socket": "run/cookies.sock",
       "line": {
-        "op": "read_domain_cookies",
+        "op": "session.read_cookies",
         "v": 1,
         "id": "k1",
         "domain": "bank.test",
@@ -193,7 +193,7 @@
     {
       "send": "k",
       "line": {
-        "op": "resolve_fill",
+        "op": "fill.resolve",
         "v": 1,
         "id": "k3"
       }
@@ -205,7 +205,7 @@
         "id": "k3",
         "ok": false,
         "code": "forbidden",
-        "message": "the cookie socket serves only read_domain_cookies"
+        "message": "the cookie socket serves only session.read_cookies or read_domain_cookies"
       }
     },
     {

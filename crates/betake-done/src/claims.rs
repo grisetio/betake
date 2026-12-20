@@ -22,7 +22,7 @@ const OWN_FILES: [&str; 2] = [
     "crates/betake-done/src/claims.rs",
     "crates/betake-done/tests/claims.rs",
 ];
-const EXTERNAL_TOOLS: [&str; 1] = ["gh"];
+const EXTERNAL_TOOLS: [&str; 2] = ["gh", "just"];
 const CARGO_LOCK: &str = "Cargo.lock";
 const CARGO_SUBCOMMANDS: [&str; 10] = [
     "build", "check", "clippy", "deny", "fmt", "machete", "nextest", "run", "test", "tree",

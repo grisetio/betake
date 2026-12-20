@@ -113,7 +113,7 @@ The adapter, the engine and the libraries they load live in the Nix store, and t
 
 Accepted risk: a compromised engine can read every path in the store, including other users' build outputs.
 
-Rejected: binding only the engine's closure, because nix-hosts computes it at build time and would have to hand the broker a list it cannot check.
+Rejected: binding only the engine's closure, because a host configuration computes it at build time and would have to hand the broker a list it cannot check.
 
 ## The blocked list names everything the proxy refused, the engine's own traffic included (2026-11-27, orchestrator under #552)
 
@@ -151,7 +151,7 @@ Accepted risk: the archives carry no signature. The hash pins the bytes after th
 Rejected:
 
 - The headless shell, because it is the older headless implementation and not what visitors run.
-- A pin only in nix-hosts, because the adapter could not then check the running browser against it.
+- A pin only in downstream host configuration, because the adapter could not then check the running browser against it.
 
 ## Each engine's capabilities are a table in the registry (2026-11-20, orchestrator under #552)
 

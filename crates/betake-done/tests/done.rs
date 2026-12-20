@@ -264,12 +264,34 @@ mod done_suite {
             );
             assert_eq!(
                 vec![
+                    words(&["ci/tier1", "comments"]),
+                    words(&["ci/tier1", "scripts"]),
                     words(&["ci/tier1", "go"]),
                     words(&["ci/tier1", "rust-lint"]),
                     words(&["ci/tier1", "rust-test"])
                 ],
                 runner.ran()
             );
+        }
+
+        #[test]
+        fn fast_checks_stop_the_lane_and_name_the_failed_command() {
+            for name in ["comments", "scripts"] {
+                let command = format!("ci/tier1 {name}");
+                let runner = FakeRunner::failing(&command, "problem\n");
+                let (status, lines) = run(&clean(&[]), &runner, Some(1), None);
+                assert_eq!(1, status);
+                assert_eq!(
+                    vec![
+                        "problem".to_owned(),
+                        format!(
+                            "{name} failed; rerun it alone with devenv shell -- {command}, then {DONE_COMMAND}"
+                        ),
+                    ],
+                    lines
+                );
+                assert_eq!(Some(&words(&["ci/tier1", name])), runner.ran().last());
+            }
         }
 
         struct Meeting {

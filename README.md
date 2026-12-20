@@ -59,4 +59,7 @@ programs.betake.enable = true;
 - [docs/decisions.md](docs/decisions.md): why betake is built as it is, including the choice of Firefox, no DRM, and no Safe Browsing.
 - [docs/research/README.md](docs/research/README.md): the dated evidence behind those decisions.
 - [AGENTS.md](AGENTS.md): repository boundaries and development rules for contributors and their agents.
+- [CONTRIBUTING.md](CONTRIBUTING.md): development shell, checks, and pull request workflow.
+- [CHANGELOG.md](CHANGELOG.md): release notes and unreleased changes.
+- [SECURITY.md](SECURITY.md): supported versions and private vulnerability reporting.
 - [UPSTREAM.md](UPSTREAM.md): attribution for adapted code and the add-ons betake runs.

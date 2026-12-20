@@ -15,9 +15,27 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let environment: BTreeMap<String, String> = std::env::vars_os()
+    let mut args = std::env::args_os().skip(1);
+    if let Some(command) = args.next() {
+        if command != "comments" || args.next().is_some() {
+            eprintln!("usage: betake-done [comments]");
+            return ExitCode::from(2);
+        }
+        match betake_done::comments::check(&root) {
+            Ok(problems) if problems.is_empty() => return ExitCode::SUCCESS,
+            Ok(problems) => eprintln!("{}", problems.join("\n")),
+            Err(error) => eprintln!("{error}"),
+        }
+        return ExitCode::FAILURE;
+    }
+    let mut environment: BTreeMap<String, String> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .collect();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(path) = exe.to_str()
+    {
+        environment.insert("BETAKE_DONE_BIN".to_owned(), path.to_owned());
+    }
     let (build, built) = binary_build(&environment, &root);
     let stage_parent = target_dir(&environment, &root);
     let worktree = match read_worktree(&root) {

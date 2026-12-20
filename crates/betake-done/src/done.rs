@@ -74,6 +74,8 @@ pub enum DoneError {
     Failed { command: String, stderr: String },
     #[error("{command} printed text that is not UTF-8")]
     Text { command: String },
+    #[error("{path}: cannot check for comments: {source}")]
+    ReadSource { path: PathBuf, source: io::Error },
     #[error("git cat-file --batch replied with an unreadable header")]
     Batch,
     #[error(
@@ -96,7 +98,17 @@ pub struct Step {
     remedy: &'static str,
 }
 
-pub const STEPS: [Step; 5] = [
+pub const STEPS: [Step; 7] = [
+    Step {
+        name: "comments",
+        command: &["ci/tier1", "comments"],
+        remedy: "",
+    },
+    Step {
+        name: "scripts",
+        command: &["ci/tier1", "scripts"],
+        remedy: "",
+    },
     Step {
         name: "go",
         command: &["ci/tier1", "go"],
@@ -125,7 +137,7 @@ pub const STEPS: [Step; 5] = [
 ];
 
 pub const STEP_LANES: [&[&str]; 4] = [
-    &["go"],
+    &["comments", "scripts", "go"],
     &["rust-lint", "rust-test"],
     &["boundary"],
     &["broker-boundary"],
@@ -236,7 +248,7 @@ fn described(program: &str, arguments: &[&str]) -> String {
     shell::join(&[&[program], arguments].concat())
 }
 
-fn git(root: &Path, arguments: &[&str]) -> Result<String, DoneError> {
+pub(crate) fn git(root: &Path, arguments: &[&str]) -> Result<String, DoneError> {
     let arguments = [&["-c", "core.quotePath=false"], arguments].concat();
     let command = described("git", &arguments);
     let output = spawned(root, "git", &arguments)
@@ -257,7 +269,7 @@ fn git(root: &Path, arguments: &[&str]) -> Result<String, DoneError> {
     String::from_utf8(output.stdout).map_err(|_| DoneError::Text { command })
 }
 
-fn entries(output: &str) -> BTreeSet<String> {
+pub(crate) fn entries(output: &str) -> BTreeSet<String> {
     output
         .split('\0')
         .filter(|entry| !entry.is_empty())

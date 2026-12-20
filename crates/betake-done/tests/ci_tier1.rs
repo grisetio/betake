@@ -15,6 +15,7 @@ mod ci_tier1 {
         "BETAKE_BROKER_BIN",
         "BETAKE_FIREFOX_ADAPTER_BIN",
         "BETAKE_BOUNDARY_BIN",
+        "BETAKE_DONE_BIN",
         "BETAKE_FAKE_ADAPTER_BIN",
     ];
 
@@ -856,6 +857,156 @@ mod ci_tier1 {
             )],
             scratch.calls()
         );
+    }
+
+    #[test]
+    fn comments_builds_only_when_the_running_gate_has_not_supplied_its_binary() {
+        let scratch = Scratch::new();
+        let mut command = scratch.tier1_command(&tier1(), &["comments"]);
+        assert_eq!((0, String::new()), scratch.run(&mut command));
+        command.env("BETAKE_DONE_BIN", scratch.root.join("stand-in"));
+        assert_eq!((0, String::new()), scratch.run(&mut command));
+        assert_eq!(
+            [
+                "cargo build --quiet --locked --bin betake-done",
+                "betake-done comments BETAKE_BIN= BETAKE_BROKER_BIN= BETAKE_FAKE_ADAPTER_BIN=",
+                "stand-in comments BETAKE_BIN= BETAKE_BROKER_BIN= BETAKE_FAKE_ADAPTER_BIN=",
+            ],
+            scratch.calls().as_slice(),
+        );
+    }
+
+    #[test]
+    fn scripts_checks_only_tracked_scripts_and_propagates_both_linters_failures() {
+        let scratch = Scratch::new();
+        write_program(
+            &scratch.programs.join("shellcheck"),
+            "printf '%s\\n' \"$@\" > \"$CALLS\"\nexit \"${SHELLCHECK_STATUS:-0}\"\n",
+        );
+        write_program(
+            &scratch.programs.join("actionlint"),
+            "printf '%s\\n' \"$@\" >> \"$CALLS\"\nexit 9\n",
+        );
+        let repo = scratch.root.join("repo");
+        fs::create_dir(&repo).unwrap();
+        let git = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .args(args)
+                    .current_dir(&repo)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        git(&["init", "-q"]);
+        let scripts = [
+            (".envrc", "use devenv"),
+            ("check with spaces", "#!/usr/bin/env bash"),
+            ("release", "#!/bin/sh"),
+            ("build", "#!/usr/bin/env sh"),
+            ("test.sh", "#!/bin/bash"),
+        ];
+        for (path, header) in scripts {
+            fs::write(repo.join(path), format!("{header}\ntrue\n")).unwrap();
+        }
+        fs::write(repo.join("data"), "value\n#!/bin/sh\necho $var\n").unwrap();
+        git(&["add", "."]);
+        fs::write(repo.join("ignored.sh"), "#!/bin/sh\necho $var\n").unwrap();
+        let mut command = scratch.tier1_command(&tier1(), &["scripts"]);
+        command.current_dir(&repo).env("CALLS", &scratch.calls);
+        assert_eq!((0, String::new()), scratch.run(&mut command));
+        let mut files = scratch.calls();
+        files.sort();
+        assert_eq!(
+            [
+                "--",
+                ".envrc",
+                "build",
+                "check with spaces",
+                "release",
+                "test.sh"
+            ],
+            files.as_slice()
+        );
+        command.env("SHELLCHECK_STATUS", "7");
+        assert_eq!((7, String::new()), scratch.run(&mut command));
+        command.env_remove("SHELLCHECK_STATUS");
+        let workflows = repo.join(".github/workflows");
+        fs::create_dir_all(&workflows).unwrap();
+        assert_eq!((0, String::new()), scratch.run(&mut command));
+        fs::write(workflows.join("ci.yml"), "jobs: invalid\n").unwrap();
+        assert_eq!((9, String::new()), scratch.run(&mut command));
+        assert_eq!(
+            Some(".github/workflows/ci.yml"),
+            scratch.calls().last().map(String::as_str)
+        );
+    }
+
+    fn suites(scratch: &Scratch, arguments: &[&str]) -> Command {
+        let mut command = scratch.tier1_command(&tier1(), arguments);
+        let runner = "printf '%s\\n' \"$(basename \"$0\") $*\"\nif [ \"$1\" = \"${FAIL_STEP:-}\" ]; then exit 17; fi\n";
+        for program in ["go", "cargo", "suite"] {
+            write_program(&scratch.programs.join(program), runner);
+        }
+        write_program(&scratch.programs.join("gofmt"), "exit 0\n");
+        for binary in [
+            "BETAKE_BIN",
+            "BETAKE_BROKER_BIN",
+            "BETAKE_FAKE_ADAPTER_BIN",
+            "BETAKE_BOUNDARY_BIN",
+        ] {
+            command.env(binary, scratch.programs.join("suite"));
+        }
+        command
+    }
+
+    #[test]
+    fn default_tests_are_terse_and_verbose_tests_show_each_suite_without_filtering() {
+        let scratch = Scratch::new();
+        let result = suites(&scratch, &["test"]).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(
+            result.stdout,
+            b"go passed\nrust-test passed\nboundary passed\nbroker-boundary passed\n"
+        );
+        let result = suites(&scratch, &["test", "--verbose"]).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"go -C tailnet vet ./...\ngo -C tailnet test -count=1 -race -v ./...\ncargo nextest run --locked --cargo-quiet --no-capture --status-level all\nsuite cli\nsuite broker\n");
+        for args in [
+            vec!["test", "--other"],
+            vec!["test", "--verbose", "--other"],
+        ] {
+            assert_eq!(
+                (2, "usage: just test [--verbose]\n".to_owned()),
+                scratch.run(&mut suites(&scratch, &args))
+            );
+        }
+    }
+
+    #[test]
+    fn test_failures_preserve_status_and_show_output_in_both_modes() {
+        let scratch = Scratch::new();
+        for args in [vec!["test"], vec!["test", "--verbose"]] {
+            for step in ["-C", "nextest", "cli", "broker"] {
+                let result = suites(&scratch, &args)
+                    .env("FAIL_STEP", step)
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    result.status.code(),
+                    Some(17),
+                    "{args:?} {step}: {result:?}"
+                );
+                let output = String::from_utf8([result.stdout, result.stderr].concat()).unwrap();
+                assert!(output.contains(step), "{output}");
+                assert_eq!(
+                    step == "broker",
+                    output.contains("suite broker"),
+                    "{output}"
+                );
+            }
+        }
     }
 
     #[test]

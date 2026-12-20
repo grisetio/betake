@@ -818,7 +818,17 @@ fn by_default_no_route_reaches_a_public_target() {
 
 fn the_filter_is_what_refuses(host: &Host, family: &str) -> io::Result<()> {
     let unfiltered = report(&mut host.namespaces_that_keep_the_capability(false, family))?;
-    assert_eq!(outcome(&unfiltered, family), ("reached", "opened"));
+    let unfiltered = outcome(&unfiltered, family);
+    if unfiltered != ("reached", "opened") {
+        if let Some(setting) = forbidding_setting().filter(|_| !required()) {
+            assert_eq!(unfiltered.0, "denied", "{unfiltered:?}");
+            eprintln!(
+                "skipped unfiltered {family} control: this host restricts unprivileged user namespaces ({setting}), denying the control ({unfiltered:?}); still verifying seccomp returns {FAMILY_NOT_SUPPORTED}"
+            );
+        } else {
+            assert_eq!(unfiltered, ("reached", "opened"));
+        }
+    }
     let filtered = report(&mut host.namespaces_that_keep_the_capability(true, family))?;
     let (word, detail) = outcome(&filtered, family);
     assert_eq!(word, "failed");

@@ -2,7 +2,7 @@
 
 ## Patched Firefox for the user's accounts, not Chromium or Chrome (2026-10-31)
 
-The browser that carries the user's accounts is Firefox with a small set of betake patches. It replaced Camoufox in November 2026 once it passed the same tests. Since 2026-11-15, the direction is for lab tabs, which never carry accounts, to run other engines ([lab engines](direction.md#lab-engines-2026-11-15-user)). The October engine experiments, research pull requests #262 to #275, weighed the alternatives:
+The browser that carries the user's accounts is Firefox with a small set of betake patches. It replaced Camoufox in November 2026 once it passed the same tests. Since 2026-11-15, the direction is for lab tabs, which never carry accounts, to run other engines ([lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user)). The October engine experiments, research pull requests #262 to #275, weighed the alternatives:
 
 - Patched Chromium used less memory, 1640 against 2090 MiB for 20 tabs at a pixel ratio of 2, and streamed the handoff faster. Without Google's Widevine licence it can honestly present only as Chromium, which loses Chrome's larger crowd of real visitors, and its driver protocol is the surface detection research studies most.
 - Unpatched Google Chrome holds gigabytes of graphics memory for windows opened during a session and needs a patch to keep its headless label out of workers.
@@ -42,7 +42,7 @@ An animating tab with no viewer took about half a core, most of it software WebR
 
 ## WebGL on Linux through surfaceless EGL (2026-11-20, user)
 
-Direction not yet built (#453): oracle's headless Firefox gets WebGL from a gated patch that creates GL contexts on Mesa's surfaceless EGL platform, or GBM on a render node. oracle runs a betake broker that browses with its own measured identity as a Linux desktop, and a desktop Firefox without WebGL is a detection signal, while maps and some puzzle widgets fail without it. One headless path keeps every headless patch applying. Rejected: Xvfb, which risks leaving headless mode and losing the input, screen and frame patches; and no WebGL.
+Direction not yet built (#453): headless Firefox on Linux gets WebGL from a gated patch that creates GL contexts on Mesa's surfaceless EGL platform, or GBM on a render node. A Linux host running a betake broker browses with its own measured identity as a Linux desktop, and a desktop Firefox without WebGL is a detection signal, while maps and some puzzle widgets fail without it. One headless path keeps every headless patch applying. Rejected: Xvfb, which risks leaving headless mode and losing the input, screen and frame patches; and no WebGL.
 
 ## Clipboard reads are never granted (2026-10-29)
 
@@ -56,4 +56,4 @@ Sites bind logged-in accounts to the device they observe, and betake acts as the
 
 A restart discards every session's tabs and refs, so it needs proof that the browser is gone, and a frozen browser can still own its profile. A browser that fails to launch several times in a row usually has a fault in its host, such as a read-only or full disk, that no retry fixes, so agents are told to stop. A leftover browser is terminated only when it is provably this installation's, because a wrong signal costs more than a delayed start.
 
-Setup faults (2026-11-20, user): a fault in machine setup reports `identity_incompatible`, not `browser_cannot_start`, because retrying cannot fix an identity that cannot be applied (#536, S240).
+Setup faults (2026-11-20, user): a fault in machine setup reports `identity_incompatible`, not `browser_cannot_start`, because retrying cannot fix an identity that cannot be applied (#536).

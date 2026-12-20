@@ -29,14 +29,40 @@ is missing or differs.
   - A probe script is prepended to `service.js` to report background starts,
     the rejected onboarding tab, and tab and window counts.
 
+## gorhill/uBlock (uBlock Origin) add-on
+
+- Source repository: https://github.com/gorhill/uBlock
+- License: GPL-3.0 (not vendored; fetched at install or Nix build time, so no
+  license text is copied under `licenses/`)
+- Pinned version: 1.75.0 (`uBlock0@raymondhill.net`), pinned in
+  `nix/assets.json` and `crates/betake-cli/src/install/assets.rs`
+- Add-on: the signed release is not vendored. Version 1.75.0 from
+  https://addons.mozilla.org/firefox/downloads/file/5034826/ublock_origin-1.75.0.xpi
+  with SHA-256
+  `5b74415860456370644bd80f16125e865b0e6c356bb5dfcfb84069967eaa5287` runs
+  unmodified in production.
+
+## curbengh/phishing-filter (`curben-phishing`) blocklist
+
+- Source repository: https://github.com/curbengh/phishing-filter
+- License: MIT (not vendored; fetched at install or Nix build time, so no
+  license text is copied under `licenses/`)
+- Pinned version: commit `2726973b1dc9c5c5b41e61b594bda2300aa5ce2c`, pinned in
+  `nix/assets.json` and `crates/betake-cli/src/install/assets.rs`
+- Filter list: `phishing-filter.txt` from
+  https://raw.githubusercontent.com/curbengh/phishing-filter/2726973b1dc9c5c5b41e61b594bda2300aa5ce2c/phishing-filter.txt
+  with SHA-256
+  `8c9ae542638323caa5ef8c0b4fe1e532bdad80c99203caf87eb7eebb7147a0bc`, loaded
+  locally into uBlock Origin in place of Google Safe Browsing.
+
 ## microsoft/playwright injected accessibility snapshot
 
 - Source repository: https://github.com/microsoft/playwright
 - License: Apache-2.0, upstream `NOTICE` and `LICENSE` copied at
   `licenses/playwright-Apache-2.0.txt`
 - Pinned version: the tag and commit in `engine/playwright/REVISION`, at first
-  1.62.0 (`e3950d9c140d007bd52853b45813c6274b24e36f`), the release the
-  `viewer` extra pins
+  1.62.0 (`e3950d9c140d007bd52853b45813c6274b24e36f`), the release the former
+  Python `viewer` extra pinned at tag `pre-python-removal`
 - Adapted: `src/betake/firefox_experiment/aria.js` bundles
   `packages/injected/src/{ariaSnapshot,ariaSnapshotDistiller,roleUtils,domUtils,selectorUtils}.ts`
   and `packages/isomorphic/{stringUtils,cssTokenizer}.ts`.
@@ -324,18 +350,53 @@ is missing or differs.
 - Adapted, not copied: `engine/firefox/patches/*.patch` modify
   `widget/headless/HeadlessWidget.{h,cpp}`,
   `widget/headless/HeadlessScreenHelper.{h,cpp}`,
-  `widget/cocoa/nsDragService.mm` and `gfx/thebes/gfxPlatformMac.cpp`. They
-  derive from research patches 0001–0003 (#267) and 0004 (#275):
-  - 0001 tracks pressed buttons in file-static state instead of a class
-    member, maps buttons to flags without `nsContentUtils`, and takes effect
-    only when `MOZ_HEADLESS_MOUSE_BUTTONS` is 1;
-  - 0003 no longer builds on 0001, moves its drag routing into
+  `widget/cocoa/nsDragService.mm`, `gfx/thebes/gfxPlatformMac.cpp`,
+  `widget/cocoa/CompositorWidgetChild.{h,cpp}`,
+  `widget/cocoa/CompositorWidgetParent.h`,
+  `widget/cocoa/PCompositorWidget.ipdl`,
+  `widget/headless/HeadlessCompositorWidgetParent.{h,cpp}`,
+  `widget/headless/moz.build`, `dom/webserial/SerialManagerParent.cpp`,
+  `dom/webserial/SerialPermissionRequest.cpp`,
+  `gfx/webrender_bindings/RenderCompositor.h`,
+  `gfx/webrender_bindings/RenderCompositorSWGL.{h,cpp}`, and
+  `gfx/webrender_bindings/RendererOGL.cpp`, and add
+  `widget/headless/HeadlessFrameCapture.{h,cpp}`,
+  `widget/headless/HeadlessVideoEncoder.{h,cpp}`,
+  `widget/headless/components.conf`, and
+  `widget/headless/nsIHeadlessFrameCapture.idl`. Patches `0001`-`0004` derive
+  from research patches 0001-0003 (#267) and 0004 (#275), and `0005`-`0008` are
+  local betake patches against the pinned Firefox tree:
+  - 0001 (`0001-Report-held-buttons-on-synthesized-headless-mouse-ev.patch`):
+    tracks pressed buttons in file-static state instead of a class member, maps
+    buttons to flags without `nsContentUtils`, and takes effect only when
+    `MOZ_HEADLESS_MOUSE_BUTTONS` is 1;
+  - 0002 (`0002-Take-headless-screen-colour-depth-and-HDR-from-the-e.patch`):
+    unchanged from research patch 0002 apart from its commit message;
+  - 0003 (`0003-Drive-in-process-drag-sessions-from-synthesized-head.patch`):
+    no longer builds on 0001, moves its drag routing into
     `HeadlessWidget::SynthesizeDragFromMouse`, and takes effect only when
     `MOZ_HEADLESS_DRAG` is 1. It ports the event sequence of
     `-[ChildView doDragAction:sender:]` and
     `-draggingSession:endedAtPoint:operation:` in
     `widget/cocoa/nsCocoaWindow.mm` to the headless widget;
-  - 0002 and 0004 are unchanged apart from their commit messages.
+  - 0004 (`0004-Drive-headless-vsync-from-a-strict-timer-at-MOZ_HEAD.patch`):
+    unchanged from research patch 0004 apart from its commit message;
+  - 0005 (`0005-Count-repeated-presses-on-synthesized-headless-mouse.patch`,
+    #335): counts repeated presses of one button within the double-click
+    interval and 3 desktop pixels when `MOZ_HEADLESS_CLICK_COUNT` holds an
+    interval from 1 to 5000 ms;
+  - 0006 (`0006-Capture-composited-headless-frames-for-a-chrome-list.patch`,
+    #354, #388, #400): adds `nsIHeadlessFrameCapture` so parent-process chrome
+    can capture composited headless frames (JPEG, or hardware VideoToolbox
+    H.264 on macOS with PNG stills), including GPU-process compositing over
+    `PCompositorWidget`, when `MOZ_HEADLESS_FRAME_CAPTURE` is 1;
+  - 0007 (`0007-Refuse-Web-Serial-port-requests-without-touching-por.patch`,
+    #387): skips platform serial enumeration and rejects `requestPort()` as
+    blocked when `MOZ_HEADLESS_SERIAL_BLOCKED` is 1;
+  - 0008 (`0008-Skip-the-blits-a-headless-widget-discards-when-MOZ_H.patch`,
+    #392): allocates a 2x2 temporary framebuffer for discarded software
+    WebRender composites without readback when
+    `MOZ_HEADLESS_SKIP_DISCARDED_BLITS` is 1.
   Each patch file keeps the upstream MPL-2.0 headers of the files it touches.
 - `engine/firefox/mozconfig` follows the macOS aarch64 `add-on-devel`
   mozconfig of the pinned release, which Mozilla builds without PGO or LTO.
@@ -374,8 +435,8 @@ is missing or differs.
 - License: PSF-2.0, upstream `LICENSE` copied at
   `licenses/cpython-PSF-2.0.txt`
 - Pinned version: 3.12.14, tag `v3.12.14`, commit
-  `2abcf904b8dac8c999d2b3aac76681abb333798a`, the interpreter the Python
-  broker runs on
+  `2abcf904b8dac8c999d2b3aac76681abb333798a`, the interpreter the former Python
+  broker ran on at tag `pre-python-removal`
 - Ported into `crates/betake-core/src/handoff/python_float.rs`, so the Rust
   handoff merges wheel and pan deltas and spaces pointer paths to the same
   bits as Python:
@@ -599,8 +660,8 @@ is missing or differs.
   either target, `aquicksort_dispatch` hands every ascending 32- and 64-bit
   argsort to it, and equal keys can then land in another order. aarch64, and an
   x86-64 build or CPU that falls back to the scalar introsort, match the port.
-  Every betake host and CI runner is aarch64: oracle on Linux and the Apple
-  Silicon Mac. On an x86-64 host that dispatches to x86-simd-sort, the Python
+  Supported betake hosts and CI runners are aarch64: Linux aarch64 and Apple
+  Silicon macOS. On an x86-64 host that dispatches to x86-simd-sort, the Python
   `ink_weight` can seed other clusters than the Rust port, and the tied-colour
   vector that `tests/test_image_vectors.py` recorded, at tag
   `pre-python-removal`, can differ (#788).

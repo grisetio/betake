@@ -28,11 +28,8 @@ jobs:
           persist-credentials: false
       - name: Install Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: tailnet/go.mod
-          cache: false
       - name: Install actionlint
+        id: setup
         env:
           ACTIONLINT_VERSION: 1.7.12
           ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
@@ -43,15 +40,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" actionlint
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Set Go build tags from nix/tailnet-tags.nix
-        id: setup
-        run: |
-          tags=$(grep -o '"[^"]*"' nix/tailnet-tags.nix | tr -d '"' | paste -sd, -)
-          if [ -z "$tags" ]; then
-            echo "nix/tailnet-tags.nix lists no tags" >&2
-            exit 1
-          fi
-          echo "GOFLAGS=-tags=$tags" >> "$GITHUB_ENV"
       - name: ci/tier1 scripts
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ci/tier1 scripts
@@ -61,8 +49,27 @@ jobs:
       - name: cargo fmt --check
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: cargo fmt --check
+
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: tailnet/go.mod
+          cache: false
+      - name: Set Go build tags from nix/tailnet-tags.nix
+        run: |
+          tags=$(grep -o '"[^"]*"' nix/tailnet-tags.nix | tr -d '"' | paste -sd, -)
+          if [ -z "$tags" ]; then
+            echo "nix/tailnet-tags.nix lists no tags" >&2
+            exit 1
+          fi
+          echo "GOFLAGS=-tags=$tags" >> "$GITHUB_ENV"
       - name: ci/tier1 go
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ci/tier1 go
 
   rust-lint:
@@ -128,7 +135,7 @@ jobs:
 
   tier1:
     if: ${{ always() }}
-    needs: [fast, rust-lint, rust-test, boundary]
+    needs: [fast, go, rust-lint, rust-test, boundary]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -98,12 +98,13 @@ fn the_search_path_finds_only_programs() {
 
 #[test]
 fn a_missing_link_and_a_plain_file_are_told_apart() {
+    let plain = std::env::current_exe().unwrap();
     assert_eq!(
         SystemHost.local_time_link(Path::new("/nowhere/localtime")),
         Err(LinkFailure::Missing)
     );
     assert_eq!(
-        SystemHost.local_time_link(Path::new(SHELL)),
+        SystemHost.local_time_link(&plain),
         Err(LinkFailure::Unreadable)
     );
     assert_eq!(SystemHost.connectors(Path::new("/nowhere/drm")), []);

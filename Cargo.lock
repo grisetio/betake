@@ -37,7 +37,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "betake-adapter-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-protocol",
  "bytes",
@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "betake-artifacts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustix",
  "thiserror",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "betake-boundary"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "rusqlite",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "betake-broker"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "betake-adapter-protocol",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "betake-cdp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "betake-pipe",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "betake-chrome-adapter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-cdp",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "betake-classifier"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "serde_json",
@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "betake-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-client",
  "betake-firefox",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "betake-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-protocol",
  "betake-registry",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "betake-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aho-corasick",
  "base64 0.22.1",
@@ -193,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "betake-done"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "sha2",
@@ -202,7 +202,7 @@ dependencies = [
 
 [[package]]
 name = "betake-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "betake-security-watch",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "betake-fake-adapter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "thiserror",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "betake-firefox"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-core",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "betake-firefox-adapter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-core",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "betake-image"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-observation",
  "image-webp",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "betake-installation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-core",
  "betake-firefox",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "betake-journal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "rustix",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "betake-lab-adapter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-core",
@@ -313,11 +313,11 @@ dependencies = [
 
 [[package]]
 name = "betake-lab-init"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "betake-lab-proxy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "betake-lab-targets",
@@ -329,14 +329,14 @@ dependencies = [
 
 [[package]]
 name = "betake-lab-targets"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "betake-live"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-cdp",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "betake-machine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-private-fs",
  "jiff",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "betake-observation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-protocol",
  "serde_json",
@@ -375,14 +375,14 @@ dependencies = [
 
 [[package]]
 name = "betake-page"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-observation",
 ]
 
 [[package]]
 name = "betake-page-data"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-protocol",
  "thiserror",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "betake-pipe"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustix",
  "serde",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "betake-private-fs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustix",
  "serde_json",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "betake-profile-guard"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustix",
  "serde_json",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "betake-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "thiserror",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "betake-registry"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-protocol",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "betake-sandbox"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "command-fds",
  "libc",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "betake-sandbox-probe"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-sandbox",
  "socket2",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "betake-security-watch"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustls",
  "thiserror",
@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "betake-values"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betake-protocol",
  "thiserror",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "betake-webkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "betake-pipe",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "betake-webkit-adapter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "betake-adapter-protocol",

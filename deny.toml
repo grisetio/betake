@@ -10,7 +10,6 @@ confidence-threshold = 0.93
 unused-allowed-license = "allow"
 exceptions = [
     { crate = "unicode-ident", allow = ["Unicode-3.0"] },
-    # ISC is permissive; the security watch's rustls stack needs these three, and aws-lc-rs, ring's alternative, needs cmake.
     { crate = "ring", allow = ["ISC"] },
     { crate = "rustls-webpki", allow = ["ISC"] },
     { crate = "untrusted", allow = ["ISC"] },

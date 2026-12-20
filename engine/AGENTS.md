@@ -8,7 +8,7 @@
 - The build-only crate `crates/betake-engine` holds the patch, release-line, bundle and pin tooling, and `devenv shell -- cargo nextest run --locked -p betake-engine` covers it without a build or the network.
 - `engine/firefox/check-patches` and `engine/firefox/build.sh` run `betake-engine` through cargo, or the binary `BETAKE_ENGINE_BIN` names.
 - `engine/firefox/build.sh` builds under the directory `FIREFOX_WORK` names and refuses one inside the tracked tree.
-- `nix/firefox.nix` builds the same series with Mozilla's Rust and PGO profile for nix-hosts. A new release needs its source SHA-512 from Mozilla's `SHA512SUMS` in that file.
+- `nix/firefox.nix` builds the same series with Mozilla's Rust and PGO profile for Nix deployments. A new release needs its source SHA-512 from Mozilla's `SHA512SUMS` in that file.
 - `betake-engine firefox release-lines` computes the counts, shares, gaps and port conflicts of [the release-line report](../docs/research/esr-or-rapid-2026-11.md). It reads Mozilla's releases and advisories with the readers in `crates/betake-security-watch`.
 
 ## Playwright bundle
@@ -21,9 +21,9 @@
 
 - `engine/chrome/pin.json` pins the one Chrome for Testing Stable build that the Mac and Linux both run, by its version and the SHA-256 of its `chrome` archive for each platform ([why](../docs/decisions/lab.md#the-full-chrome-binary-in-new-headless-mode-pinned-in-this-repository-2026-11-20-orchestrator-under-552)).
 - `betake-engine chrome update` moves the pin to the Stable build in Google's last known good list. It refuses a build that lacks an archive for either platform.
-- `engine/chrome/package.nix` builds the pin for `devenv.nix` and for nix-hosts. The macOS archive stays as published; on Linux the library paths are patched and the fonts are a fixed set from the store, so neither depends on the host.
+- `engine/chrome/package.nix` builds the pin for `devenv.nix` and downstream flake consumers. The macOS archive stays as published; on Linux the library paths are patched and the fonts are a fixed set from the store, so neither depends on the host.
 - The dev shell sets `BETAKE_CHROME_FOR_TESTING_DIR` to that build unless it is already set, and `crates/betake-cdp` finds the browser there. `crates/betake-cdp/tests/pin.rs` fails when the dev shell on a pinned platform does not set the variable, or when that build reports another version than the pin.
-- nix-hosts builds the same package from its betake input, so a new pin reaches the hosts only when that input moves.
+- Downstream host configurations build the same package from their betake flake input, so a new pin reaches those hosts only when that input updates.
 
 ## Playwright WebKit
 

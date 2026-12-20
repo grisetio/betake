@@ -16,9 +16,55 @@ rust_binaries() {
   fi
 }
 
-step=${1:?usage: ci/tier1 boundary|broker-boundary|go|rust-lint|rust-test|package|advisories [arguments]}
+shell_scripts() {
+  git ls-files -z -- '*.sh' .envrc || return
+  git grep -Ilz -E "$1" -- ':!*.sh' ':!.envrc' || [ "$?" -eq 1 ]
+}
+
+run_suite() {
+  local output status
+  if [ "$verbose" = yes ]; then
+    "$BASH" "$0" "$@"
+  elif output=$("$BASH" "$0" "$@" 2>&1); then
+    printf '%s passed\n' "$1"
+  else
+    status=$?
+    printf '%s\n' "$output" >&2
+    return "$status"
+  fi
+}
+
+step=${1:?usage: ci/tier1 comments|scripts|boundary|broker-boundary|go-fmt|go-lint|go|rust-lint|rust-test|test|package|advisories [arguments]}
 shift
 case "$step" in
+comments)
+  rust_binaries BETAKE_DONE_BIN betake-done
+  "$BETAKE_DONE_BIN" comments
+  ;;
+scripts)
+  shell_header='^#!(/usr/bin/env (ba)?sh|/bin/(ba)?sh)([[:space:]]|$)'
+  shell_scripts "$shell_header" | {
+    scripts=()
+    while IFS= read -r -d '' path; do
+      case "$path" in
+        *.sh|.envrc) ;;
+        *)
+          IFS= read -r first < "$path" || [ -n "$first" ]
+          [[ "$first" =~ $shell_header ]] || continue
+          ;;
+      esac
+      scripts+=("$path")
+    done
+    if [ "${#scripts[@]}" -gt 0 ]; then
+      shellcheck -- "${scripts[@]}"
+    fi
+  }
+  shopt -s nullglob
+  workflows=(.github/workflows/*.yml .github/workflows/*.yaml)
+  if [ "${#workflows[@]}" -gt 0 ]; then
+    actionlint "${workflows[@]}"
+  fi
+  ;;
 boundary)
   rust_binaries BETAKE_BIN betake BETAKE_BOUNDARY_BIN betake-boundary
   "$BETAKE_BOUNDARY_BIN" cli "$@"
@@ -33,14 +79,18 @@ broker-boundary)
   rust_binaries BETAKE_BROKER_BIN betake-broker BETAKE_FAKE_ADAPTER_BIN betake-fake-adapter BETAKE_BOUNDARY_BIN betake-boundary
   "$BETAKE_BOUNDARY_BIN" broker "$@"
   ;;
-go)
+go-fmt|go-lint|go)
   unformatted=$(gofmt -l tailnet)
   if [ -n "$unformatted" ]; then
     printf 'gofmt would change:\n%s\n' "$unformatted" >&2
     exit 1
   fi
-  go -C tailnet vet ./...
-  (umask 022 && go -C tailnet test -count=1 -race ./...)
+  if [ "$step" != go-fmt ]; then
+    go -C tailnet vet ./...
+  fi
+  if [ "$step" = go ]; then
+    (umask 022 && go -C tailnet test -count=1 -race "$@" ./...)
+  fi
   ;;
 rust-lint)
   status=0
@@ -51,7 +101,23 @@ rust-lint)
   exit "$status"
   ;;
 rust-test)
-  cargo nextest run --locked --cargo-quiet --status-level fail "$@"
+  NEXTEST_STATUS_LEVEL=fail cargo nextest run --locked --cargo-quiet "$@"
+  ;;
+test)
+  verbose=no
+  if [ "$#" -eq 1 ] && [ "$1" = --verbose ]; then
+    verbose=yes
+    run_suite go -v
+    run_suite rust-test --no-capture --status-level all
+  elif [ "$#" -eq 0 ]; then
+    run_suite go
+    run_suite rust-test
+  else
+    echo "usage: just test [--verbose]" >&2
+    exit 2
+  fi
+  run_suite boundary
+  run_suite broker-boundary
   ;;
 package)
   scratch=$(mktemp -d)

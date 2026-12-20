@@ -2,6 +2,7 @@
 mod worktree_suite {
     use std::collections::BTreeSet;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -96,6 +97,45 @@ mod worktree_suite {
 
     fn full(repository: &Repository, commit: &str) -> String {
         repository.git(&["rev-parse", commit]).trim().to_owned()
+    }
+
+    #[test]
+    fn comments_checks_tracked_scripts_and_new_sources_but_only_exempts_pinned_paths() {
+        let repository = Repository::empty();
+        for path in [
+            "fixtures/a.rs",
+            "boundary/b.go",
+            "licenses/c.js",
+            "engine/firefox/patches/d.js",
+            "src/betake/readability.js",
+            "src/betake/firefox_experiment/aria.js",
+            "src/betake/aria.js",
+            "engine/playwright/entry.ts",
+        ] {
+            fs::create_dir_all(repository.root().join(path).parent().unwrap()).unwrap();
+            repository.write(path, b"// comment\n");
+        }
+        repository.write("check", b"#!/usr/bin/env bash\n# comment\n");
+        fs::set_permissions(
+            repository.root().join("check"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        repository.write(".gitignore", b"ignored.rs\n");
+        repository.git(&["add", "."]);
+        repository.write("ignored.rs", b"// comment\n");
+        repository.write("added.rs", b"const N: u8 = 0;\n// comment\n");
+        let result = Command::new(env!("CARGO_BIN_EXE_betake-done"))
+            .arg("comments")
+            .current_dir(repository.root())
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stdout.is_empty());
+        let expected = ["added.rs:2", "check:2", "engine/playwright/entry.ts:1", "src/betake/aria.js:1"]
+            .map(|location| format!("{location}: comment is disallowed; express intent in code, names, types, or tests (see commit messages for history)\n"))
+            .concat();
+        assert_eq!(result.stderr, expected.as_bytes());
     }
 
     mod stored_content {

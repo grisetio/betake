@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Blind vault sign-in (`fill --secret`), passkey support, secret redaction, and the cookie socket against `latch`, migrated to `latch-browser-v1`.
+- Blind secret capture (`betake capture`) against `latchd`, with candidate discovery, DOM and clipboard extraction, and agent skill guidance.
+- Split-digit OTP box filling with read-back status, filled-target tracking, field-aware selection, inline wait, expiring TOTP scrubbing, and masking in adapter protocol v4.
+- Session isolation fallback to `T3CODE_THREAD_ID`, then `T3_THREAD_ID`, when `BETAKE_SESSION` is unset or empty, while forwarding the raw client session value to `latch`.
+- `Justfile` task entrypoints, `.editorconfig`, GitHub Actions CI workflows, automated comment and script checks, and repository meta-docs (`SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`).
+
+### Changed
+
+- Replaced `betake login` with agent-driven `fill --secret` flows, keeping an active vault fill nonce across consecutive fills on a form and retrying once with a fresh nonce if denied.
+- Updated CLI credential handling to exit non-zero on unfilled secrets, default to a 55-second timeout, skip read-only form fields, and report richer candidates.
+- Updated `README.md`, `docs/setup.md`, and generated `SKILL.md` guidance for public GitHub URLs, blind capture, sign-up login generation in `latch`, webmail verification codes, and high-agency handoffs.
+
+### Fixed
+
+- Treated retired `page.login` entries as readable when loading stored journal records.
+
+## [0.1.0] - 2026-12-05
+
+### Added
+
+- Initial macOS Apple Silicon (`aarch64-darwin`) release of `betake` with patched Firefox `161.0.1` (patches `0001`-`0008`).
+- Self-bootstrapping `betake install`, `betake uninstall`, `betake doctor`, and `betake skill` commands.
+- Declarative Home Manager module (`homeManagerModules.default`) and loopback handoff default.
+- Refreshed `SKILL.md`, `README.md`, `docs/setup.md`, and `FSL-1.1-ALv2` license.
+
+[Unreleased]: https://github.com/grisetio/betake/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/grisetio/betake/releases/tag/v0.1.0

@@ -35,7 +35,7 @@ mod claims_suite {
         }
     }
 
-    const ACCEPTED_SPANS: [&str; 24] = [
+    const ACCEPTED_SPANS: [&str; 26] = [
         "pkg/tool.py",
         "pkg/",
         "crates/demo/src/lib.rs",
@@ -54,6 +54,8 @@ mod claims_suite {
         "demo-cli",
         "demo-cli tab list",
         "gh",
+        "just",
+        "devenv shell -- just test --verbose",
         "scripts/check",
         "scripts/check fast --report",
         "devenv test",

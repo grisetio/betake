@@ -147,7 +147,7 @@ The skill is the page an agent loads to learn betake's commands. betake generate
 betake skill --install
 ```
 
-This writes `SKILL.md` into the skill directory of Claude Code and of Codex, whichever it finds under the home directory, and prints each path it wrote. A line that starts with `skipped` names a path that the person's configuration manages, such as a Home Manager symlink. Leave that path alone: its skill updates with their configuration. For an agent that keeps its skills elsewhere, write the file where that agent reads it:
+This writes `SKILL.md` into the skill directory of Claude Code and of Codex, whichever it finds under the home directory (defaulting to `~/.claude/skills/betake/SKILL.md` when neither `~/.claude` nor `~/.codex` exists), and prints each path it wrote. A line that starts with `skipped` names a path that the person's configuration manages, such as a Home Manager symlink. Leave that path alone: its skill updates with their configuration. For an agent that keeps its skills elsewhere, write the file where that agent reads it:
 
 ```sh
 betake skill --out /path/to/skills/betake/SKILL.md
@@ -180,7 +180,7 @@ The broker keeps one set of tabs per value of `BETAKE_SESSION`. Agents that run 
 }
 ```
 
-The hook writes nothing when Claude Code passes no session id or no `CLAUDE_ENV_FILE`. It needs `jq`, which ships with macOS 15 and later. On macOS 14, install `jq` first, or the hook sets nothing. Subagents that a session starts inherit its value and share its tabs. If you also use `latch` for blind secret capture outside T3 Code, export `LATCH_SESSION_ID` with the same value so each session keeps its own captures instead of sharing `cli-session`.
+The hook writes nothing when Claude Code passes no session id or no `CLAUDE_ENV_FILE`. It needs `jq`, which ships with macOS 15 and later. On macOS 14, install `jq` first, or the hook sets nothing. Subagents that a session starts inherit its value and share its tabs. If you also use [latch](https://github.com/grisetio/latch) for blind secret capture outside T3 Code, export `LATCH_SESSION_ID` with the same value so each session keeps its own captures instead of sharing `cli-session`.
 
 **Codex and other harnesses.** Set the variable in the environment the harness starts in, so the commands it runs inherit it:
 

@@ -29,14 +29,17 @@ in
 {
   packages = [
     pkgs._7zz
+    pkgs.actionlint
     pkgs.curl
     pkgs.jq
+    pkgs.just
     pkgs.nodejs
     pkgs.openssl
     pkgs.cargo-nextest
     pkgs.cargo-deny
     pkgs.cargo-machete
     pkgs.sccache
+    pkgs.shellcheck
   ];
 
   languages.go.enable = true;
@@ -77,6 +80,8 @@ in
     '';
 
   enterTest = ''
+    ci/tier1 comments
+    ci/tier1 scripts
     ci/tier1 boundary
     ci/tier1 broker-boundary
     ci/tier1 go

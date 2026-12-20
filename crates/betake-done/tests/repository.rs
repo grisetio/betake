@@ -131,4 +131,35 @@ mod repository_suite {
         );
         assert!(text("UPSTREAM.md").contains(READABILITY_SHA256));
     }
+
+    #[test]
+    fn the_provenance_of_each_generated_table_names_its_generator_revision() {
+        let upstream = text("UPSTREAM.md");
+        for (table, tag) in [
+            (
+                "crates/betake-core/src/python/tables.rs",
+                "pre-python-removal",
+            ),
+            (
+                "crates/betake-observation/src/unicode_tables.rs",
+                "pre-python-removal",
+            ),
+            (
+                "crates/betake-page-data/src/unicode_tables.rs",
+                "pre-python-tooling-removal",
+            ),
+            (
+                "crates/betake-security-watch/src/python_tables.rs",
+                "pre-python-removal",
+            ),
+        ] {
+            assert!(root().join(table).is_file(), "{table} is missing");
+            assert!(
+                upstream
+                    .split("\n- ")
+                    .any(|entry| entry.contains(table) && entry.contains(tag)),
+                "UPSTREAM.md: record the generator revision {tag} alongside {table}"
+            );
+        }
+    }
 }

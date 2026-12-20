@@ -115,7 +115,7 @@ Rejected: one binary under several names, because the CLI starts on every comman
 
 ## One toolchain pin: the flake reads the Devenv lock (2026-11-20, orchestrator under #552)
 
-This repository gains a flake that builds what ships. Until now nix-hosts carried the package expression, so the pull request check never built the shipped binaries.
+This repository gains a flake that builds what ships. Previously, downstream host configuration carried the package expression, so the pull request check never built the shipped binaries.
 
 The flake has no nixpkgs input of its own. It reads the locked one from `devenv.lock`, so the compiler that tests is the compiler that ships and the two cannot drift. If a flake cannot read that file in pure evaluation, the fallback is its own lock and a test that fails when the two revisions differ.
 
@@ -138,7 +138,7 @@ A static build is kept as a second output so that the cost is measured, not argu
 
 ## Components switch one at a time, and the way back is one option (2026-11-20, orchestrator under #552)
 
-The security watch, the CLI, the broker and the Firefox adapter each switch behind one option in nix-hosts. The way back at every stage is setting that option back.
+The security watch, the CLI, the broker and the Firefox adapter each switched behind one deployment option. The way back at every stage was setting that option back.
 
 - The security watch switches first, because it is the least risky and proves the mechanism before anything an agent touches depends on it.
 - Each stage happens on the Linux server first, because the live gate already runs there and no person browses on it. The Mac follows after three days without a step back.

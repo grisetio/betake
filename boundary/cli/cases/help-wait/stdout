@@ -10,7 +10,7 @@ Commands:
   betake wait --text TEXT [--tab TAB_ID]
       Wait until literal text appears.
   betake wait --download
-      Wait for a download an earlier action started and print where it was saved.
+      Print the last action's saved path once, or wait for a late download. Answer any open dialog first.
 
 Options:
   --timeout DURATION  Limit how long the command runs once started.

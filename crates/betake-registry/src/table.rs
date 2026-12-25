@@ -856,8 +856,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
         operation: Operation::PageUpload,
         path: &["upload"],
-        summary: "Give a file input, or the control that opens its file chooser, the \
-            file at FILE.",
+        summary: "Give FILE (up to 45 MiB) to a file input or the control that opens its chooser.",
         kind: CommandKind::Action,
         audience: Audience::Model(typing()),
         arguments: &[REF, positional(ArgumentName::File, "FILE", ValueType::File)],
@@ -941,8 +940,8 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
         operation: Operation::PageWaitDownload,
         path: &["wait"],
-        summary: "Wait for a download an earlier action started and print where it \
-            was saved.",
+        summary: "Print the last action's saved path once, or wait for a late download. Answer \
+            any open dialog first.",
         kind: CommandKind::Observation,
         audience: Audience::Model(Session {
             gates: &[],

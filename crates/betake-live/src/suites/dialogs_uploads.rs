@@ -3,12 +3,13 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use crate::registry::{CaseContext, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec};
+use crate::suites::downloads::DOWNLOAD_MAX_BYTES;
 use crate::suites::slice3_helpers::studio::{
     COVER_NAME, COVER_PATH, Evidence, GALLERY_PATH, GALLERY_TARGET, PHOTO_PATH, PORTRAIT_NAME,
     PROJECT_TITLE, RENAME_PATH, StudioSite, TARGET_PROJECT_TITLE, assert_task_passes, known_task,
 };
 use crate::suites::slice3_helpers::{
-    assert_succeeded, at_ref, fixture_page, interactive, path_text, text, upload_file,
+    assert_succeeded, at_ref, fixture_page, interactive, os_error, path_text, text, upload_file,
 };
 
 const CHOOSERS_ACTIVATION_GRACE_MS: u32 = 100;
@@ -93,6 +94,10 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
             accepting_a_confirm_lets_the_page_continue,
         ),
         LiveCaseSpec::new(
+            "test_wait_download_leaves_a_confirm_for_the_agent",
+            wait_download_leaves_a_confirm_for_the_agent,
+        ),
+        LiveCaseSpec::new(
             "test_a_prompt_is_answered_with_text_or_dismissed",
             a_prompt_is_answered_with_text_or_dismissed,
         ),
@@ -109,6 +114,10 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
             read_says_it_dismissed_the_prompt_a_click_left_open,
         ),
         LiveCaseSpec::new("test_a_file_input_takes_a_file", a_file_input_takes_a_file),
+        LiveCaseSpec::new(
+            "test_upload_at_the_limit_reaches_the_page_but_one_more_byte_is_refused",
+            upload_at_the_limit_reaches_the_page_but_one_more_byte_is_refused,
+        ),
         LiveCaseSpec::new(
             "test_a_hidden_file_input_takes_a_file_through_its_drop_zone",
             a_hidden_file_input_takes_a_file_through_its_drop_zone,
@@ -251,6 +260,27 @@ fn accepting_a_confirm_lets_the_page_continue(ctx: &mut CaseContext<'_>) -> Case
     })
 }
 
+fn wait_download_leaves_a_confirm_for_the_agent(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    studio(ctx, |ctx, _server, session| {
+        let url = fixture_page(
+            ctx,
+            "confirm-download.html",
+            br#"<button onclick="if(confirm('Export?')) document.querySelector('a').click()">Export</button>
+                <a download="items.csv" href="data:text/csv,item%0Aone"></a>"#,
+        )?;
+        ctx.session_result(session, &["tab", "new", &url])?;
+        let button = at_ref(&interactive(ctx, session, None)?, "Export")?;
+        let clicked = ctx.session_result(session, &["click", &button])?;
+        ctx.assert_eq("confirm", &clicked["dialog"]["kind"])?;
+        let waited = ctx.cli(Some(session), &["wait", "--download", "--timeout", "500ms"])?;
+        let accepted = ctx.session_result(session, &["dialog", "accept"])?;
+        ctx.assert_eq("items.csv", &accepted["downloads"][0]["name"])?;
+        ctx.assert_eq_msg(1, waited.status, &waited.stdout)?;
+        ctx.assert_contains("betake dialog accept", &waited.stderr)?;
+        ctx.assert_contains("betake dialog dismiss", &waited.stderr)
+    })
+}
+
 fn a_prompt_is_answered_with_text_or_dismissed(ctx: &mut CaseContext<'_>) -> CaseOutcome {
     studio(ctx, |ctx, server, session| {
         let content = open_studio(ctx, server, session, RENAME_PATH)?;
@@ -304,7 +334,7 @@ fn the_click_report_for_a_prompt_says_the_next_command_dismisses_it(
         assert_succeeded(ctx, &clicked)?;
         ctx.assert_eq(
             format!(
-                "dialog open: prompt \"New project name\" default \"{PROJECT_TITLE}\"\nanswer with betake dialog accept [TEXT] or betake dialog dismiss; any other command that uses the browser dismisses it\n"
+                "dialog open: prompt \"New project name\" default \"{PROJECT_TITLE}\"\nanswer with betake dialog accept [TEXT] or betake dialog dismiss; wait --download leaves it open but other browser commands dismiss it\n"
             ),
             &clicked.stdout,
         )
@@ -349,6 +379,40 @@ fn a_file_input_takes_a_file(ctx: &mut CaseContext<'_>) -> CaseOutcome {
             &["wait", "--text", &format!("Chosen: {PORTRAIT_NAME}")],
         )?;
         studio_task_passes(ctx, server, session, "studio-photo", "Save photo")
+    })
+}
+
+fn upload_at_the_limit_reaches_the_page_but_one_more_byte_is_refused(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    studio(ctx, |ctx, _server, session| {
+        let url = fixture_page(
+            ctx,
+            "upload-size.html",
+            br#"<label>Archive <input type="file"></label><p></p><script>
+                document.querySelector("input").onchange = async event => {
+                    const file = event.target.files[0];
+                    const end = await file.slice(-1).text();
+                    document.querySelector("p").textContent = file.size + " bytes ending in " + end;
+                };
+                </script>"#,
+        )?;
+        ctx.session_result(session, &["tab", "new", &url])?;
+        let input = at_ref(&interactive(ctx, session, None)?, "Archive")?;
+        let path = upload_file(ctx, "full.bin", &vec![b'Z'; DOWNLOAD_MAX_BYTES])?;
+        let file = path_text(&path);
+        let upload = ["upload", &input, &file];
+        ctx.session_result(session, &upload)?;
+        let received = format!("{DOWNLOAD_MAX_BYTES} bytes ending in Z");
+        ctx.session_result(session, &["wait", "--text", &received])?;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_len(DOWNLOAD_MAX_BYTES as u64 + 1))
+            .map_err(|error| os_error(&path, &error))?;
+        let refused = ctx.cli(Some(session), &upload)?;
+        ctx.assert_eq_msg(2, refused.status, &refused.stdout)?;
+        ctx.assert_contains("FILE must not exceed 45 MiB", &refused.stderr)
     })
 }
 

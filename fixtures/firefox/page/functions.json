@@ -280,7 +280,7 @@
    "application/xhtml+xml",
    "text/html"
   ],
-  "maxBodyBytes": 26214400
+  "maxBodyBytes": 47185920
  },
  "aria_roles": [
   "alert",
@@ -1296,7 +1296,7 @@
  "constants": {
   "engine_timeout_ms": 30000,
   "hard_output_bytes": 16777216,
-  "download_max_bytes": 26214400,
+  "download_max_bytes": 47185920,
   "media_wait_ms": 2000,
   "look_clickable_limit": 60,
   "look_frame_limit": 16,

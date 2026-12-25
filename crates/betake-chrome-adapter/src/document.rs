@@ -1,9 +1,9 @@
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{MediaBody, ShownDocument, ShownDocumentState, ShownFile};
 use betake_cdp::protocol::network::{RequestId, Response};
+use betake_core::downloads::DOWNLOAD_MAX_BYTES as BODY_LIMIT;
 
 pub(crate) const PAGE_TYPES: [&str; 2] = ["application/xhtml+xml", "text/html"];
-pub(crate) const BODY_LIMIT: usize = 25 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Body {
@@ -228,12 +228,11 @@ mod tests {
     }
 
     #[test]
-    fn the_page_types_and_body_limit_are_the_ones_betake_core_keeps_for_shown_documents() {
+    fn the_page_types_are_the_ones_betake_core_keeps_for_shown_documents() {
         assert_eq!(
             betake_core::shown_documents::DOCUMENT_PAGE_TYPES,
             PAGE_TYPES
         );
-        assert_eq!(betake_core::downloads::DOWNLOAD_MAX_BYTES, BODY_LIMIT);
     }
 
     #[test]

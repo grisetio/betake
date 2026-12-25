@@ -11,8 +11,6 @@ use crate::refusal::Refusal;
 use crate::target::TOP_FRAME;
 use crate::values::SETTLE_REQUEST_HOLD;
 
-pub(crate) const MAX_PENDING_DOWNLOADS: usize = 8;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FrameRow {
     pub(crate) index: u32,
@@ -265,7 +263,9 @@ impl Tabs {
     ) -> Option<TabId> {
         let tab = self.pages.get(&page)?.clone();
         let state = self.tabs.get_mut(&tab)?;
-        if state.downloads.len() >= MAX_PENDING_DOWNLOADS || self.downloads.contains_key(&key) {
+        if state.downloads.len() >= betake_core::downloads::MAX_PENDING_DOWNLOADS_PER_TAB
+            || self.downloads.contains_key(&key)
+        {
             return None;
         }
         state.downloads.push(key.clone());

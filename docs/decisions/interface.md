@@ -20,6 +20,10 @@ Confirming a deletion or answering a prompt is the agent's decision. When a dial
 
 The agent's CLI reads the file, so an agent can upload only what it could already read and a sandbox around it still holds (`boundary/cli/cases/upload-file/case.json`). Files in betake's own state are refused so that neither a page nor a slip can send them out (#107).
 
+## Transfer size fits the existing frames (2026-12-25)
+
+We chose 45 MiB per upload or download (#930). An upload expands to 60 MiB in base64, leaving 4 MiB for metadata in both the CLI and Firefox frames. Browsers write downloads to disk, but the adapters and broker still hold whole files in memory. Four files at this limit fit in one adapter message even with a full metadata frame. Larger archives need streaming rather than another increase in memory use.
+
 ## Page data and media come from what the tab holds (2026-10-28)
 
 Reading data from the responses a tab already received adds no load and nothing the page can observe (#106). A media source the page never loaded is loaded in the page at the page's own address, because a separate client would look unlike the browser and a page's service worker sees the address of every image its page loads (#169).

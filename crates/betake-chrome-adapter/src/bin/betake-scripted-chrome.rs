@@ -114,7 +114,7 @@ const PICTURE_URL: &str = "https://lab.test/pic.png";
 const STALLED_URL: &str = "https://lab.test/stalled.png";
 const PICTURE_BODY: &str = "iVBORw==";
 const LOAD_MEDIA_CALL: &str = "const image = new Image();";
-const LARGE_BYTES: i64 = 30 * 1024 * 1024;
+const LARGE_BYTES: usize = betake_core::downloads::DOWNLOAD_MAX_BYTES + 1;
 const PROXY_FLAG: &str = "--proxy-server=http://";
 const PROXY_WAIT: Duration = Duration::from_secs(5);
 const UNREACHED: &str = "net::ERR_TUNNEL_CONNECTION_FAILED";

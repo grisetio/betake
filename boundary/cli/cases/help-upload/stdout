@@ -4,7 +4,7 @@ Usage:
 
 Commands:
   betake upload @REF FILE [--tab TAB_ID]
-      Give a file input, or the control that opens its file chooser, the file at FILE.
+      Give FILE (up to 45 MiB) to a file input or the control that opens its chooser.
 
 Options:
   --timeout DURATION  Limit how long the command runs once started.

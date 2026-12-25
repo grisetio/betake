@@ -71,6 +71,25 @@ fn click(on: Option<&str>) -> Command {
     })
 }
 
+async fn wait_for_download(
+    broker: &std::rc::Rc<crate::broker::Broker>,
+    agent: betake_core::SessionId,
+    request: &str,
+) -> std::rc::Rc<crate::requests::Recorded> {
+    let wait = ask_within(
+        broker,
+        agent,
+        request,
+        Command::PageWaitDownload,
+        Some(1_000),
+    );
+    let expire = async {
+        settle(broker).await;
+        advance(broker, 1_000_000).await;
+    };
+    tokio::join!(wait, expire).0
+}
+
 fn image(imaging: Imaging) -> Command {
     Command::PageImage { tab: None, imaging }
 }
@@ -203,6 +222,13 @@ fn a_dialog_the_click_opens_is_reported_and_answered_by_dialog_accept() {
         let report = succeeded(&clicked);
         assert_eq!(vec!["changed", "dialog"], keys(report));
         assert_eq!("Delete it?", text(field(report, "dialog"), "message"));
+        let unrelated = wait_for_download(&broker, session("other"), "unrelated").await;
+        assert_eq!("wait_timeout", failed(&unrelated).0);
+        let waited = wait_for_download(&broker, agent, "wait").await;
+        let (code, detail) = failed(&waited);
+        assert_eq!("covered_by_modal", code);
+        assert!(detail.contains("betake dialog accept --tab tab-1"));
+        assert!(detail.contains("betake dialog dismiss --tab tab-1"));
         let refused = ask(
             &broker,
             agent,
@@ -439,6 +465,75 @@ fn a_page_failure_during_a_scroll_is_a_crash_only_when_the_browser_stopped_answe
             });
         }
     }
+}
+
+#[test]
+fn one_click_collects_both_batches_of_downloads_in_order() {
+    let batch = |start: usize| {
+        let files = (0..4)
+            .map(|index| {
+                json!({
+                    "name": format!("{}.csv", start + index),
+                    "mime_type": "text/csv", "content": index, "failure": null
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({"operation":"take_downloads", "result":files, "attachments_hex":["61","62","63","64"]})
+    };
+    let script = script(
+        "download-batches",
+        vec![
+            page(),
+            json!({"operation":"click","result":null}),
+            batch(0),
+            batch(4),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let agent = session("agent");
+        succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
+        let clicked = ask(&broker, agent, "r2", click(Some("@e1"))).await;
+        let files = entries(succeeded(&clicked), "downloads");
+        assert_eq!(8, files.len());
+        for (index, file) in files.iter().enumerate() {
+            assert!(text(file, "path").ends_with(&format!("-{index}.csv")));
+        }
+    });
+    assert_eq!(2, asked_arguments(&script, "take_downloads").len());
+}
+
+#[test]
+fn wait_download_repeats_a_saved_click_once_only_in_its_session_until_another_action() {
+    let agent = session("agent");
+    let script = script(
+        "wait-saved",
+        vec![
+            page(),
+            json!({"operation": "click", "result": null, "repeat": true}),
+            json!({"operation": "take_downloads", "repeat": true,
+                "result": [{"name": "a.csv", "mime_type": "text/csv", "content": 0, "failure": null}],
+                "attachments_hex": ["612c62"]}),
+            json!({"operation": "get_url", "result": "https://example.com/"}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
+        let clicked = ask(&broker, agent, "r2", click(Some("@e1"))).await;
+        let files = entries(succeeded(&clicked), "downloads");
+        assert_eq!(1, files.len());
+        assert!(text(&files[0], "path").ends_with("-a.csv"));
+        let other = wait_for_download(&broker, session("other"), "w1").await;
+        assert_eq!("wait_timeout", failed(&other).0);
+        let waited = wait_for_download(&broker, agent, "w2").await;
+        assert_eq!(files, entries(succeeded(&waited), "downloads"));
+        let again = wait_for_download(&broker, agent, "w3").await;
+        assert_eq!("wait_timeout", failed(&again).0);
+        let clicked = ask(&broker, agent, "r3", click(Some("@e1"))).await;
+        assert_eq!(1, entries(succeeded(&clicked), "downloads").len());
+        succeeded(&*ask(&broker, agent, "r4", Command::PageGetUrl { tab: None }).await);
+        let stale = wait_for_download(&broker, agent, "w4").await;
+        assert_eq!("wait_timeout", failed(&stale).0);
+    });
 }
 
 #[test]

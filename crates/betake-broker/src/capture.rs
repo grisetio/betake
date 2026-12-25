@@ -102,7 +102,7 @@ impl ArtifactStores {
         match store.write(session, bytes, random_ids(), name.clone(), store_wall(now)) {
             Ok(id) => Ok(store.path_of(session, &id, &name)),
             Err(error) => {
-                if !matches!(error, StoreError::TooLarge) {
+                if !matches!(error, StoreError::TooLarge { .. }) {
                     self.downloads = None;
                 }
                 Err(error)

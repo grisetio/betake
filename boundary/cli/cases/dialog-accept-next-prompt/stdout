@@ -1,2 +1,2 @@
 dialog open: prompt "Confirm name" default "Untitled"
-answer with betake dialog accept [TEXT] or betake dialog dismiss; any other command that uses the browser dismisses it
+answer with betake dialog accept [TEXT] or betake dialog dismiss; wait --download leaves it open but other browser commands dismiss it

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use betake_protocol::Value;
 use thiserror::Error;
 
-pub const UPLOAD_MAX_BYTES: usize = 25 * 1024 * 1024;
+pub use betake_protocol::MAX_FILE_BYTES as UPLOAD_MAX_BYTES;
 pub const UPLOAD_MAX_NAME_BYTES: usize = 255;
 const ENCODED_MAX_CHARS: usize = 4 * UPLOAD_MAX_BYTES.div_ceil(3);
 const SURROGATE_UTF8_BYTES: usize = 3;
@@ -46,7 +46,7 @@ pub enum UploadError {
     Unreadable(io::Error),
     #[error("FILE must be a regular file")]
     NotRegular,
-    #[error("FILE must not exceed {} bytes", UPLOAD_MAX_BYTES)]
+    #[error("FILE must not exceed {} MiB", UPLOAD_MAX_BYTES / (1024 * 1024))]
     TooLarge,
     #[error("FILE has a name a page cannot receive")]
     Unnamable,
@@ -91,15 +91,15 @@ impl Upload {
             .custom_flags(O_NONBLOCK)
             .open(&resolved)
             .map_err(UploadError::Unreadable)?;
-        if !file
-            .metadata()
-            .map_err(UploadError::Os)?
-            .file_type()
-            .is_file()
-        {
+        let metadata = file.metadata().map_err(UploadError::Os)?;
+        if !metadata.is_file() {
             return Err(UploadError::NotRegular);
         }
-        let mut content = Vec::new();
+        let size = usize::try_from(metadata.len()).map_err(|_| UploadError::TooLarge)?;
+        if size > UPLOAD_MAX_BYTES {
+            return Err(UploadError::TooLarge);
+        }
+        let mut content = Vec::with_capacity(size + 1);
         file.take(UPLOAD_MAX_BYTES as u64 + 1)
             .read_to_end(&mut content)
             .map_err(UploadError::Os)?;

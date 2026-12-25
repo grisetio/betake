@@ -30,8 +30,8 @@ pub enum StoreError {
     UnsafeArtifact,
     #[error("could not allocate an artifact identifier")]
     NoFreeIdentifier,
-    #[error("capture candidate exceeds 25 MiB")]
-    TooLarge,
+    #[error("artifact exceeds {} MiB", .limit / (1024 * 1024))]
+    TooLarge { limit: u64 },
 }
 
 impl From<Errno> for StoreError {
@@ -162,10 +162,10 @@ fn modified_nanos(metadata: &Stat) -> i128 {
     i128::from(metadata.st_mtime) * NANOS_PER_SECOND + i128::from(metadata.st_mtime_nsec)
 }
 
-fn is_private_artifact(metadata: &Stat) -> bool {
+fn is_private_artifact<L: Layout>(metadata: &Stat) -> bool {
     Mode::from_raw_mode(metadata.st_mode) == FILE_MODE
         && owned_by_us(metadata)
-        && u64::try_from(metadata.st_size).is_ok_and(|size| size <= MAX_ARTIFACT_BYTES)
+        && u64::try_from(metadata.st_size).is_ok_and(|size| size <= L::MAX_BYTES)
 }
 
 fn same_object(first: &Stat, second: &Stat) -> bool {
@@ -297,7 +297,7 @@ impl<L: Layout> ArtifactStore<L> {
             .partition(|listed| modified_nanos(&listed.metadata) <= cutoff);
         if live
             .iter()
-            .all(|listed| is_private_artifact(&listed.metadata))
+            .all(|listed| is_private_artifact::<L>(&listed.metadata))
         {
             Ok(Checked {
                 shelf,
@@ -422,8 +422,10 @@ impl<L: Layout> ArtifactStore<L> {
         name: L::Name,
         now: Wall,
     ) -> Result<ArtifactId, StoreError> {
-        if exceeds_limit(0, candidate.len()) {
-            return Err(StoreError::TooLarge);
+        if exceeds_limit::<L>(0, candidate.len()) {
+            return Err(StoreError::TooLarge {
+                limit: L::MAX_BYTES,
+            });
         }
         let mut entry = self.begin(session, ids, name, now)?;
         entry.write_all(candidate)?;
@@ -431,11 +433,11 @@ impl<L: Layout> ArtifactStore<L> {
     }
 }
 
-fn exceeds_limit(written: u64, more: usize) -> bool {
+fn exceeds_limit<L: Layout>(written: u64, more: usize) -> bool {
     u64::try_from(more)
         .ok()
         .and_then(|more| written.checked_add(more))
-        .is_none_or(|total| total > MAX_ARTIFACT_BYTES)
+        .is_none_or(|total| total > L::MAX_BYTES)
 }
 
 #[derive(Debug)]
@@ -453,8 +455,10 @@ pub struct Entry<'store, L: Layout> {
 
 impl<L: Layout> Entry<'_, L> {
     pub fn write_all(&mut self, mut bytes: &[u8]) -> Result<(), StoreError> {
-        if exceeds_limit(self.written, bytes.len()) {
-            return Err(StoreError::TooLarge);
+        if exceeds_limit::<L>(self.written, bytes.len()) {
+            return Err(StoreError::TooLarge {
+                limit: L::MAX_BYTES,
+            });
         }
         while !bytes.is_empty() {
             let written = rustix::io::write(&self.file, bytes)?;

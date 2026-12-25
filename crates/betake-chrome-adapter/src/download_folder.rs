@@ -52,9 +52,15 @@ impl DownloadFolder {
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
-        let mut content = Vec::new();
+        let Ok(size) = usize::try_from(stat.st_size) else {
+            return Ok(None);
+        };
+        if size > limit {
+            return Ok(None);
+        }
+        let mut content = Vec::with_capacity(size.saturating_add(1));
         File::from(descriptor)
-            .take(limit as u64 + 1)
+            .take((limit as u64).saturating_add(1))
             .read_to_end(&mut content)?;
         Ok((content.len() <= limit).then(|| Bytes::from(content)))
     }

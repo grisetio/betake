@@ -28,7 +28,7 @@
         "id": 3,
         "method": "download_limit",
         "params": {
-          "maxBytes": 26214400
+          "maxBytes": 47185920
         }
       }
     },
@@ -60,14 +60,14 @@
           "media": {
             "maxEntries": 256,
             "maxBytes": 33554432,
-            "maxBodyBytes": 26214400
+            "maxBodyBytes": 47185920
           },
           "document": {
             "pageTypes": [
               "application/xhtml+xml",
               "text/html"
             ],
-            "maxBodyBytes": 26214400
+            "maxBodyBytes": 47185920
           }
         }
       }

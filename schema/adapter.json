@@ -301,7 +301,7 @@
     "release_dialogs": {"capabilities": ["dialogs"], "ordered": true, "arguments": [["hold", "int", "the request_id of the hold_dialogs request"]], "result": "unit"},
     "answer_dialog": {"capabilities": ["dialogs"], "arguments": [["tab_id", "string"], ["accept", "bool"], ["text", {"option": "string"}]], "result": "unit"},
 
-    "take_downloads": {"capabilities": ["downloads"], "doc": "Waits up to timeout_ms for the tab's started downloads to finish, then hands them over, those still running with failure unfinished.", "arguments": [["tab_id", "string"], ["timeout_ms", "int"]], "result": {"list": "DownloadedFile"}},
+    "take_downloads": {"capabilities": ["downloads"], "doc": "Takes up to four started downloads in order, waiting up to timeout_ms before marking unfinished ones. Take again after a full batch, up to eight downloads per tab.", "arguments": [["tab_id", "string"], ["timeout_ms", "int"]], "result": {"list": "DownloadedFile"}},
     "await_download": {"capabilities": ["downloads"], "doc": "Started is false when timeout_ms passes before a download starts.", "arguments": [["tab_id", "string"], ["since_ms", "int"], ["timeout_ms", "int"]], "result": "DownloadWait"},
 
     "stream_frames_open": {"capabilities": ["frame_stream"], "doc": "Begins a stream of stream_frame events.", "arguments": [["tab_id", "string"]], "result": "unit"},

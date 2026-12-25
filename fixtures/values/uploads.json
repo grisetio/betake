@@ -1,5 +1,5 @@
 {
-  "max_bytes": 26214400,
+  "max_bytes": 47185920,
   "max_name_bytes": 255,
   "layout": [
     {
@@ -77,7 +77,7 @@
     {
       "kind": "sparse",
       "path": "large.bin",
-      "size": 26214401
+      "size": 47185921
     }
   ],
   "read": [
@@ -205,7 +205,7 @@
     },
     {
       "typed": "large.bin",
-      "error": "FILE must not exceed 26214400 bytes"
+      "error": "FILE must not exceed 45 MiB"
     }
   ],
   "wire_valid": {
@@ -541,17 +541,17 @@
   ],
   "decode_repeats": [
     {
-      "repeat": 34952532,
-      "suffix": "AA==",
-      "decoded_length": 26214400
+      "repeat": 62914560,
+      "suffix": "",
+      "decoded_length": 47185920
     },
     {
-      "repeat": 34952532,
-      "suffix": "AAA=",
+      "repeat": 62914560,
+      "suffix": "AA==",
       "refused": true
     },
     {
-      "repeat": 34952536,
+      "repeat": 62914564,
       "suffix": "",
       "refused": true
     }

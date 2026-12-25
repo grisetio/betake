@@ -154,6 +154,17 @@ impl Broker {
         Ok(report)
     }
 
+    pub fn open_dialog_tab(&self, session: SessionId) -> Option<TabId> {
+        self.lifecycle.borrow().engine()?.with_mirrors(|mirrors| {
+            self.tabs
+                .borrow()
+                .workspace_tab_ids(session)
+                .iter()
+                .copied()
+                .find(|&tab| mirrors.open_dialog(&engine_tab(tab)).is_some())
+        })
+    }
+
     pub async fn dismiss_open_dialogs(&self, session: SessionId, link: &EngineLink) -> Vec<Object> {
         let tabs = self.tabs.borrow().workspace_tab_ids(session).to_vec();
         let mut dismissed = Vec::new();

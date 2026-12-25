@@ -1,9 +1,10 @@
+use betake_protocol::MAX_FILE_BYTES as UPLOAD_MAX_BYTES;
 use std::sync::Arc;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{DownloadFailure, DownloadWait, DownloadedFile};
 use betake_adapter_protocol::{Bytes, ops};
-use betake_core::downloads::{download_name, download_type};
+use betake_core::downloads::{download_name, download_type, take_download_batch};
 
 use crate::backend::{Backend, DownloadEnd, DownloadKey};
 use crate::input::VisibleInput;
@@ -13,7 +14,6 @@ use crate::refusal::Refusal;
 use crate::server::Shared;
 use crate::tabs::Download;
 
-pub(crate) const UPLOAD_MAX_BYTES: usize = 25 * 1024 * 1024;
 const UPLOAD_MAX_NAME_BYTES: usize = 255;
 const UNRECEIVABLE: &str = "the file has a name or size a page cannot receive";
 const NO_FILE_CHOOSER: &str = "the element is no file input and opened no file chooser";
@@ -70,7 +70,7 @@ pub(crate) async fn take_downloads<B: Backend>(
 ) -> Result<Vec<DownloadedFile>, Refusal> {
     let downloads = {
         let mut tabs = core.tabs();
-        let keys = std::mem::take(&mut tabs.get_mut(&call.tab_id)?.downloads);
+        let keys = take_download_batch(&mut tabs.get_mut(&call.tab_id)?.downloads);
         keys.into_iter()
             .filter_map(|key| {
                 let download = tabs.download(&key)?.clone();

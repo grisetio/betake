@@ -66,7 +66,7 @@ Commands:
   betake scroll [@REF] DIRECTION PIXELS [--tab TAB_ID]
       Scroll the page or a ref.
   betake upload @REF FILE [--tab TAB_ID]
-      Give a file input, or the control that opens its file chooser, the file at FILE.
+      Give FILE (up to 45 MiB) to a file input or the control that opens its chooser.
   betake dialog accept [TEXT] [--tab TAB_ID]
       Accept the dialog an action left open; TEXT answers a prompt in place of its default.
   betake dialog dismiss [--tab TAB_ID]
@@ -78,7 +78,7 @@ Commands:
   betake wait --text TEXT [--tab TAB_ID]
       Wait until literal text appears.
   betake wait --download
-      Wait for a download an earlier action started and print where it was saved.
+      Print the last action's saved path once, or wait for a late download. Answer any open dialog first.
   betake get url [--tab TAB_ID]
       Get the current URL.
   betake get title [--tab TAB_ID]

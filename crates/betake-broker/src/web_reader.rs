@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::task::Poll;
 
-use betake_adapter_protocol::types::{DownloadedFile, LoadState};
+use betake_adapter_protocol::types::LoadState;
 use betake_adapter_protocol::{Json, JsonObject, ops};
 use betake_core::inputs::{RedirectWrapper, SEARCH_ENGINES};
 use betake_core::navigation::{Page, UNBOUND_ENGINE_TIMEOUT_MS};
@@ -1115,7 +1115,7 @@ impl Broker {
         url: &str,
         private: bool,
         turn: Turn<'_>,
-    ) -> Result<(Option<LoadedPage>, Vec<DownloadedFile>), RequestFailure> {
+    ) -> Result<(Option<LoadedPage>, Vec<Value>), RequestFailure> {
         let kind = if private {
             TabKind::Private
         } else {
@@ -1131,7 +1131,7 @@ impl Broker {
             async {
                 let _ = self.load_temporary(at, tab_id, url, turn).await?;
                 let downloads = self
-                    .take_tab_downloads(tab_id, at.link, at.deadline)
+                    .take_tab_downloads(at.session, tab_id, at.link, at.deadline)
                     .await?;
                 if !downloads.is_empty() {
                     return Ok((None, downloads));
@@ -1146,7 +1146,7 @@ impl Broker {
                 }
                 self.check_readable(tab_id, at.link, at.deadline).await?;
                 let downloads = self
-                    .take_tab_downloads(tab_id, at.link, at.deadline)
+                    .take_tab_downloads(at.session, tab_id, at.link, at.deadline)
                     .await?;
                 Ok((Some(loaded), downloads))
             }
@@ -1172,10 +1172,7 @@ impl Broker {
                 let Some(loaded) = loaded else {
                     let mut out = Object::new();
                     out.insert("url", text(ask.url.as_str()));
-                    out.insert(
-                        "downloads",
-                        Value::Array(self.store_downloads(at.session, downloads)),
-                    );
+                    out.insert("downloads", Value::Array(downloads));
                     return Ok(PageOutcome::Unread(out));
                 };
                 let loaded = Rc::new(loaded);
@@ -1221,15 +1218,8 @@ impl Broker {
             loaded,
             reading,
             loaded_seconds_ago,
-            downloads: self.store_downloads(at.session, downloads),
+            downloads,
         }))
-    }
-
-    fn store_downloads(&self, session: SessionId, downloads: Vec<DownloadedFile>) -> Vec<Value> {
-        downloads
-            .into_iter()
-            .map(|file| Value::Object(self.store_download(session, file)))
-            .collect()
     }
 
     fn kept_page(&self, session: SessionId, url: &str, private: bool) -> Option<Rc<LoadedPage>> {

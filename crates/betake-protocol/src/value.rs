@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -84,11 +85,11 @@ impl FiniteF64 {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub struct JsonString(Vec<u16>);
+pub struct JsonString(Arc<[u16]>);
 
 impl JsonString {
     pub fn from_units(units: Vec<u16>) -> Self {
-        Self(units)
+        Self(units.into())
     }
 
     pub fn units(&self) -> &[u16] {

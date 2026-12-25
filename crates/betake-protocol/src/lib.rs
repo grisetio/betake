@@ -31,7 +31,8 @@ pub use decode::{
 };
 pub use encode::{EncodeError, float_repr};
 pub use framing::{
-    FrameDecoder, MAX_FRAME_BYTES, decode_frame, decode_payload, decode_payload_with, encode_frame,
+    FrameDecoder, MAX_FILE_BYTES, MAX_FRAME_BYTES, decode_frame, decode_payload,
+    decode_payload_with, encode_frame,
 };
 pub use handshake::{
     Admission, CommandHello, ConnectionRole, HandshakeError, Hello, HelloError, MAX_SESSION_BYTES,

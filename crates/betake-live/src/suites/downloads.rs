@@ -26,7 +26,7 @@ use crate::suites::slice3_helpers::{
     items, locked, os_error, read_file, text, without,
 };
 
-const DOWNLOAD_MAX_BYTES: usize = 25 * 1024 * 1024;
+pub(super) const DOWNLOAD_MAX_BYTES: usize = 45 * 1024 * 1024;
 const ENDLESS_LIMIT: usize = 4 * DOWNLOAD_MAX_BYTES;
 const CHUNK: usize = 65536;
 
@@ -59,6 +59,10 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
         LiveCaseSpec::new(
             "test_a_pdf_served_as_an_attachment_is_kept_rather_than_opened",
             a_pdf_served_as_an_attachment_is_kept_rather_than_opened,
+        ),
+        LiveCaseSpec::new(
+            "test_a_download_at_the_limit_keeps_every_byte",
+            a_download_at_the_limit_keeps_every_byte,
         ),
         LiveCaseSpec::new(
             "test_a_download_past_the_limit_is_cancelled_and_not_kept",
@@ -242,7 +246,13 @@ fn a_clicked_attachment_link_is_stored_and_reported(ctx: &mut CaseContext<'_>) -
             &["click", &at_ref(&content, "Download March")?],
         )?;
         ctx.assert_eq_msg(0, plain.status, &plain.stderr)?;
-        assert_downloaded_line(ctx, &plain.stdout)
+        assert_downloaded_line(ctx, &plain.stdout)?;
+        let wait = ["wait", "--download", "--timeout", "500ms"];
+        let waited = ctx.cli(Some(session), &wait)?;
+        ctx.assert_eq_msg(0, waited.status, &waited.stderr)?;
+        ctx.assert_eq(&plain.stdout, &waited.stdout)?;
+        let again = ctx.session_error(session, &wait)?;
+        ctx.assert_eq("wait_timeout", &again["code"])
     })
 }
 
@@ -394,6 +404,36 @@ fn a_pdf_served_as_an_attachment_is_kept_rather_than_opened(
         let tabs = ctx.session_result(session, &["tab", "list"])?["tabs"].clone();
         ctx.assert_eq_msg(1, items(&tabs).len(), &tabs.to_string())?;
         ctx.assert_eq(1, site.served(ATTACHED_PATH))
+    })
+}
+
+fn a_download_at_the_limit_keeps_every_byte(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    let download = StreamServer::start(|connection, _| {
+        write!(
+            connection,
+            "HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"full.bin\"\r\nContent-Length: {DOWNLOAD_MAX_BYTES}\r\n\r\n"
+        )?;
+        for n in 0..DOWNLOAD_MAX_BYTES / CHUNK {
+            connection.write_all(&[n.to_le_bytes()[0]; CHUNK])?;
+        }
+        Ok(())
+    })?;
+    studio(ctx, |ctx, server, session| {
+        open_studio(ctx, server, session, STATEMENTS_PATH)?;
+        let result = ctx.session_result(session, &["open", &download.url("/full.bin")])?;
+        let saved = only_download(ctx, &result)?;
+        ctx.assert_eq_msg(json!(DOWNLOAD_MAX_BYTES), &saved["size"], &shown(&saved))?;
+        let path = PathBuf::from(text(&saved["path"]));
+        private_mode(ctx, &path)?;
+        let bytes = read_file(&path)?;
+        ctx.assert_eq(DOWNLOAD_MAX_BYTES, bytes.len())?;
+        ctx.assert_true(
+            bytes
+                .chunks(CHUNK)
+                .enumerate()
+                .all(|(n, chunk)| chunk.iter().all(|&byte| byte == n.to_le_bytes()[0])),
+            "saved bytes differ from the attachment",
+        )
     })
 }
 

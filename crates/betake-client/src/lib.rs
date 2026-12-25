@@ -13,7 +13,7 @@ mod streams;
 mod text;
 mod violation;
 
-use betake_protocol::{Object, Value};
+use betake_protocol::{Object, StableErrorCode, Value};
 use betake_registry::{Operation, PlainResult};
 
 pub use crate::client::{DispatchError, dispatch_to};

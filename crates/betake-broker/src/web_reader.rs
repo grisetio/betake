@@ -764,6 +764,7 @@ impl Broker {
             }) = failure
                 && !cooling_before.contains(site)
             {
+                self.check_readable(tab, at.link, at.deadline).await?;
                 *caused_by_this_load = true;
             }
             return Err(failure);
@@ -1143,6 +1144,7 @@ impl Broker {
                     self.settle_fetch(tab_id, at.link, at.deadline).await?;
                     loaded = self.extract_page(tab_id, at.link, at.deadline).await?;
                 }
+                self.check_readable(tab_id, at.link, at.deadline).await?;
                 let downloads = self
                     .take_tab_downloads(tab_id, at.link, at.deadline)
                     .await?;
@@ -1333,14 +1335,26 @@ impl Broker {
         self: &Rc<Self>,
         batch: WebAt<'_>,
         ask: &'a FetchOne,
+        is_batch: bool,
         load_slots: &tokio::sync::Semaphore,
     ) -> Result<Fetched<'a>, RequestFailure> {
+        let project_failure = |failure: RequestFailure| {
+            if !is_batch
+                && matches!(
+                    failure.code(),
+                    ErrorCode::ChallengeNeedsHuman | ErrorCode::SiteBlocked
+                )
+            {
+                return Err(failure);
+            }
+            PageFailure::of(failure).map(Fetched::Failed)
+        };
         let (source, _load_slot) = match self.acquire_load_and_turn(batch, ask, load_slots).await {
             Ok(acquired) => acquired,
             Err(RequestFailure::Deadline) => {
                 return Ok(Fetched::Failed(PageFailure::unfinished()));
             }
-            Err(failure) => return PageFailure::of(failure).map(Fetched::Failed),
+            Err(failure) => return project_failure(failure),
         };
         let budget = self.sub_deadline(batch.deadline, FETCH_URL_TIMEOUT_MS);
         let at = WebAt {
@@ -1356,7 +1370,7 @@ impl Broker {
         };
         match outcome {
             Ok(page) => Ok(Fetched::Page(page)),
-            Err(failure) => PageFailure::of(failure).map(Fetched::Failed),
+            Err(failure) => project_failure(failure),
         }
     }
 
@@ -1399,6 +1413,7 @@ impl Broker {
                 }
             })
             .collect();
+        let is_batch = asked.len() > 1;
         let is_cached = |one: &FetchOne| self.kept_page(session, &one.url, one.private).is_some();
         let load_slots = tokio::sync::Semaphore::new(FETCH_CONCURRENCY);
         let mut waiting: VecDeque<&FetchOne> = asked.iter().collect();
@@ -1414,7 +1429,10 @@ impl Broker {
             if let Some(next) = next_to_start(&waiting, &in_flight, is_cached)
                 && let Some(one) = waiting.remove(next)
             {
-                in_flight.push((one, Box::pin(self.fetch_one(batch, one, &load_slots))));
+                in_flight.push((
+                    one,
+                    Box::pin(self.fetch_one(batch, one, is_batch, &load_slots)),
+                ));
             }
             if in_flight.is_empty() {
                 break;

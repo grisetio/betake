@@ -1,0 +1,216 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "page_signals",
+            "page_script",
+            "downloads"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "inertness",
+            "result": {
+              "dialogs": [],
+              "inert_controls": 0
+            },
+            "repeat": true
+          },
+          {
+            "operation": "capture",
+            "result": {
+              "url": "https://store.example.com/story",
+              "document": {
+                "entries": []
+              }
+            }
+          },
+          {
+            "operation": "read_rendered_text",
+            "result": {
+              "parts": [
+                {
+                  "kind": "text",
+                  "text": "Are you a robot?"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "run_page_script",
+            "result": {
+              "text": 16,
+              "main": 16,
+              "complete": true,
+              "changed": false,
+              "loading": false,
+              "loadedMs": 500
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "result": {
+              "url": "https://store.example.com/story",
+              "title": "Are you a robot?",
+              "status": null,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "Are you a robot?",
+              "body_length": 16,
+              "link_count": 2,
+              "control_count": 1,
+              "content_type": "text/html"
+            }
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.read",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "failed",
+        "error": {
+          "code": "challenge_needs_human",
+          "detail": "unidentified puzzle did not clear, needs a human; example.com reopens at 2100-01-01T00:10:00Z"
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    }
+  ]
+}

@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `betake fetch` exits 1 when every page failed, still printing a line per page, and 0 when at least one was read.
 - A site that gives `betake fetch` no turn in time fails only its own URLs, and pages already read are returned when the deadline stops the others.
 - `betake fetch --from 0` reads from the start instead of being refused.
+- `fetch` and `read` report verification and forced sign-in walls instead of returning them as page content. A single blocked fetch fails, and a batch keeps each URL's result but exits nonzero if a wall leaves it with no successful pages.
 
 ## [0.2.0] - 2026-12-20
 

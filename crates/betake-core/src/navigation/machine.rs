@@ -8,7 +8,9 @@ use betake_classifier::{
 
 use crate::deadline::Deadline;
 use crate::ids::TabId;
-use crate::site_pacing::{Admission, Challenge, Decision, PacingError, Step, Ticket, UnixSeconds};
+use crate::site_pacing::{
+    Admission, Challenge, Decision, PacingError, SiteBreaker, Step, Ticket, UnixSeconds,
+};
 use crate::site_refusal::SiteRefusal;
 use crate::time::{Monotonic, UtcSecond};
 
@@ -280,6 +282,80 @@ fn landing_classification(
         }
     }
     world.classifier.classify(&signals)
+}
+
+enum Interstitial<'a> {
+    Blocked,
+    Challenge(&'a Classification),
+}
+
+impl World<'_> {
+    fn refuse(
+        &mut self,
+        interstitial: Interstitial<'_>,
+        site: &str,
+        now: Moment,
+        save: impl FnOnce(SiteBreaker),
+    ) -> Result<SiteRefusal, Fault> {
+        let challenge = self.pacer.challenged(site, now.pacer_wall());
+        if let Challenge::Opened(breaker) = challenge {
+            save(breaker);
+        }
+        let reopens_at = reopen_time(challenge.breaker().reopens_at())?;
+        let site = site.to_owned();
+        Ok(match interstitial {
+            Interstitial::Blocked => SiteRefusal::Blocked { site, reopens_at },
+            Interstitial::Challenge(classification) => SiteRefusal::ChallengeNeedsHuman {
+                vendor: classification
+                    .vendor
+                    .map(|vendor| vendor.as_str().to_owned()),
+                kind: refusal_kind(classification.challenge_kind),
+                site,
+                reopens_at,
+            },
+        })
+    }
+
+    pub fn reading_refusal(
+        &mut self,
+        signals: &PageSignals,
+        now: Moment,
+        save: impl FnOnce(&str, SiteBreaker),
+    ) -> Result<Option<SiteRefusal>, Fault> {
+        let Some(site) = self.classifier.registrable_site(&signals.url) else {
+            return Ok(None);
+        };
+        let site = site.as_str();
+        let classification = self.classifier.classify(signals);
+        let interstitial = match classification.page_class {
+            PageClass::Challenge => Interstitial::Challenge(&classification),
+            PageClass::Blocked => Interstitial::Blocked,
+            PageClass::Ok
+            | PageClass::Consent
+            | PageClass::Verification
+            | PageClass::Error
+            | PageClass::Unclassified => {
+                return Ok(self.classifier.requires_sign_in(signals).then(|| {
+                    SiteRefusal::SignInRequired {
+                        site: site.to_owned(),
+                    }
+                }));
+            }
+        };
+        self.refuse(interstitial, site, now, |breaker| save(site, breaker))
+            .map(Some)
+    }
+}
+
+impl Run<'_, '_> {
+    fn refuse(&mut self, interstitial: Interstitial<'_>, site: &str) -> Result<SiteRefusal, Fault> {
+        self.world.refuse(interstitial, site, self.now, |breaker| {
+            self.effects.push(Effect::SaveBreaker {
+                site: site.to_owned(),
+                breaker,
+            });
+        })
+    }
 }
 
 impl Journey {
@@ -634,17 +710,6 @@ impl Journey {
         self.settled(visit, Some(resolution), false, run)
     }
 
-    fn reopening(&self, site: &str, run: &mut Run<'_, '_>) -> Result<UtcSecond, Fault> {
-        let challenge = run.world.pacer.challenged(site, run.now.pacer_wall());
-        if let Challenge::Opened(breaker) = challenge {
-            run.effects.push(Effect::SaveBreaker {
-                site: site.to_owned(),
-                breaker,
-            });
-        }
-        reopen_time(challenge.breaker().reopens_at())
-    }
-
     fn settled<E, F>(
         self,
         visit: Visit,
@@ -654,13 +719,12 @@ impl Journey {
     ) -> Progress<E, F> {
         let Visit { tab, page, walled } = visit;
         if blocked && let Some(site) = run.world.classifier.registrable_site(&page.url) {
-            let site = site.as_str().to_owned();
-            return match self.reopening(&site, run) {
-                Ok(reopens_at) => self.arrive(
+            return match run.refuse(Interstitial::Blocked, site.as_str()) {
+                Ok(refusal) => self.arrive(
                     Arrival {
                         tab,
                         page,
-                        refusal: Some(SiteRefusal::Blocked { site, reopens_at }),
+                        refusal: Some(refusal),
                     },
                     run,
                 ),
@@ -688,20 +752,11 @@ impl Journey {
         let Some(site) = unresolved_site else {
             return self.reread(tab, None, run);
         };
-        let site = site.as_str().to_owned();
-        match self.reopening(&site, run) {
-            Ok(reopens_at) => {
-                let refusal = SiteRefusal::ChallengeNeedsHuman {
-                    vendor: resolution
-                        .classification
-                        .vendor
-                        .map(|vendor| vendor.as_str().to_owned()),
-                    kind: refusal_kind(resolution.classification.challenge_kind),
-                    site,
-                    reopens_at,
-                };
-                self.reread(tab, Some(refusal), run)
-            }
+        match run.refuse(
+            Interstitial::Challenge(&resolution.classification),
+            site.as_str(),
+        ) {
+            Ok(refusal) => self.reread(tab, Some(refusal), run),
             Err(fault) => self.broken(fault, run),
         }
     }

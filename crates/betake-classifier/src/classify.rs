@@ -3,12 +3,12 @@ use std::borrow::Cow;
 use regex::{Regex, RegexBuilder};
 
 use crate::error::LoadError;
-use crate::python_re::translate;
+use crate::python_re::{PatternFlags, translate};
 use crate::rules::{
-    AbckState, CLASS_PRECEDENCE, CONFIRMING_STATUSES, CONTENT_RULES, ChallengeKind, ContentRule,
-    Evidence, HTML_CONTENT_TYPES, INTERSTITIAL_MAX_CHARS, INTERSTITIAL_MAX_CONTROLS,
-    INTERSTITIAL_MAX_LINKS, PageClass, RuleName, STATUS_RULES, StatusRule, Vendor, Zone,
-    protection_cookie_patterns,
+    AbckState, CLASS_PRECEDENCE, CONFIRMING_STATUSES, CONTENT_RULES, CORROBORATED_MAX_LINKS,
+    ChallengeKind, ContentRule, Evidence, HTML_CONTENT_TYPES, INTERSTITIAL_MAX_CHARS,
+    INTERSTITIAL_MAX_CONTROLS, INTERSTITIAL_MAX_LINKS, PageClass, RuleName, SIGN_IN_REQUIRED,
+    STATUS_RULES, StatusRule, VERIFICATION_PROMPT, Vendor, Zone, protection_cookie_patterns,
 };
 use crate::site::{Site, registrable_site};
 use crate::suffixes::PublicSuffixList;
@@ -64,21 +64,26 @@ struct CompiledRule {
 #[derive(Debug)]
 pub struct PageClassifier {
     rules: Vec<CompiledRule>,
+    sign_in_required: Regex,
+    verification_prompt: Regex,
     unicode: UnicodeData,
     suffixes: PublicSuffixList,
 }
 
-fn compile(data: &UnicodeData, rule: &ContentRule, pattern: &str) -> Result<Regex, LoadError> {
-    let source = translate(data, pattern, rule.flags).map_err(|source| LoadError::Pattern {
-        rule: rule.name,
-        source,
-    })?;
+fn compile(
+    data: &UnicodeData,
+    rule: RuleName,
+    flags: PatternFlags,
+    pattern: &str,
+) -> Result<Regex, LoadError> {
+    let source =
+        translate(data, pattern, flags).map_err(|source| LoadError::Pattern { rule, source })?;
     RegexBuilder::new(&source)
         .unicode(true)
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
         .map_err(|source| LoadError::Regex {
-            rule: rule.name,
+            rule,
             source: Box::new(source),
         })
 }
@@ -92,19 +97,63 @@ impl PageClassifier {
             .map(|rule| {
                 Ok(CompiledRule {
                     rule: *rule,
-                    pattern: compile(&unicode, rule, rule.pattern)?,
+                    pattern: compile(&unicode, rule.name, rule.flags, rule.pattern)?,
                     exclude: rule
                         .exclude
-                        .map(|exclude| compile(&unicode, rule, exclude))
+                        .map(|exclude| compile(&unicode, rule.name, rule.flags, exclude))
                         .transpose()?,
                 })
             })
             .collect::<Result<_, LoadError>>()?;
         Ok(Self {
             rules,
+            sign_in_required: compile(
+                &unicode,
+                RuleName::LoginWall,
+                PatternFlags::IgnoreCase,
+                SIGN_IN_REQUIRED,
+            )?,
+            verification_prompt: compile(
+                &unicode,
+                RuleName::BotCheckTitle,
+                PatternFlags::IgnoreCaseMultiline,
+                VERIFICATION_PROMPT,
+            )?,
             unicode,
             suffixes,
         })
+    }
+
+    pub fn requires_sign_in(&self, signals: &PageSignals) -> bool {
+        interstitial_shaped(signals)
+            && (self.sign_in_required.is_match(signals.title.trim())
+                || signals
+                    .body_prefix
+                    .trim_start()
+                    .lines()
+                    .next()
+                    .is_some_and(|heading| self.sign_in_required.is_match(heading.trim())))
+    }
+
+    fn confirmed(&self, compiled: &CompiledRule, signals: &PageSignals) -> bool {
+        let rule = &compiled.rule;
+        if rule.zone == Zone::Frame && !shows_frame(compiled, signals) {
+            return false;
+        }
+        if rule.evidence() == Evidence::Vendor
+            || !rule.page_class.is_some_and(PageClass::is_suspect)
+        {
+            return true;
+        }
+        signals
+            .status
+            .is_some_and(|status| CONFIRMING_STATUSES.contains(&status))
+            || (interstitial_shaped(signals) && prompt_not_quotation(compiled, signals))
+            || (matches!(
+                rule.name,
+                RuleName::BotCheckTitle | RuleName::CloudflareChallengeTitle
+            ) && compact_html(signals, CORROBORATED_MAX_LINKS)
+                && self.verification_prompt.is_match(&signals.body_prefix))
     }
 
     pub fn classify(&self, signals: &PageSignals) -> Classification {
@@ -115,7 +164,9 @@ impl PageClassifier {
             .collect();
         let decisive: Vec<&ContentRule> = matched
             .iter()
-            .filter(|compiled| compiled.rule.page_class.is_some() && confirmed(compiled, signals))
+            .filter(|compiled| {
+                compiled.rule.page_class.is_some() && self.confirmed(compiled, signals)
+            })
             .map(|compiled| &compiled.rule)
             .collect();
         let flags: Vec<RuleName> = matched
@@ -223,6 +274,9 @@ fn content_matches(compiled: &CompiledRule, signals: &PageSignals) -> bool {
             .iter()
             .filter(|url| **url != signals.url)
             .any(|url| compiled.pattern.is_match(url)),
+        Zone::Title if rule.name == RuleName::CloudflareChallengeTitle && text.contains('…') => {
+            compiled.pattern.is_match(&text.replace('…', "..."))
+        }
         Zone::Title | Zone::Url | Zone::Body => compiled.pattern.is_match(&text),
     };
     found
@@ -251,10 +305,45 @@ fn status_matches(rule: &StatusRule, signals: &PageSignals) -> bool {
 }
 
 pub fn interstitial_shaped(signals: &PageSignals) -> bool {
-    signals.link_count <= INTERSTITIAL_MAX_LINKS
+    compact_html(signals, INTERSTITIAL_MAX_LINKS)
+}
+
+fn compact_html(signals: &PageSignals, max_links: usize) -> bool {
+    signals.link_count <= max_links
         && signals.control_count <= INTERSTITIAL_MAX_CONTROLS
         && signals.body_length <= INTERSTITIAL_MAX_CHARS
         && HTML_CONTENT_TYPES.contains(&signals.content_type.as_str())
+}
+
+fn prompt_not_quotation(compiled: &CompiledRule, signals: &PageSignals) -> bool {
+    if !matches!(
+        compiled.rule.name,
+        RuleName::BotCheckText
+            | RuleName::ImpervaIncapsulaText
+            | RuleName::RecaptchaChallenge
+            | RuleName::PerimeterxPressHold
+            | RuleName::CloudflareSecurityVerificationText
+    ) {
+        return true;
+    }
+    signals.body_prefix.lines().any(|line| {
+        let line = line.trim();
+        compiled.pattern.find_iter(line).any(|found| {
+            if found.as_str().eq_ignore_ascii_case("are you a robot")
+                || found
+                    .as_str()
+                    .eq_ignore_ascii_case("pardon our interruption")
+            {
+                line.trim_end_matches(['?', '!', '.'])
+                    .eq_ignore_ascii_case(found.as_str())
+            } else {
+                let before = line.get(..found.start()).unwrap_or_default();
+                let after = line.get(found.end()..).unwrap_or_default();
+                !((before.contains('“') && after.contains('”'))
+                    || (before.contains('"') && after.contains('"')))
+            }
+        })
+    })
 }
 
 fn shows_frame(compiled: &CompiledRule, signals: &PageSignals) -> bool {
@@ -263,20 +352,6 @@ fn shows_frame(compiled: &CompiledRule, signals: &PageSignals) -> bool {
         .iter()
         .filter(|url| **url != signals.url)
         .any(|url| compiled.pattern.is_match(url))
-}
-
-fn confirmed(compiled: &CompiledRule, signals: &PageSignals) -> bool {
-    let rule = &compiled.rule;
-    if rule.zone == Zone::Frame && !shows_frame(compiled, signals) {
-        return false;
-    }
-    if rule.evidence() == Evidence::Vendor || !rule.page_class.is_some_and(PageClass::is_suspect) {
-        return true;
-    }
-    signals
-        .status
-        .is_some_and(|status| CONFIRMING_STATUSES.contains(&status))
-        || interstitial_shaped(signals)
 }
 
 fn challenge_kind(first: &ContentRule, decisive: &[&ContentRule]) -> ChallengeKind {

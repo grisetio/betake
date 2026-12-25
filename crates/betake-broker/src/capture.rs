@@ -292,8 +292,8 @@ mod tests {
 
     use super::{Capture, CaptureRefusal, Change, Start};
     use crate::workspace::tests::{
-        Scripted, advance, ask, ask_within, created, failed, scenario_with_stores, session,
-        succeeded, text,
+        Scripted, advance, ask, ask_within, created, failed, move_wall, scenario_with_stores,
+        session, succeeded, text,
     };
 
     fn start<'a>(
@@ -586,7 +586,11 @@ mod tests {
             .await;
             let _ = failed(&err);
             assert_eq!(1, std::fs::read_dir(&capture_dir).expect("dir").count());
-            advance(&broker, 24 * 60 * 60 * 1_000_000).await;
+            let minute = 60 * 1_000_000;
+            move_wall(&broker, 24 * 60 * minute - 5 * minute / 2).await;
+            advance(&broker, 3 * minute / 2).await;
+            assert_eq!(1, std::fs::read_dir(&capture_dir).expect("dir").count());
+            advance(&broker, 2 * minute).await;
             for _ in 0..8 {
                 tokio::task::yield_now().await;
             }

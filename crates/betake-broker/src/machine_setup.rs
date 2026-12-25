@@ -230,7 +230,7 @@ mod tests {
             security: Security::new(&directory, None),
             policy: SupervisionPolicy::default(),
             start_browser: false,
-            classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+            classifier: Rc::new(betake_classifier::PageClassifier::load().expect("classifier")),
             account_sites: Vec::new(),
             handoff_view: HandoffViewSetup::NotSetUp,
             machine_setup,

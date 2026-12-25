@@ -43,14 +43,14 @@ const RECORDING_LIMIT_US: u64 = 500_000;
 pub struct Pacing {
     pacer: SitePacer,
     loads: PageLoadLog,
-    classifier: PageClassifier,
+    classifier: Rc<PageClassifier>,
     launch_config: String,
     waiting: HashMap<Ticket, UnboundedSender<Step>>,
 }
 
 impl Pacing {
     pub fn new(
-        classifier: PageClassifier,
+        classifier: Rc<PageClassifier>,
         account_sites: Vec<String>,
         breakers: &[betake_journal::SiteBreaker],
     ) -> Self {

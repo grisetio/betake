@@ -189,7 +189,7 @@ pub fn scenario_vaulted<Done: std::future::Future<Output = ()>>(
         security: Security::new(&script.directory, None),
         policy: SupervisionPolicy::default(),
         start_browser,
-        classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+        classifier: Rc::new(betake_classifier::PageClassifier::load().expect("classifier")),
         account_sites: Vec::new(),
         handoff_view: crate::broker::HandoffViewSetup::NotSetUp,
         machine_setup: None,

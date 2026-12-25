@@ -7,6 +7,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::Duration;
 
 use betake_protocol::{
     CommandHello, DebugTrace, EncodeError, FrameDecoder, JsonString, Message, NonEmptyText, Object,
@@ -15,6 +16,7 @@ use betake_protocol::{
 };
 use betake_registry::Operation;
 
+use crate::clock;
 use crate::command::{ParsedCommand, Usage};
 use crate::install_config;
 use crate::session::{agent_session, explicit_vault_session, vault_session};
@@ -24,6 +26,14 @@ use crate::violation::python_detail;
 const READ_CHUNK_BYTES: usize = 64 * 1024;
 const RANDOM_SOURCE: &str = "/dev/urandom";
 const NULL_DEVICE: &str = "/dev/null";
+const STARTING_BROKER_PAUSES: [Duration; 6] = [
+    Duration::from_millis(25),
+    Duration::from_millis(50),
+    Duration::from_millis(100),
+    Duration::from_millis(200),
+    Duration::from_millis(300),
+    Duration::from_millis(300),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Unreachable {
@@ -260,6 +270,26 @@ fn socket_path() -> Result<OsString, Unreachable> {
     install_config::resolve_socket_path().ok_or(Unreachable::SocketPathUnset)
 }
 
+fn broker_may_be_starting(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ENOENT | libc::ECONNREFUSED)
+    )
+}
+
+fn connect(
+    mut open: impl FnMut() -> io::Result<UnixStream>,
+    mut pause: impl FnMut(Duration),
+) -> Result<UnixStream, Unreachable> {
+    for length in STARTING_BROKER_PAUSES {
+        match open() {
+            Err(error) if broker_may_be_starting(&error) => pause(length),
+            opened => return opened.map_err(|error| Unreachable::of_connect(&error)),
+        }
+    }
+    open().map_err(|error| Unreachable::of_connect(&error))
+}
+
 struct Exchange {
     request_id: RequestId,
     request_sent: bool,
@@ -356,8 +386,7 @@ pub fn dispatch_to(
         request_id: request_id()?,
         request_sent: false,
     };
-    let mut connection =
-        UnixStream::connect(path).map_err(|error| Unreachable::of_connect(&error))?;
+    let mut connection = connect(|| UnixStream::connect(path), clock::pause)?;
     match exchange.run(&mut connection, command, &hello) {
         Ok(Ok(succeeded)) => Ok(succeeded),
         Ok(Err(failure)) => Err(DispatchError::Operation(Box::new(failure))),
@@ -381,8 +410,12 @@ pub fn dispatch(command: &ParsedCommand, usage: &Usage) -> Result<Succeeded, Dis
 #[cfg(test)]
 mod tests {
     use std::io;
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
 
-    use super::{Unreachable, json_string, python_os_error, request_id};
+    use super::{
+        STARTING_BROKER_PAUSES, Unreachable, connect, json_string, python_os_error, request_id,
+    };
     use crate::text::Text;
 
     #[test]
@@ -408,6 +441,55 @@ mod tests {
             Unreachable::SocketPathTooLong,
             Unreachable::of_connect(&io::Error::new(io::ErrorKind::InvalidInput, "too long"))
         );
+    }
+
+    fn connected_after(failures: &[i32]) -> (Result<(), Unreachable>, Vec<Duration>) {
+        let mut failures = failures.iter();
+        let mut paused = Vec::new();
+        let connected = connect(
+            || match failures.next() {
+                Some(code) => Err(io::Error::from_raw_os_error(*code)),
+                None => UnixStream::pair().map(|(near, _)| near),
+            },
+            |length| paused.push(length),
+        );
+        (connected.map(drop), paused)
+    }
+
+    #[test]
+    fn a_broker_that_starts_within_the_pauses_is_reached() {
+        assert_eq!((Ok(()), Vec::new()), connected_after(&[]));
+        assert_eq!(
+            (Ok(()), STARTING_BROKER_PAUSES[..2].to_vec()),
+            connected_after(&[libc::ECONNREFUSED, libc::ENOENT])
+        );
+        assert_eq!(
+            (Ok(()), STARTING_BROKER_PAUSES.to_vec()),
+            connected_after(&[libc::ENOENT; STARTING_BROKER_PAUSES.len()])
+        );
+    }
+
+    #[test]
+    fn a_broker_that_never_starts_is_given_up_within_a_second() {
+        let (connected, paused) =
+            connected_after(&[libc::ENOENT; STARTING_BROKER_PAUSES.len() + 1]);
+        assert_eq!(Err(Unreachable::NotRunning), connected);
+        assert_eq!(STARTING_BROKER_PAUSES.to_vec(), paused);
+        assert!(paused.iter().sum::<Duration>() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_failure_no_starting_broker_gives_is_told_at_once() {
+        for (code, expected) in [
+            (libc::ENOTSOCK, Unreachable::NotRunning),
+            (libc::ENOTDIR, Unreachable::NotRunning),
+            (libc::ELOOP, Unreachable::NotRunning),
+            (libc::EACCES, Unreachable::Denied),
+            (libc::ENAMETOOLONG, Unreachable::SocketPathTooLong),
+            (libc::EIO, Unreachable::Other),
+        ] {
+            assert_eq!((Err(expected), Vec::new()), connected_after(&[code]));
+        }
     }
 
     #[test]

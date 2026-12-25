@@ -397,6 +397,81 @@ fn a_refused_add_on_needs_the_user_after_its_first_failed_launch() {
     );
 }
 
+fn machine_refused() -> LaunchError {
+    LaunchError {
+        code: ErrorCode::IdentityIncompatible,
+        cause: LaunchFailureCause::IdentityIncompatible,
+        refusal: Some(Refusal::Machine(MachineRefusal {
+            code: ErrorCode::IdentityIncompatible,
+            detail: "the machine cannot be measured".to_owned(),
+        })),
+    }
+}
+
+#[test]
+fn an_applied_identity_lets_the_next_use_launch_a_browser_the_machine_refused() {
+    let mut lifecycle = Lifecycle::<Link>::new(SupervisionPolicy::default());
+    let start = Monotonic::from_micros(0);
+    assert!(lifecycle.takes_identity());
+    assert_eq!(Gate::Wait, lifecycle.gate(start).gate);
+    assert!(!lifecycle.takes_identity());
+    lifecycle.launched(Err(machine_refused()), start).unwrap();
+    assert!(matches!(lifecycle.gate(start).gate, Gate::Refuse(_)));
+    assert!(lifecycle.takes_identity());
+
+    let cleared = lifecycle.identity_applied();
+
+    assert_eq!(
+        json!("stopped"),
+        shown_effects(&cleared)[0]["record"]["phase"]
+    );
+    assert_eq!(json!(0), shown_state(&lifecycle)["failed_launches"]);
+    let gated = lifecycle.gate(start);
+    assert_eq!(Gate::Wait, gated.gate);
+    assert!(gated.effects.contains(&Effect::Launch));
+}
+
+#[test]
+fn an_applied_identity_leaves_a_relaunch_and_other_failures_alone() {
+    let start = Monotonic::from_micros(0);
+    let later = Monotonic::from_micros(60_000_000);
+    let mut relaunching = Lifecycle::<Link>::new(SupervisionPolicy::default());
+    assert_eq!(Gate::Wait, relaunching.gate(start).gate);
+    relaunching.launched(Err(machine_refused()), start).unwrap();
+    assert!(!relaunching.relaunches_refused_machine());
+    assert!(matches!(
+        relaunching.restart_if_due(later),
+        ImmediateRestart::Begun(_)
+    ));
+    assert!(relaunching.relaunches_refused_machine());
+    assert!(!relaunching.takes_identity());
+
+    let mut missing = Lifecycle::<Link>::new(SupervisionPolicy::default());
+    assert_eq!(Gate::Wait, missing.gate(start).gate);
+    let failure = LaunchError {
+        code: ErrorCode::BrowserCrashed,
+        cause: LaunchFailureCause::FileMissing,
+        refusal: None,
+    };
+    missing.launched(Err(failure), start).unwrap();
+    assert!(missing.takes_identity());
+
+    let mut crashed = Lifecycle::<Link>::new(SupervisionPolicy::default());
+    assert_eq!(Gate::Wait, crashed.gate(start).gate);
+    crashed.launched(Ok(1), start).unwrap();
+    assert!(!crashed.takes_identity());
+    crashed
+        .mark_unhealthy(crashed.generation(), ErrorCode::BrowserCrashed, start)
+        .unwrap();
+    assert!(!crashed.takes_identity());
+
+    for mut lifecycle in [relaunching, missing, crashed] {
+        let before = lifecycle.clone();
+        assert_eq!(Vec::<Effect<Link>>::new(), lifecycle.identity_applied());
+        assert_eq!(before, lifecycle);
+    }
+}
+
 #[test]
 fn a_use_admitted_before_a_restart_is_told_the_browser_changed() {
     let mut lifecycle = Lifecycle::<Link>::new(SupervisionPolicy::default());

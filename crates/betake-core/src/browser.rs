@@ -21,6 +21,7 @@ pub enum StopCause {
 pub enum StopReason {
     NeverStarted,
     Idle,
+    IdentityApplied,
     Shutdown,
 }
 
@@ -70,6 +71,11 @@ impl FailureCause {
 
     pub fn failed_launches(&self) -> u32 {
         self.launch().map_or(0, |failure| failure.failures.get())
+    }
+
+    fn refused_machine(&self) -> bool {
+        self.launch()
+            .is_some_and(|failure| matches!(failure.refusal, Some(Refusal::Machine(_))))
     }
 }
 
@@ -401,7 +407,7 @@ impl<L> Lifecycle<L> {
             | Browser::Recovering { desired: false, .. }
             | Browser::Failed { restart: None, .. } => Refusal::Gate(GateError::NotRunning),
             Browser::Stopped {
-                reason: StopReason::NeverStarted | StopReason::Idle,
+                reason: StopReason::NeverStarted | StopReason::Idle | StopReason::IdentityApplied,
                 ..
             } => {
                 return Gated {
@@ -691,6 +697,32 @@ impl<L> Lifecycle<L> {
                 drain: self.policy.drain_timeout,
             },
         ])
+    }
+
+    pub fn takes_identity(&self) -> bool {
+        match &self.browser {
+            Browser::Stopped { .. } => true,
+            Browser::Failed { cause, .. } => cause.launch().is_some(),
+            Browser::Starting { .. }
+            | Browser::Running { .. }
+            | Browser::Recovering { .. }
+            | Browser::Stopping { .. } => false,
+        }
+    }
+
+    pub fn relaunches_refused_machine(&self) -> bool {
+        matches!(&self.browser, Browser::Recovering { cause, .. } if cause.refused_machine())
+    }
+
+    pub fn identity_applied(&mut self) -> Vec<Effect<L>> {
+        if !matches!(&self.browser, Browser::Failed { cause, .. } if cause.refused_machine()) {
+            return Vec::new();
+        }
+        self.browser = Browser::Stopped {
+            reason: StopReason::IdentityApplied,
+            failed_launches: 0,
+        };
+        vec![self.record(Transition::Stopped)]
     }
 
     pub fn shut_down(&mut self) -> Result<Vec<Effect<L>>, GateError> {

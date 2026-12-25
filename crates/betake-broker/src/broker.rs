@@ -1750,14 +1750,15 @@ impl Broker {
             ),
             Command::ViewStatus => Ok(self.handoffs.view_status()),
             Command::MachineSetup => {
-                let stopped = matches!(
-                    self.lifecycle.borrow().browser(),
-                    betake_core::browser::Browser::Stopped { .. }
-                );
-                let report = self.machine.report(stopped).await?;
-                if stopped {
+                self.refused_machine_relaunched().await;
+                let applies = self.lifecycle.borrow().takes_identity();
+                let report = self.machine.report(applies).await?;
+                if applies {
                     let generation = self.lifecycle.borrow().generation();
                     self.machine.record_reports(self, None, generation, false);
+                    self.refused_machine_relaunched().await;
+                    let cleared = self.lifecycle.borrow_mut().identity_applied();
+                    self.apply(cleared, Some(&base)).await;
                 }
                 Ok(result_with("report", text(report)))
             }

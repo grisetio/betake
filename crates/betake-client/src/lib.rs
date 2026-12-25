@@ -1,4 +1,5 @@
 mod client;
+mod clock;
 mod command;
 pub mod install_config;
 mod json;

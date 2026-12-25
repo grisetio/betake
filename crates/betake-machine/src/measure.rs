@@ -518,9 +518,11 @@ fn linux_display(host: &dyn Host) -> Result<Option<MeasuredDisplay>, MachineMeas
         if display.is_some() {
             return Ok(display);
         }
+        if !connected_displays(host).is_empty() {
+            return Err(MachineMeasureError::DisplayNeedsX);
+        }
     }
-    let connected = connected_displays(host);
-    if is_set(host, "WAYLAND_DISPLAY") || !connected.is_empty() {
+    if is_set(host, "WAYLAND_DISPLAY") {
         return Err(MachineMeasureError::DisplayNeedsX);
     }
     Ok(None)

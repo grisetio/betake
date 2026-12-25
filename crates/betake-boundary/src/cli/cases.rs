@@ -87,8 +87,18 @@ impl StreamMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SocketMode {
     Listening,
+    Late,
     Absent,
     Refusing,
+}
+
+impl SocketMode {
+    const fn answers(self) -> bool {
+        match self {
+            Self::Listening | Self::Late => true,
+            Self::Absent | Self::Refusing => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -574,6 +584,7 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
     let file_fields = reader.mapping(Some(data.get("files").unwrap_or(&empty)), "files")?;
     let socket = match data.get("socket").map(Value::as_str) {
         None | Some(Some("listening")) => Some(SocketMode::Listening),
+        Some(Some("late")) => Some(SocketMode::Late),
         Some(Some("absent")) => Some(SocketMode::Absent),
         Some(Some("refusing")) => Some(SocketMode::Refusing),
         Some(_) => None,
@@ -581,7 +592,7 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
     let socket = socket.ok_or_else(|| {
         CaseError::invalid(
             &reader.at,
-            "socket must be one of ('listening', 'absent', 'refusing')",
+            "socket must be one of ('listening', 'late', 'absent', 'refusing')",
         )
     })?;
     let no_connections = Vec::new();
@@ -599,7 +610,7 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
         .and_then(Value::as_str)
         .unwrap_or("listening");
     reader.require(
-        socket == SocketMode::Listening || connections.is_empty(),
+        socket.answers() || connections.is_empty(),
         format!("a {socket_name} socket takes no connections"),
     )?;
     let timeout = checked_timeout(

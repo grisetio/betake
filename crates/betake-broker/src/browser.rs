@@ -379,6 +379,15 @@ impl Broker {
         }
     }
 
+    pub async fn refused_machine_relaunched(&self) {
+        let mut changes = self.lifecycle_changes.subscribe();
+        while self.lifecycle.borrow().relaunches_refused_machine() {
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
     pub async fn supervise(self: Rc<Self>) {
         let mut changes = self.lifecycle_changes.subscribe();
         let mut closing = self.closing.subscribe();

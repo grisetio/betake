@@ -195,10 +195,7 @@ fn outcome(measured: Result<MeasuredMachine, MachineMeasureError>) -> Checked<Va
 
 fn expected(case: &Value) -> Checked<(Value, &[Value])> {
     let runs = case["runs"].as_array().ok_or("no runs")?;
-    let Some(rust) = case.get("rust") else {
-        return Ok((case["python"].clone(), runs));
-    };
-    Ok((json!({"error": rust["error"], "kind": rust["kind"]}), runs))
+    Ok((case.get("rust").unwrap_or(&case["python"]).clone(), runs))
 }
 
 #[test]
@@ -241,4 +238,81 @@ fn recorded_tool_output_gives_the_measurement_python_gives() -> Checked<()> {
     }
     assert!(built_in > 0);
     Ok(())
+}
+
+struct DesktopHost<'a> {
+    environment: &'a [(&'a str, &'a str)],
+    monitor: bool,
+}
+
+impl Host for DesktopHost<'_> {
+    fn find(&self, program: &str) -> Option<PathBuf> {
+        (program != "xprop").then(|| PathBuf::from(program))
+    }
+
+    fn run(&self, executable: &Path, _: &[&str], _: Duration) -> Result<Vec<u8>, RunFailure> {
+        Ok(if executable == Path::new("fc-list") {
+            b"Noto Sans\n".to_vec()
+        } else {
+            Vec::new()
+        })
+    }
+
+    fn text_encoding(&self) -> TextEncoding {
+        TextEncoding::Utf8
+    }
+
+    fn variable(&self, name: &str) -> Option<String> {
+        self.environment
+            .iter()
+            .find(|(set, _)| *set == name)
+            .map(|(_, value)| (*value).to_owned())
+    }
+
+    fn local_time_link(&self, _: &Path) -> Result<String, LinkFailure> {
+        Err(LinkFailure::Missing)
+    }
+
+    fn connectors(&self, _: &Path) -> Vec<Connector> {
+        if !self.monitor {
+            return Vec::new();
+        }
+        vec![Connector {
+            name: "card0-HDMI-A-1".to_owned(),
+            status: Some("connected\n".to_owned()),
+        }]
+    }
+
+    fn logical_cores(&self) -> u32 {
+        4
+    }
+}
+
+#[test]
+fn only_a_desktop_the_broker_is_told_of_needs_an_x_display() {
+    const X: (&str, &str) = ("DISPLAY", ":0");
+    const NO_X: (&str, &str) = ("DISPLAY", "");
+    const WAYLAND: (&str, &str) = ("WAYLAND_DISPLAY", "wayland-0");
+    const NO_WAYLAND: (&str, &str) = ("WAYLAND_DISPLAY", "");
+    const LANGUAGE: (&str, &str) = ("LANG", "en_US.UTF-8");
+    let built_in = Ok(None);
+    let needs_x = Err(MachineMeasureError::DisplayNeedsX);
+    for (environment, monitor, expected) in [
+        (&[LANGUAGE][..], false, &built_in),
+        (&[LANGUAGE], true, &built_in),
+        (&[LANGUAGE, NO_X, NO_WAYLAND], true, &built_in),
+        (&[LANGUAGE, WAYLAND], false, &needs_x),
+        (&[LANGUAGE, WAYLAND], true, &needs_x),
+        (&[LANGUAGE, NO_X, WAYLAND], true, &needs_x),
+        (&[LANGUAGE, X], false, &built_in),
+        (&[LANGUAGE, X], true, &needs_x),
+        (&[LANGUAGE, X, WAYLAND], false, &needs_x),
+    ] {
+        let host = DesktopHost {
+            environment,
+            monitor,
+        };
+        let display = measure_machine(Platform::Linux, &host).map(|machine| machine.display);
+        assert_eq!(&display, expected, "{environment:?}, monitor {monitor}");
+    }
 }

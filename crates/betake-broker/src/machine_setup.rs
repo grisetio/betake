@@ -165,14 +165,19 @@ const fn journal_field(field: IdentityField) -> Option<JournalField> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
 
     use betake_adapter_protocol::types::MachineReport as WireMachineReport;
-    use betake_core::{Command, SessionId, SessionValue, SupervisionPolicy};
-    use betake_machine::{MachineSetup, MeasuredMachine};
-    use betake_protocol::{JsonString, Outcome, RequestId, Value as Wire};
+    use betake_core::browser::{Gate, ImmediateRestart, LaunchError, MachineRefusal, Refusal};
+    use betake_core::{
+        Command, ErrorCode, LaunchFailureCause, Monotonic, SessionId, SessionValue,
+        SupervisionPolicy,
+    };
+    use betake_machine::{MachineMeasureError, MachineSetup, MeasuredMachine};
+    use betake_protocol::{ClockCommand, JsonString, Outcome, RequestId, Value as Wire};
     use betake_registry::Operation;
     use serde_json::json;
     use tokio::runtime::Builder;
@@ -186,6 +191,7 @@ mod tests {
     use crate::recorder::Recorder;
     use crate::requests::Recorded;
     use crate::security::Security;
+    use crate::tasks::Tasks;
     use crate::usage::ClientUsage;
 
     fn sample_machine(time_zone: &str) -> MeasuredMachine {
@@ -494,6 +500,205 @@ mod tests {
                 assert_eq!(
                     Some(MACHINE_IDENTITY_SET_UP),
                     opened.terminal.warnings[0].code.text().to_utf8().as_deref()
+                );
+            },
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+    fn report(recorded: &Recorded) -> String {
+        let Outcome::Succeeded(result) = &recorded.terminal.outcome else {
+            panic!("expected a report: {:?}", recorded.terminal.outcome);
+        };
+        let Some(Wire::String(report)) = result.get("report") else {
+            panic!("expected report");
+        };
+        report.to_utf8().expect("utf8")
+    }
+
+    fn refusal(recorded: &Recorded) -> String {
+        let Outcome::Failed(error) = &recorded.terminal.outcome else {
+            panic!("expected a refusal: {:?}", recorded.terminal.outcome);
+        };
+        error.code.text().to_utf8().expect("utf8")
+    }
+
+    async fn open_tab(broker: &Rc<Broker>, session: SessionId, id: &str) -> Rc<Recorded> {
+        let command = Command::TabNew {
+            private: false,
+            url: None,
+        };
+        ask(broker, session, id, Operation::TabNew, command).await
+    }
+
+    async fn set_up(broker: &Rc<Broker>, session: SessionId, id: &str) -> Rc<Recorded> {
+        ask(
+            broker,
+            session,
+            id,
+            Operation::MachineSetup,
+            Command::MachineSetup,
+        )
+        .await
+    }
+
+    #[test]
+    fn an_applied_identity_clears_the_refusal_an_earlier_measurement_left() {
+        let _zones = FixtureTimeZones::install();
+        for (name, stored, told) in [
+            ("clears-new", false, "applied; "),
+            ("clears-unchanged", true, "this machine is unchanged"),
+        ] {
+            let directory = std::env::temp_dir()
+                .join(format!("betake-machine-{name}-dir-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&directory);
+            std::fs::create_dir_all(&directory).expect("dir");
+            if stored {
+                MachineSetup::new(&directory, None, || Ok(sample_machine("UTC")))
+                    .apply()
+                    .expect("apply");
+            }
+            let measured = Arc::new(Mutex::new(Err(MachineMeasureError::DisplayNeedsX)));
+            let measured_reader = Arc::clone(&measured);
+            let setup = MachineSetup::new(&directory, None, move || {
+                measured_reader.lock().expect("lock").clone()
+            });
+
+            run_broker_test(
+                name,
+                json!([
+                    {"operation": "start", "error": {
+                        "kind": "machine_setup_failed",
+                        "detail": MachineMeasureError::DisplayNeedsX.to_string(),
+                    }},
+                    {"operation": "start", "result": null},
+                    {"operation": "create_tab", "result": {"tab_id": "tab-1", "url": "about:blank", "title": ""}},
+                    {"operation": "stop", "result": null}
+                ]),
+                Some(setup),
+                |broker, _| async move {
+                    let session =
+                        SessionId::for_session(Some(&SessionValue::new("agent").expect("s")));
+                    let first = open_tab(&broker, session, "t1").await;
+                    assert_eq!("identity_incompatible", refusal(&first));
+                    let unfixed = set_up(&broker, session, "ms-1").await;
+                    assert_eq!("identity_incompatible", refusal(&unfixed));
+                    let second = open_tab(&broker, session, "t2").await;
+                    assert_eq!("identity_incompatible", refusal(&second));
+
+                    *measured.lock().expect("lock") = Ok(sample_machine("UTC"));
+                    let fixed = report(set_up(&broker, session, "ms-2").await.as_ref());
+                    assert!(fixed.contains(told), "{fixed}");
+
+                    let opened = open_tab(&broker, session, "t3").await;
+                    assert!(
+                        matches!(opened.terminal.outcome, Outcome::Succeeded(_)),
+                        "{:?}",
+                        opened.terminal.outcome
+                    );
+                },
+            );
+            let _ = std::fs::remove_dir_all(&directory);
+        }
+    }
+
+    #[test]
+    fn an_applied_identity_outlasts_a_relaunch_that_measured_the_machine_before_it() {
+        let _zones = FixtureTimeZones::install();
+        let directory = std::env::temp_dir().join(format!(
+            "betake-machine-relaunch-dir-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("dir");
+        let (measuring, measures) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let setup = MachineSetup::new(&directory, None, move || {
+            measuring.send(()).expect("test listens");
+            released.recv().expect("test releases");
+            Ok(sample_machine("UTC"))
+        });
+
+        run_broker_test(
+            "relaunch",
+            json!([
+                {"operation": "start", "result": null},
+                {"operation": "create_tab", "result": {"tab_id": "tab-1", "url": "about:blank", "title": ""}},
+                {"operation": "stop", "result": null}
+            ]),
+            Some(setup),
+            |broker, _| async move {
+                let refused = || LaunchError {
+                    code: ErrorCode::IdentityIncompatible,
+                    cause: LaunchFailureCause::IdentityIncompatible,
+                    refusal: Some(Refusal::Machine(MachineRefusal {
+                        code: ErrorCode::IdentityIncompatible,
+                        detail: MachineMeasureError::DisplayNeedsX.to_string(),
+                    })),
+                };
+                let relaunch = || {
+                    let due = Monotonic::from_micros(u64::MAX);
+                    let restart = broker.lifecycle.borrow_mut().restart_if_due(due);
+                    assert!(matches!(restart, ImmediateRestart::Begun(_)));
+                };
+                let refuse = || {
+                    let now = broker.clock.monotonic();
+                    let failed = broker.lifecycle.borrow_mut().launched(Err(refused()), now);
+                    assert!(failed.is_ok());
+                };
+                let settle = || async {
+                    let controls = broker.clock.controls().expect("controllable");
+                    controls
+                        .answer(ClockCommand::Read {
+                            until_wait_us: None,
+                        })
+                        .await;
+                };
+                let gated = broker.lifecycle.borrow_mut().gate(broker.clock.monotonic());
+                assert_eq!(Gate::Wait, gated.gate);
+                refuse();
+                relaunch();
+
+                let session = SessionId::for_session(Some(&SessionValue::new("agent").expect("s")));
+                let asking = Tasks::default();
+                let answer = Rc::new(RefCell::new(None));
+                asking.spawn({
+                    let (broker, answer) = (Rc::clone(&broker), Rc::clone(&answer));
+                    async move {
+                        let recorded = set_up(&broker, session, "ms-1").await;
+                        *answer.borrow_mut() = Some(report(&recorded));
+                    }
+                });
+                settle().await;
+                let setup = broker.machine.setup.as_ref().expect("measured identity");
+                assert!(
+                    setup.try_lock().is_ok(),
+                    "it measures before the relaunch ends"
+                );
+
+                refuse();
+                broker.browser_changed();
+                settle().await;
+                measures.recv().expect("it measures once the relaunch ends");
+                relaunch();
+                release.send(()).expect("it still measures");
+                drop(setup.lock().await);
+                settle().await;
+                assert_eq!(
+                    None,
+                    *answer.borrow(),
+                    "it answers before the relaunch ends"
+                );
+
+                refuse();
+                broker.browser_changed();
+                asking.drain().await;
+                let applied = answer.take().expect("an answer");
+                assert!(applied.contains("applied; "), "{applied}");
+                let opened = open_tab(&broker, session, "t1").await;
+                assert!(
+                    matches!(opened.terminal.outcome, Outcome::Succeeded(_)),
+                    "{:?}",
+                    opened.terminal.outcome
                 );
             },
         );

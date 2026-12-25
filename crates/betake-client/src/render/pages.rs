@@ -33,6 +33,10 @@ pub(super) fn render_search_results(result: &Object, streams: &mut Streams) -> R
     streams.out(&text!("engine: ", engine, note, "\n"));
     if results.is_empty() {
         streams.out(&Text::from("no results\n"));
+        if let Some(next) = result.get("next") {
+            let next = string(next).ok_or(Invalid::Search)?;
+            streams.out(&text!("next: ", next, "\n"));
+        }
     }
     for (index, item) in results.iter().enumerate() {
         let (Some(title), Some(url), Some(snippet)) = (

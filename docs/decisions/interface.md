@@ -22,6 +22,10 @@ An agent harness cuts a long tool result, and what goes missing is an error, a l
 
 A find that matched nothing used to return the page itself, to save the agent a second call. Over 2,000 recorded misses returned about 6 MB that way, so a miss now returns the page's headings, which help an agent choose the next pattern, and the command that reads the page, which reuses the load. The headings come from the page's own markup, because in the extracted text a comment in a code sample looks like a heading.
 
+## Search results are held to the sites a query names (2026-12-25)
+
+An engine may ignore `site:`: 194 of 207 single-site queries that fell back to Bing returned nothing from the site asked for, and its unrelated pages read as matches (#922). Every engine's results are checked, not only the fallback's, because 49 of 937 such queries on DuckDuckGo came back without the site too. Only the host is checked, never the path in `site:`, because sites add a locale or move pages to other paths, and dropping a right page as if none existed costs more than showing a neighbour of it. Bing is asked for one fixed market because its answers otherwise drift into other languages; the accepted cost is that a query in another language gets that market's ranking.
+
 ## Sessions separate agents, not users (2026-10-26, 2026-10-30)
 
 Sessions keep agents from colliding, not from a hostile local process: every caller already runs as the same user and can read the profile on disk, so no command needs a credential. There is no operator role. The defence against an agent a page manipulates is the design: nothing dangerous to call, no page JavaScript, and refusal of betake's own state files. The browser runs only while sessions use it, so it costs nothing while unused.

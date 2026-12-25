@@ -5,11 +5,11 @@
   ["duckduckgo","","https://duckduckgo.com/?q="],
   ["duckduckgo","é 中/?","https://duckduckgo.com/?q=%C3%A9+%E4%B8%AD%2F%3F"],
   ["duckduckgo","  spaced  out  ","https://duckduckgo.com/?q=++spaced++out++"],
-  ["bing","c++ & rust","https://www.bing.com/search?q=c%2B%2B+%26+rust"],
-  ["bing","x","https://www.bing.com/search?q=x"],
-  ["bing","","https://www.bing.com/search?q="],
-  ["bing","é 中/?","https://www.bing.com/search?q=%C3%A9+%E4%B8%AD%2F%3F"],
-  ["bing","  spaced  out  ","https://www.bing.com/search?q=++spaced++out++"]
+  ["bing","c++ & rust","https://www.bing.com/search?q=c%2B%2B+%26+rust&mkt=en-US&setlang=en-US"],
+  ["bing","x","https://www.bing.com/search?q=x&mkt=en-US&setlang=en-US"],
+  ["bing","","https://www.bing.com/search?q=&mkt=en-US&setlang=en-US"],
+  ["bing","é 中/?","https://www.bing.com/search?q=%C3%A9+%E4%B8%AD%2F%3F&mkt=en-US&setlang=en-US"],
+  ["bing","  spaced  out  ","https://www.bing.com/search?q=++spaced++out++&mkt=en-US&setlang=en-US"]
  ],
  "decode_result_url": [
   ["duckduckgo","https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fdocs%3Fa%3D1%26b%3D2&rut=9",{"value":"https://example.org/docs?a=1&b=2"}],

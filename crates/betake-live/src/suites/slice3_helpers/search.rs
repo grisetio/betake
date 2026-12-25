@@ -36,7 +36,11 @@ pub const SEARCH_ENGINES: &[(&str, &str, &str)] = &[
         "duckduckgo.com",
         "https://duckduckgo.com/?q={query}",
     ),
-    ("bing", "bing.com", "https://www.bing.com/search?q={query}"),
+    (
+        "bing",
+        "bing.com",
+        "https://www.bing.com/search?q={query}&mkt=en-US&setlang=en-US",
+    ),
 ];
 
 pub fn engine_fixture(name: &str) -> Option<&'static [u8]> {

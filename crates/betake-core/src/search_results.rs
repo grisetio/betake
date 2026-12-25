@@ -5,6 +5,7 @@ use crate::python::base64::{Alphabet, Base64Error, b64decode};
 use crate::python::repr::{PythonText, python_str};
 use crate::python::text::char_len;
 use crate::python::url::{SplitUrl, parse_qs, quote_plus, urlsplit};
+use crate::search_sites::SearchSites;
 
 const BASE64_PREFIX: &str = "a1";
 const ELLIPSIS: &str = "...";
@@ -41,7 +42,7 @@ pub fn search_url_with(url_template: &str, query: &str) -> String {
     url_template.replace("{query}", &quote_plus(query))
 }
 
-fn on_host(hostname: Option<&str>, host: &str) -> bool {
+pub(crate) fn on_host(hostname: Option<&str>, host: &str) -> bool {
     hostname.is_some_and(|hostname| {
         hostname == host
             || hostname
@@ -81,6 +82,12 @@ fn web_parts(url: &str) -> Option<SplitUrl> {
     urlsplit(url, "")
         .ok()
         .filter(|parts| WEB_SCHEMES.contains(&parts.scheme.as_str()) && parts.hostname().is_some())
+}
+
+fn on_admitted_site(sites: &SearchSites, url: &str) -> bool {
+    web_parts(url)
+        .and_then(|parts| parts.hostname())
+        .is_some_and(|hostname| sites.admits(&hostname))
 }
 
 pub fn decode_result_url(engine: &SearchEngine, href: &str) -> Result<Option<String>, SearchError> {
@@ -128,15 +135,17 @@ fn compact(text: Option<&Value>, limit: usize) -> PythonText {
 pub fn parse_results(
     engine: &SearchEngine,
     raw: &Value,
+    sites: &SearchSites,
     limit: i64,
 ) -> Result<Vec<SearchResult>, SearchError> {
-    parse_results_with(engine.host, engine.wrappers, raw, limit)
+    parse_results_with(engine.host, engine.wrappers, raw, sites, limit)
 }
 
 pub fn parse_results_with(
     host: &str,
     wrappers: &[RedirectWrapper],
     raw: &Value,
+    sites: &SearchSites,
     limit: i64,
 ) -> Result<Vec<SearchResult>, SearchError> {
     let Value::Array(items) = raw else {
@@ -154,7 +163,7 @@ pub fn parse_results_with(
         let Some(url) = decode_result_url_with(host, wrappers, &href.to_string())? else {
             continue;
         };
-        if seen.contains(&url) {
+        if seen.contains(&url) || !on_admitted_site(sites, &url) {
             continue;
         }
         let title = compact(item.get("title"), SEARCH_LIMITS.title_chars);

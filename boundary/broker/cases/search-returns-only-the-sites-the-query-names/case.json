@@ -1,0 +1,750 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "page_script",
+            "page_signals",
+            "downloads"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": {
+              "tab_id": "tab-1",
+              "url": "https://duckduckgo.com/?q=fixture",
+              "title": "DuckDuckGo"
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "result": {
+              "url": "https://duckduckgo.com/?q=fixture",
+              "title": "DuckDuckGo",
+              "status": 200,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "results",
+              "body_length": 200,
+              "link_count": 3,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "run_page_script",
+            "result": [],
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-2",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": {
+              "tab_id": "tab-2",
+              "url": "https://www.bing.com/search?q=fixture",
+              "title": "Bing"
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "result": {
+              "url": "https://www.bing.com/search?q=fixture",
+              "title": "Bing",
+              "status": 200,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "results",
+              "body_length": 200,
+              "link_count": 3,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "run_page_script",
+            "result": [
+              {
+                "href": "https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9uZXdzLmV4YW1wbGUvb3Blbi1zb3VyY2U",
+                "title": "Open source news",
+                "snippet": "Unrelated news."
+              },
+              {
+                "href": "https://dictionary.example/paper",
+                "title": "Paper definition",
+                "snippet": "A dictionary page."
+              }
+            ],
+            "arguments": {
+              "tab_id": "tab-2"
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-3",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "tab_id": "tab-3"
+            },
+            "result": {
+              "tab_id": "tab-3",
+              "url": "https://duckduckgo.com/?q=fixture",
+              "title": "DuckDuckGo"
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "result": {
+              "url": "https://duckduckgo.com/?q=fixture",
+              "title": "DuckDuckGo",
+              "status": 200,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "results",
+              "body_length": 200,
+              "link_count": 3,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "arguments": {
+              "tab_id": "tab-3"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "run_page_script",
+            "result": [],
+            "arguments": {
+              "tab_id": "tab-3"
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-4",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "tab_id": "tab-4"
+            },
+            "result": {
+              "tab_id": "tab-4",
+              "url": "https://www.bing.com/search?q=fixture",
+              "title": "Bing"
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "result": {
+              "url": "https://www.bing.com/search?q=fixture",
+              "title": "Bing",
+              "status": 200,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "results",
+              "body_length": 200,
+              "link_count": 3,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "arguments": {
+              "tab_id": "tab-4"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "run_page_script",
+            "result": [
+              {
+                "href": "https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9uZXdzLmV4YW1wbGUvb3Blbi1zb3VyY2U",
+                "title": "Open source news",
+                "snippet": "Unrelated news."
+              },
+              {
+                "href": "https://dictionary.example/paper",
+                "title": "Paper definition",
+                "snippet": "A dictionary page."
+              },
+              {
+                "href": "https://www.bing.com/ck/a?u=a1aHR0cHM6Ly94LmNvbS9wYXBlci9zdGF0dXMvMQ",
+                "title": "Paper is open source",
+                "snippet": "The requested post."
+              }
+            ],
+            "arguments": {
+              "tab_id": "tab-4"
+            }
+          },
+          {
+            "operation": "take_downloads",
+            "result": [],
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "close_tab",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "web.search",
+        "arguments": {
+          "query": "site:x.com \"open source\" \"paper.design\"",
+          "limit": 8,
+          "private": false
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "engine": "bing",
+          "skipped": [
+            {
+              "engine": "duckduckgo",
+              "reason": "no_results"
+            }
+          ],
+          "results": [],
+          "next": "nothing found on x.com; drop the quotes, use broader words, or leave out site: to search every site"
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "web.search",
+        "arguments": {
+          "query": "site:x.com \"open source\" \"paper.design\"",
+          "limit": 1,
+          "private": false
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "succeeded",
+        "result": {
+          "engine": "bing",
+          "skipped": [
+            {
+              "engine": "duckduckgo",
+              "reason": "no_results"
+            }
+          ],
+          "results": [
+            {
+              "title": "Paper is open source",
+              "url": "https://x.com/paper/status/1",
+              "snippet": "The requested post."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "closed": "b"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 4,
+              "minors": [
+                0,
+                1
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "create_tab",
+            "deadline_ms": 20000,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "navigate",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "url": "https://duckduckgo.com/?q=site%3Ax.com+%22open+source%22+%22paper.design%22",
+              "wait_until": "domcontentloaded"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 4,
+            "operation": "read_current_page_signals",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 5,
+            "operation": "run_page_script",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "script": "\nasync ({\n  resultSelector, linkSelector, titleSelector, snippetSelector, waitMs, stableMs,\n}) => {\n  const text = (node) => (node ? node.textContent || '' : '');\n  const collect = () => Array.from(document.querySelectorAll(resultSelector))\n    .map((node) => {\n      const link = node.querySelector(linkSelector);\n      return {\n        href: link ? link.href : null,\n        title: text(node.querySelector(titleSelector)),\n        snippet: text(node.querySelector(snippetSelector)),\n      };\n    })\n    .filter((item) => item.href);\n  const deadline = Date.now() + waitMs;\n  let items = collect();\n  let stableSince = Date.now();\n  while (Date.now() < deadline) {\n    await new Promise((resolve) => setTimeout(resolve, 50));\n    const next = collect();\n    if (next.length !== items.length) stableSince = Date.now();\n    items = next;\n    if (items.length > 0 && Date.now() - stableSince >= stableMs) break;\n  }\n  return items;\n}\n",
+              "argument": {
+                "resultSelector": "li[data-layout=\"organic\"]",
+                "linkSelector": "a[data-testid=\"result-title-a\"]",
+                "titleSelector": "a[data-testid=\"result-title-a\"]",
+                "snippetSelector": "[data-result=\"snippet\"]",
+                "waitMs": 4000,
+                "stableMs": 150
+              }
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 6,
+            "operation": "read_current_page_signals",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 7,
+            "operation": "close_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 8,
+            "operation": "create_tab",
+            "deadline_ms": 20000,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 9,
+            "operation": "navigate",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-2",
+              "url": "https://www.bing.com/search?q=site%3Ax.com+%22open+source%22+%22paper.design%22&mkt=en-US&setlang=en-US",
+              "wait_until": "domcontentloaded"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 10,
+            "operation": "read_current_page_signals",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-2"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 11,
+            "operation": "run_page_script",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-2",
+              "script": "\nasync ({\n  resultSelector, linkSelector, titleSelector, snippetSelector, waitMs, stableMs,\n}) => {\n  const text = (node) => (node ? node.textContent || '' : '');\n  const collect = () => Array.from(document.querySelectorAll(resultSelector))\n    .map((node) => {\n      const link = node.querySelector(linkSelector);\n      return {\n        href: link ? link.href : null,\n        title: text(node.querySelector(titleSelector)),\n        snippet: text(node.querySelector(snippetSelector)),\n      };\n    })\n    .filter((item) => item.href);\n  const deadline = Date.now() + waitMs;\n  let items = collect();\n  let stableSince = Date.now();\n  while (Date.now() < deadline) {\n    await new Promise((resolve) => setTimeout(resolve, 50));\n    const next = collect();\n    if (next.length !== items.length) stableSince = Date.now();\n    items = next;\n    if (items.length > 0 && Date.now() - stableSince >= stableMs) break;\n  }\n  return items;\n}\n",
+              "argument": {
+                "resultSelector": "#b_results > li.b_algo",
+                "linkSelector": "h2 > a",
+                "titleSelector": "h2",
+                "snippetSelector": ".b_caption p, p.b_lineclamp2",
+                "waitMs": 4000,
+                "stableMs": 150
+              }
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 12,
+            "operation": "close_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-2"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 13,
+            "operation": "create_tab",
+            "deadline_ms": 20000,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 14,
+            "operation": "navigate",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-3",
+              "url": "https://duckduckgo.com/?q=site%3Ax.com+%22open+source%22+%22paper.design%22",
+              "wait_until": "domcontentloaded"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 15,
+            "operation": "read_current_page_signals",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-3"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 16,
+            "operation": "run_page_script",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-3",
+              "script": "\nasync ({\n  resultSelector, linkSelector, titleSelector, snippetSelector, waitMs, stableMs,\n}) => {\n  const text = (node) => (node ? node.textContent || '' : '');\n  const collect = () => Array.from(document.querySelectorAll(resultSelector))\n    .map((node) => {\n      const link = node.querySelector(linkSelector);\n      return {\n        href: link ? link.href : null,\n        title: text(node.querySelector(titleSelector)),\n        snippet: text(node.querySelector(snippetSelector)),\n      };\n    })\n    .filter((item) => item.href);\n  const deadline = Date.now() + waitMs;\n  let items = collect();\n  let stableSince = Date.now();\n  while (Date.now() < deadline) {\n    await new Promise((resolve) => setTimeout(resolve, 50));\n    const next = collect();\n    if (next.length !== items.length) stableSince = Date.now();\n    items = next;\n    if (items.length > 0 && Date.now() - stableSince >= stableMs) break;\n  }\n  return items;\n}\n",
+              "argument": {
+                "resultSelector": "li[data-layout=\"organic\"]",
+                "linkSelector": "a[data-testid=\"result-title-a\"]",
+                "titleSelector": "a[data-testid=\"result-title-a\"]",
+                "snippetSelector": "[data-result=\"snippet\"]",
+                "waitMs": 4000,
+                "stableMs": 150
+              }
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 17,
+            "operation": "read_current_page_signals",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-3"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 18,
+            "operation": "close_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-3"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 19,
+            "operation": "create_tab",
+            "deadline_ms": 20000,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 20,
+            "operation": "navigate",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-4",
+              "url": "https://www.bing.com/search?q=site%3Ax.com+%22open+source%22+%22paper.design%22&mkt=en-US&setlang=en-US",
+              "wait_until": "domcontentloaded"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 21,
+            "operation": "read_current_page_signals",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-4"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 22,
+            "operation": "run_page_script",
+            "deadline_ms": 20000,
+            "arguments": {
+              "tab_id": "tab-4",
+              "script": "\nasync ({\n  resultSelector, linkSelector, titleSelector, snippetSelector, waitMs, stableMs,\n}) => {\n  const text = (node) => (node ? node.textContent || '' : '');\n  const collect = () => Array.from(document.querySelectorAll(resultSelector))\n    .map((node) => {\n      const link = node.querySelector(linkSelector);\n      return {\n        href: link ? link.href : null,\n        title: text(node.querySelector(titleSelector)),\n        snippet: text(node.querySelector(snippetSelector)),\n      };\n    })\n    .filter((item) => item.href);\n  const deadline = Date.now() + waitMs;\n  let items = collect();\n  let stableSince = Date.now();\n  while (Date.now() < deadline) {\n    await new Promise((resolve) => setTimeout(resolve, 50));\n    const next = collect();\n    if (next.length !== items.length) stableSince = Date.now();\n    items = next;\n    if (items.length > 0 && Date.now() - stableSince >= stableMs) break;\n  }\n  return items;\n}\n",
+              "argument": {
+                "resultSelector": "#b_results > li.b_algo",
+                "linkSelector": "h2 > a",
+                "titleSelector": "h2",
+                "snippetSelector": ".b_caption p, p.b_lineclamp2",
+                "waitMs": 4000,
+                "stableMs": 150
+              }
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 23,
+            "operation": "close_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-4"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 24,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

@@ -260,6 +260,19 @@ fn a_held_byte_total_retains_what_measuring_before_every_append_retains() {
             .wrapping_add(1);
         (state >> 33) % bound
     };
+    let watcher = rusqlite::Connection::open_with_flags(
+        measured
+            .0
+            .join("journal")
+            .join(betake_journal::DATABASE_NAME),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let _: i64 = watcher
+        .query_row("SELECT count(*) FROM journal_metadata", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
     let mut now = NOW;
     for step in 0..120 {
         now += match draw(8) {
@@ -274,11 +287,20 @@ fn a_held_byte_total_retains_what_measuring_before_every_append_retains() {
             each_ok(&mut holding, std::slice::from_ref(&deleting));
             each_ok(&mut measuring, &[deleting]);
         }
+        let before_version: i64 = watcher
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .unwrap();
+        let user_version = (step + 1) % 2;
         each_ok(
             &mut measuring,
-            &[sql(
-                "UPDATE journal_metadata SET pruning_occurred = pruning_occurred",
-            )],
+            &[sql(&format!("PRAGMA user_version = {user_version}"))],
+        );
+        let after_version: i64 = watcher
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .unwrap();
+        assert!(
+            after_version > before_version,
+            "step {step}: data_version did not advance ({before_version} -> {after_version})"
         );
         let appended = holding.run(&appending);
         assert!(
@@ -290,6 +312,7 @@ fn a_held_byte_total_retains_what_measuring_before_every_append_retains() {
         assert_eq!(stored(&measured.0), kept, "step {step}");
         assert!(kept.iter().map(|(_, _, bytes)| bytes).sum::<i64>() <= 3_000);
     }
+    drop(watcher);
     each_ok(&mut holding, &[json!({"do": "close"})]);
     each_ok(&mut measuring, &[json!({"do": "close"})]);
     assert_eq!(

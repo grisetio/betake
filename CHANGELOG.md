@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Requests cost the broker the same however long its journal is, because appending no longer reads the whole journal. The first start after an update adds an index to an existing journal, which an older betake still opens.
+- Ordinary journal appends no longer scan the entire journal. The first start after an update adds an index to an existing journal, which an older betake still opens.
 - The broker starts sooner and in less memory, checks a journal one record at a time, and loads its page classifier once.
 - `fetch --find` searches long pages in one pass.
 

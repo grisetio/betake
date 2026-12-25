@@ -8,7 +8,7 @@ use betake_client::install_config::{
     DEFAULT_RELEASE_LINE, InstallConfig, default_config_path_with,
 };
 use betake_client::{DispatchError, ParsedCommand as ClientCommand, Usage, dispatch_to};
-use betake_installation::ReleaseLine;
+use betake_installation::{ReleaseLine, Variable};
 use betake_protocol::{Object, Value};
 use betake_registry::{Installed, Operation};
 use betake_security_watch::clock as watch_clock;
@@ -33,15 +33,6 @@ pub const DOCTOR_COMMAND: &str = "doctor";
 const STALE_WATCH_SPAN: Span = Span::hours(24);
 const SOCKET_VAR: &str = "BETAKE_SOCKET_PATH";
 const BROKER_INSTALL_CHECKS: &str = "binaries, firefox, addons, security-watch";
-const BROKER_CONFIG_VARS: [&str; 7] = [
-    "BETAKE_DATA_DIR",
-    "BETAKE_RUNTIME_DIR",
-    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
-    "BETAKE_ADDON_PATHS",
-    "BETAKE_UBLOCK_PHISHING_LIST",
-    "BETAKE_TAILNET_HELPER",
-    "BETAKE_SERVE_VIEW_ON_LOOPBACK",
-];
 
 pub const DOCTOR_HELP: &str = "Usage:\n  betake doctor\n  betake help [COMMAND...]\n\nMaintenance commands:\n  betake doctor\n      Check betake binaries, configuration, patched Firefox manifest, add-ons, broker liveness, security watch state, and agent skill installation.\n";
 
@@ -259,9 +250,11 @@ fn resolve_config(env: &dyn Fn(&str) -> Option<OsString>) -> ResolvedConfig {
             .and_then(|cfg| cfg.phishing_list.as_deref()),
     );
     let names_a_socket = non_empty_env(env, SOCKET_VAR).is_some();
-    let configures_a_broker = BROKER_CONFIG_VARS
+    let configures_a_broker = Variable::ALL
         .iter()
-        .any(|name| non_empty_env(env, name).is_some());
+        .copied()
+        .filter(|var| var.is_broker_config())
+        .any(|var| non_empty_env(env, var.name()).is_some());
     let uses_env_config = names_a_socket || configures_a_broker;
     let names_only_a_socket =
         names_a_socket && !configures_a_broker && !config_file.as_deref().is_some_and(is_present);
@@ -317,6 +310,7 @@ impl BrokerInstall {
     fn expected(resolved: &ResolvedConfig, bin_dir: &Path) -> Self {
         let has_broker_binary = REQUIRED_BINARIES
             .iter()
+            .chain(std::iter::once(&OPTIONAL_TAILNET_BINARY))
             .any(|name| is_present(&bin_dir.join(name)));
         if resolved.names_only_a_socket && !has_broker_binary {
             Self::Elsewhere
@@ -1069,7 +1063,11 @@ mod tests {
         FirefoxVersion as WatchFirefoxVersion, ReleaseLine as WatchReleaseLine,
     };
 
-    use super::{BROKER_INSTALL_CHECKS, CheckStatus, evaluate_doctor, run_doctor_with};
+    use super::{
+        BROKER_INSTALL_CHECKS, BrokerInstall, CheckStatus, evaluate_doctor, resolve_config,
+        run_doctor_with,
+    };
+    use crate::install::OPTIONAL_TAILNET_BINARY;
     use crate::skill::render_skill;
 
     static SCRATCHES: AtomicUsize = AtomicUsize::new(0);
@@ -1708,6 +1706,57 @@ mod tests {
                 );
             }
         }
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn broker_env_vars_and_tailnet_sibling_require_local_broker_checks() {
+        let root = scratch("broker-env-and-tailnet");
+        let home = root.join("home");
+        let empty_bin = root.join("empty-bin");
+        let tailnet_bin = root.join("tailnet-bin");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&empty_bin).unwrap();
+        fs::create_dir_all(&tailnet_bin).unwrap();
+        make_executable(&tailnet_bin.join(OPTIONAL_TAILNET_BINARY));
+        let socket = root.join("broker.sock");
+
+        for (var, val) in [
+            ("BETAKE_FIREFOX_RELEASE_LINE", "esr"),
+            ("BETAKE_DISABLE_ADDONS", "1"),
+            ("BETAKE_BROKER_ENGINE", "firefox-patched"),
+        ] {
+            let mut vars: HashMap<&str, OsString> = HashMap::new();
+            vars.insert("HOME", OsString::from(&home));
+            vars.insert("BETAKE_SOCKET_PATH", OsString::from(&socket));
+            vars.insert(var, OsString::from(val));
+            let env = |name: &str| vars.get(name).cloned();
+            let resolved = resolve_config(&env);
+            assert!(
+                !resolved.names_only_a_socket,
+                "{var} should disable client-only mode"
+            );
+            assert_eq!(
+                BrokerInstall::Here,
+                BrokerInstall::expected(&resolved, &empty_bin)
+            );
+        }
+
+        let mut vars: HashMap<&str, OsString> = HashMap::new();
+        vars.insert("HOME", OsString::from(&home));
+        vars.insert("BETAKE_SOCKET_PATH", OsString::from(&socket));
+        let env = |name: &str| vars.get(name).cloned();
+        let resolved = resolve_config(&env);
+        assert!(resolved.names_only_a_socket);
+        assert_eq!(
+            BrokerInstall::Elsewhere,
+            BrokerInstall::expected(&resolved, &empty_bin)
+        );
+        assert_eq!(
+            BrokerInstall::Here,
+            BrokerInstall::expected(&resolved, &tailnet_bin)
+        );
 
         fs::remove_dir_all(&root).unwrap();
     }

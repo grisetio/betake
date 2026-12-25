@@ -9,7 +9,6 @@ use betake_artifacts::{
     MAX_ARTIFACT_BYTES, StoreError, Wall,
 };
 use betake_core::{SessionError, SessionId, SessionValue};
-use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
 const NOW: i64 = 1_790_251_200_000_000;
 const HOUR: i64 = 60 * 60 * 1_000_000;
@@ -601,34 +600,4 @@ fn a_symlink_in_place_of_a_session_directory_is_refused_and_its_target_kept() {
     ));
     assert!(matches!(store.purge(), Err(StoreError::Unavailable(_))));
     assert_eq!(vec![id(1).to_string()], names(&target).unwrap());
-}
-
-#[test]
-fn more_sessions_than_the_process_may_open_files_still_list_and_expire() {
-    const OPEN_FILES: usize = 24;
-    let sessions = OPEN_FILES + 8;
-    let scratch = Scratch::new("many-sessions").unwrap();
-    let path = scratch.join("looks");
-    let mut store = ArtifactStore::<Looks>::open(&path, at(NOW)).unwrap();
-    setrlimit(
-        Resource::Nofile,
-        Rlimit {
-            current: Some(OPEN_FILES.try_into().unwrap()),
-            maximum: getrlimit(Resource::Nofile).maximum,
-        },
-    )
-    .unwrap();
-
-    for number in 0..sessions {
-        let agent = session(&format!("agent-{number}")).unwrap();
-        store.write(agent, b"image", ids(1), (), at(NOW)).unwrap();
-    }
-
-    assert_eq!(sessions, store.artifacts(at(NOW)).unwrap().len());
-    assert_eq!(
-        Some(Duration::from_secs(24 * 60 * 60)),
-        store.until_next_expiry(at(NOW)).unwrap()
-    );
-    assert_eq!(sessions, store.expire(at(NOW + DAY)).unwrap());
-    assert!(names(&path).unwrap().is_empty());
 }

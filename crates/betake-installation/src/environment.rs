@@ -30,6 +30,58 @@ pub enum Variable {
 }
 
 impl Variable {
+    pub const ALL: &'static [Self] = &[
+        Self::SocketPath,
+        Self::DataDir,
+        Self::RuntimeDir,
+        Self::BrokerEngine,
+        Self::FirefoxPatchedBrowserDir,
+        Self::FirefoxSignedBrowserDir,
+        Self::FirefoxReleaseLine,
+        Self::AddonPaths,
+        Self::DisableAddons,
+        Self::UblockPhishingList,
+        Self::AccountTierSites,
+        Self::TailnetHelper,
+        Self::ServeViewOnLoopback,
+        Self::FirefoxPrefs,
+        Self::RefuseNonlocalConnections,
+        Self::MachineIdentity,
+        Self::BrowserOutput,
+        Self::PrivateIdleStopSeconds,
+        Self::StartBrowser,
+        Self::SearchEngines,
+        Self::IsolatedTestRoot,
+        Self::TmpDir,
+        Self::Home,
+    ];
+
+    pub const fn is_broker_config(self) -> bool {
+        match self {
+            Self::SocketPath | Self::TmpDir | Self::Home => false,
+            Self::DataDir
+            | Self::RuntimeDir
+            | Self::BrokerEngine
+            | Self::FirefoxPatchedBrowserDir
+            | Self::FirefoxSignedBrowserDir
+            | Self::FirefoxReleaseLine
+            | Self::AddonPaths
+            | Self::DisableAddons
+            | Self::UblockPhishingList
+            | Self::AccountTierSites
+            | Self::TailnetHelper
+            | Self::ServeViewOnLoopback
+            | Self::FirefoxPrefs
+            | Self::RefuseNonlocalConnections
+            | Self::MachineIdentity
+            | Self::BrowserOutput
+            | Self::PrivateIdleStopSeconds
+            | Self::StartBrowser
+            | Self::SearchEngines
+            | Self::IsolatedTestRoot => true,
+        }
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::SocketPath => "BETAKE_SOCKET_PATH",

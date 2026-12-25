@@ -1,9 +1,11 @@
 #![cfg(test)]
 
 use std::cell::{Cell, RefCell};
-use std::future::Future;
+use std::future::{Future, poll_fn};
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::rc::Rc;
+use std::task::Poll;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
@@ -844,6 +846,69 @@ fn a_lost_process_fails_every_request_in_flight_and_ends_every_stream() {
         );
         assert_eq!(engine.driver.await.unwrap(), LinkEnd::Lost);
     });
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the thread is held on real time so the runtime cannot see what the adapter wrote"
+)]
+fn hold_the_thread_until(done: impl Fn() -> bool) {
+    for _ in 0..10_000 {
+        if done() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("what the thread was held for did not happen");
+}
+
+#[test]
+fn what_an_adapter_wrote_before_it_closed_its_input_is_applied_when_a_write_fails() {
+    let fake = Fake::new(
+        "closed-input",
+        &json!({
+            "replies": [{
+                "operation": "check_health",
+                "send": [{"event": "page_closed", "data": {"tab_id": "tab-1"}}],
+                "exit": 0,
+            }],
+        }),
+    );
+    let closed = fake.directory.join("closed");
+    let mut arguments = vec![
+        "-c".into(),
+        "\"$@\"; exec <&-; : > \"$0\"; exec sleep 120".into(),
+        closed.clone(),
+    ];
+    arguments.extend(fake.arguments());
+    let command = AdapterCommand::new("sh", arguments).waiting(Waits {
+        exit: SHORT,
+        ..Waits::default()
+    });
+
+    let (failures, seen, end) = run(async {
+        let (engine, driver) = Engine::unstarted(&command).await.unwrap();
+        let mut driving = pin!(driver.run());
+        let checking = engine.link.send(ops::CheckHealth {}, &deadline()).unwrap();
+        poll_fn(|context| {
+            assert!(driving.as_mut().poll(context).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        hold_the_thread_until(|| closed.exists());
+        let syncing = engine.link.send(ops::Sync {}, &deadline()).unwrap();
+        let end = driving.await.unwrap();
+        ((checking.await, syncing.await), engine.seen(), end)
+    });
+
+    assert_eq!(
+        (failures, end),
+        (
+            (Err(EngineError::Lost), Err(EngineError::Lost)),
+            LinkEnd::Lost
+        )
+    );
+    assert_eq!(seen, [Seen::Event(Event::PageClosed { tab_id: tab() })]);
 }
 
 #[test]

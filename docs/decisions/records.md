@@ -46,3 +46,7 @@ The user agreed these terms; #464 marks which details were settled from the stud
 The Rust journal keeps the journal file and schema, so fixture files under `fixtures/journal/` replay cleanly against the SQLite store. It uses rusqlite with the SQLite it bundles, built and linked statically, because the binary then carries one known SQLite whatever the machine has, and the binding keeps `unsafe` out of this repository. Rejected: the system SQLite, because its version and build options differ between machines; sqlx, because it adds an asynchronous pool layer for an embedded database the broker uses sequentially.
 
 The crate is synchronous. The broker appends directly on its single-threaded runtime (`crates/betake-broker/src/recorder.rs`), preserving row order and the exact moment the failure latch trips (see [The journal is written on the runtime thread](rewrite.md#the-journal-is-written-on-the-runtime-thread-2026-11-20-orchestrator-under-552)).
+
+## The timestamp index keeps the journal's schema version (2026-12-25)
+
+Opening a journal adds the index on `timestamp_us` when it is missing, and leaves the schema version as it is. An older betake works with an indexed journal but refuses a version it does not know, so a migration that raised the version would stop the user from going back to an older betake. That migration was rejected.

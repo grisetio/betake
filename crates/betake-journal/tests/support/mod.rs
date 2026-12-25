@@ -484,6 +484,20 @@ fn dump(database: &Path) -> Json {
     json!({"pragmas": pragmas, "schema": schema, "tables": tables})
 }
 
+pub fn stored(root: &Path) -> Vec<(i64, i64, i64)> {
+    let connection = Connection::open(root.join(DIRECTORY).join(DATABASE_NAME)).unwrap();
+    let mut statement = connection
+        .prepare(
+            "SELECT sequence, timestamp_us, record_bytes FROM journal_events ORDER BY sequence",
+        )
+        .unwrap();
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
 fn mode(text: &str) -> u32 {
     u32::from_str_radix(text, 8).unwrap()
 }

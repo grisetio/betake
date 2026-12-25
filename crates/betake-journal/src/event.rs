@@ -572,6 +572,10 @@ impl Event {
         &self.kind
     }
 
+    pub(crate) const fn record_bytes(&self) -> i64 {
+        self.record_bytes
+    }
+
     #[must_use]
     pub fn event_type(&self) -> String {
         match &self.kind {

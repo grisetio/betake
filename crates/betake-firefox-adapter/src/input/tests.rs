@@ -1089,6 +1089,94 @@ async fn a_page_scroll_that_sends_no_wheel_says_so_without_visible_input() {
 }
 
 #[tokio::test]
+async fn a_page_replaced_before_first_scroller_state_retries_without_visible_input() {
+    local(async {
+        let states = Rc::new(Cell::new(0));
+        let read = Rc::clone(&states);
+        let mut harness = Harness::new(move |_, params| match params["name"].as_str() {
+            Some("pageScrollRoute") => Some(document_route()),
+            Some("scrollerState") => {
+                read.set(read.get() + 1);
+                Some(match read.get() {
+                    1 => Reply::Done(json!({"stale": true})),
+                    2 => content(json!([0.0, 2000.0, 600.0])),
+                    _ => content(json!([240.0, 2000.0, 600.0])),
+                })
+            }
+            _ => None,
+        })
+        .await;
+        let (outcome, events) = harness.call(scroll_down(None)).await;
+        assert!(outcome.is_ok(), "unexpected error: {outcome:?}");
+        assert_eq!(visible(&events), 1);
+        assert_eq!(harness.reads("pageScrollRoute"), 2);
+
+        let mut persistent = Harness::new(move |_, params| match params["name"].as_str() {
+            Some("pageScrollRoute") => Some(document_route()),
+            Some("scrollerState") => Some(Reply::Done(json!({"stale": true}))),
+            _ => None,
+        })
+        .await;
+        let (outcome, events) = persistent.call(scroll_down(None)).await;
+        assert_eq!(outcome, Err(page_changed()));
+        assert_eq!(visible(&events), 0);
+        assert!(persistent.sent("input_run").is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn child_frame_routing_forwards_open_points_and_clears_occluded_pointer() {
+    local(async {
+        let saw_child_null_pointer = Rc::new(Cell::new(false));
+        let saw_child_open = Rc::new(Cell::new(false));
+        let ptr_flag = Rc::clone(&saw_child_null_pointer);
+        let open_flag = Rc::clone(&saw_child_open);
+        let states = Rc::new(Cell::new(0));
+        let read = Rc::clone(&states);
+        let mut harness = Harness::new(move |_, params| match params["name"].as_str() {
+            Some("pageScrollRoute") => {
+                if params["frame"] == 0 {
+                    Some(content(json!({
+                        "frame": 2,
+                        "within": [0.0, 0.0, 1000.0, 800.0],
+                        "open": [[500.0, 200.0]],
+                        "pointerOk": false,
+                    })))
+                } else {
+                    if params["args"]["pointer"].is_null() {
+                        ptr_flag.set(true);
+                    }
+                    if params["args"]["open"] == json!([[500.0, 200.0]]) {
+                        open_flag.set(true);
+                    }
+                    Some(content(json!({
+                        "token": 1,
+                        "document": true,
+                        "wheel": {"point": [500.0, 200.0], "still": false, "same": false},
+                    })))
+                }
+            }
+            Some("scrollerState") => {
+                read.set(read.get() + 1);
+                Some(if read.get() == 1 {
+                    content(json!([0.0, 2000.0, 600.0]))
+                } else {
+                    content(json!([240.0, 2000.0, 600.0]))
+                })
+            }
+            _ => None,
+        })
+        .await;
+        let (outcome, _) = harness.call(scroll_down(None)).await;
+        assert!(outcome.is_ok(), "unexpected error: {outcome:?}");
+        assert!(saw_child_null_pointer.get());
+        assert!(saw_child_open.get());
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_page_replaced_after_the_wheel_is_not_scrolled_again() {
     local(async {
         let states = Rc::new(Cell::new(0));

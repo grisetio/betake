@@ -775,7 +775,7 @@ if (typeof betakeInputContent === "undefined") {
       return points;
     }
 
-    function wheelPoint(scroller, area, routes, { pointer, aim, sweep }) {
+    function wheelPoint(scroller, area, routes, { pointer, aim, sweep, open }) {
       if (area.right < area.left || area.bottom < area.top) {
         return null;
       }
@@ -819,7 +819,7 @@ if (typeof betakeInputContent === "undefined") {
         return found(pointer, true);
       }
       const [x, y] = wheelAnchor(area, resting, aim);
-      const candidates = gridThrough([x, y], area);
+      const candidates = open ? open.slice() : gridThrough([x, y], area);
       const distance = ([cx, cy]) => Math.hypot(cx - x, cy - y);
       candidates.sort((first, second) => distance(first) - distance(second));
       const clear = candidates.find(keepsRouting);
@@ -834,12 +834,14 @@ if (typeof betakeInputContent === "undefined") {
       const reach = distance(routed);
       const [low, high] = WHEEL_AIM_DEPTH_PX;
       const depth = low + (high - low) * aim[2];
-      const beyond = [depth, depth / 2]
-        .map(extra => [
-          routed[0] + ((routed[0] - x) / reach) * extra,
-          routed[1] + ((routed[1] - y) / reach) * extra,
-        ])
-        .find(point => reach > 0 && inArea(area, point) && fits(point));
+      const beyond = open
+        ? null
+        : [depth, depth / 2]
+            .map(extra => [
+              routed[0] + ((routed[0] - x) / reach) * extra,
+              routed[1] + ((routed[1] - y) / reach) * extra,
+            ])
+            .find(point => reach > 0 && inArea(area, point) && fits(point));
       const [px, py] = beyond || routed;
       return found([screenX + px, screenY + py], false);
     }
@@ -890,6 +892,7 @@ if (typeof betakeInputContent === "undefined") {
       pointer,
       aim,
       within,
+      open,
       passed,
     }) {
       if (!document.documentElement) {
@@ -931,24 +934,50 @@ if (typeof betakeInputContent === "undefined") {
         }
         return takers.get(hit);
       };
-      const hits = gridThrough([area.left, area.top], area)
-        .map(([x, y]) => deepestAt(x, y))
-        .filter(Boolean);
+      const samplePoints = open
+        ? open
+            .map(([sx, sy]) => [sx - screenX, sy - screenY])
+            .filter(point => inArea(area, point))
+        : gridThrough([area.left, area.top], area);
+      const sampled = samplePoints
+        .map(point => [point, deepestAt(point[0], point[1])])
+        .filter(([, hit]) => Boolean(hit));
       const shares = new Map();
-      for (const hit of hits) {
+      for (const [, hit] of sampled) {
         shares.set(taker(hit), (shares.get(taker(hit)) || 0) + 1);
       }
+      const isFrame = node => {
+        const frame = frameIdOf(node);
+        return frame !== null && !passed.includes(frame);
+      };
+      const canMove = node =>
+        isFrame(node) ||
+        (node === root ? rootScrolls && moves(root, sign) : moves(node, sign));
       const isPage = node =>
-        node === root && rootScrolls && shares.get(root) >= hits.length * EDGE_SHARE;
+        node === root && rootScrolls && shares.get(root) >= sampled.length * EDGE_SHARE;
       const ranked = [...shares.keys()].sort(
         (first, second) =>
-          isPage(second) - isPage(first) || shares.get(second) - shares.get(first)
+          canMove(second) - canMove(first) ||
+          isPage(second) - isPage(first) ||
+          shares.get(second) - shares.get(first)
       );
+      const resting = pointer && [pointer[0] - screenX, pointer[1] - screenY];
       for (const scroller of ranked) {
         const shown =
           scroller === root ? area : clip(area, scroller.getBoundingClientRect());
         const frame = frameIdOf(scroller);
         if (frame !== null && !passed.includes(frame)) {
+          const childOpen = sampled
+            .filter(([, hit]) => taker(hit) === scroller)
+            .map(([point]) => [screenX + point[0], screenY + point[1]]);
+          if (childOpen.length === 0) {
+            continue;
+          }
+          const restHit =
+            resting && inArea(shown, resting)
+              ? deepestAt(resting[0], resting[1])
+              : null;
+          const pointerOk = Boolean(restHit && taker(restHit) === scroller);
           return {
             frame,
             within: [
@@ -957,6 +986,8 @@ if (typeof betakeInputContent === "undefined") {
               shown.right + screenX,
               shown.bottom + screenY,
             ],
+            open: childOpen,
+            pointerOk,
           };
         }
         const stays = !moves(scroller, sign) || (scroller === root && !rootScrolls);
@@ -967,6 +998,11 @@ if (typeof betakeInputContent === "undefined") {
           pointer,
           aim,
           sweep: sweepOf(horizontal, sign, distance),
+          open: open
+            ? sampled
+                .filter(([, hit]) => taker(hit) === scroller)
+                .map(([point]) => point)
+            : null,
         });
         if (wheel) {
           return { token: keep(scroller), wheel, document: scroller === root };

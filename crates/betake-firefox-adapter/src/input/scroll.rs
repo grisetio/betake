@@ -37,6 +37,8 @@ pub(super) struct Scroller {
 struct ViewedFrame {
     frame: i64,
     within: Json,
+    open: Json,
+    pointer_ok: bool,
     passed: Vec<Json>,
 }
 
@@ -98,6 +100,7 @@ impl Input {
             plan.move_to(end);
             plan
         })?;
+        self.mark_visible();
         self.send_alone(plan, Run::on(frames)).await.map(drop)
     }
 
@@ -110,13 +113,11 @@ impl Input {
         pixels: i64,
     ) -> Result<Scroll, Failure> {
         let frame = scroller.frame;
-        if !spot.still {
-            self.glide_pointer(spot.point, &[frame]).await?;
-        }
         let clock = self.clock();
         let began = Stopwatch::start();
         let budget = SCROLL_BUDGET_SECONDS.min(self.remaining_ms() as f64 / 2000.0);
         let (mut position, mut limit, mut size) = self.scroll_state(scroller, horizontal).await?;
+        let mut glided = spot.still;
         let start = position;
         let mut sent: i64 = 0;
         let mut rechecked = false;
@@ -141,6 +142,10 @@ impl Input {
                 }
                 distance = (remaining.floor() as i64).min(SCROLL_STEP_PX);
             }
+            if !glided {
+                self.glide_pointer(spot.point, &[frame]).await?;
+                glided = true;
+            }
             let first = sent == 0;
             let wheeled = self.wheeled();
             let plan = self.plan(|draws, _| {
@@ -151,6 +156,7 @@ impl Input {
                 };
                 wheel_burst(spot.point, horizontal, sign, distance, size, lead, draws)
             })?;
+            self.mark_visible();
             self.send_alone(plan, Run::on(&[frame])).await?;
             self.note_wheel();
             sent += distance;
@@ -252,7 +258,6 @@ impl Input {
         let scrolled = async {
             let spot = wheel_spot(route.get("wheel"))?
                 .ok_or_else(|| Failure::InvalidTarget(UNROUTED_SCROLL_DETAIL.to_owned()))?;
-            self.mark_visible();
             self.wheel_scroll(&scroller, spot, horizontal, sign, pixels)
                 .await
         }
@@ -271,18 +276,26 @@ impl Input {
         let mut frames = vec![ViewedFrame {
             frame: 0,
             within: Json::Null,
+            open: Json::Null,
+            pointer_ok: true,
             passed: Vec::new(),
         }];
         while let Some(viewed) = frames.last() {
             let frame = viewed.frame;
-            let args = Object::new()
-                .with("horizontal", horizontal)
-                .with("sign", sign)
-                .with("distance", pixels)
-                .with("within", viewed.within.clone())
-                .with("passed", Json::Array(viewed.passed.clone()));
+            let mut args = self.wheel_aim(
+                Object::new()
+                    .with("horizontal", horizontal)
+                    .with("sign", sign)
+                    .with("distance", pixels)
+                    .with("within", viewed.within.clone())
+                    .with("open", viewed.open.clone())
+                    .with("passed", Json::Array(viewed.passed.clone())),
+            )?;
+            if !viewed.pointer_ok {
+                args.set("pointer", Json::Null);
+            }
             let route = match self
-                .read(frame, "pageScrollRoute", self.wheel_aim(args)?)
+                .read(frame, "pageScrollRoute", args)
                 .await
                 .map_err(replaced_page)
             {
@@ -299,9 +312,13 @@ impl Input {
             let Some(inner) = whole(route.get("frame")) else {
                 return Ok(Some((frame, route)));
             };
+            let pointer_ok =
+                viewed.pointer_ok && route.get("pointerOk").is_none_or(Json::is_truthy);
             frames.push(ViewedFrame {
                 frame: inner,
                 within: route.get("within").cloned().unwrap_or_default(),
+                open: route.get("open").cloned().unwrap_or_default(),
+                pointer_ok,
                 passed: Vec::new(),
             });
         }
@@ -315,24 +332,36 @@ impl Input {
         pixels: i64,
     ) -> Result<Scroll, Failure> {
         let grace = self.grace();
-        let route = loop {
-            match self.page_route(horizontal, sign, pixels).await {
+        loop {
+            let route = match self.page_route(horizontal, sign, pixels).await {
                 Err(failure) if failure.is_document_gone() && !grace.expired(&self.clock()) => {
                     self.sleep(WAIT_POLL).await?;
+                    continue;
                 }
-                route => break route?,
+                route => route?,
+            };
+            let (frame, route) = route
+                .ok_or_else(|| Failure::InvalidTarget(UNROUTED_PAGE_SCROLL_DETAIL.to_owned()))?;
+            let scroller = Scroller {
+                frame,
+                token: route.get("token").cloned().unwrap_or_default(),
+                document: route.get("document").is_some_and(Json::is_truthy),
+            };
+            match self
+                .scroll_along(&route, scroller, horizontal, sign, pixels)
+                .await
+                .map_err(replaced_page)
+            {
+                Err(failure)
+                    if failure.is_document_gone()
+                        && !self.is_visible()
+                        && !grace.expired(&self.clock()) =>
+                {
+                    self.sleep(WAIT_POLL).await?;
+                }
+                scrolled => return scrolled,
             }
-        };
-        let (frame, route) =
-            route.ok_or_else(|| Failure::InvalidTarget(UNROUTED_PAGE_SCROLL_DETAIL.to_owned()))?;
-        let scroller = Scroller {
-            frame,
-            token: route.get("token").cloned().unwrap_or_default(),
-            document: route.get("document").is_some_and(Json::is_truthy),
-        };
-        self.scroll_along(&route, scroller, horizontal, sign, pixels)
-            .await
-            .map_err(replaced_page)
+        }
     }
 }
 

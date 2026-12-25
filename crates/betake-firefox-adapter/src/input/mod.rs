@@ -362,6 +362,10 @@ impl Input {
         }
     }
 
+    fn is_visible(&self) -> bool {
+        self.request.is_visible()
+    }
+
     pub(crate) fn plan<T>(
         &self,
         build: impl FnOnce(&mut dyn Draws, Option<Point>) -> T,

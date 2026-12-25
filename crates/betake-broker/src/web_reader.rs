@@ -458,32 +458,38 @@ struct FetchOne {
 }
 
 impl FetchOne {
-    fn command(&self, selection: impl IntoIterator<Item = String>) -> String {
+    fn command(&self, from_byte: Option<usize>, find: Option<&str>) -> String {
         let mut words = vec![
             "betake".to_owned(),
             "fetch".to_owned(),
             shlex_quote(&self.url),
         ];
-        words.extend(selection);
+        if let Some(from_byte) = from_byte {
+            words.push("--from".to_owned());
+            words.push(from_byte.to_string());
+        }
         if self.private {
             words.push("--private".to_owned());
         }
         if self.full {
             words.push("--full".to_owned());
         }
+        if let Some(find) = find {
+            words.push("--find".to_owned());
+            if find.starts_with('-') && find != "-" {
+                words.push("--".to_owned());
+            }
+            words.push(shlex_quote(find));
+        }
         words.join(" ")
     }
 
     fn continuation(&self, from_byte: usize) -> String {
-        let mut selection = vec!["--from".to_owned(), from_byte.to_string()];
-        if let Some(find) = &self.find {
-            selection.extend(["--find".to_owned(), shlex_quote(find)]);
-        }
-        self.command(selection)
+        self.command(Some(from_byte), self.find.as_deref())
     }
 
     fn whole_page(&self) -> String {
-        self.command([])
+        self.command(None, None)
     }
 }
 
@@ -1314,14 +1320,14 @@ mod tests {
             private: false,
         };
         assert_eq!(
-            "betake fetch 'https://example.com/a?x=1&y=2' --from 12000 --find 'price|cost' --full",
+            "betake fetch 'https://example.com/a?x=1&y=2' --from 12000 --full --find 'price|cost'",
             ask.continuation(12_000)
         );
     }
 
     #[test]
     fn next_commands_keep_a_private_fetch_private() {
-        let ask = FetchOne {
+        let mut ask = FetchOne {
             url: "https://example.com/a".to_owned(),
             from_byte: 0,
             full: false,
@@ -1330,12 +1336,30 @@ mod tests {
         };
 
         assert_eq!(
-            "betake fetch https://example.com/a --from 9 --find price --private",
+            "betake fetch https://example.com/a --from 9 --private --find price",
             ask.continuation(9)
         );
         assert_eq!(
             "betake fetch https://example.com/a --private",
             ask.whole_page()
+        );
+
+        ask.find = Some("--".to_owned());
+        assert_eq!(
+            "betake fetch https://example.com/a --from 8000 --private --find -- --",
+            ask.continuation(8_000)
+        );
+
+        ask.find = Some("--verbose".to_owned());
+        assert_eq!(
+            "betake fetch https://example.com/a --from 8000 --private --find -- --verbose",
+            ask.continuation(8_000)
+        );
+
+        ask.find = Some("-".to_owned());
+        assert_eq!(
+            "betake fetch https://example.com/a --from 8000 --private --find -",
+            ask.continuation(8_000)
         );
     }
 

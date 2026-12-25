@@ -696,4 +696,27 @@ mod tests {
             shown("diagnostics capture status").map(|(operation, _)| operation)
         );
     }
+
+    #[test]
+    fn fetch_continuation_with_dashed_find_pattern_keeps_private() {
+        for (line, pattern) in [
+            (
+                "fetch https://example.com/a --from 8000 --private --find -- --",
+                "--",
+            ),
+            (
+                "fetch https://example.com/a --from 8000 --private --find -- --verbose",
+                "--verbose",
+            ),
+            (
+                "fetch https://example.com/a --from 8000 --private --find -",
+                "-",
+            ),
+        ] {
+            let expected = format!(
+                r#"{{"urls": ["https://example.com/a"], "from_byte": 8000, "find": "{pattern}", "private": true, "full": false, "timeout_ms": 90000, "queue_timeout_ms": 120000}}"#
+            );
+            assert_eq!(sent(Operation::WebFetch, &expected), shown(line), "{line}");
+        }
+    }
 }

@@ -243,6 +243,7 @@ fn recorded_tool_output_gives_the_measurement_python_gives() -> Checked<()> {
 struct DesktopHost<'a> {
     environment: &'a [(&'a str, &'a str)],
     monitor: bool,
+    xrandr: &'a [u8],
 }
 
 impl Host for DesktopHost<'_> {
@@ -253,6 +254,8 @@ impl Host for DesktopHost<'_> {
     fn run(&self, executable: &Path, _: &[&str], _: Duration) -> Result<Vec<u8>, RunFailure> {
         Ok(if executable == Path::new("fc-list") {
             b"Noto Sans\n".to_vec()
+        } else if executable == Path::new("xrandr") {
+            self.xrandr.to_vec()
         } else {
             Vec::new()
         })
@@ -295,22 +298,26 @@ fn only_a_desktop_the_broker_is_told_of_needs_an_x_display() {
     const WAYLAND: (&str, &str) = ("WAYLAND_DISPLAY", "wayland-0");
     const NO_WAYLAND: (&str, &str) = ("WAYLAND_DISPLAY", "");
     const LANGUAGE: (&str, &str) = ("LANG", "en_US.UTF-8");
+    const NO_OUTPUTS: &[u8] = b"Screen 0: minimum 8 x 8\n";
     let built_in = Ok(None);
     let needs_x = Err(MachineMeasureError::DisplayNeedsX);
-    for (environment, monitor, expected) in [
-        (&[LANGUAGE][..], false, &built_in),
-        (&[LANGUAGE], true, &built_in),
-        (&[LANGUAGE, NO_X, NO_WAYLAND], true, &built_in),
-        (&[LANGUAGE, WAYLAND], false, &needs_x),
-        (&[LANGUAGE, WAYLAND], true, &needs_x),
-        (&[LANGUAGE, NO_X, WAYLAND], true, &needs_x),
-        (&[LANGUAGE, X], false, &built_in),
-        (&[LANGUAGE, X], true, &needs_x),
-        (&[LANGUAGE, X, WAYLAND], false, &needs_x),
+    for (environment, monitor, xrandr, expected) in [
+        (&[LANGUAGE][..], false, b"".as_slice(), &built_in),
+        (&[LANGUAGE], true, b"", &built_in),
+        (&[LANGUAGE, NO_X, NO_WAYLAND], true, b"", &built_in),
+        (&[LANGUAGE, WAYLAND], false, b"", &needs_x),
+        (&[LANGUAGE, WAYLAND], true, b"", &needs_x),
+        (&[LANGUAGE, NO_X, WAYLAND], true, b"", &needs_x),
+        (&[LANGUAGE, X], false, b"", &needs_x),
+        (&[LANGUAGE, X], true, b"", &needs_x),
+        (&[LANGUAGE, X], false, NO_OUTPUTS, &built_in),
+        (&[LANGUAGE, X], true, NO_OUTPUTS, &needs_x),
+        (&[LANGUAGE, X, WAYLAND], false, NO_OUTPUTS, &needs_x),
     ] {
         let host = DesktopHost {
             environment,
             monitor,
+            xrandr,
         };
         let display = measure_machine(Platform::Linux, &host).map(|machine| machine.display);
         assert_eq!(&display, expected, "{environment:?}, monitor {monitor}");

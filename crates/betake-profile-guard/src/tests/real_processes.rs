@@ -22,7 +22,8 @@ use crate::table::{
 const TERMINATE: i32 = 15;
 const KILL: i32 = 9;
 const FRENCH: &str = "fr_FR.UTF-8";
-const PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS: &str = "#!/bin/sh\necho $$ > \"$0.pid\"\nexec >&-\nPATH=/usr/bin:/bin:/run/current-system/sw/bin exec sleep 30\n";
+const PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS: &str =
+    "#!/bin/sh\necho $$ > \"$0.pid\"\nexec >&-\nexec sleep 30\n";
 const PS_THAT_LISTS_NOTHING: &str = "#!/bin/sh\nexit 0\n";
 
 struct OnlySpawned<T> {
@@ -387,12 +388,15 @@ fn a_ps_that_closes_its_output_and_stays_is_killed_at_the_deadline() {
         0o700,
     );
     let limit = Duration::from_secs(2);
+    let environment = std::env::var_os("PATH")
+        .map(|path| vec![(OsString::from("PATH"), path)])
+        .unwrap_or_default();
     let clock = SystemClock::new();
 
     let listed = run_ps(
         &directory.join("ps"),
         &["-axwwo", PROCESS_COLUMNS],
-        &[],
+        &environment,
         limit,
     );
     let waited = clock.now();

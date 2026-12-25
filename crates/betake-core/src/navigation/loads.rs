@@ -99,6 +99,7 @@ impl<T> Queues<T> {
 #[derive(Debug, Clone, Default)]
 pub struct PageLoadLog {
     arrived: Queues<PageLoad>,
+    latest: BTreeMap<TabId, PageLoad>,
     held: Queues<HeldLoad>,
     resolutions: Queues<(u64, ChallengeResolution)>,
     landings: BTreeMap<TabId, u64>,
@@ -112,15 +113,22 @@ impl PageLoadLog {
     }
 
     pub fn arrived(&mut self, tab: TabId, load: PageLoad) {
+        self.latest.insert(tab, load.clone());
         self.arrived.extend(tab, [load]);
+    }
+
+    pub(super) fn latest(&self, tab: TabId) -> Option<&PageLoad> {
+        self.latest.get(&tab)
     }
 
     pub fn tab_closed(&mut self, tab: TabId) {
         self.arrived.take(tab);
+        self.latest.remove(&tab);
     }
 
     pub fn browser_restarted(&mut self) {
         self.arrived.0.clear();
+        self.latest.clear();
     }
 
     pub fn landed(&mut self, tab: TabId) -> Option<PageLoad> {
@@ -297,6 +305,8 @@ mod tests {
         log.arrived(tab(1), load("https://one.example/"));
         log.arrived(tab(2), load("https://two.example/"));
         log.tab_closed(tab(1));
+        assert_eq!(log.latest(tab(1)), None);
+        assert_eq!(log.latest(tab(2)), Some(&load("https://two.example/")));
         assert_eq!(log.landed(tab(1)), None);
         assert_eq!(log.landed(tab(2)), Some(load("https://two.example/")));
     }
@@ -307,6 +317,8 @@ mod tests {
         log.arrived(tab(1), load("https://one.example/"));
         log.arrived(tab(2), load("https://two.example/"));
         log.browser_restarted();
+        assert_eq!(log.latest(tab(1)), None);
+        assert_eq!(log.latest(tab(2)), None);
         assert_eq!(log.landed(tab(1)), None);
         assert_eq!(log.landed(tab(2)), None);
     }

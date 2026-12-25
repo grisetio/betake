@@ -873,11 +873,12 @@ impl Broker {
             Err(EngineFailure::ViewerShown) => return Ok(()),
             Err(failure) => return Err(failure.into()),
         };
+        self.absorb_page_loads(link);
         let refusal = self
             .pacing
             .borrow_mut()
             .world()
-            .reading_refusal(&current, self.moment(), |site, breaker| {
+            .reading_refusal(tab, current, self.moment(), |site, breaker| {
                 self.save_breaker(site, breaker)
             })
             .map_err(|_| EngineFailure::Unexpected)?;

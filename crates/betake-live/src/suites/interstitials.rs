@@ -7,6 +7,8 @@ use crate::registry::{
 
 const CLOUDFLARE: &str =
     include_str!("../../../../fixtures/classifier/interstitials/cloudflare.html");
+const FORBIDDEN: &str =
+    include_str!("../../../../fixtures/classifier/interstitials/forbidden.html");
 const INTERRUPTION: &str =
     include_str!("../../../../fixtures/classifier/interstitials/interruption.html");
 const ROBOT: &str = include_str!("../../../../fixtures/classifier/interstitials/robot.html");
@@ -24,16 +26,24 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     Lane::Parallel,
     &[
         LiveCaseSpec::new("test_fetch_cloudflare", |ctx| {
-            fetch(ctx, CLOUDFLARE, CHALLENGE)
+            fetch(ctx, Response::html(CLOUDFLARE), CHALLENGE)
+        }),
+        LiveCaseSpec::new("test_fetch_forbidden", |ctx| {
+            fetch(ctx, Response::html(FORBIDDEN).with_status(403), BLOCKED)
         }),
         LiveCaseSpec::new("test_fetch_interruption", |ctx| {
-            fetch(ctx, INTERRUPTION, BLOCKED)
+            fetch(ctx, Response::html(INTERRUPTION), BLOCKED)
         }),
-        LiveCaseSpec::new("test_fetch_robot", |ctx| fetch(ctx, ROBOT, CHALLENGE)),
-        LiveCaseSpec::new("test_fetch_login", |ctx| fetch(ctx, LOGIN, BLOCKED)),
+        LiveCaseSpec::new("test_fetch_robot", |ctx| {
+            fetch(ctx, Response::html(ROBOT), CHALLENGE)
+        }),
+        LiveCaseSpec::new("test_fetch_login", |ctx| {
+            fetch(ctx, Response::html(LOGIN), BLOCKED)
+        }),
         LiveCaseSpec::new("test_fetch_verification", |ctx| {
-            fetch(ctx, VERIFICATION, CHALLENGE)
+            fetch(ctx, Response::html(VERIFICATION), CHALLENGE)
         }),
+        LiveCaseSpec::new("test_read_forbidden", read_forbidden),
         LiveCaseSpec::new("test_read_cloudflare", |ctx| {
             read(ctx, CLOUDFLARE, CHALLENGE)
         }),
@@ -57,18 +67,29 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     ],
 );
 
-fn serve(html: impl Into<String>) -> CaseOutcome<HttpServer> {
-    let html = html.into();
-    HttpServer::start(move |_| Some(Response::html(html.clone())), None)
+fn serve(response: Response) -> CaseOutcome<HttpServer> {
+    HttpServer::start(move |_| Some(response.clone()), None)
         .map_err(|error| CaseError::error("OSError", error))
 }
 
-fn fetch(ctx: &mut CaseContext<'_>, html: &str, code: &str) -> CaseOutcome {
-    let web = serve(html)?;
+fn fetch(ctx: &mut CaseContext<'_>, response: Response, code: &str) -> CaseOutcome {
+    let web = serve(response)?;
     ctx.with_broker(true, |ctx| {
         let session = ctx.session_name("agent");
         let error = ctx.session_error(&session, &["fetch", &web.url("/story")])?;
         ctx.assert_eq(code, &error["code"])
+    })
+}
+
+fn read_forbidden(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    let web = serve(Response::html(FORBIDDEN).with_status(403))?;
+    ctx.with_broker(true, |ctx| {
+        let session = ctx.session_name("agent");
+        ctx.session_result(&session, &["tab", "new"])?;
+        let error = ctx.session_error(&session, &["open", &web.url("/story")])?;
+        ctx.assert_eq(BLOCKED, &error["code"])?;
+        let error = ctx.session_error(&session, &["read"])?;
+        ctx.assert_eq(BLOCKED, &error["code"])
     })
 }
 
@@ -89,14 +110,14 @@ fn late_gate(ctx: &mut CaseContext<'_>) -> CaseOutcome {
         VERIFICATION,
         "<script>setTimeout(() => show(), 400)</script>",
     );
-    fetch(ctx, &html, CHALLENGE)
+    fetch(ctx, Response::html(html), CHALLENGE)
 }
 
 fn read(ctx: &mut CaseContext<'_>, html: &str, code: &str) -> CaseOutcome {
-    let web = serve(replace_body(
+    let web = serve(Response::html(replace_body(
         html,
         r#"<button onclick="show()">Show story</button>"#,
-    ))?;
+    )))?;
     ctx.with_broker(true, |ctx| {
         let session = ctx.session_name("agent");
         ctx.session_result(&session, &["tab", "new"])?;
@@ -136,7 +157,7 @@ fn mixed_fetch(ctx: &mut CaseContext<'_>) -> CaseOutcome {
 }
 
 fn article(ctx: &mut CaseContext<'_>) -> CaseOutcome {
-    let web = serve(ARTICLE)?;
+    let web = serve(Response::html(ARTICLE))?;
     ctx.with_broker(true, |ctx| {
         let session = ctx.session_name("agent");
         let url = web.url("/article");

@@ -262,34 +262,31 @@ fn refused<E, F>(error: PacingError) -> Progress<E, F> {
     })
 }
 
-fn landing_classification(
-    purpose: &Purpose,
-    signals: Option<PageSignals>,
-    world: &World<'_>,
-) -> Classification {
-    let Some(mut signals) = signals else {
-        return Classification::unclassified();
-    };
-    if let Purpose::Landing { load: Some(load) } = purpose {
-        let (Some(shown), Some(loaded)) = (
-            world.classifier.document_key(&signals.url),
-            world.classifier.document_key(&load.url),
-        ) else {
-            return Classification::unclassified();
-        };
-        if shown == loaded {
-            signals.status = load.status;
-        }
-    }
-    world.classifier.classify(&signals)
-}
-
 enum Interstitial<'a> {
     Blocked,
     Challenge(&'a Classification),
 }
 
 impl World<'_> {
+    fn classify_with_load(
+        &self,
+        signals: &mut PageSignals,
+        load: Option<&PageLoad>,
+    ) -> Classification {
+        if let Some(load) = load {
+            let (Some(shown), Some(loaded)) = (
+                self.classifier.document_key(&signals.url),
+                self.classifier.document_key(&load.url),
+            ) else {
+                return Classification::unclassified();
+            };
+            if shown == loaded {
+                signals.status = load.status;
+            }
+        }
+        self.classifier.classify(signals)
+    }
+
     fn refuse(
         &mut self,
         interstitial: Interstitial<'_>,
@@ -318,7 +315,8 @@ impl World<'_> {
 
     pub fn reading_refusal(
         &mut self,
-        signals: &PageSignals,
+        tab: TabId,
+        mut signals: PageSignals,
         now: Moment,
         save: impl FnOnce(&str, SiteBreaker),
     ) -> Result<Option<SiteRefusal>, Fault> {
@@ -326,7 +324,7 @@ impl World<'_> {
             return Ok(None);
         };
         let site = site.as_str();
-        let classification = self.classifier.classify(signals);
+        let classification = self.classify_with_load(&mut signals, self.loads.latest(tab));
         let interstitial = match classification.page_class {
             PageClass::Challenge => Interstitial::Challenge(&classification),
             PageClass::Blocked => Interstitial::Blocked,
@@ -335,7 +333,7 @@ impl World<'_> {
             | PageClass::Verification
             | PageClass::Error
             | PageClass::Unclassified => {
-                return Ok(self.classifier.requires_sign_in(signals).then(|| {
+                return Ok(self.classifier.requires_sign_in(&signals).then(|| {
                     SiteRefusal::SignInRequired {
                         site: site.to_owned(),
                     }
@@ -929,7 +927,14 @@ impl Journey {
                 let Answer::Signals(signals) = answer else {
                     return self.broken(Fault::UnexpectedAnswer, run);
                 };
-                let classification = landing_classification(&purpose, signals, run.world);
+                let load = match &purpose {
+                    Purpose::Landing { load } => load.as_ref(),
+                    Purpose::Wall { .. } | Purpose::Challenge(_) => None,
+                };
+                let classification = signals
+                    .map_or_else(Classification::unclassified, |mut signals| {
+                        run.world.classify_with_load(&mut signals, load)
+                    });
                 self.classified(visit, purpose, classification, run)
             }
             State::ChallengeUrl { visit, landing, .. } => {

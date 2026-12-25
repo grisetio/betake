@@ -434,6 +434,7 @@ mod tests {
     use crate::ids::TabId;
     use crate::navigation::{ChallengeResolution, Moment, PageLoad, PageLoadLog, World};
     use crate::site_pacing::SitePacer;
+    use crate::site_refusal::SiteRefusal;
     use crate::time::{Monotonic, Wall};
 
     const URL: &str = "https://shop.example.com/";
@@ -532,6 +533,80 @@ mod tests {
             RecordingProgress::Running(recording) => (recording, stepped.effects),
             RecordingProgress::Done => panic!("{:?}", stepped.effects),
         }
+    }
+
+    #[test]
+    fn a_recorded_block_applies_only_to_the_latest_document_in_its_tab() {
+        let classifier = PageClassifier::load().unwrap();
+        let mut world = World {
+            pacer: &mut SitePacer::new(Vec::<String>::new()),
+            loads: &mut PageLoadLog::new(),
+            classifier: &classifier,
+        };
+        let mut signals = PageSignals {
+            title: "Access Denied".into(),
+            link_count: 9,
+            status: Some(403),
+            ..checking()
+        };
+        world.loads.arrived(
+            tab(),
+            PageLoad {
+                url: signals.url.clone(),
+                status: signals.status,
+            },
+        );
+        let (recording, effects) = running(Recording::begin(
+            BTreeSet::from([tab()]),
+            moment(),
+            &mut world,
+        ));
+        let [RecordingEffect::Read { call, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        let recorded = recording.step(
+            RecordingEvent::Signals {
+                call: *call,
+                signals: Some(signals.clone()),
+            },
+            moment(),
+            &mut world,
+        );
+        assert!(matches!(recorded.effects.as_slice(), [
+            RecordingEffect::SaveBreaker { .. },
+            RecordingEffect::Append(row)
+        ] if row.page_class == PageClass::Blocked && row.http_status == Some(403)));
+
+        signals.status = None;
+        signals.url = format!("{URL}#notice");
+        assert_eq!(classifier.classify(&signals).page_class, PageClass::Ok);
+        assert!(matches!(
+            world.reading_refusal(tab(), signals.clone(), moment(), |_, _| panic!(
+                "already cooling"
+            )),
+            Ok(Some(SiteRefusal::Blocked { .. }))
+        ));
+        signals.url = format!("{URL}?page=2");
+        assert!(
+            world
+                .reading_refusal(tab(), signals.clone(), moment(), |_, _| {})
+                .unwrap()
+                .is_none()
+        );
+        signals.url = URL.into();
+        world.loads.arrived(
+            tab(),
+            PageLoad {
+                url: URL.into(),
+                status: Some(200),
+            },
+        );
+        assert!(
+            world
+                .reading_refusal(tab(), signals, moment(), |_, _| {})
+                .unwrap()
+                .is_none()
+        );
     }
 
     fn noticed_challenge(resolved: Option<ChallengeOutcome>) -> Vec<RecordingEffect> {

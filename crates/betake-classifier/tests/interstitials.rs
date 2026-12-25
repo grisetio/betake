@@ -79,6 +79,37 @@ fn quoting_gate_text_does_not_make_a_short_article_a_gate() -> Outcome {
 }
 
 #[test]
+fn an_ellipsis_or_quoted_button_labels_do_not_hide_a_prompt() -> Outcome {
+    let classifier = PageClassifier::load()?;
+    let page = signals("<title>Store</title><h1>Pardon Our Interruption…</h1>")?;
+    assert_eq!(classifier.classify(&page).page_class, PageClass::Blocked);
+    for (open, close) in [('“', '”'), ('"', '"')] {
+        let page = signals(&format!(
+            "<title>Store</title>{open}Back{close} Verify you are human {open}Continue{close}"
+        ))?;
+        assert_eq!(classifier.classify(&page).page_class, PageClass::Challenge);
+        let quote = signals(&format!(
+            "<title>Guide</title>The prompt says {open}Verify you are human{close}."
+        ))?;
+        assert_eq!(classifier.classify(&quote).page_class, PageClass::Ok);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_site_suffix_is_allowed_only_on_a_sign_in_title() -> Outcome {
+    let classifier = PageClassifier::load()?;
+    for separator in [" | ", " - ", " – ", " — "] {
+        let title = format!("Sign in required{separator}The Gazette");
+        let page = signals(&format!("<title>{title}</title><button>Sign in</button>"))?;
+        assert!(classifier.requires_sign_in(&page), "{page:?}");
+        let article = signals(&format!("<title>Guide</title><p>{title}</p>"))?;
+        assert!(!classifier.requires_sign_in(&article), "{article:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_required_sign_in_is_not_a_site_wide_block_or_an_ordinary_login_form() -> Outcome {
     let classifier = PageClassifier::load()?;
     let mut page = signals(LOGIN)?;

@@ -125,14 +125,19 @@ impl PageClassifier {
     }
 
     pub fn requires_sign_in(&self, signals: &PageSignals) -> bool {
-        interstitial_shaped(signals)
-            && (self.sign_in_required.is_match(signals.title.trim())
-                || signals
-                    .body_prefix
-                    .trim_start()
-                    .lines()
-                    .next()
-                    .is_some_and(|heading| self.sign_in_required.is_match(heading.trim())))
+        if !interstitial_shaped(signals) {
+            return false;
+        }
+        let title = signals.title.trim();
+        self.sign_in_required.is_match(title)
+            || [" | ", " - ", " – ", " — "]
+                .into_iter()
+                .filter_map(|separator| title.split_once(separator))
+                .any(|(heading, _)| self.sign_in_required.is_match(heading.trim_end()))
+            || signals
+                .body_prefix
+                .lines()
+                .any(|line| self.sign_in_required.is_match(line.trim()))
     }
 
     fn confirmed(&self, compiled: &CompiledRule, signals: &PageSignals) -> bool {
@@ -334,13 +339,14 @@ fn prompt_not_quotation(compiled: &CompiledRule, signals: &PageSignals) -> bool 
                     .as_str()
                     .eq_ignore_ascii_case("pardon our interruption")
             {
-                line.trim_end_matches(['?', '!', '.'])
+                line.trim_end_matches(['?', '!', '.', '…'])
                     .eq_ignore_ascii_case(found.as_str())
             } else {
                 let before = line.get(..found.start()).unwrap_or_default();
                 let after = line.get(found.end()..).unwrap_or_default();
-                !((before.contains('“') && after.contains('”'))
-                    || (before.contains('"') && after.contains('"')))
+                !((before.matches('“').count() > before.matches('”').count()
+                    && after.contains('”'))
+                    || (before.matches('"').count() % 2 == 1 && after.contains('"')))
             }
         })
     })

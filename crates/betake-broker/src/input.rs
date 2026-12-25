@@ -9,6 +9,7 @@ use betake_core::modal::{Modal, describe_dismissed, describe_modal};
 use betake_core::modal_notices::{dismissed_holder_notice, modal_notice};
 use betake_core::refs::{ElementSearch, RefRefusal, Replacement, StaleReplay, Unresolved};
 use betake_core::{Capability, Deadline, ErrorCode, SessionId, Span, TabId};
+use betake_journal::SanitizedCause;
 use betake_observation::{ElementTarget, Ref};
 use betake_protocol::{JsonString, Object, Value};
 use betake_registry::Operation;
@@ -47,8 +48,12 @@ pub enum InputRefusal {
     NoDialog,
     #[error("only a prompt dialog takes text")]
     PromptOnly,
-    #[error("action failed before visible input started")]
+    #[error(
+        "no input was sent because the page could not be read; try again, and reload if it fails again"
+    )]
     BeforeVisibleInput,
+    #[error("the browser stopped answering before any input was sent")]
+    CrashedBeforeVisibleInput,
     #[error("action outcome is unknown; inspect page state before continuing")]
     UnknownOutcome,
     #[error("files holding betake's own state cannot be uploaded")]
@@ -68,7 +73,8 @@ impl InputRefusal {
             Self::Covered { .. } => ErrorCode::CoveredByModal,
             Self::HeldByDismissed(_) => ErrorCode::StaleRef,
             Self::NoDialog => ErrorCode::NotFound,
-            Self::BeforeVisibleInput => ErrorCode::BrowserCrashed,
+            Self::BeforeVisibleInput => ErrorCode::ObservationFailed,
+            Self::CrashedBeforeVisibleInput => ErrorCode::BrowserCrashed,
             Self::UnknownOutcome => ErrorCode::UnknownOutcome,
             Self::OwnState => ErrorCode::SensitiveInput,
             Self::ImageStorage => ErrorCode::UnsupportedOperation,
@@ -77,6 +83,23 @@ impl InputRefusal {
 
     pub const fn recovers(&self) -> bool {
         matches!(self, Self::BeforeVisibleInput | Self::UnknownOutcome)
+    }
+
+    pub fn in_a_crashed_browser(self) -> Self {
+        match self {
+            Self::BeforeVisibleInput => Self::CrashedBeforeVisibleInput,
+            Self::HeldButton
+            | Self::NoDragHeld
+            | Self::Covered { .. }
+            | Self::HeldByDismissed(_)
+            | Self::NoDialog
+            | Self::PromptOnly
+            | Self::CrashedBeforeVisibleInput
+            | Self::UnknownOutcome
+            | Self::OwnState
+            | Self::Look(_)
+            | Self::ImageStorage => self,
+        }
     }
 }
 
@@ -346,10 +369,18 @@ struct Acted<'a> {
     drove: RefCell<Drove>,
 }
 
-fn generic(failure: &RequestFailure) -> bool {
+fn page_failed(failure: &RequestFailure) -> bool {
     matches!(
         failure,
-        RequestFailure::Engine(EngineFailure::Unexpected | EngineFailure::Observation(_))
+        RequestFailure::Engine(
+            EngineFailure::Unexpected
+                | EngineFailure::Observation(_)
+                | EngineFailure::Driver {
+                    code: ErrorCode::BrowserCrashed,
+                    cause: SanitizedCause::EnginePageFailure,
+                    ..
+                }
+        )
     )
 }
 
@@ -416,7 +447,7 @@ impl Broker {
             Some(reference) => self.run_input_ref(spot, reference, &drive).await,
         };
         match driven {
-            Err(failure) if generic(&failure) => {
+            Err(failure) if page_failed(&failure) => {
                 let started = self
                     .acting(spot.session)
                     .is_some_and(|acting| acting.started());

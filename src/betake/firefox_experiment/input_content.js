@@ -12,6 +12,7 @@ if (typeof betakeInputContent === "undefined") {
     const SCROLLER_SCAN_LIMIT = 5000;
     const CHECKBOX_SELECTORS = ['input[type="checkbox"]', '[role="checkbox"]'];
     const SCROLLABLE = new Set(["auto", "scroll", "overlay"]);
+    const UNCHAINED = new Set(["contain", "none"]);
     const LOCKED = new Set(["hidden", "clip"]);
     const FRAME_NAMES = ["iframe", "frame", "object", "embed"];
     const FIXED_CONTAINMENT = /\b(layout|paint|strict|content)\b/;
@@ -20,6 +21,7 @@ if (typeof betakeInputContent === "undefined") {
     const WHEEL_AIM_MARGIN = 0.15;
     const WHEEL_AIM_DEPTH_PX = [6, 40];
     const WHEEL_SWEEP_STEP_PX = 8;
+    const EDGE_SHARE = 0.1;
     const TEXT_TYPES = new Set([
       "text",
       "search",
@@ -575,12 +577,21 @@ if (typeof betakeInputContent === "undefined") {
         }
         return SCROLLABLE.has(overflowOf(node, horizontal)) && room(node) >= 1;
       };
-      return { root, room, position, rootScrolls, scrolls };
+      const moves = (node, sign) =>
+        sign < 0 ? position(node) > 0 : position(node) < room(node) - 0.5;
+      const keepsWheel = (node, sign) => {
+        const style = getComputedStyle(node);
+        return (
+          moves(node, sign) ||
+          UNCHAINED.has(horizontal ? style.overscrollBehaviorX : style.overscrollBehaviorY)
+        );
+      };
+      return { root, room, position, rootScrolls, scrolls, moves, keepsWheel };
     }
 
     function scrollState(scroller, horizontal) {
       if (!scroller || !scroller.isConnected) {
-        throw new Error("the scroller is gone");
+        throw new Detached();
       }
       return horizontal
         ? [
@@ -595,10 +606,6 @@ if (typeof betakeInputContent === "undefined") {
           ];
     }
 
-    function pageScrollState({ horizontal }) {
-      return scrollState(document.scrollingElement, horizontal);
-    }
-
     function scrollerState({ token, horizontal }) {
       return scrollState(scrollers.get(token), horizontal);
     }
@@ -606,45 +613,6 @@ if (typeof betakeInputContent === "undefined") {
     function forgetScroller({ token }) {
       scrollers.delete(token);
       return true;
-    }
-
-    function pageScrollPoint({ horizontal, sign, distance, pointer, aim }) {
-      const documentScroller = document.scrollingElement;
-      if (!documentScroller) {
-        return null;
-      }
-      const toInner = found => {
-        for (let node = found; node; node = parentOf(node)) {
-          if (node === documentScroller) {
-            return false;
-          }
-          if (FRAME_NAMES.includes(node.localName)) {
-            return true;
-          }
-          const style = getComputedStyle(node);
-          if (
-            horizontal &&
-            SCROLLABLE.has(style.overflowX) &&
-            node.scrollWidth > node.clientWidth
-          ) {
-            return true;
-          }
-          if (
-            !horizontal &&
-            SCROLLABLE.has(style.overflowY) &&
-            node.scrollHeight > node.clientHeight
-          ) {
-            return true;
-          }
-        }
-        return true;
-      };
-      const routes = found => !toInner(found);
-      return wheelPoint(documentScroller, viewArea(), routes, {
-        pointer,
-        aim,
-        sweep: sweepOf(horizontal, sign, distance),
-      });
     }
 
     function scrollerOf(found, horizontal, area) {
@@ -788,6 +756,25 @@ if (typeof betakeInputContent === "undefined") {
       return horizontal ? [along, 0] : [0, along];
     }
 
+    function gridThrough([x, y], area) {
+      const step = WHEEL_SEARCH_STEP_PX;
+      const points = [];
+      for (
+        let row = Math.ceil((area.top - y) / step);
+        y + row * step <= area.bottom;
+        row++
+      ) {
+        for (
+          let column = Math.ceil((area.left - x) / step);
+          x + column * step <= area.right;
+          column++
+        ) {
+          points.push([x + column * step, y + row * step]);
+        }
+      }
+      return points;
+    }
+
     function wheelPoint(scroller, area, routes, { pointer, aim, sweep }) {
       if (area.right < area.left || area.bottom < area.top) {
         return null;
@@ -832,21 +819,7 @@ if (typeof betakeInputContent === "undefined") {
         return found(pointer, true);
       }
       const [x, y] = wheelAnchor(area, resting, aim);
-      const step = WHEEL_SEARCH_STEP_PX;
-      const candidates = [];
-      for (
-        let row = Math.ceil((area.top - y) / step);
-        y + row * step <= area.bottom;
-        row++
-      ) {
-        for (
-          let column = Math.ceil((area.left - x) / step);
-          x + column * step <= area.right;
-          column++
-        ) {
-          candidates.push([x + column * step, y + row * step]);
-        }
-      }
+      const candidates = gridThrough([x, y], area);
       const distance = ([cx, cy]) => Math.hypot(cx - x, cy - y);
       candidates.sort((first, second) => distance(first) - distance(second));
       const clear = candidates.find(keepsRouting);
@@ -872,21 +845,19 @@ if (typeof betakeInputContent === "undefined") {
     }
 
     function routedPoint(scroller, area, horizontal, sign, distance, aiming) {
-      const { root, room, position, scrolls } = scrolling(horizontal);
-      const canMove = node =>
-        sign < 0 ? position(node) > 0 : position(node) < room(node) - 0.5;
+      const { root, scrolls, keepsWheel } = scrolling(horizontal);
       const routes = hit => {
         for (let node = hit; node; node = parentOf(node)) {
           if (node === scroller) {
             return true;
           }
           if (node === root || node === document.documentElement) {
-            return false;
+            return scroller === root;
           }
           if (FRAME_NAMES.includes(node.localName)) {
             return false;
           }
-          if (scrolls(node) && canMove(node)) {
+          if (scrolls(node) && keepsWheel(node, sign)) {
             return false;
           }
         }
@@ -902,6 +873,106 @@ if (typeof betakeInputContent === "undefined") {
       const token = nextScroller++;
       scrollers.set(token, scroller);
       return token;
+    }
+
+    function frameIdOf(node) {
+      if (!FRAME_NAMES.includes(node.localName)) {
+        return null;
+      }
+      const id = browser.runtime.getFrameId(node);
+      return id > 0 ? id : null;
+    }
+
+    function pageScrollRoute({
+      horizontal,
+      sign,
+      distance,
+      pointer,
+      aim,
+      within,
+      passed,
+    }) {
+      if (!document.documentElement) {
+        throw new Detached();
+      }
+      const { root, rootScrolls, scrolls, moves, keepsWheel } = scrolling(horizontal);
+      const [screenX, screenY] = screenOrigin();
+      const area = within
+        ? clip(viewArea(), {
+            left: within[0] - screenX,
+            top: within[1] - screenY,
+            right: within[2] - screenX,
+            bottom: within[3] - screenY,
+          })
+        : viewArea();
+      const takers = new Map();
+      const takerOf = hit => {
+        let last = null;
+        for (let node = hit; node; node = parentOf(node)) {
+          if (node === root || node === document.documentElement) {
+            break;
+          }
+          const frame = frameIdOf(node);
+          if (frame !== null && !passed.includes(frame)) {
+            return node;
+          }
+          if (scrolls(node)) {
+            if (keepsWheel(node, sign)) {
+              return node;
+            }
+            last = node;
+          }
+        }
+        return last && !rootScrolls ? last : root;
+      };
+      const taker = hit => {
+        if (!takers.has(hit)) {
+          takers.set(hit, takerOf(hit));
+        }
+        return takers.get(hit);
+      };
+      const hits = gridThrough([area.left, area.top], area)
+        .map(([x, y]) => deepestAt(x, y))
+        .filter(Boolean);
+      const shares = new Map();
+      for (const hit of hits) {
+        shares.set(taker(hit), (shares.get(taker(hit)) || 0) + 1);
+      }
+      const isPage = node =>
+        node === root && rootScrolls && shares.get(root) >= hits.length * EDGE_SHARE;
+      const ranked = [...shares.keys()].sort(
+        (first, second) =>
+          isPage(second) - isPage(first) || shares.get(second) - shares.get(first)
+      );
+      for (const scroller of ranked) {
+        const shown =
+          scroller === root ? area : clip(area, scroller.getBoundingClientRect());
+        const frame = frameIdOf(scroller);
+        if (frame !== null && !passed.includes(frame)) {
+          return {
+            frame,
+            within: [
+              shown.left + screenX,
+              shown.top + screenY,
+              shown.right + screenX,
+              shown.bottom + screenY,
+            ],
+          };
+        }
+        const stays = !moves(scroller, sign) || (scroller === root && !rootScrolls);
+        if (within && stays) {
+          continue;
+        }
+        const wheel = wheelPoint(scroller, shown, hit => taker(hit) === scroller, {
+          pointer,
+          aim,
+          sweep: sweepOf(horizontal, sign, distance),
+        });
+        if (wheel) {
+          return { token: keep(scroller), wheel, document: scroller === root };
+        }
+      }
+      return null;
     }
 
     function scrollRoute({ target, horizontal, sign, distance, pointer, aim }) {
@@ -1229,8 +1300,7 @@ if (typeof betakeInputContent === "undefined") {
       replaced,
       choiceTargets,
       inputAllowed,
-      pageScrollState,
-      pageScrollPoint,
+      pageScrollRoute,
       scrollRoute,
       revealRoute,
       scrollerState,

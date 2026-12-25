@@ -1420,9 +1420,12 @@ impl Broker {
                 Err(deadline_failure(operation, started))
             }
             Some(Ok(result)) => Ok(result),
-            Some(Err(failure)) => {
+            Some(Err(mut failure)) => {
                 if suspected_crash(&failure) && trace.browser_admitted() {
                     unhealthy = self.confirm_suspect(&base, operation, &failure).await;
+                    if let (Some(_), RequestFailure::Input(refusal)) = (&unhealthy, &failure) {
+                        failure = refusal.clone().in_a_crashed_browser().into();
+                    }
                 } else if let RequestFailure::Engine(EngineFailure::Driver {
                     stage, cause, ..
                 }) = &failure

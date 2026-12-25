@@ -28,6 +28,8 @@ pub(super) const COVERED_REF_DETAIL: &str = "the ref is covered by another eleme
 pub(super) const UNREADY_GUIDANCE: &str = "it may still become ready: wait for the page to change, for example with betake wait --text TEXT, or with betake wait @REF while it is hidden, then try again";
 pub(super) const UNROUTED_SCROLL_DETAIL: &str =
     "the wheel reaches no visible point of the ref's scroll area";
+pub(super) const UNROUTED_PAGE_SCROLL_DETAIL: &str =
+    "no visible point of the page takes the wheel; scroll a ref instead";
 pub(super) const FIXED_OUT_OF_VIEW_DETAIL: &str =
     "the ref is fixed outside the viewport, so no scroll can bring it into view";
 pub(super) const UNREVEALABLE_DETAIL: &str = "the element cannot be scrolled into view";

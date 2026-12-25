@@ -50,6 +50,7 @@ mod native_windows;
 mod navigating_settle;
 mod observations;
 mod page_data;
+mod page_scroll;
 mod pdf_viewer;
 mod pointer;
 mod pointer_region;
@@ -153,6 +154,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &navigating_settle::CACHED_HISTORY_SUITE,
     &observations::SUITE,
     &page_data::SUITE,
+    &page_scroll::SUITE,
     &pdf_viewer::SUITE,
     &pointer::SUITE,
     &pointer_region::SUITE,

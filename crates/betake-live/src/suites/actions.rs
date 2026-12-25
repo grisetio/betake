@@ -209,11 +209,9 @@ fn public_input_commands_on_the_live_browser(ctx: &mut CaseContext<'_>) -> CaseO
             &session,
             &["wait", "--text", "shadow route exhaustion ready"],
         )?;
-        let exhausted = ctx.session_error(&session, &["scroll", "down", "120", "--json"])?;
-        ctx.assert_eq("browser_crashed", &exhausted["code"])?;
         ctx.assert_eq(
-            "action failed before visible input started",
-            &exhausted["detail"],
+            json!({"changed": true, "scroll": {"direction": "down", "moved": 120}}),
+            ctx.session_result(&session, &["scroll", "down", "120"])?,
         )?;
 
         ctx.session_result(

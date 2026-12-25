@@ -623,6 +623,7 @@ const GUARDS_HTML: &str = r#"<!doctype html>
 </body>
 </html>"#;
 
+const BODY_HIDES_SIDEWAYS_HTML: &str = "<!doctype html><style>html, body { height: 100%; margin: 0 } body { overflow-x: hidden } div { height: 5000px }</style><div>Tall</div>";
 const CLIP_CHILD_HTML: &str = r#"<!doctype html>
 <html>
 <head>
@@ -669,6 +670,7 @@ impl LiveSite {
                         "/dates" => ("200 OK", DATES_HTML),
                         "/guards" => ("200 OK", GUARDS_HTML),
                         "/clip-child" => ("200 OK", CLIP_CHILD_HTML),
+                        "/body-hides-sideways-overflow" => ("200 OK", BODY_HIDES_SIDEWAYS_HTML),
                         _ => ("404 Not Found", "not found"),
                     };
                     let response = format!(
@@ -1142,6 +1144,29 @@ async fn live_drag_moves_items_and_reports_pointer_held_and_input_visible() {
     );
     assert_eq!(items[1], Json::Bool(true));
 
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_page_scroll_moves_a_document_whose_body_hides_sideways_overflow() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) =
+        open_live_tab(&chrome_dir, &site.url("/body-hides-sideways-overflow")).await;
+    let pid = adapter.pid;
+    let (_, scrolled) = adapter
+        .call(ops::Scroll {
+            tab_id: tab,
+            direction: ScrollDirection::Down,
+            pixels: 300,
+            target: None,
+        })
+        .await;
+    assert_eq!(scrolled.unwrap().unwrap().moved, 300);
     assert!(adapter.wait_exit().await.success());
     assert_no_browser_running(pid).await;
 }

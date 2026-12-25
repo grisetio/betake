@@ -381,6 +381,7 @@ var betakeInput = (() => {
         extensionId: extension.id,
         hasActiveTabPermission: false,
         matches: extension.allowedOrigins.patterns.map(host => host.pattern),
+        matchAboutBlank: true,
         runAt: "document_start",
         cssOrigin: "author",
         wantReturnValue: true,
@@ -391,19 +392,22 @@ var betakeInput = (() => {
       } else {
         options.frameIds = [frameId || 0];
       }
-      let results;
-      try {
-        results = await wrapper.queryContent("Execute", options);
-      } catch (error) {
-        if (typeof betakeShowsViewer === "function" && betakeShowsViewer(entry.tab.linkedBrowser)) {
-          throw new DriverError("viewer");
-        }
-        const unreadable =
-          typeof betakeUnreadablePage === "function" &&
-          betakeUnreadablePage(entry.tab, frameId || 0);
-        throw new DriverError(unreadable ? "content_unavailable" : "content_failed", {
-          detail: String((error && error.message) || error),
-        });
+      const { results, viewer, unavailable, thrown } = await betakeWhileCurrent(
+        entry.tab,
+        frameId || 0,
+        () => wrapper.queryContent("Execute", options)
+      );
+      if (viewer) {
+        throw new DriverError("viewer");
+      }
+      if (unavailable) {
+        throw new DriverError("content_unavailable");
+      }
+      if (thrown !== undefined) {
+        throw new DriverError("content_failed", { detail: thrown });
+      }
+      if (!results) {
+        throw new DriverError("document_gone");
       }
       return allFrames ? results : results[0];
     }

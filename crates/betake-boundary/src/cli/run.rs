@@ -186,9 +186,42 @@ pub fn make_fixture(root: &Path, path: &str, fixture: &Fixture) -> io::Result<()
     }
 }
 
+fn own_directory(places: &Places) -> io::Result<PathBuf> {
+    let directory = places.root.join("bin");
+    match std::fs::create_dir(&directory) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        Ok(()) | Err(_) => Ok(directory),
+    }
+}
+
+fn copy_in_child_process(source: &Path, target: &Path) -> io::Result<()> {
+    let copied = Command::new("cp")
+        .arg(source)
+        .arg(target)
+        .stdin(Stdio::null())
+        .status()?;
+    if copied.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "cp {} {} failed",
+            source.display(),
+            target.display()
+        )))
+    }
+}
+
 pub fn command(case: &Case, executable: &Path, places: &Places) -> io::Result<Vec<OsString>> {
     let mut program = executable.as_os_str().to_owned();
-    if let Some(name) = &case.program {
+    if case.alone {
+        let name = case.program.as_ref().map_or_else(
+            || executable.file_name().unwrap_or_default().to_owned(),
+            OsString::from,
+        );
+        let copied = own_directory(places)?.join(name);
+        copy_in_child_process(executable, &copied)?;
+        program = copied.into_os_string();
+    } else if let Some(name) = &case.program {
         let sibling = executable.parent().unwrap_or(Path::new("")).join(name);
         if sibling.is_file() {
             program = sibling.into_os_string();
@@ -200,15 +233,7 @@ pub fn command(case: &Case, executable: &Path, places: &Places) -> io::Result<Ve
             if resolved_sibling.is_file() {
                 program = resolved_sibling.into_os_string();
             } else {
-                let named = places.root.join("bin").join(name);
-                if let Some(parent) = named.parent() {
-                    match std::fs::create_dir(parent) {
-                        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
-                            return Err(error);
-                        }
-                        Ok(()) | Err(_) => {}
-                    }
-                }
+                let named = own_directory(places)?.join(name);
                 std::os::unix::fs::symlink(&resolved, &named)?;
                 program = named.into_os_string();
             }
@@ -427,23 +452,50 @@ fn open_later(bound: PathBuf, opened: PathBuf) -> JoinHandle<io::Result<()>> {
     })
 }
 
-fn request_id(connections: &[Vec<Received>]) -> Option<String> {
-    for message in connections.iter().flatten() {
-        let Received::Payload(payload) = message else {
-            continue;
-        };
-        let Ok(frame) = json::parse_bytes(payload) else {
-            continue;
-        };
-        if frame.entries().is_some() && frame.get("type").and_then(Value::as_str) == Some("request")
-        {
-            return frame
-                .get("request_id")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-        }
+fn sent_request_id(messages: &[String]) -> Option<String> {
+    messages
+        .iter()
+        .filter_map(|message| json::parse(message).ok())
+        .find(|frame| frame.get("type").and_then(Value::as_str) == Some("request"))?
+        .get("request_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+fn set_request_id(values: &mut Values, id: String) {
+    match values
+        .iter_mut()
+        .find(|(placeholder, _)| *placeholder == REQUEST_ID)
+    {
+        Some(slot) => slot.1 = id,
+        None => values.push((REQUEST_ID, id)),
     }
-    None
+}
+
+pub fn values_on(outcome: &Outcome, connection: usize) -> Values {
+    let mut values = outcome.values.clone();
+    let sent = outcome
+        .connections
+        .get(connection)
+        .and_then(|messages| sent_request_id(messages));
+    if let Some(id) = sent {
+        set_request_id(&mut values, id);
+    }
+    values
+}
+
+fn named_request_id(values: &Values) -> Option<&str> {
+    values
+        .iter()
+        .find(|(placeholder, _)| *placeholder == REQUEST_ID)
+        .map(|(_, concrete)| concrete.as_str())
+}
+
+fn with_only_a_generated_request_id(mut values: Values) -> Values {
+    if !named_request_id(&values).is_some_and(is_generated_request_id) {
+        set_request_id(&mut values, NO_REQUEST_ID.to_owned());
+    }
+    values
 }
 
 pub fn run(case: &Case, executable: &Path, skill_hash: &str) -> io::Result<Outcome> {
@@ -487,10 +539,7 @@ pub fn run(case: &Case, executable: &Path, skill_hash: &str) -> io::Result<Outco
         (FILES, places.files.to_string_lossy().into_owned()),
         (SKILL_HASH, skill_hash.to_owned()),
     ];
-    if let Some(named) = request_id(&connections) {
-        values.push((REQUEST_ID, named));
-    }
-    let connections = connections
+    let connections: Vec<Vec<String>> = connections
         .into_iter()
         .map(|messages| {
             messages
@@ -502,6 +551,12 @@ pub fn run(case: &Case, executable: &Path, skill_hash: &str) -> io::Result<Outco
                 .collect()
         })
         .collect();
+    if let Some(named) = connections
+        .iter()
+        .find_map(|messages| sent_request_id(messages))
+    {
+        set_request_id(&mut values, named);
+    }
     Ok(Outcome {
         exit: status,
         stdout,
@@ -553,17 +608,19 @@ fn expanded_stream(data: &[u8], values: &Values) -> Vec<u8> {
     data
 }
 
-fn expected_frames(case: &Case, values: &Values) -> Vec<String> {
+fn expected_frames(case: &Case, outcome: &Outcome) -> Vec<String> {
     let connections: Vec<Vec<String>> = case
         .connections
         .iter()
-        .map(|steps| {
+        .enumerate()
+        .map(|(index, steps)| {
+            let values = with_only_a_generated_request_id(values_on(outcome, index));
             steps
                 .iter()
                 .map(|step| {
                     step.receive.as_ref().map_or_else(
                         || "nothing recorded yet".to_owned(),
-                        |receive| frame_text(&expanded(receive, values)),
+                        |receive| frame_text(&expanded(receive, &values)),
                     )
                 })
                 .collect()
@@ -633,28 +690,22 @@ pub fn differences(case: &Case, outcome: &Outcome) -> Vec<String> {
             case.exit, outcome.exit
         ));
     }
-    let mut values = outcome.values.clone();
-    let named = values
-        .iter()
-        .find(|(placeholder, _)| *placeholder == REQUEST_ID)
-        .map(|(_, concrete)| concrete.clone());
-    if let Some(named) = &named
-        && !is_generated_request_id(named)
-    {
-        found.push(format!(
+    let on_connections: Vec<Values> = (0..outcome.connections.len())
+        .map(|connection| values_on(outcome, connection))
+        .collect();
+    let mut refused: Vec<&str> = std::iter::once(&outcome.values)
+        .chain(&on_connections)
+        .filter_map(named_request_id)
+        .filter(|named| !is_generated_request_id(named))
+        .collect();
+    refused.dedup();
+    found.extend(refused.into_iter().map(|named| {
+        format!(
             "request id: {} is not a canonical UUIDv4",
-            Text::from(named.as_str()).repr()
-        ));
-    }
-    if !named.as_deref().is_some_and(is_generated_request_id) {
-        match values
-            .iter_mut()
-            .find(|(placeholder, _)| *placeholder == REQUEST_ID)
-        {
-            Some(slot) => slot.1 = NO_REQUEST_ID.to_owned(),
-            None => values.push((REQUEST_ID, NO_REQUEST_ID.to_owned())),
-        }
-    }
+            Text::from(named).repr()
+        )
+    }));
+    let values = with_only_a_generated_request_id(outcome.values.clone());
     for stream in Stream::ALL {
         let expected = expanded_stream(&case.expected(stream), &values);
         let actual = outcome.stream(stream);
@@ -668,7 +719,7 @@ pub fn differences(case: &Case, outcome: &Outcome) -> Vec<String> {
             ));
         }
     }
-    let expected_messages = expected_frames(case, &values);
+    let expected_messages = expected_frames(case, outcome);
     let actual_messages = received_lines(&outcome.connections);
     if actual_messages != expected_messages {
         found.push(diff(

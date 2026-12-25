@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use betake_adapter_protocol::{ops, types};
 use betake_artifacts::ArtifactName;
+use betake_core::SessionId;
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_core::inputs::{MediaBody, MediaKind};
 use betake_core::page_media::{MEDIA_FETCHED_SCHEMES, is_storable, media_file};
@@ -93,14 +94,20 @@ impl Broker {
         }
     }
 
-    fn keep_saved(&self, content: &[u8], name: &str, kind: &str) -> Result<String, RequestFailure> {
+    fn keep_saved(
+        &self,
+        session: SessionId,
+        content: &[u8],
+        name: &str,
+        kind: &str,
+    ) -> Result<String, RequestFailure> {
         let artifact_name = name.parse::<ArtifactName>().map_err(|_| {
             RequestFailure::StorageUnavailable(format!("{kind} storage is unavailable"))
         })?;
         let path = self
             .stores
             .borrow_mut()
-            .write_download(content, artifact_name, self.clock.wall())
+            .write_download(session, content, artifact_name, self.clock.wall())
             .map_err(|_| {
                 RequestFailure::StorageUnavailable(format!("{kind} storage is unavailable"))
             })?;
@@ -167,6 +174,7 @@ impl Broker {
 
     fn store_media(
         &self,
+        session: SessionId,
         media: &types::Media,
         body: &types::MediaBody,
         loaded: bool,
@@ -184,7 +192,7 @@ impl Broker {
             )));
         }
         let content = self.scrubbed_content(&body.content, &media_type);
-        let path = self.keep_saved(&content, name.as_str(), "media")?;
+        let path = self.keep_saved(session, &content, name.as_str(), "media")?;
         let mut result = Object::new();
         result.insert("path", text(path));
         result.insert("name", text(name.as_str()));
@@ -203,7 +211,11 @@ impl Broker {
         Ok(result)
     }
 
-    fn store_document(&self, shown: &types::ShownDocument) -> Result<Object, RequestFailure> {
+    fn store_document(
+        &self,
+        session: SessionId,
+        shown: &types::ShownDocument,
+    ) -> Result<Object, RequestFailure> {
         let Some(body) = shown
             .body
             .as_ref()
@@ -215,7 +227,7 @@ impl Broker {
             document_file(&shown.url, &shown.file_name, body.declared_type.as_deref())
                 .map_err(|_| EngineFailure::Unexpected)?;
         let content = self.scrubbed_content(&body.content, &media_type);
-        let path = self.keep_saved(&content, name.as_str(), DOCUMENT_KIND)?;
+        let path = self.keep_saved(session, &content, name.as_str(), DOCUMENT_KIND)?;
         let mut result = Object::new();
         result.insert("path", text(path));
         result.insert("name", text(name.as_str()));
@@ -256,7 +268,7 @@ impl Broker {
                 deadline.as_ref(),
             )
             .await?;
-            return self.store_document(&document);
+            return self.store_document(at.session, &document);
         };
         let media = self
             .run_scoped_ref(at, shown.id, reference, |target| async move {
@@ -274,7 +286,7 @@ impl Broker {
             })
             .await?;
         let (body, loaded) = self.media_body(at, shown.id, &media).await?;
-        self.store_media(&media, &body, loaded)
+        self.store_media(at.session, &media, &body, loaded)
     }
 }
 

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `fetch --find` searches long pages in one pass.
 - `betake fetch` waits for a busy site's turn until the request's own deadline, before it opens a tab, and the wait no longer counts against the time a page has to load.
 - `betake fetch` help says it loads its eight pages four at a time, as it does.
+- Looks, downloads, saves, and diagnostic captures are stored under a directory of the session that made them, so a mount of one session's directory shows no other session's files. Files stored by an earlier version still expire after 24 hours.
 
 ### Fixed
 
@@ -25,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A site that gives `betake fetch` no turn in time fails only its own URLs, and pages already read are returned when the deadline stops the others.
 - `betake fetch --from 0` reads from the start instead of being refused.
 - `fetch` and `read` report verification and forced sign-in walls instead of returning them as page content. A single blocked fetch fails, and a batch keeps each URL's result but exits nonzero if a wall leaves it with no successful pages.
+- `betake doctor` passes on a host that only sets `BETAKE_SOCKET_PATH` to a live forwarded broker, and skips the checks of the broker install there.
 
 ## [0.2.0] - 2026-12-20
 

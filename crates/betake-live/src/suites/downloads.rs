@@ -168,7 +168,9 @@ fn assert_stored(
     )?;
     ctx.assert_eq(
         ctx.data_dir.join("downloads").display().to_string(),
-        path.parent().map(|parent| parent.display().to_string()),
+        path.ancestors()
+            .nth(2)
+            .map(|store| store.display().to_string()),
     )?;
     let file_name = path
         .file_name()
@@ -413,11 +415,10 @@ fn a_download_past_the_limit_is_cancelled_and_not_kept(ctx: &mut CaseContext<'_>
             count_f64(ENDLESS_LIMIT),
             "",
         )?;
-        let directory = ctx.data_dir.join("downloads");
-        let left: Vec<String> = std::fs::read_dir(&directory)
-            .map_err(|error| os_error(&directory, &error))?
-            .flatten()
-            .map(|entry| entry.path().display().to_string())
+        let left: Vec<String> = ctx
+            .stored_files("downloads")?
+            .iter()
+            .map(|path| path.display().to_string())
             .collect();
         ctx.assert_eq(Vec::<String>::new(), left)
     });

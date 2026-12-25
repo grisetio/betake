@@ -12,14 +12,16 @@ use crate::{cli::run::diff, py_list};
 const UUID: &str = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const TIME: &str = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z";
 const INTEGER: &str = "0|[1-9][0-9]*";
+const HEX: &str = "[0-9a-f]{32}";
 const NAME: &str = r"[a-z0-9_]+(?:-[0-9]+)?";
 const SHOWN_DIFF_LINES: usize = 14;
 const UUID_LENGTH: usize = 36;
 const TIME_LENGTH: usize = 27;
+const HEX_LENGTH: usize = 32;
 
 static PLACEHOLDER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(&format!(
-        r#""<int:(?P<number>{NAME})>"|<(?P<kind>uuid|time|int):(?P<name>{NAME})>"#
+        r#""<int:(?P<number>{NAME})>"|<(?P<kind>uuid|time|int|hex):(?P<name>{NAME})>"#
     ))
     .ok()
 });
@@ -29,6 +31,7 @@ pub enum Kind {
     Uuid,
     Time,
     Int,
+    Hex,
 }
 
 impl Kind {
@@ -37,6 +40,7 @@ impl Kind {
             Self::Uuid => "uuid",
             Self::Time => "time",
             Self::Int => "int",
+            Self::Hex => "hex",
         }
     }
 
@@ -45,6 +49,7 @@ impl Kind {
             Self::Uuid => UUID,
             Self::Time => TIME,
             Self::Int => INTEGER,
+            Self::Hex => HEX,
         }
     }
 
@@ -52,6 +57,7 @@ impl Kind {
         match name {
             "uuid" => Self::Uuid,
             "time" => Self::Time,
+            "hex" => Self::Hex,
             _ => Self::Int,
         }
     }
@@ -73,7 +79,7 @@ fn common(kind: Kind, value: &str) -> String {
     match kind {
         Kind::Time => microseconds_since_epoch(value)
             .map_or_else(|| value.to_owned(), |micros| micros.to_string()),
-        Kind::Uuid | Kind::Int => value.to_owned(),
+        Kind::Uuid | Kind::Int | Kind::Hex => value.to_owned(),
     }
 }
 
@@ -101,22 +107,23 @@ impl Bindings {
         })
     }
 
-    pub fn repeated_uuids(&self) -> Vec<String> {
-        let mut names: Vec<(&str, Vec<&str>)> = Vec::new();
+    pub fn repeated_ids(&self) -> Vec<String> {
+        let mut names: Vec<(Kind, &str, Vec<&str>)> = Vec::new();
         for (name, (kind, value)) in &self.values {
-            if *kind != Kind::Uuid {
+            if !matches!(kind, Kind::Uuid | Kind::Hex) {
                 continue;
             }
-            match names.iter_mut().find(|(bound, _)| *bound == value) {
-                Some((_, shared)) => shared.push(name),
-                None => names.push((value, vec![name])),
+            match names.iter_mut().find(|(_, bound, _)| *bound == value) {
+                Some((_, _, shared)) => shared.push(name),
+                None => names.push((*kind, value, vec![name])),
             }
         }
         names
             .iter()
-            .flat_map(|(value, shared)| {
+            .flat_map(|(kind, value, shared)| {
+                let kind = kind.name();
                 shared.windows(2).map(move |pair| match pair {
-                    [a, b] => format!("<uuid:{a}> and <uuid:{b}> are both {value}"),
+                    [a, b] => format!("<{kind}:{a}> and <{kind}:{b}> are both {value}"),
                     _ => String::new(),
                 })
             })
@@ -279,6 +286,15 @@ fn uuid_at(bytes: &[u8], at: usize) -> bool {
             })
 }
 
+fn hex_at(bytes: &[u8], at: usize) -> bool {
+    let run = |byte: Option<&u8>| byte.copied().is_some_and(hex);
+    bytes
+        .get(at..at + HEX_LENGTH)
+        .is_some_and(|candidate| candidate.iter().copied().all(hex))
+        && !run(at.checked_sub(1).and_then(|before| bytes.get(before)))
+        && !run(bytes.get(at + HEX_LENGTH))
+}
+
 fn time_at(bytes: &[u8], at: usize) -> bool {
     let Some(candidate) = bytes.get(at..at + TIME_LENGTH) else {
         return false;
@@ -307,6 +323,8 @@ fn varying(text: &str) -> (Vec<(Kind, &str)>, Vec<&str>) {
             Some((Kind::Uuid, at + UUID_LENGTH))
         } else if time_at(bytes, at) {
             Some((Kind::Time, at + TIME_LENGTH))
+        } else if hex_at(bytes, at) {
+            Some((Kind::Hex, at + HEX_LENGTH))
         } else if bytes.get(at).is_some_and(u8::is_ascii_digit) {
             let end = bytes
                 .get(at..)
@@ -428,6 +446,29 @@ impl Template {
         }
     }
 
+    pub fn tree(
+        &mut self,
+        first: &[(String, String)],
+        second: &[(String, String)],
+        at: &str,
+    ) -> Result<Vec<(String, String)>, Unpinned> {
+        let entries = |tree: &[(String, String)]| -> Vec<String> {
+            tree.iter().map(|(_, entry)| entry.clone()).collect()
+        };
+        if entries(first) != entries(second) {
+            return Err(Unpinned(format!("{at} saw two different trees")));
+        }
+        first
+            .iter()
+            .zip(second)
+            .map(|((a, entry), (b, _))| {
+                let path =
+                    self.text(&Text::from(a.as_str()), &Text::from(b.as_str()), "path", at)?;
+                Ok((path.lossy(), entry.clone()))
+            })
+            .collect()
+    }
+
     fn text(&mut self, first: &Text, second: &Text, key: &str, at: &str) -> Result<Text, Unpinned> {
         let unpinned = || {
             Unpinned(format!(
@@ -461,6 +502,9 @@ impl Template {
             } else if *kind == Kind::Int && (varies || (self.timed && timed_key(hint))) {
                 let name = self.namer.name(Kind::Int, hint, a, b);
                 built.push_str(&format!("<int:{name}>"));
+            } else if *kind == Kind::Hex && varies {
+                let name = self.namer.name(Kind::Hex, hint, a, b);
+                built.push_str(&format!("<hex:{name}>"));
             } else if varies {
                 return Err(unpinned());
             } else {
@@ -518,13 +562,56 @@ mod tests {
         };
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(
-            bindings.repeated_uuids(),
+            bindings.repeated_ids(),
             ["<uuid:a> and <uuid:b> are both 550e8400-e29b-41d4-a716-446655440000"]
         );
         assert!(matches!(
             match_template(r#"{"n":"<int:x>"}"#, r#"{"n":"7"}"#, &mut bindings),
             Matched::Differs
         ));
+    }
+
+    #[test]
+    fn a_stored_file_named_in_a_frame_is_the_one_in_the_tree() {
+        let session = "session-d4f0bc5a29de06b510f9aa428f1eedba";
+        let tree = |id: &str| {
+            vec![
+                (format!("looks/{session}"), "directory 0700".to_owned()),
+                (format!("looks/{session}/{id}.png"), "file 0600".to_owned()),
+            ]
+        };
+        let frame = |id: &str| parse(&format!(r#"{{"path":"looks/{session}/{id}.png"}}"#)).unwrap();
+        let first = "0123456789abcdef0123456789abcdef";
+        let second = "f123456789abcdef0123456789abcdef";
+        let mut template = Template::new(false);
+        let pinned = template
+            .value(&frame(first), &frame(second), "frame", "f")
+            .unwrap();
+        assert_eq!(
+            pinned.compact(),
+            format!(r#"{{"path":"looks/{session}/<hex:path>.png"}}"#)
+        );
+        assert_eq!(
+            template.tree(&tree(first), &tree(second), "t").unwrap(),
+            tree("<hex:path>")
+        );
+        assert!(
+            template
+                .tree(&tree(first), &tree(second)[..1], "t")
+                .is_err()
+        );
+
+        let mut bindings = Bindings::default();
+        let bound = |bindings: &mut Bindings, id: &str| match match_template(
+            &pinned.compact(),
+            &frame(id).compact(),
+            bindings,
+        ) {
+            Matched::Problems(problems) => problems.len(),
+            Matched::Differs => panic!("the template should match"),
+        };
+        assert_eq!(bound(&mut bindings, first), 0);
+        assert_eq!(bound(&mut bindings, second), 1);
     }
 
     #[test]

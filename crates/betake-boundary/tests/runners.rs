@@ -298,6 +298,69 @@ fn a_symlinked_executable_finds_a_sibling_program_beside_its_target() {
 }
 
 #[test]
+fn a_binary_run_alone_has_no_program_of_its_install_beside_it() {
+    let directory = scratch();
+    let (repository, _) = case_root(
+        &directory,
+        "cli",
+        "alone",
+        r#"{"args": [], "alone": true, "exit": 0}"#,
+    );
+    let install = directory.path().join("install");
+    std::fs::create_dir(&install).unwrap();
+    program(&install, "betake-broker", "exit 0\n");
+    let executable = program(&install, "betake", "cd \"${0%/*}\" && echo *\n");
+    let case = cases::load(&repository, "alone").unwrap();
+
+    let outcome = cli_run::run(&case, &executable, "0123456789abcdef").unwrap();
+
+    assert_eq!("betake\n", String::from_utf8(outcome.stdout).unwrap());
+}
+
+const TWO_REQUESTS: &str = r#"{
+  "args": ["doctor"],
+  "connections": [
+    [{"receive": {"type": "request", "request_id": "<request-id>"}, "send": []}],
+    [{"receive": {"type": "request", "request_id": "<request-id>"}, "send": []}]
+  ],
+  "exit": 0
+}
+"#;
+
+#[test]
+fn the_request_id_of_each_connection_is_the_one_sent_on_it() {
+    let first = "550e8400-e29b-41d4-a716-446655440000";
+    let second = "650e8400-e29b-41d4-a716-446655440000";
+    let request = |id: &str| vec![format!(r#"{{"type":"request","request_id":"{id}"}}"#)];
+    let outcome = |second: &str| Outcome {
+        exit: Status::Code(0),
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        connections: vec![request(first), request(second)],
+        values: vec![("<request-id>", first.to_owned())],
+    };
+    let directory = scratch();
+    let (repository, case_directory) = case_root(&directory, "cli", "two", TWO_REQUESTS);
+    let case = cases::load(&repository, "two").unwrap();
+
+    assert_eq!(
+        cli_run::differences(&case, &outcome(second)),
+        Vec::<String>::new()
+    );
+    let refused = cli_run::differences(&case, &outcome("again")).join("\n");
+    assert!(
+        refused.contains("request id: 'again' is not a canonical UUIDv4"),
+        "{refused}"
+    );
+    assert!(refused.contains("+connection 2:"), "{refused}");
+
+    record_outcome(&repository, &case, &outcome(second)).unwrap();
+    let recorded =
+        json::parse(&std::fs::read_to_string(case_directory.join(CASE_FILE)).unwrap()).unwrap();
+    assert!(recorded.equals(&json::parse(TWO_REQUESTS).unwrap()));
+}
+
+#[test]
 fn the_summary_counts_only_the_cases_it_recorded() {
     let names: Vec<String> = [
         "success-json",

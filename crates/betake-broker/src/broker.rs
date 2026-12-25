@@ -1198,7 +1198,7 @@ impl Broker {
             .and_then(|bytes| {
                 self.stores
                     .borrow_mut()
-                    .write_capture(&bytes, self.clock.wall())
+                    .write_capture(session, &bytes, self.clock.wall())
                     .ok()
             });
         match stored {

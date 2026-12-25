@@ -689,7 +689,6 @@ fn a_canary_never_leaves_the_broker_by_any_channel_of_a_blind_tab() {
     );
     let socket = socket_of(&script);
     let agent = session("agent");
-    let capture_dir = script.directory().join("capture");
     scenario_vaulted(
         &script,
         (false, false, true),
@@ -793,11 +792,10 @@ fn a_canary_never_leaves_the_broker_by_any_channel_of_a_blind_tab() {
     );
     assert!(!operations.contains(&"capture_view".to_owned()));
     assert!(!operations.contains(&"read_rendered_text".to_owned()));
-    let stored = std::fs::read_dir(&capture_dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| std::fs::read(entry.path()).ok())
+    let stored = script
+        .stored_files("capture")
+        .iter()
+        .map(|path| std::fs::read(path).expect("stored capture"))
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .collect::<String>();
     assert_hidden(&stored, CANARY);

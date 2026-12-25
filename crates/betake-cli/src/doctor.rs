@@ -31,8 +31,9 @@ use crate::skill_cmd::{AGENT_SKILL_ROOTS, externally_managed_skill_target, skill
 
 pub const DOCTOR_COMMAND: &str = "doctor";
 const STALE_WATCH_SPAN: Span = Span::hours(24);
-const ENV_CONFIG_VARS: [&str; 8] = [
-    "BETAKE_SOCKET_PATH",
+const SOCKET_VAR: &str = "BETAKE_SOCKET_PATH";
+const BROKER_INSTALL_CHECKS: &str = "binaries, firefox, addons, security-watch";
+const BROKER_CONFIG_VARS: [&str; 7] = [
     "BETAKE_DATA_DIR",
     "BETAKE_RUNTIME_DIR",
     "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
@@ -47,6 +48,7 @@ pub const DOCTOR_HELP: &str = "Usage:\n  betake doctor\n  betake help [COMMAND..
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckStatus {
     Ok,
+    Skip,
     Warn,
     Fail,
 }
@@ -55,6 +57,7 @@ impl CheckStatus {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Ok => "ok",
+            Self::Skip => "skip",
             Self::Warn => "warn",
             Self::Fail => "fail",
         }
@@ -74,6 +77,15 @@ impl CheckResult {
         Self {
             name,
             status: CheckStatus::Ok,
+            detail: detail.into(),
+            fix: None,
+        }
+    }
+
+    fn skip(name: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            name,
+            status: CheckStatus::Skip,
             detail: detail.into(),
             fix: None,
         }
@@ -148,6 +160,7 @@ struct ResolvedConfig {
     loaded_from_file: bool,
     uses_env_config: bool,
     managed_config_file: bool,
+    names_only_a_socket: bool,
 }
 
 impl ResolvedConfig {
@@ -194,7 +207,7 @@ fn resolve_config(env: &dyn Fn(&str) -> Option<OsString>) -> ResolvedConfig {
 
     let socket_path = resolve_path_field(
         env,
-        "BETAKE_SOCKET_PATH",
+        SOCKET_VAR,
         file_config.as_ref().map(|cfg| cfg.socket_path.as_str()),
     );
     let data_dir = resolve_path_field(
@@ -245,9 +258,13 @@ fn resolve_config(env: &dyn Fn(&str) -> Option<OsString>) -> ResolvedConfig {
             .as_ref()
             .and_then(|cfg| cfg.phishing_list.as_deref()),
     );
-    let uses_env_config = ENV_CONFIG_VARS
+    let names_a_socket = non_empty_env(env, SOCKET_VAR).is_some();
+    let configures_a_broker = BROKER_CONFIG_VARS
         .iter()
         .any(|name| non_empty_env(env, name).is_some());
+    let uses_env_config = names_a_socket || configures_a_broker;
+    let names_only_a_socket =
+        names_a_socket && !configures_a_broker && !config_file.as_deref().is_some_and(is_present);
     let managed_config_file = config_file.as_deref().is_some_and(links_into_nix_store);
     let tailnet_helper = resolve_path_field(
         env,
@@ -282,6 +299,37 @@ fn resolve_config(env: &dyn Fn(&str) -> Option<OsString>) -> ResolvedConfig {
         loaded_from_file: file_config.is_some(),
         uses_env_config,
         managed_config_file,
+        names_only_a_socket,
+    }
+}
+
+fn is_present(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BrokerInstall {
+    Here,
+    Elsewhere,
+}
+
+impl BrokerInstall {
+    fn expected(resolved: &ResolvedConfig, bin_dir: &Path) -> Self {
+        let has_broker_binary = REQUIRED_BINARIES
+            .iter()
+            .any(|name| is_present(&bin_dir.join(name)));
+        if resolved.names_only_a_socket && !has_broker_binary {
+            Self::Elsewhere
+        } else {
+            Self::Here
+        }
+    }
+
+    fn fix(self, fix: &str) -> String {
+        match self {
+            Self::Here => fix.to_owned(),
+            Self::Elsewhere => format!("on the broker's host, {fix}"),
+        }
     }
 }
 
@@ -578,73 +626,126 @@ fn first_report_line(result: &Object) -> Option<String> {
     }
 }
 
-fn check_broker(resolved: &ResolvedConfig, installed: Installed) -> CheckResult {
+struct BrokerProbe {
+    check: CheckResult,
+    answered: bool,
+}
+
+impl BrokerProbe {
+    const fn unanswered(check: CheckResult) -> Self {
+        Self {
+            check,
+            answered: false,
+        }
+    }
+
+    const fn answered(check: CheckResult) -> Self {
+        Self {
+            check,
+            answered: true,
+        }
+    }
+}
+
+fn security_note(security: &Object) -> Option<&'static str> {
+    if matches!(security.get("warning"), Some(Value::Bool(true))) {
+        return Some("security warning active");
+    }
+    matches!(security.get("unknown"), Some(Value::Array(sources)) if !sources.is_empty())
+        .then_some("security unverified")
+}
+
+fn probe_broker(
+    resolved: &ResolvedConfig,
+    install: BrokerInstall,
+    installed: Installed,
+) -> BrokerProbe {
     let Some(socket_path) = &resolved.socket_path else {
         let fix = if resolved.suggest_install() {
             "run betake install"
         } else {
             "set BETAKE_SOCKET_PATH"
         };
-        return CheckResult::fail("broker", "socket_path is not configured", fix);
+        return BrokerProbe::unanswered(CheckResult::fail(
+            "broker",
+            "socket_path is not configured",
+            fix,
+        ));
     };
     let Some(usage) = skill_usage(installed) else {
-        return CheckResult::fail("broker", "could not compute skill hash", "reinstall betake");
+        return BrokerProbe::unanswered(CheckResult::fail(
+            "broker",
+            "could not compute skill hash",
+            "reinstall betake",
+        ));
     };
+    let read_log = install.fix("check ~/Library/Logs/betake-broker.log and restart betake-broker");
     let view = match probe_operation(socket_path, Operation::ViewStatus, &usage) {
         Ok(result) => result,
         Err(DispatchError::Local(reason)) => {
-            let fix = if resolved.suggest_install() {
-                "start betake-broker or run betake install"
-            } else {
-                "start or restart betake-broker"
+            let fix = match install {
+                BrokerInstall::Elsewhere => {
+                    "start betake-broker on its host, or restore the forward to BETAKE_SOCKET_PATH"
+                }
+                BrokerInstall::Here if resolved.suggest_install() => {
+                    "start betake-broker or run betake install"
+                }
+                BrokerInstall::Here => "start or restart betake-broker",
             };
-            return CheckResult::fail("broker", String::from_utf16_lossy(reason.units()), fix);
+            return BrokerProbe::unanswered(CheckResult::fail(
+                "broker",
+                String::from_utf16_lossy(reason.units()),
+                fix,
+            ));
         }
         Err(DispatchError::Operation(failure)) => {
-            return CheckResult::fail(
+            return BrokerProbe::answered(CheckResult::fail(
                 "broker",
                 format!("view status failed ({}): {}", failure.code, failure.detail),
-                "check ~/Library/Logs/betake-broker.log and restart betake-broker",
-            );
+                read_log,
+            ));
         }
     };
     let security = match probe_operation(socket_path, Operation::SecurityStatus, &usage) {
         Ok(result) => result,
         Err(DispatchError::Local(reason)) => {
-            return CheckResult::fail(
+            return BrokerProbe::answered(CheckResult::fail(
                 "broker",
                 format!(
                     "security status failed: {}",
                     String::from_utf16_lossy(reason.units())
                 ),
-                "check ~/Library/Logs/betake-broker.log and restart betake-broker",
-            );
+                read_log,
+            ));
         }
         Err(DispatchError::Operation(failure)) => {
-            return CheckResult::fail(
+            return BrokerProbe::answered(CheckResult::fail(
                 "broker",
                 format!(
                     "security status failed ({}): {}",
                     failure.code, failure.detail
                 ),
-                "check ~/Library/Logs/betake-broker.log and restart betake-broker",
-            );
+                read_log,
+            ));
         }
     };
     let view_summary = first_report_line(&view).unwrap_or_else(|| "ok".to_owned());
-    let security_warning = matches!(security.get("warning"), Some(Value::Bool(true)));
-    let security_note = if security_warning {
-        "security warning active"
-    } else {
-        "security ok"
-    };
-    CheckResult::ok(
-        "broker",
-        format!(
-            "alive at {} (view: {view_summary}; {security_note})",
-            socket_path.display()
+    let concern = security_note(&security);
+    let detail = format!(
+        "alive at {} (view: {view_summary}; {})",
+        socket_path.display(),
+        concern.unwrap_or("security ok")
+    );
+    BrokerProbe::answered(match (install, concern) {
+        (BrokerInstall::Elsewhere, Some(_)) => CheckResult::warn(
+            "broker",
+            detail,
+            install.fix("run betake doctor; betake security status shows the cause"),
         ),
-    )
+        (BrokerInstall::Elsewhere, None) | (BrokerInstall::Here, _) => {
+            CheckResult::ok("broker", detail)
+        }
+    })
 }
 
 fn check_security_watch(
@@ -854,15 +955,40 @@ pub fn evaluate_doctor(
 ) -> DoctorReport {
     let resolved = resolve_config(env);
     let home = non_empty_env(env, "HOME").map(PathBuf::from);
+    let skill = check_skill(home.as_deref(), installed);
+    let install = BrokerInstall::expected(&resolved, bin_dir);
+    let broker = probe_broker(&resolved, install, installed);
+    if install == BrokerInstall::Elsewhere && broker.answered {
+        return DoctorReport {
+            checks: vec![
+                CheckResult::ok(
+                    "config",
+                    "client-only (BETAKE_SOCKET_PATH is set, and this host has no broker install)",
+                ),
+                broker.check,
+                CheckResult::skip(
+                    BROKER_INSTALL_CHECKS,
+                    "part of the broker install; run betake doctor on the broker's host to check them",
+                ),
+                skill,
+            ],
+        };
+    }
     let binaries = check_binaries(bin_dir, &resolved);
     let config = check_config(&resolved);
     let (firefox, validated) = check_firefox(&resolved);
     let addons = check_addons(&resolved);
-    let broker = check_broker(&resolved, installed);
     let watch = check_security_watch(&resolved, bin_dir, validated.as_ref(), now);
-    let skill = check_skill(home.as_deref(), installed);
     DoctorReport {
-        checks: vec![binaries, config, firefox, addons, broker, watch, skill],
+        checks: vec![
+            binaries,
+            config,
+            firefox,
+            addons,
+            broker.check,
+            watch,
+            skill,
+        ],
     }
 }
 
@@ -943,7 +1069,7 @@ mod tests {
         FirefoxVersion as WatchFirefoxVersion, ReleaseLine as WatchReleaseLine,
     };
 
-    use super::{CheckStatus, evaluate_doctor, run_doctor_with};
+    use super::{BROKER_INSTALL_CHECKS, CheckStatus, evaluate_doctor, run_doctor_with};
     use crate::skill::render_skill;
 
     static SCRATCHES: AtomicUsize = AtomicUsize::new(0);
@@ -1004,7 +1130,22 @@ mod tests {
         }
     }
 
-    fn spawn_mock_broker(socket_path: PathBuf) -> thread::JoinHandle<()> {
+    fn security_status(warning: bool, unknown: &[&str]) -> Object {
+        let mut status = Object::new();
+        status.insert("warning", Value::Bool(warning));
+        status.insert(
+            "unknown",
+            Value::Array(
+                unknown
+                    .iter()
+                    .map(|source| Value::String((*source).into()))
+                    .collect(),
+            ),
+        );
+        status
+    }
+
+    fn spawn_mock_broker(socket_path: PathBuf, security: Object) -> thread::JoinHandle<()> {
         let _ = fs::remove_file(&socket_path);
         fs::create_dir_all(socket_path.parent().unwrap()).unwrap();
         let listener = UnixListener::bind(&socket_path).unwrap();
@@ -1046,7 +1187,7 @@ mod tests {
                 if operation == "view.status" {
                     fields.insert("report", Value::String("mode: loopback (ready)".into()));
                 } else if operation == "security.status" {
-                    fields.insert("warning", Value::Bool(false));
+                    fields = security.clone();
                 }
 
                 let result = TerminalResult::new(request_id, Outcome::Succeeded(fields));
@@ -1085,7 +1226,7 @@ mod tests {
         let data_dir = root.join("data");
         let runtime_dir = root.join("rt");
         let socket_path = runtime_dir.join("b.sock");
-        let broker_handle = spawn_mock_broker(socket_path.clone());
+        let broker_handle = spawn_mock_broker(socket_path.clone(), security_status(false, &[]));
 
         let now = Date::new(2026, 12, 5).unwrap().midnight_utc();
         write_watch_state(
@@ -1155,6 +1296,189 @@ mod tests {
         assert!(rendered.contains("ok   skill: up to date"));
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    struct Client {
+        root: PathBuf,
+        bin_dir: PathBuf,
+        socket_path: PathBuf,
+        vars: HashMap<&'static str, OsString>,
+    }
+
+    impl Client {
+        fn forwarded(name: &str) -> Self {
+            let root = scratch(name);
+            let home = root.join("home");
+            let bin_dir = root.join("bin");
+            make_executable(&bin_dir.join("betake"));
+            let skill_path = home.join(".claude/skills/betake/SKILL.md");
+            fs::create_dir_all(skill_path.parent().unwrap()).unwrap();
+            fs::write(&skill_path, render_skill(Installed::SIGNED_IN)).unwrap();
+            let socket_path = root.join("b.sock");
+            let vars = HashMap::from([
+                ("HOME", OsString::from(&home)),
+                ("BETAKE_SOCKET_PATH", OsString::from(&socket_path)),
+            ]);
+            Self {
+                root,
+                bin_dir,
+                socket_path,
+                vars,
+            }
+        }
+
+        fn doctor(&self) -> (u8, String) {
+            let mut out = Vec::new();
+            let mut err = Vec::new();
+            let status = run_doctor_with(
+                &[],
+                &|name| self.vars.get(name).cloned(),
+                &self.bin_dir,
+                Installed::SIGNED_IN,
+                Date::new(2026, 12, 5).unwrap().midnight_utc(),
+                &mut out,
+                &mut err,
+            );
+            assert!(err.is_empty());
+            (status, String::from_utf8(out).unwrap())
+        }
+
+        fn doctor_with_broker(&self, security: Object) -> (u8, String) {
+            let broker = spawn_mock_broker(self.socket_path.clone(), security);
+            let checked = self.doctor();
+            broker.join().unwrap();
+            checked
+        }
+    }
+
+    impl Drop for Client {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn statuses(rendered: &str) -> Vec<(&str, &str)> {
+        rendered
+            .lines()
+            .map(|line| {
+                let (check, _) = line.split_once(':').unwrap();
+                let (status, name) = check.split_once(' ').unwrap();
+                (status, name.trim_start())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_client_of_a_live_forwarded_broker_skips_the_broker_install_and_exits_zero() {
+        let client = Client::forwarded("forwarded");
+
+        let (status, rendered) = client.doctor_with_broker(security_status(false, &[]));
+
+        assert_eq!(0, status, "doctor output:\n{rendered}");
+        assert_eq!(
+            vec![
+                ("ok", "config"),
+                ("ok", "broker"),
+                ("skip", BROKER_INSTALL_CHECKS),
+                ("ok", "skill"),
+            ],
+            statuses(&rendered)
+        );
+    }
+
+    #[test]
+    fn a_forwarded_brokers_security_concern_is_a_warning_on_its_client() {
+        for (security, note) in [
+            (
+                security_status(true, &["releases"]),
+                "security warning active",
+            ),
+            (
+                security_status(false, &["watch_state"]),
+                "security unverified",
+            ),
+        ] {
+            let client = Client::forwarded("forwarded-security");
+
+            let (status, rendered) = client.doctor_with_broker(security);
+
+            assert_eq!(0, status, "doctor output:\n{rendered}");
+            let broker = rendered.lines().nth(1).unwrap();
+            assert!(broker.starts_with("warn broker: alive at"), "{broker}");
+            assert!(broker.contains(note), "{broker}");
+            assert!(broker.contains("(fix: on the broker's host,"), "{broker}");
+        }
+    }
+
+    #[test]
+    fn any_trace_of_a_broker_install_keeps_the_full_checks_beside_a_live_broker() {
+        use std::os::unix::fs::symlink;
+
+        type LeaveTrace = fn(&mut Client);
+
+        let traces: [(&str, LeaveTrace); 4] = [
+            ("one-binary", |client| {
+                make_executable(&client.bin_dir.join("betake-broker"));
+            }),
+            ("broken-binary", |client| {
+                symlink(
+                    client.root.join("missing"),
+                    client.bin_dir.join("betake-security-watch"),
+                )
+                .unwrap();
+            }),
+            ("broken-install-json", |client| {
+                let config =
+                    default_config_path_with(|name| client.vars.get(name).cloned()).unwrap();
+                fs::create_dir_all(config.parent().unwrap()).unwrap();
+                symlink(client.root.join("missing"), config).unwrap();
+            }),
+            ("broker-variable", |client| {
+                client
+                    .vars
+                    .insert("BETAKE_DATA_DIR", client.root.join("data").into());
+            }),
+        ];
+        for (name, leave) in traces {
+            let mut client = Client::forwarded(name);
+            leave(&mut client);
+
+            let (status, rendered) = client.doctor_with_broker(security_status(false, &[]));
+
+            assert_eq!(1, status, "{name}:\n{rendered}");
+            assert_eq!(
+                vec![
+                    ("fail", "binaries"),
+                    ("fail", "config"),
+                    ("fail", "firefox"),
+                    ("fail", "addons"),
+                    ("ok", "broker"),
+                    ("warn", "security-watch"),
+                    ("ok", "skill"),
+                ],
+                statuses(&rendered),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dead_forwarded_socket_keeps_the_full_checks_and_names_the_forward() {
+        let client = Client::forwarded("forwarded-dead");
+
+        let (status, rendered) = client.doctor();
+
+        assert_eq!(1, status, "doctor output:\n{rendered}");
+        assert!(rendered.contains("fail binaries:"), "{rendered}");
+        assert!(rendered.contains("fail config:"), "{rendered}");
+        let broker = rendered
+            .lines()
+            .find(|line| line.starts_with("fail broker:"))
+            .unwrap();
+        assert!(
+            broker.contains("restore the forward to BETAKE_SOCKET_PATH"),
+            "{broker}"
+        );
     }
 
     #[test]

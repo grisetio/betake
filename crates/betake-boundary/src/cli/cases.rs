@@ -9,9 +9,10 @@ pub const CASE_FILE: &str = "case.json";
 pub const TIMED_OUT: &str = "timed out";
 const DEFAULT_TIMEOUT_SECONDS: f64 = 10.0;
 const MAX_TIMEOUT_SECONDS: f64 = 60.0;
-const CASE_KEYS: [&str; 14] = [
+const CASE_KEYS: [&str; 15] = [
     "args",
     "name",
+    "alone",
     "env",
     "stdin",
     "streams",
@@ -143,6 +144,7 @@ pub struct Case {
     pub directory: PathBuf,
     pub args: Vec<Text>,
     pub program: Option<String>,
+    pub alone: bool,
     pub env: Vec<(String, Option<Text>)>,
     pub stdin: Vec<u8>,
     pub stdout: StreamMode,
@@ -524,6 +526,16 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
                 .ok_or_else(|| CaseError::invalid(&reader.at, "name must be a file name"))?,
         ),
     };
+    let alone = match data.get("alone") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => {
+            return Err(CaseError::invalid(
+                &reader.at,
+                "alone must be true or false",
+            ));
+        }
+    };
     let empty = Value::Object(Vec::new());
     let env_fields = reader.mapping(Some(data.get("env").unwrap_or(&empty)), "env")?;
     let env: Option<Vec<(String, Option<Text>)>> = env_fields
@@ -720,6 +732,7 @@ pub fn load(repository: &Repository, name: &str) -> Result<Case, CaseError> {
         directory,
         args,
         program,
+        alone,
         env,
         stdin,
         stdout,

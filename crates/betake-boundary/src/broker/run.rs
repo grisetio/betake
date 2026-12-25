@@ -1079,14 +1079,24 @@ fn asked_problems(
     }
 }
 
-fn same_tree(expected: &[(String, String)], seen: &Observation) -> bool {
+fn tree_problems(
+    at: &str,
+    expected: &[(String, String)],
+    seen: &Observation,
+    bindings: &mut Bindings,
+) -> Vec<String> {
+    let expected = tree_value(expected);
     let Observation::Tree(seen) = seen else {
-        return false;
+        return vec![shown_diff(at, &expected, &Value::text(&seen.shown()))];
     };
-    let expected: BTreeMap<&String, &String> =
-        expected.iter().map(|(path, entry)| (path, entry)).collect();
-    let seen: BTreeMap<&String, &String> = seen.iter().map(|(path, entry)| (path, entry)).collect();
-    expected == seen
+    let seen = tree_value(seen);
+    match match_template(&frame_text(&expected), &frame_text(&seen), bindings) {
+        Matched::Differs => vec![shown_diff(at, &expected, &seen)],
+        Matched::Problems(found) => found
+            .into_iter()
+            .map(|problem| format!("{at}: {problem}"))
+            .collect(),
+    }
 }
 
 pub fn differences(case: &Case, outcome: &Outcome) -> Vec<String> {
@@ -1163,16 +1173,7 @@ pub fn differences(case: &Case, outcome: &Outcome) -> Vec<String> {
             )),
             Step::Files {
                 tree: Some(expected),
-            } => {
-                if !same_tree(expected, seen) {
-                    let actual = if let Observation::Tree(tree) = seen {
-                        tree_value(tree)
-                    } else {
-                        Value::text(&seen.shown())
-                    };
-                    found.push(shown_diff(&at, &tree_value(expected), &actual));
-                }
-            }
+            } => found.extend(tree_problems(&at, expected, seen, &mut bindings)),
             Step::Adapter {
                 launches: Some(launches),
             } => found.extend(asked_problems(
@@ -1214,7 +1215,7 @@ pub fn differences(case: &Case, outcome: &Outcome) -> Vec<String> {
     found.extend(open.iter().map(|name| {
         format!("connection {name} was left open; end it with a closed or hang_up step")
     }));
-    found.extend(bindings.repeated_uuids());
+    found.extend(bindings.repeated_ids());
     if let Some(exited) = &outcome.exited {
         found.push(format!(
             "the broker exited with {exited} before the runner stopped it, and no exit step expects it"

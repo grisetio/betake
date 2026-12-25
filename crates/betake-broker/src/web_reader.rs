@@ -1172,7 +1172,10 @@ impl Broker {
                 let Some(loaded) = loaded else {
                     let mut out = Object::new();
                     out.insert("url", text(ask.url.as_str()));
-                    out.insert("downloads", Value::Array(self.store_downloads(downloads)));
+                    out.insert(
+                        "downloads",
+                        Value::Array(self.store_downloads(at.session, downloads)),
+                    );
                     return Ok(PageOutcome::Unread(out));
                 };
                 let loaded = Rc::new(loaded);
@@ -1218,14 +1221,14 @@ impl Broker {
             loaded,
             reading,
             loaded_seconds_ago,
-            downloads: self.store_downloads(downloads),
+            downloads: self.store_downloads(at.session, downloads),
         }))
     }
 
-    fn store_downloads(&self, downloads: Vec<DownloadedFile>) -> Vec<Value> {
+    fn store_downloads(&self, session: SessionId, downloads: Vec<DownloadedFile>) -> Vec<Value> {
         downloads
             .into_iter()
-            .map(|file| Value::Object(self.store_download(file)))
+            .map(|file| Value::Object(self.store_download(session, file)))
             .collect()
     }
 

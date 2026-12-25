@@ -117,14 +117,14 @@ fn expectation(
             ]))
         }
         (Step::Files { .. }, (Observation::Tree(a), Observation::Tree(b))) => {
-            if a != b {
-                return Err(refuse(format!(
+            let pinned = template.tree(a, b, at).map_err(|_| {
+                refuse(format!(
                     "{at} saw {} once and {} once",
                     tree_value(a).repr(),
                     tree_value(b).repr()
-                )));
-            }
-            Ok(Value::object([("files", tree_value(a))]))
+                ))
+            })?;
+            Ok(Value::object([("files", tree_value(&pinned))]))
         }
         (Step::Adapter { .. }, (a, b)) => {
             let (Observation::Asked(a), Observation::Asked(b)) = (a, b) else {

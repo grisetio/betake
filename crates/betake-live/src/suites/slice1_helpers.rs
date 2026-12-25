@@ -664,19 +664,6 @@ pub fn read_text(path: &Path) -> CaseOutcome<String> {
     std::fs::read_to_string(path).map_err(|error| file_failure(path, &error))
 }
 
-pub fn listed(directory: &Path) -> CaseOutcome<Vec<std::path::PathBuf>> {
-    let entries = std::fs::read_dir(directory).map_err(|error| file_failure(directory, &error))?;
-    let mut paths = Vec::new();
-    for entry in entries {
-        paths.push(
-            entry
-                .map_err(|error| file_failure(directory, &error))?
-                .path(),
-        );
-    }
-    Ok(paths)
-}
-
 pub fn mode_of(path: &Path) -> CaseOutcome<u32> {
     use std::os::unix::fs::PermissionsExt as _;
     let metadata = std::fs::symlink_metadata(path).map_err(|error| file_failure(path, &error))?;

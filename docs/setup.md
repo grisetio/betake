@@ -198,7 +198,7 @@ Start a new shell or agent session first, so `PATH` and `BETAKE_SESSION` are in 
 betake doctor
 ```
 
-`betake doctor` checks the install from end to end and prints one line per check, each starting with `ok`, `warn`, or `fail`. It exits 0 when no check fails. A line that is not `ok` ends with the fix: do what it says and run `betake doctor` again before you continue.
+`betake doctor` checks the install from end to end and prints one line per check, each starting with `ok`, `warn`, or `fail`. It exits 0 when no check fails. A `warn` or `fail` line ends with the fix: do what it says and run `betake doctor` again before you continue. A `skip` line means that this host is only a client of a broker installed elsewhere, so a full install never prints one.
 
 ```sh
 betake machine identity

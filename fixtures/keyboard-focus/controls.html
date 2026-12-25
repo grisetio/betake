@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Keyboard focus</title>
+<style>
+body { font: 16px sans-serif; margin: 16px; }
+nav a { display: inline-block; margin: 2px; }
+.field { display: block; margin: 12px 0; }
+.veiled { display: inline-block; position: relative; width: 160px; height: 28px; }
+.veiled > select, .veiled > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.veiled > .veil { position: absolute; inset: 0; border: 1px solid #333; background: #fff; }
+.clipped { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; padding: 0; margin: -1px; }
+iframe { border: 0; width: 320px; height: 60px; }
+#stray { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<p id="status">loading</p>
+<nav></nav>
+<div class="field"><select id="far" aria-label="Far size"></select></div>
+<div class="field"><span class="veiled"><select id="veiled" aria-label="Veiled size"></select><span class="veil">Size</span></span></div>
+<div class="field">Clipped <select id="clipped" class="clipped" tabindex="-1" aria-label="Clipped size"></select></div>
+<div class="field"><styled-field id="shadowed-host"></styled-field></div>
+<div class="field"><iframe id="other-origin" title="Framed"></iframe><iframe id="stray" title="Stray"></iframe></div>
+<div class="field"><select id="shifting" aria-label="Shifting size"><option value="">Choose a size</option></select></div>
+<div class="field"><select id="restless" aria-label="Restless size"></select></div>
+<div class="field"><select id="resetting" aria-label="Resetting size"><option value="">Add a size</option></select></div>
+<div class="field"><select id="redrawn" aria-label="Redrawn size"></select></div>
+<div class="field"><select id="leaving" aria-label="Leaving size"></select></div>
+<div class="field"><div id="late-box" role="checkbox" aria-checked="false" tabindex="0">Late box</div></div>
+<div class="field"><span class="veiled"><input type="checkbox" id="veiled-box" aria-label="Veiled box"><span class="veil">Breakfast</span></span></div>
+<div class="field"><span class="veiled"><input type="checkbox" id="skipped-box" tabindex="-1" aria-label="Skipped box"><span class="veil">Parking</span></span></div>
+<div class="field"><span class="veiled"><input type="radio" name="bed" id="bed-one" aria-label="One bed" checked><span class="veil">One</span></span><span class="veiled"><input type="radio" name="bed" id="bed-two" aria-label="Two beds"><span class="veil">Two</span></span><span class="veiled"><input type="radio" name="bed" id="bed-three" aria-label="Three beds"><span class="veil">Three</span></span></div>
+<div class="field"><button id="far-button">Far button</button> <button id="skipped-button" tabindex="-1">Skipped button</button></div>
+<div class="field"><a id="wrapping-link" href="#wrapped"><h3 id="wrapped">Wrapped words</h3></a></div>
+<div class="field"><div id="plain-button" role="button">Plain button</div> <div id="combobox" role="combobox" aria-expanded="false" aria-label="Drawn size" tabindex="0">Small</div></div>
+<div class="field"><button id="open-notice">Open notice</button> <button id="behind">Behind button</button> <button id="hoarded">Hoarded button</button></div>
+<dialog id="notice" aria-label="Notice"><button id="close-notice">Close notice</button></dialog>
+<script>
+const framed = new URL("framed.html", location.href);
+framed.hostname = "localhost";
+for (const [id, name] of [["other-origin", "Framed"], ["stray", "Stray"]]) {
+  framed.search = name;
+  document.getElementById(id).src = framed.href;
+}
+window.addEventListener("load", () => {
+  document.getElementById("status").textContent = "controls ready";
+});
+const SIZES = ["Small", "Medium", "Large", "Huge"];
+const seen = [];
+const report = line => {
+  seen.push(line);
+  document.getElementById("status").textContent = `seen: ${seen.join(", ")}.`;
+};
+const addSizes = select => {
+  for (const size of SIZES) {
+    select.add(new Option(size, size.toLowerCase()));
+  }
+};
+const watch = root => {
+  root.addEventListener("change", event => {
+    const { id, type, checked, value } = event.target;
+    const state = type === "checkbox" ? String(checked) : type === "radio" ? "on" : value;
+    report(`${id} ${state}${event.isTrusted ? "" : " untrusted"}`);
+  });
+  root.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.target.matches("button, a")) {
+      report(`${event.target.id} ${event.key}`);
+    }
+  });
+};
+customElements.define("styled-field", class extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>.veiled{display:inline-block;position:relative;width:120px;height:28px}.veiled>input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}.veil{position:absolute;inset:0;background:#fff;border:1px solid #333}</style><select id="shadowed" aria-label="Shadowed size"></select> <span class="veiled"><input type="checkbox" id="shadowed-box" aria-label="Shadowed box"><span class="veil">Pets</span></span> <button id="shadowed-button">Shadowed button</button>`;
+    addSizes(root.getElementById("shadowed"));
+    watch(root);
+  }
+});
+const sections = location.search === "?near" ? 1 : 40;
+for (let index = 1; index <= sections; index++) {
+  const link = document.createElement("a");
+  link.href = `#section-${index}`;
+  link.textContent = `Section ${index}`;
+  document.querySelector("nav").append(link);
+}
+for (const id of ["far", "veiled", "clipped", "shifting", "restless", "resetting", "redrawn", "leaving"]) {
+  addSizes(document.getElementById(id));
+}
+watch(document);
+const shifting = document.getElementById("shifting");
+shifting.addEventListener("focus", () => {
+  if (shifting.options[0].value === "") {
+    shifting.options[0].remove();
+  }
+}, { once: true });
+const restless = document.getElementById("restless");
+let ticks = 0;
+let ticking = null;
+restless.addEventListener("focus", () => {
+  ticking ??= setInterval(() => {
+    restless.dataset.tick = String(++ticks);
+    if (ticks === 6) {
+      clearInterval(ticking);
+    }
+  }, 250);
+});
+const resetting = document.getElementById("resetting");
+resetting.addEventListener("change", () => {
+  resetting.selectedIndex = 0;
+});
+const redrawn = document.getElementById("redrawn");
+redrawn.addEventListener("change", () => {
+  const copy = redrawn.cloneNode(true);
+  copy.value = redrawn.value;
+  redrawn.replaceWith(copy);
+});
+document.getElementById("leaving").addEventListener("change", event => {
+  location.search = `?chosen=${event.target.value}`;
+});
+const lateBox = document.getElementById("late-box");
+lateBox.addEventListener("click", () => {
+  setTimeout(() => {
+    lateBox.setAttribute("aria-checked", String(lateBox.getAttribute("aria-checked") !== "true"));
+    report("late-box click");
+  }, 400);
+});
+document.getElementById("hoarded").addEventListener("focus", () => {
+  document.getElementById("far-button").focus();
+});
+document.getElementById("plain-button").addEventListener("click", () => report("plain-button click"));
+document.getElementById("combobox").addEventListener("click", () => report("combobox click"));
+document.getElementById("close-notice").addEventListener("click", () => {
+  document.getElementById("notice").close();
+  report("notice closed");
+});
+document.getElementById("open-notice").addEventListener("click", () => {
+  document.getElementById("notice").showModal();
+  report("notice open");
+});
+</script>
+</body>
+</html>

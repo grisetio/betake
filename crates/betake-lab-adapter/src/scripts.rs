@@ -72,9 +72,8 @@ pub(crate) const INPUT_SEGMENTS: &str = "(element) => betakeLabInput.segments(el
 pub(crate) const INPUT_OPTION: &str = "(element, arg) => betakeLabInput.option(element, arg)";
 pub(crate) const INPUT_SELECT_OPTION: &str =
     "(element, arg) => betakeLabInput.selectOption(element, arg)";
-pub(crate) const INPUT_TAB_DISTANCE: &str = "(element) => betakeLabInput.tabDistance(element)";
-pub(crate) const INPUT_RADIO_STEPS: &str = "(element) => betakeLabInput.radioSteps(element)";
-pub(crate) const INPUT_FOCUSED: &str = "() => betakeLabInput.focused()";
+pub(crate) const INPUT_TAKE_FOCUS: &str =
+    "(element, arg) => betakeLabInput.takeFocus(element, arg)";
 pub(crate) const INPUT_PAGE_SCROLL_POINT: &str = "(arg) => betakeLabInput.pageScrollPoint(arg)";
 pub(crate) const INPUT_PAGE_SCROLL_STATE: &str = "(arg) => betakeLabInput.pageScrollState(arg)";
 pub(crate) const INPUT_SCROLL_ROUTE: &str =
@@ -84,6 +83,7 @@ pub(crate) const INPUT_FORGET_SCROLLER: &str = "(arg) => betakeLabInput.forgetSc
 
 const ARIA: &str = include_str!("../../../src/betake/firefox_experiment/aria.js");
 const CLICKABLE: &str = include_str!("../../../src/betake/firefox_experiment/clickable.js");
+const FOCUS: &str = include_str!("../../../src/betake/firefox_experiment/focus.js");
 const PAGE: &str = include_str!("../../../src/betake/firefox_experiment/page.js");
 const LAB: &str = include_str!("lab.js");
 const INPUT: &str = include_str!("input.js");
@@ -96,7 +96,7 @@ pub(crate) fn install() -> &'static str {
     static INSTALL: OnceLock<String> = OnceLock::new();
     INSTALL.get_or_init(|| {
         format!(
-            "() => {{\n{INSTALLED}\n{ARIA}\n;\n{CLICKABLE}\n;\n{PAGE}\n;\n{LAB}\n;\n{INPUT}\n  return {{ installed: true }};\n}}"
+            "() => {{\n{INSTALLED}\n{ARIA}\n;\n{CLICKABLE}\n;\n{FOCUS}\n;\n{PAGE}\n;\n{LAB}\n;\n{INPUT}\n  return {{ installed: true }};\n}}"
         )
     })
 }

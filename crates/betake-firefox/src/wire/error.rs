@@ -12,6 +12,7 @@ named!(ErrorClass {
     FocusChanged => "focus_changed",
     FocusMoved => "focus_moved",
     DropdownClosed => "dropdown_closed",
+    HighlightMoved => "highlight_moved",
     TargetCovered => "target_covered",
     ContentUnavailable => "content_unavailable",
     DocumentGone => "document_gone",
@@ -155,6 +156,8 @@ pub enum ExtensionError {
     FocusMoved,
     #[error("the select's dropdown closed before the option was chosen")]
     DropdownClosed,
+    #[error("the select's dropdown highlighted another option before Enter, so it was not sent")]
+    HighlightMoved,
     #[error("the input point is covered by another element: {by}")]
     TargetCovered { by: String },
     #[error("this is a browser page, such as New Tab, that betake cannot read or drive")]
@@ -233,6 +236,7 @@ impl ExtensionError {
             },
             ErrorClass::FocusMoved => Self::FocusMoved,
             ErrorClass::DropdownClosed => Self::DropdownClosed,
+            ErrorClass::HighlightMoved => Self::HighlightMoved,
             ErrorClass::TargetCovered => Self::TargetCovered {
                 by: covering(fields.get("by")),
             },
@@ -262,6 +266,7 @@ impl ExtensionError {
             | Self::FocusChanged { document: false }
             | Self::FocusMoved
             | Self::DropdownClosed
+            | Self::HighlightMoved
             | Self::TargetCovered { .. } => Outcome::DriverFailure {
                 stage: FailureStage::TargetValidation,
                 cause: FailureCause::InvalidTarget,

@@ -238,6 +238,7 @@ pub fn failure(error: &ExtensionError) -> Failure {
         | ExtensionError::FocusChanged { .. }
         | ExtensionError::FocusMoved
         | ExtensionError::DropdownClosed
+        | ExtensionError::HighlightMoved
         | ExtensionError::TargetCovered { .. }
         | ExtensionError::ContentUnavailable
         | ExtensionError::DocumentGone

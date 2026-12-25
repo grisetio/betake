@@ -40,6 +40,7 @@ mod frame_changes;
 mod interstitials;
 mod juggler_probe;
 mod kept_refs;
+mod keyboard_focus;
 mod lab_observation;
 mod late_downloads;
 mod late_reads;
@@ -143,6 +144,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &interstitials::SUITE,
     &juggler_probe::SUITE,
     &kept_refs::SUITE,
+    &keyboard_focus::SUITE,
     &lab_observation::SUITE,
     &late_downloads::SUITE,
     &late_downloads::LOST_SUITE,

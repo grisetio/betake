@@ -248,6 +248,7 @@ dependencies = [
  "betake-core",
  "betake-firefox",
  "betake-machine",
+ "betake-page",
  "betake-page-data",
  "betake-private-fs",
  "betake-profile-guard",
@@ -379,6 +380,7 @@ name = "betake-page"
 version = "0.2.0"
 dependencies = [
  "betake-observation",
+ "thiserror",
 ]
 
 [[package]]

@@ -50,6 +50,7 @@ files! {
     "credentials_parent.js"
     "input.js"
     "clickable.js"
+    "focus.js"
     "input_content.js"
 }
 

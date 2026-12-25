@@ -1,4 +1,5 @@
 globalThis.betakeLabInput = (() => {
+  const { parentOf, holds, deepActive, labelledControl } = betakeFocus;
   const SCROLLER_SCAN_LIMIT = 5000;
   const SCROLLABLE = new Set(["auto", "scroll", "overlay"]);
   const LOCKED = new Set(["hidden", "clip"]);
@@ -50,17 +51,6 @@ globalThis.betakeLabInput = (() => {
     };
   }
 
-  function parentOf(node) {
-    if (node.assignedSlot) {
-      return node.assignedSlot;
-    }
-    if (node.parentElement) {
-      return node.parentElement;
-    }
-    const parent = node.parentNode;
-    return parent && parent.host ? parent.host : null;
-  }
-
   function deepestAt(x, y) {
     let found = document.elementFromPoint(x, y);
     while (found && found.shadowRoot) {
@@ -71,23 +61,6 @@ globalThis.betakeLabInput = (() => {
       found = inner;
     }
     return found;
-  }
-
-  function deepActive() {
-    let active = document.activeElement;
-    while (active && active.shadowRoot && active.shadowRoot.activeElement) {
-      active = active.shadowRoot.activeElement;
-    }
-    return active;
-  }
-
-  function holds(outer, inner) {
-    for (let node = inner; node; node = parentOf(node)) {
-      if (node === outer) {
-        return true;
-      }
-    }
-    return false;
   }
 
   function box(found) {
@@ -103,13 +76,6 @@ globalThis.betakeLabInput = (() => {
     return (
       rect.width > 0 &&
       rect.height > 0 &&
-      getComputedStyle(found).visibility === "visible"
-    );
-  }
-
-  function rendered(found) {
-    return (
-      found.getClientRects().length > 0 &&
       getComputedStyle(found).visibility === "visible"
     );
   }
@@ -370,10 +336,6 @@ globalThis.betakeLabInput = (() => {
     };
   }
 
-  function labelledControl(found) {
-    return found.localName === "label" && found.control ? found.control : found;
-  }
-
   function choiceTargets(found) {
     if (!found.isConnected) {
       throw new Error("detached");
@@ -472,7 +434,7 @@ globalThis.betakeLabInput = (() => {
     const found = target instanceof Element ? target : null;
     const connected = Boolean(found && found.isConnected);
     const active = deepActive();
-    if (connected && document.hasFocus() && holds(found, active)) {
+    if (connected && betakeFocus.focused(found)) {
       return { focused: true };
     }
     const missed = { focused: false, detached: !connected };
@@ -610,102 +572,32 @@ globalThis.betakeLabInput = (() => {
     return result;
   }
 
-  function selectOption(found, { index }) {
+  function selectOption(found, { value }) {
     if (!found.isConnected) {
       throw new Error("detached");
     }
-    if (
-      found.localName !== "select" ||
-      found.namespaceURI !== "http://www.w3.org/1999/xhtml"
-    ) {
-      return false;
-    }
-    if (index < 0 || index >= found.options.length) {
-      return false;
-    }
     found.focus();
-    found.selectedIndex = index;
-    found.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-    found.dispatchEvent(new Event("change", { bubbles: true }));
-    return found.selectedIndex === index;
-  }
-
-  function radioGroup(found) {
-    if (found.localName !== "input" || found.type !== "radio" || !found.name) {
-      return null;
-    }
-    return Array.from(
-      (found.form || document).querySelectorAll(
-        `input[type="radio"][name="${CSS.escape(found.name)}"]`
-      )
-    ).filter(radio => radio.form === found.form);
-  }
-
-  function tabbable(found) {
-    if (found.tabIndex < 0 || found.matches(":disabled") || found.inert) {
+    const { select, listbox, index } = option(found, { value });
+    if (!select || listbox || index < 0) {
       return false;
     }
-    if (!rendered(found)) {
-      return false;
-    }
-    if (found.localName === "input" && found.type === "hidden") {
-      return false;
-    }
-    const group = radioGroup(found);
-    if (group) {
-      const checked = group.find(radio => radio.checked);
-      return checked ? checked === found : group[0] === found;
+    if (found.selectedIndex !== index) {
+      found.selectedIndex = index;
+      found.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      found.dispatchEvent(new Event("change", { bubbles: true }));
     }
     return true;
   }
 
-  function tabOrder() {
-    const all = Array.from(document.querySelectorAll("*")).filter(tabbable);
-    const positive = all
-      .filter(found => found.tabIndex > 0)
-      .sort((left, right) => left.tabIndex - right.tabIndex);
-    return [...positive, ...all.filter(found => found.tabIndex === 0)];
-  }
-
-  function tabDistance(found) {
+  async function takeFocus(found, { around }) {
     if (!found.isConnected) {
       throw new Error("detached");
     }
-    const control = labelledControl(found);
-    const group = radioGroup(control);
-    const active = document.activeElement;
-    if (active === control || (group && group.includes(active))) {
-      return 0;
-    }
-    const order = tabOrder();
-    const goal = group
-      ? order.findIndex(item => group.includes(item))
-      : order.indexOf(control);
-    if (goal < 0) {
-      return null;
-    }
-    const current = order.indexOf(active);
-    return current < 0 ? goal + 1 : goal - current;
-  }
-
-  function radioSteps(found) {
+    const taken = await betakeFocus.take(found, around);
     if (!found.isConnected) {
       throw new Error("detached");
     }
-    const control = labelledControl(found);
-    const group = radioGroup(control);
-    if (!group) {
-      return 0;
-    }
-    const reachable = group.filter(
-      radio => radio === control || (!radio.disabled && rendered(radio))
-    );
-    const from = reachable.indexOf(document.activeElement);
-    return from < 0 ? null : reachable.indexOf(control) - from;
-  }
-
-  function focused() {
-    return document.hasFocus();
+    return taken;
   }
 
   function overflowOf(node, horizontal) {
@@ -1045,9 +937,7 @@ globalThis.betakeLabInput = (() => {
     segments,
     option,
     selectOption,
-    tabDistance,
-    radioSteps,
-    focused,
+    takeFocus,
     pageScrollPoint,
     pageScrollState,
     scrollRoute,

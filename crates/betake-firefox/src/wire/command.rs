@@ -203,6 +203,7 @@ pub enum InputRun {
         hold: bool,
         note_focus: Option<FrameId>,
         focus: Option<FrameTarget>,
+        highlight: Option<i64>,
     },
     Viewer {
         stop: Option<StopToken>,
@@ -622,6 +623,7 @@ fn run(tab: &TabHandle, steps: &[Object], deadline: Finite, run: &InputRun) -> O
             hold,
             note_focus,
             focus,
+            highlight,
         } => on(tab)
             .with("frames", frames.iter().copied().collect::<Vec<_>>())
             .with("steps", steps.to_vec())
@@ -630,7 +632,8 @@ fn run(tab: &TabHandle, steps: &[Object], deadline: Finite, run: &InputRun) -> O
             .with("dropdown", *dropdown)
             .with("hold", *hold)
             .with("noteFocus", *note_focus)
-            .with("focus", focus.as_ref()),
+            .with("focus", focus.as_ref())
+            .with("highlight", *highlight),
         InputRun::Viewer { stop } => on(tab)
             .with("frames", Vec::<Json>::new())
             .with("steps", steps.to_vec())

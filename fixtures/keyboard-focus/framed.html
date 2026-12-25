@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Framed</title></head>
+<body>
+<select id="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
+<button id="button"></button>
+<p id="framed-status">frame ready</p>
+<script>
+const name = location.search.slice(1);
+const size = document.getElementById("size");
+const button = document.getElementById("button");
+size.setAttribute("aria-label", `${name} size`);
+button.textContent = `${name} button`;
+const report = line => {
+  document.getElementById("framed-status").textContent = `frame seen: ${name} ${line}.`;
+};
+size.addEventListener("change", event => {
+  report(`size ${event.target.value}${event.isTrusted ? "" : " untrusted"}`);
+});
+button.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    report("button Enter");
+  }
+});
+</script>
+</body>
+</html>

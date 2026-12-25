@@ -638,6 +638,9 @@ const CLIP_CHILD_HTML: &str = r#"<!doctype html>
 </body>
 </html>"#;
 
+const CONTROLS_HTML: &str = include_str!("../../../fixtures/keyboard-focus/controls.html");
+const FRAMED_HTML: &str = include_str!("../../../fixtures/keyboard-focus/framed.html");
+
 struct LiveSite {
     origin: String,
 }
@@ -664,6 +667,8 @@ impl LiveSite {
                         .and_then(|target| target.split('?').next())
                         .unwrap_or("/");
                     let (status, body) = match path {
+                        "/controls.html" => ("200 OK", CONTROLS_HTML),
+                        "/framed.html" => ("200 OK", FRAMED_HTML),
                         "/form" => ("200 OK", FORM_HTML),
                         "/drag" => ("200 OK", DRAG_HTML),
                         "/pictures" => ("200 OK", PICTURES_HTML),
@@ -1631,4 +1636,189 @@ async fn live_hover_overlay_blocks_click_and_iframe_clip_blocks_outside_point() 
 
     assert!(adapter.wait_exit().await.success());
     assert_no_browser_running(pid).await;
+}
+
+#[derive(Clone, Copy)]
+enum Act {
+    Select(&'static str),
+    Check,
+    Press,
+}
+
+async fn act_on(
+    adapter: &mut AdapterProcess,
+    tab: &TabId,
+    role: &str,
+    name: &str,
+    act: Act,
+) -> Result<(), AdapterError> {
+    let target = find_role(adapter, tab, role, name).await;
+    let tab_id = tab.clone();
+    match act {
+        Act::Select(value) => {
+            let value = value.to_owned();
+            let call = ops::Select {
+                tab_id,
+                value,
+                target,
+            };
+            adapter.call(call).await.1
+        }
+        Act::Check => adapter.call(ops::Check { tab_id, target }).await.1,
+        Act::Press => {
+            let call = ops::Press {
+                tab_id,
+                key: "Enter".to_owned(),
+                target: Some(target),
+            };
+            adapter.call(call).await.1
+        }
+    }
+}
+
+async fn shows(adapter: &mut AdapterProcess, tab: &TabId, query: &str) -> bool {
+    let (_, found) = adapter
+        .call(ops::Find {
+            tab_id: tab.clone(),
+            kind: LookupKind::Text,
+            query: query.to_owned(),
+            name: None,
+            limit: None,
+        })
+        .await;
+    !found.unwrap().is_empty()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_controls_take_the_keyboard_without_a_click_first() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/controls.html")).await;
+    let pid = adapter.pid;
+    let mut wrong = Vec::new();
+    let large = Act::Select("large");
+    for (role, name, act, seen) in [
+        ("button", "Stray button", Act::Press, "Stray button Enter"),
+        ("combobox", "Far size", large, "far large"),
+        ("combobox", "Veiled size", large, "veiled large"),
+        ("combobox", "Clipped size", large, "clipped large"),
+        ("combobox", "Shadowed size", large, "shadowed large"),
+        ("combobox", "Framed size", large, "Framed size large"),
+        ("combobox", "Stray size", large, "Stray size large"),
+        ("combobox", "Shifting size", large, "shifting large"),
+        ("combobox", "Restless size", large, "restless large"),
+        ("combobox", "Redrawn size", large, "redrawn large"),
+        ("checkbox", "Veiled box", Act::Check, "veiled-box true"),
+        ("checkbox", "Skipped box", Act::Check, "skipped-box true"),
+        ("checkbox", "Shadowed box", Act::Check, "shadowed-box true"),
+        ("checkbox", "Late box", Act::Check, "late-box click"),
+        ("radio", "Three beds", Act::Check, "bed-three on"),
+        ("button", "Far button", Act::Press, "far-button Enter"),
+        (
+            "button",
+            "Skipped button",
+            Act::Press,
+            "skipped-button Enter",
+        ),
+        (
+            "button",
+            "Shadowed button",
+            Act::Press,
+            "shadowed-button Enter",
+        ),
+        ("button", "Framed button", Act::Press, "Framed button Enter"),
+        (
+            "heading",
+            "Wrapped words",
+            Act::Press,
+            "wrapping-link Enter",
+        ),
+    ] {
+        let outcome = act_on(&mut adapter, &tab, role, name, act).await;
+        if outcome != Ok(()) || !shows(&mut adapter, &tab, seen).await {
+            wrong.push(format!("{name}: {outcome:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_controls_that_refuse_the_keyboard_name_the_cause_and_the_next_step() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/controls.html")).await;
+    let pid = adapter.pid;
+    let opener = find_role(&mut adapter, &tab, "button", "Open notice").await;
+    let mut wrong = Vec::new();
+    for (role, name, act, cause) in [
+        (
+            "combobox",
+            "Resetting size",
+            Act::Select("large"),
+            "the option was chosen",
+        ),
+        (
+            "combobox",
+            "Drawn size",
+            Act::Select("large"),
+            "betake click @REF opens it",
+        ),
+        (
+            "button",
+            "Plain button",
+            Act::Press,
+            "betake click @REF presses it",
+        ),
+        (
+            "button",
+            "Hoarded button",
+            Act::Press,
+            "the page moved the keyboard focus from the control to its button",
+        ),
+    ] {
+        let outcome = act_on(&mut adapter, &tab, role, name, act).await;
+        if !refused_for(&outcome, cause) {
+            wrong.push(format!("{name}: {outcome:?}"));
+        }
+    }
+    let behind = find_role(&mut adapter, &tab, "button", "Behind button").await;
+    let (_, opened) = adapter
+        .call(ops::Click {
+            tab_id: tab.clone(),
+            target: opener,
+            point: None,
+        })
+        .await;
+    assert!(opened.is_ok(), "{opened:?}");
+    let (_, outcome) = adapter
+        .call(ops::Press {
+            tab_id: tab.clone(),
+            key: "Enter".to_owned(),
+            target: Some(behind),
+        })
+        .await;
+    if !refused_for(&outcome, "an open dialog keeps the keyboard focus") {
+        wrong.push(format!("Behind button: {outcome:?}"));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+fn refused_for(outcome: &Result<(), AdapterError>, cause: &str) -> bool {
+    matches!(
+        outcome,
+        Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::InvalidTarget,
+            detail,
+        })) if detail.contains(cause) && !detail.contains("click it first")
+    )
 }

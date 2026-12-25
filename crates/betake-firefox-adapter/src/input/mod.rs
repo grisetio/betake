@@ -53,8 +53,8 @@ pub use upload::upload;
 
 const COVERED_KIND: &str = "uncovered";
 const REVEAL_ROUNDS: usize = 8;
-const TAB_LIMIT: i64 = 24;
 const WAIT_POLL: Duration = Duration::from_millis(50);
+const CHOICE_COMMIT: Duration = Duration::from_secs(2);
 const CLEANUP_GRACE: Duration = Duration::from_secs(1);
 const POINTER_STATES: &[&str] = &["visible", "enabled", "stable"];
 const HOVER_STATES: &[&str] = &["visible", "stable"];
@@ -144,6 +144,7 @@ struct Run {
     hold: bool,
     note_focus: Option<i64>,
     focus: Option<Target>,
+    highlight: Option<i64>,
 }
 
 impl Run {
@@ -649,6 +650,7 @@ impl Input {
                 hold: run.hold,
                 note_focus: run.note_focus.map(frame_id).transpose()?,
                 focus,
+                highlight: run.highlight,
             },
         })
     }

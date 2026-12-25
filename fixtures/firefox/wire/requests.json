@@ -721,6 +721,7 @@
           "hold": false,
           "noteFocus": null,
           "focus": null,
+          "highlight": null,
           "timeoutMs": 30000
         }
       }
@@ -778,6 +779,7 @@
               "$document": "document-7"
             }
           },
+          "highlight": 3,
           "timeoutMs": 30000
         }
       }

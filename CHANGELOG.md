@@ -27,6 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `betake fetch --from 0` reads from the start instead of being refused.
 - `fetch` and `read` report verification and forced sign-in walls instead of returning them as page content. A single blocked fetch fails, and a batch keeps each URL's result but exits nonzero if a wall leaves it with no successful pages.
 - `betake doctor` passes on a host that only sets `BETAKE_SOCKET_PATH` to a live forwarded broker, and skips the checks of the broker install there.
+- `select`, `check`, `uncheck`, `click` on a hidden choice, and `press @REF` reach controls in shadow roots and frames, outside the Tab order, or far down it, instead of answering "click it first" for a click that fails the same way. A control that refuses the focus names the cause and a next step that works.
+- `select` chooses the named option when the page changes the list as the select takes focus, and steers again when the page redraws or closes the open dropdown.
+- `select` and `check` wait for a page that shows the new state late, and `select` says so when the page takes the choice and then resets it.
 
 ## [0.2.0] - 2026-12-20
 

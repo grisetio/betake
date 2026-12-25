@@ -2,7 +2,9 @@
 
 if (typeof betakeInputContent === "undefined") {
   var betakeInputContent = (() => {
+    const { parentOf, holds, deepActive, rendered, labelledControl } = betakeFocus;
     const GUARD_TICKS = 3;
+    const UNDRAWN_MS = 1000;
     const REPLACED_TOLERANCE_PX = 1;
     const IDENTITY_ATTRIBUTES = ["role", "aria-label", "type", "name", "href"];
     const POPUP_ATTRIBUTES = ["aria-controls", "aria-owns"];
@@ -103,17 +105,6 @@ if (typeof betakeInputContent === "undefined") {
       return found;
     }
 
-    function parentOf(node) {
-      if (node.assignedSlot) {
-        return node.assignedSlot;
-      }
-      if (node.parentElement) {
-        return node.parentElement;
-      }
-      const parent = node.parentNode;
-      return parent && parent.host ? parent.host : null;
-    }
-
     function deepestAt(x, y) {
       let found = document.elementFromPoint(x, y);
       while (found && found.shadowRoot) {
@@ -124,23 +115,6 @@ if (typeof betakeInputContent === "undefined") {
         found = inner;
       }
       return found;
-    }
-
-    function deepActive() {
-      let active = document.activeElement;
-      while (active && active.shadowRoot && active.shadowRoot.activeElement) {
-        active = active.shadowRoot.activeElement;
-      }
-      return active;
-    }
-
-    function holds(outer, inner) {
-      for (let node = inner; node; node = parentOf(node)) {
-        if (node === outer) {
-          return true;
-        }
-      }
-      return false;
     }
 
     function box(found) {
@@ -157,13 +131,6 @@ if (typeof betakeInputContent === "undefined") {
       return (
         rect.width > 0 &&
         rect.height > 0 &&
-        getComputedStyle(found).visibility === "visible"
-      );
-    }
-
-    function rendered(found) {
-      return (
-        found.getClientRects().length > 0 &&
         getComputedStyle(found).visibility === "visible"
       );
     }
@@ -250,16 +217,14 @@ if (typeof betakeInputContent === "undefined") {
 
     function holdsFocus({ target }) {
       const found = resolve(target);
-      return Boolean(
-        found && found.isConnected && document.hasFocus() && holds(found, deepActive())
-      );
+      return Boolean(found && found.isConnected && betakeFocus.focused(found));
     }
 
     function typingFocus({ target, point, standIn }) {
       const found = resolve(target);
       const connected = Boolean(found && found.isConnected);
       const active = deepActive();
-      if (connected && document.hasFocus() && holds(found, active)) {
+      if (connected && betakeFocus.focused(found)) {
         return { focused: true };
       }
       const missed = { focused: false, detached: !connected };
@@ -530,13 +495,26 @@ if (typeof betakeInputContent === "undefined") {
       return loading;
     }
 
+    async function guardTicked() {
+      for (let tick = 0; tick < GUARD_TICKS; tick++) {
+        const drawn = await Promise.race([
+          frame().then(() => true),
+          new Promise(resolve => setTimeout(() => resolve(false), UNDRAWN_MS)),
+        ]);
+        if (!drawn) {
+          return false;
+        }
+      }
+      return true;
+    }
+
     async function inputAllowed() {
       if (allowedDocument === document) {
         return true;
       }
       const start = guardStart();
-      for (let tick = 0; tick < GUARD_TICKS; tick++) {
-        await frame();
+      if (!(await guardTicked())) {
+        return true;
       }
       const remaining = start + GUARD_MS + GUARD_MARGIN_MS - performance.now();
       if (remaining > 0) {
@@ -1245,10 +1223,6 @@ if (typeof betakeInputContent === "undefined") {
       ).filter(radio => radio.form === found.form);
     }
 
-    function labelledControl(found) {
-      return found.localName === "label" && found.control ? found.control : found;
-    }
-
     function tabOrder() {
       const all = Array.from(document.querySelectorAll("*")).filter(tabbable);
       const positive = all
@@ -1259,20 +1233,27 @@ if (typeof betakeInputContent === "undefined") {
 
     function tabDistance({ target }) {
       const control = labelledControl(element(target));
-      const group = radioGroup(control);
-      const active = document.activeElement;
-      if (active === control || (group && group.includes(active))) {
+      if (betakeFocus.focused(control)) {
         return 0;
       }
       const order = tabOrder();
-      const goal = group
-        ? order.findIndex(found => group.includes(found))
-        : order.indexOf(control);
-      if (goal < 0) {
+      const goal = order.indexOf(control);
+      if (goal < 0 || !document.hasFocus()) {
         return null;
       }
-      const current = order.indexOf(active);
+      const current = order.indexOf(document.activeElement);
       return current < 0 ? goal + 1 : goal - current;
+    }
+
+    async function takeFocus({ target, around }) {
+      const found = element(target);
+      const { holder, ...blocked } = await betakeFocus.take(found, around);
+      if (!found.isConnected) {
+        throw new Detached();
+      }
+      return holder
+        ? { holder: betakePage.run(() => holder, null, null).value }
+        : blocked;
     }
 
     function choiceTargets({ target }) {
@@ -1287,19 +1268,6 @@ if (typeof betakeInputContent === "undefined") {
         areas.push({ box: box(control), avoid: [] });
       }
       return areas;
-    }
-
-    function radioSteps({ target }) {
-      const control = labelledControl(element(target));
-      const group = radioGroup(control);
-      if (!group) {
-        return 0;
-      }
-      const reachable = group.filter(
-        radio => radio === control || (!radio.disabled && rendered(radio))
-      );
-      const from = reachable.indexOf(document.activeElement);
-      return from < 0 ? null : reachable.indexOf(control) - from;
     }
 
     function usable(found) {
@@ -1347,7 +1315,7 @@ if (typeof betakeInputContent === "undefined") {
       widgets,
       option,
       tabDistance,
-      radioSteps,
+      takeFocus,
       typable,
       typingFocus,
       focusedElement,

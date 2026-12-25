@@ -5,6 +5,7 @@ var betakeInput = (() => {
     ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
   const CONTENT_FILE = "input_content.js";
   const CLICKABLE_FILE = "clickable.js";
+  const FOCUS_FILE = "focus.js";
   const NATIVE_MOUSE = { move: 3, down: 1, up: 2 };
   const SPIN_LEAD_MS = 3;
   const DISPATCH_WAIT_MS = 1000;
@@ -364,6 +365,7 @@ var betakeInput = (() => {
     const stops = new Map();
     const contentUrl = extension.baseURI.resolve(CONTENT_FILE);
     const clickableUrl = extension.baseURI.resolve(CLICKABLE_FILE);
+    const focusUrl = extension.baseURI.resolve(FOCUS_FILE);
     let busy = Promise.resolve();
 
     const exclusive = run => {
@@ -375,7 +377,12 @@ var betakeInput = (() => {
     async function inContent(entry, frameId, code, allFrames = false) {
       const wrapper = extension.tabManager.getWrapper(entry.tab);
       const options = {
-        jsExecuteScriptSources: [{ file: clickableUrl }, { file: contentUrl }, { code }],
+        jsExecuteScriptSources: [
+          { file: clickableUrl },
+          { file: focusUrl },
+          { file: contentUrl },
+          { code },
+        ],
         cssPaths: [],
         removeCSS: false,
         extensionId: extension.id,
@@ -716,7 +723,8 @@ var betakeInput = (() => {
       dropdown = false,
       stop = null,
       noteFocus = null,
-      focus = null
+      focus = null,
+      highlight = null
     ) {
       const { win } = entry;
       const utils = win.windowUtils;
@@ -800,6 +808,14 @@ var betakeInput = (() => {
             if (!(await contentValue(entry, focus.frame, "holdsFocus", args, deadline))) {
               throw new DriverError("focus_moved");
             }
+          }
+          if (
+            highlight !== null &&
+            step.kind === "keydown" &&
+            step.key === "Enter" &&
+            highlighted(entry) !== highlight
+          ) {
+            throw new DriverError("highlight_moved");
           }
           const sentAt = ChromeUtils.now();
           late.push(sentAt - due);
@@ -936,6 +952,11 @@ var betakeInput = (() => {
       return popup;
     }
 
+    function highlighted(entry) {
+      const active = dropdownOf(entry)?.parentNode.activeChild?.getAttribute("value");
+      return active == null ? null : Number(active);
+    }
+
     async function barrier(entry, frames) {
       await Promise.race([
         Promise.all(
@@ -946,7 +967,18 @@ var betakeInput = (() => {
     }
 
     async function dispatchPlan(entry, plan, token) {
-      const { steps, deadline, frames, check, hold, queue, dropdown, noteFocus, focus } = plan;
+      const {
+        steps,
+        deadline,
+        frames,
+        check,
+        hold,
+        queue,
+        dropdown,
+        noteFocus,
+        focus,
+        highlight,
+      } = plan;
       checkDeadline(deadline);
       const targets = [...new Set([0, ...(frames || [])])];
       await activate(entry, deadline);
@@ -976,7 +1008,8 @@ var betakeInput = (() => {
         dropdown === true,
         token,
         noteFocus ?? null,
-        focus ?? null
+        focus ?? null,
+        highlight ?? null
       );
       await barrier(entry, targets);
       return ran;
@@ -1075,12 +1108,8 @@ var betakeInput = (() => {
         return {};
       },
       async input_dropdown({ tab }) {
-        const popup = dropdownOf(tabs.get(tab));
-        const active = popup?.parentNode.activeChild?.getAttribute("value");
-        return {
-          open: Boolean(popup),
-          active: active == null ? null : Number(active),
-        };
+        const entry = tabs.get(tab);
+        return { open: Boolean(dropdownOf(entry)), active: highlighted(entry) };
       },
       async input_pointer({ tab }) {
         return pointers.get(tabs.get(tab).tab) || null;
@@ -1126,11 +1155,12 @@ var betakeInput = (() => {
       },
       async input_run(plan) {
         requireHeadless();
-        const { steps, stop, noteFocus, focus } = plan;
+        const { steps, stop, noteFocus, focus, highlight } = plan;
         if (
           !validPlan(steps) ||
           (stop != null && steps.some(step => step.kind !== "move")) ||
           !(noteFocus == null || Number.isInteger(noteFocus)) ||
+          !(highlight == null || Number.isInteger(highlight)) ||
           !(
             focus == null ||
             (typeof focus === "object" &&

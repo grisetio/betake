@@ -9,6 +9,7 @@ const NEWLINE: u32 = b'\n' as u32;
 const HEADING: u32 = b'#' as u32;
 const CONTINUATION_MASK: u8 = 0xC0;
 const CONTINUATION: u8 = 0x80;
+const HEADING_BYTES: usize = 120;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Article {
@@ -36,6 +37,21 @@ impl PageText {
 pub struct Passages {
     pub text: PyStr,
     pub matches: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Outline {
+    pub headings: Vec<String>,
+    pub total: usize,
+}
+
+impl Outline {
+    pub fn bytes(&self) -> usize {
+        self.headings
+            .iter()
+            .map(|heading| line_bytes(heading))
+            .sum()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +172,59 @@ pub fn parse_article(raw: &Value) -> Option<Article> {
         text,
         coverage,
     })
+}
+
+fn line_bytes(line: &str) -> usize {
+    line.len() + 1
+}
+
+fn heading_level(heading: &str) -> usize {
+    heading.chars().take_while(|&mark| mark == '#').count()
+}
+
+fn clipped_heading(heading: String) -> String {
+    if heading.len() <= HEADING_BYTES {
+        return heading;
+    }
+    let kept = heading
+        .get(..heading.floor_char_boundary(HEADING_BYTES))
+        .unwrap_or("");
+    format!("{}{PASSAGE_GAP}", kept.trim_end())
+}
+
+pub fn parse_outline(raw: &Value, name: &str, limit: usize) -> Outline {
+    let Some(Value::Array(listed)) = field(raw, name) else {
+        return Outline::default();
+    };
+    let mut headings: Vec<(usize, String)> = listed
+        .iter()
+        .filter_map(|heading| match heading {
+            Value::String(text) => Some(clipped_heading(PyStr::from(text).to_string_lossy())),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Integer(_)
+            | Value::Float(_)
+            | Value::Array(_)
+            | Value::Object(_) => None,
+        })
+        .enumerate()
+        .collect();
+    let total = headings.len();
+    headings.sort_by_key(|(_, heading)| heading_level(heading));
+    let mut bytes = 0;
+    let fitting = headings
+        .iter()
+        .take_while(|(_, heading)| {
+            bytes += line_bytes(heading);
+            bytes <= limit
+        })
+        .count();
+    headings.truncate(fitting);
+    headings.sort_unstable_by_key(|(position, _)| *position);
+    Outline {
+        headings: headings.into_iter().map(|(_, heading)| heading).collect(),
+        total,
+    }
 }
 
 pub fn page_text(text: &str, measured: &Value) -> Option<PageText> {
@@ -305,8 +374,23 @@ pub fn content_window(text: &str, start: usize, limit: usize) -> ContentWindow {
     }
 }
 
+pub fn shared_limit(mut demands: Vec<usize>, budget: usize) -> usize {
+    demands.sort_unstable();
+    let mut left = budget;
+    for (served, demand) in demands.iter().enumerate() {
+        let share = left / (demands.len() - served);
+        if *demand > share {
+            return share;
+        }
+        left -= demand;
+    }
+    budget
+}
+
 #[cfg(test)]
 mod tests {
+    use betake_protocol::{Object, Value};
+
     use super::*;
 
     fn found(text: &str, pattern: &str, context_lines: usize) -> (String, usize) {
@@ -343,5 +427,77 @@ mod tests {
         let lines = 100_000;
         let page = vec!["hit"; lines].join("\n");
         assert_eq!((page.clone(), lines), found(&page, "hit", 2));
+    }
+
+    fn outline(headings: &[&str], limit: usize) -> Outline {
+        let mut raw = Object::new();
+        raw.insert(
+            "headings",
+            Value::Array(
+                headings
+                    .iter()
+                    .map(|heading| Value::String((*heading).into()))
+                    .collect(),
+            ),
+        );
+        parse_outline(&Value::Object(raw), "headings", limit)
+    }
+
+    #[test]
+    fn an_outline_that_fits_keeps_every_heading_in_page_order() {
+        let kept = outline(&["## First", "### Detail", "# Title"], 1_000);
+
+        assert_eq!(vec!["## First", "### Detail", "# Title"], kept.headings);
+        assert_eq!(3, kept.total);
+    }
+
+    #[test]
+    fn a_long_outline_drops_the_deepest_headings_first() {
+        let kept = outline(&["# A", "### deep", "## B", "### deeper", "## C"], 14);
+
+        assert_eq!(vec!["# A", "## B", "## C"], kept.headings);
+        assert_eq!(5, kept.total);
+        assert_eq!(14, kept.bytes());
+    }
+
+    #[test]
+    fn a_long_heading_is_clipped_between_characters() {
+        let kept = outline(&[&format!("# {}", "é".repeat(200))], 1_000);
+
+        let [heading] = kept.headings.as_slice() else {
+            panic!("one heading in {kept:?}");
+        };
+        assert_eq!(
+            &format!("# {}{PASSAGE_GAP}", "é".repeat((HEADING_BYTES - 2) / 2)),
+            heading
+        );
+    }
+
+    #[test]
+    fn a_page_that_lists_no_headings_has_an_empty_outline() {
+        assert_eq!(
+            Outline::default(),
+            parse_outline(&Value::Null, "headings", 1_000)
+        );
+        assert_eq!(Outline::default(), outline(&[], 1_000));
+    }
+
+    #[test]
+    fn pages_that_fit_the_budget_together_are_not_cut() {
+        assert_eq!(24_000, shared_limit(vec![12_000, 12_000], 24_000));
+        assert_eq!(24_000, shared_limit(Vec::new(), 24_000));
+    }
+
+    #[test]
+    fn long_pages_split_what_short_pages_leave() {
+        assert_eq!(3_000, shared_limit(vec![12_000; 8], 24_000));
+        assert_eq!(
+            11_000,
+            shared_limit(vec![12_000, 1_500, 12_000, 500], 24_000)
+        );
+        assert_eq!(
+            10_000,
+            shared_limit(vec![12_000, 10_000, 4_000, 12_000], 34_000)
+        );
     }
 }

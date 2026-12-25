@@ -1,0 +1,549 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "page_script",
+            "page_signals",
+            "downloads"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": {
+              "tab_id": "tab-1",
+              "url": "https://manual.example/",
+              "title": "Manual"
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": {
+              "url": "https://manual.example/",
+              "title": "Manual",
+              "status": 200,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "Manual",
+              "body_length": 9000,
+              "link_count": 3,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "take_downloads",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": [],
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "run_page_script",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": {
+              "title": "Manual",
+              "text": "## Install\nThe manual explains each step in plain words and names the files it changes.\nThe manual explains each step in plain words and names the files it changes.\n# not a heading\nmake install\n### On Linux\nThe manual explains each step in plain words and names the files it changes.\nThe manual explains each step in plain words and names the files it changes.\n## Upgrade\nThe manual explains each step in plain words and names the files it changes.\nThe manual explains each step in plain words and names the files it changes.",
+              "coverage": 0.9,
+              "articleHeadings": [
+                "## Install",
+                "### On Linux",
+                "## Upgrade"
+              ],
+              "pageHeadings": [
+                "## Site menu",
+                "## Install",
+                "### On Linux",
+                "## Upgrade"
+              ]
+            }
+          },
+          {
+            "operation": "get_title",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": "Manual"
+          },
+          {
+            "operation": "get_url",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": "https://manual.example/"
+          },
+          {
+            "operation": "close_tab",
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-2",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": {
+              "tab_id": "tab-2",
+              "url": "https://downloads.example/",
+              "title": "Downloads"
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": {
+              "url": "https://downloads.example/",
+              "title": "Downloads",
+              "status": 200,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "Downloads",
+              "body_length": 9000,
+              "link_count": 3,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "take_downloads",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": [],
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "run_page_script",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": {
+              "pageHeadings": [
+                "# Downloads",
+                "## Release 9.01 for every platform",
+                "### Release 9.02 for every platform",
+                "### Release 9.03 for every platform",
+                "### Release 9.04 for every platform",
+                "### Release 9.05 for every platform",
+                "## Release 9.06 for every platform",
+                "### Release 9.07 for every platform",
+                "### Release 9.08 for every platform",
+                "### Release 9.09 for every platform",
+                "### Release 9.10 for every platform",
+                "## Release 9.11 for every platform",
+                "### Release 9.12 for every platform",
+                "### Release 9.13 for every platform",
+                "### Release 9.14 for every platform",
+                "### Release 9.15 for every platform",
+                "## Release 9.16 for every platform",
+                "### Release 9.17 for every platform",
+                "### Release 9.18 for every platform",
+                "### Release 9.19 for every platform",
+                "### Release 9.20 for every platform",
+                "## Release 9.21 for every platform",
+                "### Release 9.22 for every platform",
+                "### Release 9.23 for every platform",
+                "### Release 9.24 for every platform",
+                "### Release 9.25 for every platform",
+                "## Release 9.26 for every platform",
+                "### Release 9.27 for every platform",
+                "### Release 9.28 for every platform",
+                "### Release 9.29 for every platform",
+                "### Release 9.30 for every platform",
+                "## Release 9.31 for every platform",
+                "### Release 9.32 for every platform",
+                "### Release 9.33 for every platform",
+                "### Release 9.34 for every platform",
+                "### Release 9.35 for every platform",
+                "## Release 9.36 for every platform",
+                "### Release 9.37 for every platform",
+                "### Release 9.38 for every platform",
+                "### Release 9.39 for every platform",
+                "### Release 9.40 for every platform"
+              ]
+            }
+          },
+          {
+            "operation": "run_page_script",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": {
+              "text": 80,
+              "main": 80,
+              "complete": true,
+              "changed": false,
+              "loading": false,
+              "loadedMs": 100
+            }
+          },
+          {
+            "operation": "get_title",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": "Downloads"
+          },
+          {
+            "operation": "get_url",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": "https://downloads.example/"
+          },
+          {
+            "operation": "close_tab",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": null
+          },
+          {
+            "operation": "read_rendered_text",
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "result": {
+              "parts": [
+                {
+                  "kind": "text",
+                  "text": "Downloads\nThe manual explains each step in plain words and names the files it changes."
+                }
+              ]
+            }
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "web.fetch",
+        "arguments": {
+          "urls": [
+            "https://manual.example/",
+            "https://downloads.example/"
+          ],
+          "find": "zebra",
+          "private": false,
+          "full": false
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "pages": [
+            {
+              "url": "https://manual.example/",
+              "final_url": "https://manual.example/",
+              "title": "Manual",
+              "extraction": "article",
+              "total_bytes": 525,
+              "headings": [
+                "## Install",
+                "### On Linux",
+                "## Upgrade"
+              ],
+              "total_headings": 3,
+              "matches": 0,
+              "continue": "betake fetch https://manual.example/"
+            },
+            {
+              "url": "https://downloads.example/",
+              "final_url": "https://downloads.example/",
+              "title": "Downloads",
+              "extraction": "page",
+              "total_bytes": 86,
+              "headings": [
+                "# Downloads",
+                "## Release 9.01 for every platform",
+                "### Release 9.02 for every platform",
+                "### Release 9.03 for every platform",
+                "### Release 9.04 for every platform",
+                "### Release 9.05 for every platform",
+                "## Release 9.06 for every platform",
+                "### Release 9.07 for every platform",
+                "### Release 9.08 for every platform",
+                "### Release 9.09 for every platform",
+                "### Release 9.10 for every platform",
+                "## Release 9.11 for every platform",
+                "### Release 9.12 for every platform",
+                "### Release 9.13 for every platform",
+                "### Release 9.14 for every platform",
+                "### Release 9.15 for every platform",
+                "## Release 9.16 for every platform",
+                "### Release 9.17 for every platform",
+                "### Release 9.18 for every platform",
+                "### Release 9.19 for every platform",
+                "### Release 9.20 for every platform",
+                "## Release 9.21 for every platform",
+                "### Release 9.22 for every platform",
+                "### Release 9.23 for every platform",
+                "### Release 9.24 for every platform",
+                "## Release 9.26 for every platform",
+                "## Release 9.31 for every platform",
+                "## Release 9.36 for every platform"
+              ],
+              "total_headings": 41,
+              "matches": 0,
+              "continue": "betake fetch https://downloads.example/"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "web.fetch",
+        "arguments": {
+          "urls": [
+            "https://manual.example/"
+          ],
+          "find": "linux",
+          "private": false,
+          "full": false
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "succeeded",
+        "result": {
+          "pages": [
+            {
+              "url": "https://manual.example/",
+              "final_url": "https://manual.example/",
+              "title": "Manual",
+              "extraction": "article",
+              "content": "# not a heading\nmake install\n### On Linux\nThe manual explains each step in plain words and names the files it changes.\nThe manual explains each step in plain words and names the files it changes.",
+              "from": 0,
+              "returned_bytes": 195,
+              "total_bytes": 195,
+              "matches": 1,
+              "loaded_seconds_ago": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "closed": "b"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    }
+  ]
+}

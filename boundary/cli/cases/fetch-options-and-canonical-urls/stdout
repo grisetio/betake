@@ -1,4 +1,4 @@
-== https://example.com/ "T" (no line matches, so this is the page itself; bytes 9-9 of 9)
-nothing at byte 9; the page has 9 bytes
-== http://a.example/x?y#z "T" (no line matches, so this is the page itself; bytes 9-9 of 9)
-nothing at byte 9; the page has 9 bytes
+== https://example.com/ "T" (no line matches; the page has 9 bytes)
+try broader terms, or read the page: betake fetch https://example.com/ --private
+== http://a.example/x?y#z "T" (no line matches; the page has 9 bytes)
+try broader terms, or read the page: betake fetch 'http://a.example/x?y#z' --private

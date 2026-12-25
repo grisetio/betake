@@ -275,11 +275,12 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         operation: Operation::WebFetch,
         path: &["fetch"],
         summary: "Read up to eight pages in parallel; each returns at most 12 KB of \
-            main content, and a longer page ends with the command that \
-            continues it. For specific facts, --find PATTERN returns only the \
-            lines around those matching PATTERN, a case-insensitive regular \
-            expression such as 'price|cost', or the page itself when no line \
-            matches. --private reads through private tabs.",
+            main content, all of them together at most 24 KB, and a page cut \
+            short ends with the command that continues it. For specific facts, \
+            --find PATTERN returns only the lines around those matching \
+            PATTERN, a case-insensitive regular expression such as \
+            'price|cost'; a page where no line matches returns only its size \
+            and headings. --private reads through private tabs.",
         kind: CommandKind::Observation,
         audience: Audience::Model(observing(AfterHandoff::NoTab)),
         details: Some(

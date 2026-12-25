@@ -772,11 +772,11 @@ fn looks_and_downloads_are_removed_a_day_after_they_were_stored() {
         assert!(std::path::Path::new(&image).is_file());
         assert!(std::path::Path::new(&download).is_file());
         move_wall(&broker, DAY_US - 5 * RETENTION_CHECK_US / 2).await;
-        advance(&broker, 3 * RETENTION_CHECK_US / 2).await;
+        advance(&broker, 5 * RETENTION_CHECK_US / 2 - 1).await;
         settle(&broker).await;
         assert!(std::path::Path::new(&image).is_file());
         assert!(std::path::Path::new(&download).is_file());
-        advance(&broker, 2 * RETENTION_CHECK_US).await;
+        advance(&broker, 1).await;
         settle(&broker).await;
         assert!(!std::path::Path::new(&image).exists());
         assert!(!std::path::Path::new(&download).exists());

@@ -588,9 +588,9 @@ mod tests {
             assert_eq!(1, std::fs::read_dir(&capture_dir).expect("dir").count());
             let minute = 60 * 1_000_000;
             move_wall(&broker, 24 * 60 * minute - 5 * minute / 2).await;
-            advance(&broker, 3 * minute / 2).await;
+            advance(&broker, 5 * minute / 2 - 1).await;
             assert_eq!(1, std::fs::read_dir(&capture_dir).expect("dir").count());
-            advance(&broker, 2 * minute).await;
+            advance(&broker, 1).await;
             for _ in 0..8 {
                 tokio::task::yield_now().await;
             }

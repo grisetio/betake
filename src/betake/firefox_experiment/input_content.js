@@ -215,9 +215,9 @@ if (typeof betakeInputContent === "undefined") {
       return betakePage.run(() => deepActive(), null, null).value;
     }
 
-    function holdsFocus({ target }) {
+    function holdsFocus({ target, exact = false }) {
       const found = resolve(target);
-      return Boolean(found && found.isConnected && betakeFocus.focused(found));
+      return Boolean(found && found.isConnected && betakeFocus.focused(found, Boolean(exact)));
     }
 
     function typingFocus({ target, point, standIn }) {
@@ -1234,7 +1234,7 @@ if (typeof betakeInputContent === "undefined") {
     function tabDistance({ target }) {
       const control = labelledControl(element(target));
       if (betakeFocus.focused(control)) {
-        return 0;
+        return { distance: 0, holder: betakePage.run(() => control, null, null).value };
       }
       const order = tabOrder();
       const goal = order.indexOf(control);
@@ -1247,12 +1247,15 @@ if (typeof betakeInputContent === "undefined") {
 
     async function takeFocus({ target, around }) {
       const found = element(target);
-      const { holder, ...blocked } = await betakeFocus.take(found, around);
+      const { holder, exact, ...blocked } = await betakeFocus.take(found, around);
       if (!found.isConnected) {
         throw new Detached();
       }
       return holder
-        ? { holder: betakePage.run(() => holder, null, null).value }
+        ? {
+            holder: betakePage.run(() => holder, null, null).value,
+            exact: Boolean(exact),
+          }
         : blocked;
     }
 

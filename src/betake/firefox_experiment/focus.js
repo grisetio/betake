@@ -61,8 +61,11 @@ var betakeFocus =
           return found.localName === "label" && found.control ? found.control : found;
         }
 
-        function focused(found) {
-          return document.hasFocus() && holds(found, deepActive());
+        function focused(found, exact = false) {
+          return (
+            document.hasFocus() &&
+            (exact ? deepActive() === found : holds(found, deepActive()))
+          );
         }
 
         function inert(found) {
@@ -95,9 +98,9 @@ var betakeFocus =
           return { blocked: "unfocusable" };
         }
 
-        async function place(control) {
-          if (focused(control)) {
-            return { holder: control };
+        async function place(control, exact = false) {
+          if (focused(control, exact)) {
+            return { holder: control, exact };
           }
           let landed = false;
           const land = () => {
@@ -110,18 +113,20 @@ var betakeFocus =
           } finally {
             control.removeEventListener("focus", land, { capture: true });
           }
-          return focused(control) ? { holder: control } : blocker(control, landed);
+          return focused(control, exact)
+            ? { holder: control, exact }
+            : blocker(control, landed);
         }
 
         async function take(found, around) {
           const control = labelledControl(found);
-          const placed = await place(control);
+          const placed = await place(control, false);
           if (!around || placed.blocked !== "unfocusable") {
             return placed;
           }
           for (let node = parentOf(control); node; node = parentOf(node)) {
             if (node.tabIndex >= 0) {
-              return place(node);
+              return place(node, true);
             }
           }
           return placed;

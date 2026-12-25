@@ -34,6 +34,7 @@ iframe { border: 0; width: 320px; height: 60px; }
 <div class="field"><span class="veiled"><input type="radio" name="bed" id="bed-one" aria-label="One bed" checked><span class="veil">One</span></span><span class="veiled"><input type="radio" name="bed" id="bed-two" aria-label="Two beds"><span class="veil">Two</span></span><span class="veiled"><input type="radio" name="bed" id="bed-three" aria-label="Three beds"><span class="veil">Three</span></span></div>
 <div class="field"><button id="far-button">Far button</button> <button id="skipped-button" tabindex="-1">Skipped button</button></div>
 <div class="field"><a id="wrapping-link" href="#wrapped"><h3 id="wrapped">Wrapped words</h3></a></div>
+<div class="field"><div id="card" tabindex="0"><h4 id="card-title">Card title</h4> <button id="card-delete">Card delete</button></div></div>
 <div class="field"><div id="plain-button" role="button">Plain button</div> <div id="combobox" role="combobox" aria-expanded="false" aria-label="Drawn size" tabindex="0">Small</div></div>
 <div class="field"><button id="open-notice">Open notice</button> <button id="behind">Behind button</button> <button id="hoarded">Hoarded button</button></div>
 <dialog id="notice" aria-label="Notice"><button id="close-notice">Close notice</button></dialog>
@@ -139,6 +140,11 @@ document.getElementById("close-notice").addEventListener("click", () => {
 document.getElementById("open-notice").addEventListener("click", () => {
   document.getElementById("notice").showModal();
   report("notice open");
+});
+document.getElementById("card").addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.target.id === "card") {
+    report("card Enter");
+  }
 });
 </script>
 </body>

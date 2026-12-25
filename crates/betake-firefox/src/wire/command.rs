@@ -192,6 +192,7 @@ pub struct AbckCookie {
 pub struct FrameTarget {
     pub frame: FrameId,
     pub target: ElementMarker,
+    pub exact: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -510,10 +511,13 @@ impl From<Crop> for Json {
 
 impl From<&FrameTarget> for Json {
     fn from(focus: &FrameTarget) -> Self {
-        Object::new()
+        let mut object = Object::new()
             .with("frame", focus.frame)
-            .with("target", &focus.target)
-            .into()
+            .with("target", &focus.target);
+        if focus.exact {
+            object = object.with("exact", true);
+        }
+        object.into()
     }
 }
 

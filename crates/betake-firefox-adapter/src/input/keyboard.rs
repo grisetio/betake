@@ -18,8 +18,8 @@ use super::details::{
 };
 use super::reply::{content_value, leading_segment, rect, segment_facts, segment_failure, whole};
 use super::{
-    Aim, CHOICE_COMMIT, EDITABLE_STATES, ENABLED_STATES, Input, InputTurn, Run, WAIT_POLL, editing,
-    frame_id, point_json, scoped, target_args, truthy,
+    Aim, CHOICE_COMMIT, EDITABLE_STATES, ENABLED_STATES, FocusHolder, Input, InputTurn, Run,
+    WAIT_POLL, editing, frame_id, point_json, scoped, target_args, truthy,
 };
 use crate::adapter::Adapter;
 use crate::clock::Stopwatch;
@@ -118,11 +118,16 @@ impl Listed {
         self.selected == Some(self.index)
     }
 
-    fn opener(&self) -> NamedKey {
-        if self.selected.is_some_and(|selected| self.index > selected) {
+    fn opener(&self) -> Vec<NamedKey> {
+        let arrow = if self.selected.is_some_and(|selected| self.index > selected) {
             NamedKey::ARROW_DOWN
         } else {
             NamedKey::ARROW_UP
+        };
+        if cfg!(target_os = "macos") {
+            vec![arrow]
+        } else {
+            vec![NamedKey::ALT, arrow]
         }
     }
 
@@ -154,29 +159,49 @@ impl Input {
         turn: &InputTurn<'_>,
         target: &Target,
         reach: FocusReach,
-    ) -> Result<Target, Failure> {
+    ) -> Result<FocusHolder, Failure> {
         self.activate(turn).await?;
-        if self.tab_to(turn, target).await? {
-            return Ok(target.clone());
+        if let Some(holder) = self.tab_to(turn, target).await? {
+            return Ok(FocusHolder {
+                target: holder,
+                exact: false,
+            });
         }
         self.activate(turn).await?;
         self.take_focus(target, reach).await
     }
 
-    async fn tab_distance(&self, target: &Target) -> Result<Option<i64>, Failure> {
-        let distance = self
+    async fn tab_distance(
+        &self,
+        target: &Target,
+    ) -> Result<Option<(i64, Option<Target>)>, Failure> {
+        let reply = self
             .read(target.frame(), "tabDistance", target_args(target))
             .await?;
-        Ok(whole(Some(&distance)))
+        if let Some(fields) = reply.as_object() {
+            let Some(distance) = whole(fields.get("distance")) else {
+                return Ok(None);
+            };
+            let holder = fields
+                .get("holder")
+                .and_then(Json::as_object)
+                .and_then(|marker| marked(target.frame(), marker));
+            return Ok(Some((distance, holder)));
+        }
+        Ok(whole(Some(&reply)).map(|distance| (distance, None)))
     }
 
-    async fn tab_to(&self, turn: &InputTurn<'_>, target: &Target) -> Result<bool, Failure> {
-        let Some(mut distance) = self
+    async fn tab_to(
+        &self,
+        turn: &InputTurn<'_>,
+        target: &Target,
+    ) -> Result<Option<Target>, Failure> {
+        let Some((mut distance, mut holder)) = self
             .tab_distance(target)
             .await?
-            .filter(|distance| distance.abs() <= TAB_LIMIT)
+            .filter(|(distance, _)| distance.abs() <= TAB_LIMIT)
         else {
-            return Ok(false);
+            return Ok(None);
         };
         let mut turned = false;
         while distance != 0 {
@@ -193,20 +218,21 @@ impl Input {
             })?;
             self.mark_visible();
             self.send(turn, plan, Run::on(&[target.frame()])).await?;
-            let Some(left) = self.tab_distance(target).await? else {
-                return Ok(false);
+            let Some((left, next_holder)) = self.tab_distance(target).await? else {
+                return Ok(None);
             };
             let overshot = left.signum() == -distance.signum();
             if (overshot && turned) || (!overshot && left.abs() >= distance.abs()) {
-                return Ok(false);
+                return Ok(None);
             }
             turned = turned || overshot;
             distance = left;
+            holder = next_holder;
         }
-        Ok(true)
+        Ok(Some(holder.unwrap_or_else(|| target.clone())))
     }
 
-    async fn take_focus(&self, target: &Target, reach: FocusReach) -> Result<Target, Failure> {
+    async fn take_focus(&self, target: &Target, reach: FocusReach) -> Result<FocusHolder, Failure> {
         self.mark_visible();
         let taken = self
             .read(
@@ -221,11 +247,15 @@ impl Input {
                 .ok_or(Failure::Unexpected("ValueError"))?;
             return Err(Failure::InvalidTarget(block.to_string()));
         }
-        fields
+        let holder = fields
             .get("holder")
             .and_then(Json::as_object)
             .and_then(|marker| marked(target.frame(), marker))
-            .ok_or(Failure::Unexpected("KeyError"))
+            .ok_or(Failure::Unexpected("KeyError"))?;
+        Ok(FocusHolder {
+            target: holder,
+            exact: truthy(fields, "exact"),
+        })
     }
 
     async fn typing_focus(
@@ -322,7 +352,10 @@ impl Input {
             plan
         })?;
         let run = Run {
-            focus: Some(replacement.clone().unwrap_or_else(|| target.clone())),
+            focus: Some(FocusHolder {
+                target: replacement.clone().unwrap_or_else(|| target.clone()),
+                exact: false,
+            }),
             ..Run::on(&[target.frame()])
         };
         self.send(&turn, plan, run).await?;
@@ -361,7 +394,10 @@ impl Input {
             (turn, replacement, state)
         };
         let run = Run {
-            focus: Some(replacement.clone().unwrap_or_else(|| target.clone())),
+            focus: Some(FocusHolder {
+                target: replacement.clone().unwrap_or_else(|| target.clone()),
+                exact: false,
+            }),
             ..Run::on(&[target.frame()])
         };
         self.mark_visible();
@@ -485,7 +521,7 @@ impl Input {
             let plan = self.draw(|draws| {
                 let mut plan = Plan::new();
                 plan.wait(PAUSE_BEFORE_KEYS.sample(draws));
-                plan.chord(&[opener.into()], draws);
+                plan.chord(&planned(&opener), draws);
                 plan
             })?;
             self.mark_visible();

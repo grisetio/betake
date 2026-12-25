@@ -610,6 +610,7 @@ fn request_command(name: &str) -> Command {
             focus: Some(FrameTarget {
                 frame,
                 target: target(),
+                exact: false,
             }),
             highlight: Some(3),
         }),

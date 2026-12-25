@@ -207,6 +207,32 @@ fn press_reaches_a_ref_without_a_click_first(ctx: &mut CaseContext<'_>) -> CaseO
             ctx.session_result(session, &["press", &heading, "Enter"])?;
             ctx.assert_contains("wrapping-link Enter", &seen(ctx, session)?)
         });
+        ctx.subtest(
+            "enclosing container takes focus away from a sibling button",
+            |ctx| {
+                let found_delete = ctx.session_result(
+                    session,
+                    &["find", "role", "button", "--name", "Card delete"],
+                )?;
+                let delete = items(&found_delete["matches"])
+                    .first()
+                    .map(|row| text(&row["ref"]))
+                    .unwrap_or_default();
+                ctx.session_result(session, &["press", &delete, "ArrowDown"])?;
+                let found_title = ctx.session_result(
+                    session,
+                    &["find", "role", "heading", "--name", "Card title"],
+                )?;
+                let title = items(&found_title["matches"])
+                    .first()
+                    .map(|row| text(&row["ref"]))
+                    .unwrap_or_default();
+                ctx.session_result(session, &["press", &title, "Enter"])?;
+                let shown = seen(ctx, session)?;
+                ctx.assert_contains("card Enter", &shown)?;
+                ctx.assert_not_contains("card-delete Enter", &shown)
+            },
+        );
         Ok(())
     })
 }

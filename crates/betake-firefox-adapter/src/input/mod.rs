@@ -136,6 +136,12 @@ enum Aim {
     Lead(betake_firefox::plan::LeadingSegment),
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct FocusHolder {
+    pub(super) target: Target,
+    pub(super) exact: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 struct Run {
     frames: Vec<i64>,
@@ -143,7 +149,7 @@ struct Run {
     dropdown: bool,
     hold: bool,
     note_focus: Option<i64>,
-    focus: Option<Target>,
+    focus: Option<FocusHolder>,
     highlight: Option<i64>,
 }
 
@@ -632,10 +638,11 @@ impl Input {
             .collect::<Result<BTreeSet<_>, _>>()?;
         let focus = run
             .focus
-            .map(|target| {
+            .map(|holder| {
                 Ok::<_, Failure>(FrameTarget {
-                    frame: frame_id(target.frame())?,
-                    target: target.marker(),
+                    frame: frame_id(holder.target.frame())?,
+                    target: holder.target.marker(),
+                    exact: holder.exact,
                 })
             })
             .transpose()?;

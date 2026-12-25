@@ -804,7 +804,7 @@ var betakeInput = (() => {
           }
           if (focus !== null && !focusChecked && KEY_STARTS.has(step.kind)) {
             focusChecked = true;
-            const args = { target: focus.target };
+            const args = { target: focus.target, exact: Boolean(focus.exact) };
             if (!(await contentValue(entry, focus.frame, "holdsFocus", args, deadline))) {
               throw new DriverError("focus_moved");
             }

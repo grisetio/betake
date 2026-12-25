@@ -2224,3 +2224,40 @@ async fn a_cancel_during_a_watched_click_at_capture_does_not_press() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn press_passes_exact_enclosing_focus_and_resolved_tab_holder() {
+    local(async {
+        let mut enclosing = Harness::new(|method, params| match params["name"].as_str() {
+            Some("tabDistance") => Some(content(json!(null))),
+            Some("takeFocus") => Some(content(json!({
+                "holder": {"$element": "el-99", "$document": "doc-1"},
+                "exact": true,
+            }))),
+            Some(name) if method == "input_read" => unfocused(name, params),
+            _ => None,
+        })
+        .await;
+        assert_eq!(enclosing.call(press_enter()).await.0, Ok(()));
+        let runs = enclosing.sent("input_run");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["focus"]["target"]["$element"], "el-99");
+        assert_eq!(runs[0]["focus"]["exact"], true);
+
+        let mut labelled = Harness::new(|method, params| match params["name"].as_str() {
+            Some("tabDistance") => Some(content(json!({
+                "distance": 0,
+                "holder": {"$element": "el-77", "$document": "doc-1"},
+            }))),
+            Some(name) if method == "input_read" => unfocused(name, params),
+            _ => None,
+        })
+        .await;
+        assert_eq!(labelled.call(press_enter()).await.0, Ok(()));
+        let runs = labelled.sent("input_run");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["focus"]["target"]["$element"], "el-77");
+        assert!(runs[0]["focus"].get("exact").is_none());
+    })
+    .await;
+}

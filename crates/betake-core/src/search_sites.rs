@@ -7,94 +7,6 @@ const EITHER_OPERATORS: [&str; 2] = ["OR", "|"];
 const EXCLUDING_WORD: &str = "NOT";
 const EXCLUDING_SIGN: &str = "-";
 
-const PUNY_BASE: u32 = 36;
-const PUNY_TMIN: u32 = 1;
-const PUNY_TMAX: u32 = 26;
-const PUNY_SKEW: u32 = 38;
-const PUNY_DAMP: u32 = 700;
-const PUNY_INITIAL_BIAS: u32 = 72;
-const PUNY_INITIAL_N: u32 = 128;
-
-fn punycode_adapt(mut delta: u32, num_points: u32, first_time: bool) -> u32 {
-    delta = if first_time {
-        delta / PUNY_DAMP
-    } else {
-        delta / 2
-    };
-    delta += delta / num_points;
-    let mut k = 0;
-    while delta > ((PUNY_BASE - PUNY_TMIN) * PUNY_TMAX) / 2 {
-        delta /= PUNY_BASE - PUNY_TMIN;
-        k += PUNY_BASE;
-    }
-    k + (((PUNY_BASE - PUNY_TMIN + 1) * delta) / (delta + PUNY_SKEW))
-}
-
-fn punycode_digit(value: u32) -> Option<char> {
-    match value {
-        0..=25 => char::from_u32(u32::from(b'a') + value),
-        26..=35 => char::from_u32(u32::from(b'0') + (value - 26)),
-        _ => None,
-    }
-}
-
-fn encode_punycode_label(label: &str) -> Option<String> {
-    let chars: Vec<u32> = label.chars().map(u32::from).collect();
-    let mut output = String::from("xn--");
-    let mut basic_count: u32 = 0;
-    for &cp in &chars {
-        if cp < 0x80 {
-            let byte = u8::try_from(cp).ok()?;
-            output.push(char::from(byte));
-            basic_count += 1;
-        }
-    }
-    if basic_count > 0 {
-        output.push('-');
-    }
-    let total = u32::try_from(chars.len()).ok()?;
-    let mut handled = basic_count;
-    let mut n = PUNY_INITIAL_N;
-    let mut delta: u32 = 0;
-    let mut bias = PUNY_INITIAL_BIAS;
-    while handled < total {
-        let min_cp = chars.iter().copied().filter(|&cp| cp >= n).min()?;
-        delta = delta.checked_add((min_cp - n).checked_mul(handled + 1)?)?;
-        n = min_cp;
-        for &cp in &chars {
-            if cp < n {
-                delta = delta.checked_add(1)?;
-            } else if cp == n {
-                let mut q = delta;
-                let mut k = PUNY_BASE;
-                loop {
-                    let t = if k <= bias {
-                        PUNY_TMIN
-                    } else if k >= bias + PUNY_TMAX {
-                        PUNY_TMAX
-                    } else {
-                        k - bias
-                    };
-                    if q < t {
-                        break;
-                    }
-                    let digit = t + ((q - t) % (PUNY_BASE - t));
-                    output.push(punycode_digit(digit)?);
-                    q = (q - t) / (PUNY_BASE - t);
-                    k += PUNY_BASE;
-                }
-                output.push(punycode_digit(q)?);
-                bias = punycode_adapt(delta, handled + 1, handled == basic_count);
-                delta = 0;
-                handled += 1;
-            }
-        }
-        delta = delta.checked_add(1)?;
-        n = n.checked_add(1)?;
-    }
-    Some(output)
-}
-
 fn is_valid_scheme(scheme: &str) -> bool {
     let mut bytes = scheme.bytes();
     let Some(first) = bytes.next() else {
@@ -104,31 +16,6 @@ fn is_valid_scheme(scheme: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte))
 }
 
-fn normalize_label(label: &str) -> Option<String> {
-    if label.is_empty() {
-        return None;
-    }
-    if label.is_ascii() {
-        let lowered = label.to_ascii_lowercase();
-        let ok = lowered
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte));
-        return ok.then_some(lowered);
-    }
-    let lowered = label.to_lowercase();
-    let ok = lowered.chars().all(|ch| {
-        if ch.is_ascii() {
-            ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_')
-        } else {
-            !ch.is_whitespace() && !ch.is_control()
-        }
-    });
-    if !ok {
-        return None;
-    }
-    encode_punycode_label(&lowered)
-}
-
 fn normalize_host(raw: &str) -> Option<String> {
     let trimmed = raw
         .trim_start_matches("*.")
@@ -136,11 +23,15 @@ fn normalize_host(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let mut labels = Vec::new();
-    for part in trimmed.split(['.', '\u{3002}', '\u{ff0e}', '\u{ff61}']) {
-        labels.push(normalize_label(part)?);
-    }
-    Some(labels.join("."))
+    let ascii = betake_classifier::encode_host(trimmed).ok()?;
+    let lowered = ascii.to_ascii_lowercase();
+    let valid = lowered.split('.').all(|label| {
+        !label.is_empty()
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+    });
+    valid.then_some(lowered)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -351,6 +242,8 @@ mod tests {
             ),
             ("site:münchen.de tourism", "xn--mnchen-3ya.de"),
             ("site:MÜNCHEN.DE tourism", "xn--mnchen-3ya.de"),
+            ("site:mu\u{0308}nchen.de tourism", "xn--mnchen-3ya.de"),
+            ("site:MU\u{0308}NCHEN.DE tourism", "xn--mnchen-3ya.de"),
             ("site:xn--mnchen-3ya.de tourism", "xn--mnchen-3ya.de"),
         ] {
             assert_eq!([host], *wanted(query), "{query}");
@@ -413,11 +306,24 @@ mod tests {
         assert!(idna_unicode.admits("xn--mnchen-3ya.de"));
         assert!(idna_unicode.admits("www.xn--mnchen-3ya.de"));
         assert!(idna_unicode.admits("münchen.de"));
+        assert!(idna_unicode.admits("mu\u{0308}nchen.de"));
         assert!(idna_unicode.admits("www.münchen.de"));
         assert!(!idna_unicode.admits("unrelated.de"));
 
+        let idna_decomposed = SearchSites::of_query("site:mu\u{0308}nchen.de tourism");
+        assert!(idna_decomposed.admits("xn--mnchen-3ya.de"));
+        assert!(idna_decomposed.admits("münchen.de"));
+        assert!(idna_decomposed.admits("mu\u{0308}nchen.de"));
+        assert!(!idna_decomposed.admits("unrelated.de"));
+
+        let idna_excluded = SearchSites::of_query("tourism -site:mu\u{0308}nchen.de");
+        assert!(!idna_excluded.admits("xn--mnchen-3ya.de"));
+        assert!(!idna_excluded.admits("münchen.de"));
+        assert!(idna_excluded.admits("unrelated.de"));
+
         let idna_punycode = SearchSites::of_query("site:xn--mnchen-3ya.de tourism");
         assert!(idna_punycode.admits("münchen.de"));
+        assert!(idna_punycode.admits("mu\u{0308}nchen.de"));
         assert!(idna_punycode.admits("xn--mnchen-3ya.de"));
         assert!(!idna_punycode.admits("unrelated.de"));
 

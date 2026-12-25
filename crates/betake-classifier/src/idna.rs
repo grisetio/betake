@@ -1,8 +1,12 @@
+use std::sync::OnceLock;
+
 use crate::unicode::{UnicodeData, UnicodeVersion};
 
 const MAX_LABEL_BYTES: usize = 63;
 const ACE_PREFIX: &str = "xn--";
 const DOTS: [char; 4] = ['.', '\u{3002}', '\u{FF0E}', '\u{FF61}'];
+
+static UNICODE: OnceLock<Option<UnicodeData>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum IdnaError {
@@ -18,18 +22,33 @@ pub enum IdnaError {
     AcePrefix,
 }
 
+fn encode_ascii(input: &str) -> Result<String, IdnaError> {
+    let labels: Vec<&str> = input.split('.').collect();
+    if let Some((last, leading)) = labels.split_last() {
+        if leading.iter().any(|label| !label_length_allowed(label)) {
+            return Err(IdnaError::LabelLength);
+        }
+        if last.len() > MAX_LABEL_BYTES {
+            return Err(IdnaError::LabelLength);
+        }
+    }
+    Ok(input.to_owned())
+}
+
+pub fn encode_host(input: &str) -> Result<String, IdnaError> {
+    if input.is_ascii() {
+        return encode_ascii(input);
+    }
+    let data = UNICODE
+        .get_or_init(|| UnicodeData::load().ok())
+        .as_ref()
+        .ok_or(IdnaError::ProhibitedCharacter)?;
+    encode(data, input)
+}
+
 pub fn encode(data: &UnicodeData, input: &str) -> Result<String, IdnaError> {
     if input.is_ascii() {
-        let labels: Vec<&str> = input.split('.').collect();
-        if let Some((last, leading)) = labels.split_last() {
-            if leading.iter().any(|label| !label_length_allowed(label)) {
-                return Err(IdnaError::LabelLength);
-            }
-            if last.len() > MAX_LABEL_BYTES {
-                return Err(IdnaError::LabelLength);
-            }
-        }
-        return Ok(input.to_owned());
+        return encode_ascii(input);
     }
     let mut labels: Vec<&str> = input.split(DOTS).collect();
     let trailing_dot = labels.last() == Some(&"");

@@ -22,8 +22,7 @@ use crate::table::{
 const TERMINATE: i32 = 15;
 const KILL: i32 = 9;
 const FRENCH: &str = "fr_FR.UTF-8";
-const PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS: &str =
-    "#!/bin/sh\necho $$ > \"$0.pid\"\nexec >&-\nexec /bin/sleep 30\n";
+const PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS: &str = "#!/bin/sh\necho $$ > \"$0.pid\"\nexec >&-\nPATH=/usr/bin:/bin:/run/current-system/sw/bin exec sleep 30\n";
 const PS_THAT_LISTS_NOTHING: &str = "#!/bin/sh\nexit 0\n";
 
 struct OnlySpawned<T> {
@@ -387,13 +386,14 @@ fn a_ps_that_closes_its_output_and_stays_is_killed_at_the_deadline() {
         PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS.as_bytes(),
         0o700,
     );
+    let limit = Duration::from_secs(2);
     let clock = SystemClock::new();
 
     let listed = run_ps(
         &directory.join("ps"),
         &["-axwwo", PROCESS_COLUMNS],
         &[],
-        Duration::from_secs(2),
+        limit,
     );
     let waited = clock.now();
     let stayed: i32 = strip(&fs::read_to_string(directory.join("ps.pid")).unwrap())
@@ -402,7 +402,7 @@ fn a_ps_that_closes_its_output_and_stays_is_killed_at_the_deadline() {
 
     assert_eq!(None, listed);
     assert!(
-        waited < Duration::from_secs(10),
+        (limit..Duration::from_secs(10)).contains(&waited),
         "ps was waited on for {waited:?}"
     );
     assert!(!probe().exists(stayed));

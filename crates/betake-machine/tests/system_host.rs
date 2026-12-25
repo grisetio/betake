@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -39,6 +39,23 @@ fn started() -> Instant {
     Instant::now()
 }
 
+struct LeftRunning {
+    pid_file: PathBuf,
+}
+
+impl Drop for LeftRunning {
+    fn drop(&mut self) {
+        let Ok(pid) = std::fs::read_to_string(&self.pid_file) else {
+            return;
+        };
+        let _ = std::fs::remove_file(&self.pid_file);
+        let stopped = Command::new(SHELL)
+            .args(["-c", "kill \"$0\"", pid.trim()])
+            .status();
+        assert!(std::thread::panicking() || stopped.is_ok_and(|status| status.success()));
+    }
+}
+
 #[test]
 fn a_program_that_fails_still_gives_what_it_printed() {
     let printed = SystemHost.run(
@@ -72,8 +89,20 @@ fn a_program_that_closes_its_output_and_keeps_running_is_stopped() {
 
 #[test]
 fn a_program_whose_child_keeps_its_output_open_is_stopped() {
+    let child = LeftRunning {
+        pid_file: Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("system-host-child-{}", std::process::id())),
+    };
     let started = started();
-    let printed = SystemHost.run(Path::new(SHELL), &["-c", "sleep 10 & printf early"], SOON);
+    let printed = SystemHost.run(
+        Path::new(SHELL),
+        &[
+            "-c",
+            "sleep 10 & echo $! > \"$0\"; printf early",
+            child.pid_file.to_str().unwrap(),
+        ],
+        SOON,
+    );
 
     assert_eq!(printed, Err(RunFailure::TimedOut));
     assert!(started.elapsed() < PROMPT);

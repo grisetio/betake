@@ -1198,7 +1198,7 @@ mod tests {
         let fake = thread::spawn(move || serve(adapter_reads, adapter_writes));
         let child = Command::new("/bin/sh")
             .arg("-c")
-            .arg("sleep 30")
+            .arg("exec sleep 30")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()

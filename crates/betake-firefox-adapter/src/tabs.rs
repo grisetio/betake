@@ -1408,6 +1408,7 @@ mod tests {
                 }
             }
             let _ = adapter.feed(&hello);
+            broker.transmitted();
             adapter
                 .tabs
                 .borrow_mut()

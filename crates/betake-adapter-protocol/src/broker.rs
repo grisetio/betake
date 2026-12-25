@@ -89,21 +89,19 @@ pub struct Lost {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Timer {
-    Queued(DeadlineMs),
     Unarmed(DeadlineMs),
     Due(MonotonicMs),
 }
 
 impl Timer {
-    fn arm(&mut self, now: MonotonicMs) -> Option<MonotonicMs> {
+    fn arm(&mut self, now: MonotonicMs) -> MonotonicMs {
         match *self {
-            Self::Queued(_) => None,
             Self::Unarmed(deadline) => {
                 let due = now.after(deadline);
                 *self = Self::Due(due);
-                Some(due)
+                due
             }
-            Self::Due(due) => Some(due),
+            Self::Due(due) => due,
         }
     }
 }
@@ -120,6 +118,7 @@ struct Pending {
     effect: SessionEffect,
     deadline: Option<DeadlineMs>,
     origin: Origin,
+    transmitted: bool,
     cancelled: bool,
 }
 
@@ -176,19 +175,21 @@ impl BrokerSession {
     }
 
     pub fn poll_transmit(&mut self) -> Option<Encoded> {
-        let (cleanup, frame) = self.outbox.pop_front()?;
-        self.transmitting.extend(cleanup);
+        let (request, frame) = self.outbox.pop_front()?;
+        self.transmitting.extend(request);
         Some(frame)
     }
 
     pub fn transmitted(&mut self) {
         for id in core::mem::take(&mut self.transmitting) {
-            if let Some(pending) = self.pending.get_mut(&id)
-                && let Origin::Session(Timer::Queued(deadline)) = pending.origin
-            {
-                pending.origin = Origin::Session(Timer::Unarmed(deadline));
+            if let Some(pending) = self.pending.get_mut(&id) {
+                pending.transmitted = true;
             }
         }
+    }
+
+    fn answerable(&self, id: RequestId) -> Option<&Pending> {
+        self.pending.get(&id).filter(|pending| pending.transmitted)
     }
 
     pub fn capabilities(&self) -> Option<Capabilities> {
@@ -287,8 +288,7 @@ impl BrokerSession {
         if queued.saturating_add(encoded.len()) > queue_limit {
             return Err(full);
         }
-        let cleanup = matches!(origin, Origin::Session(_)).then_some(id);
-        self.outbox.push_back((cleanup, encoded));
+        self.outbox.push_back((Some(id), encoded));
         self.last_id = Some(id);
         match &effect {
             SessionEffect::OpensHold(tab) => {
@@ -308,6 +308,7 @@ impl BrokerSession {
                 effect,
                 deadline,
                 origin,
+                transmitted: false,
                 cancelled: false,
             },
         );
@@ -346,7 +347,7 @@ impl BrokerSession {
         self.issue(
             ops::StreamClose { stream },
             deadline,
-            Origin::Session(Timer::Queued(
+            Origin::Session(Timer::Unarmed(
                 deadline.unwrap_or(DeadlineMs::UNDATED_CLEANUP),
             )),
             usize::MAX,
@@ -362,8 +363,9 @@ impl BrokerSession {
         }
         self.pending
             .iter_mut()
+            .filter(|(_, pending)| pending.transmitted)
             .filter_map(|(id, pending)| match &mut pending.origin {
-                Origin::Session(timer) => timer.arm(now).map(|due| (due, *id, pending.operation)),
+                Origin::Session(timer) => Some((timer.arm(now), *id, pending.operation)),
                 Origin::Caller => None,
             })
             .min_by_key(|(due, id, _)| (*due, *id))
@@ -401,7 +403,7 @@ impl BrokerSession {
     fn read(&mut self) -> Result<Option<FromAdapter>, Violation> {
         while let Some(raw) = self.reader.next_message()? {
             let message = decode_from_adapter(&raw, |id| {
-                self.pending.get(&id).map(|pending| pending.operation)
+                self.answerable(id).map(|pending| pending.operation)
             })?;
             if let Some(surfaced) = self.apply(message)? {
                 return Ok(Some(surfaced));
@@ -492,7 +494,7 @@ impl BrokerSession {
                         .issue(
                             ops::StreamClose { stream },
                             pending.deadline,
-                            Origin::Session(Timer::Queued(
+                            Origin::Session(Timer::Unarmed(
                                 pending.deadline.unwrap_or(DeadlineMs::UNDATED_CLEANUP),
                             )),
                             usize::MAX,
@@ -553,7 +555,7 @@ impl BrokerSession {
                 }
             }
             Event::InputVisible { request_id } => {
-                if !self.pending.contains_key(request_id) {
+                if self.answerable(*request_id).is_none() {
                     return Err(invalid(format!(
                         "input_visible for request {request_id}, which is not pending"
                     )));

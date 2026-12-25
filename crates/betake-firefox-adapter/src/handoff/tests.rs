@@ -464,6 +464,7 @@ impl Harness {
         if !bytes.is_empty() {
             let _ = self.adapter.feed(&bytes);
         }
+        self.broker.transmitted();
     }
 
     fn send<C: Call>(&mut self, call: C, deadline_ms: i64) -> Ticket<C> {

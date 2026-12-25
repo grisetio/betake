@@ -177,6 +177,7 @@ impl Driven {
             input.write_all(&batch).unwrap();
         }
         input.flush().unwrap();
+        self.session.transmitted();
     }
 
     fn next(&mut self) -> Option<FromAdapter> {

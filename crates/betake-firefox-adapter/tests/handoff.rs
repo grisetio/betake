@@ -154,6 +154,7 @@ impl Driven {
             }
         }
         input.flush().unwrap();
+        self.session.transmitted();
     }
 
     fn next(&mut self) -> FromAdapter {

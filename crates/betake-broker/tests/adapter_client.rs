@@ -12,8 +12,8 @@ use betake_adapter_protocol::types::{
     BrowserMode, Dialog, DialogKind, Frame, LaunchConfiguration, LoadState, PageLoad, Tab,
 };
 use betake_adapter_protocol::{
-    Bytes, Call, DeadlineMs, ElementTarget, EncodeError, Event, Operation, Request, RequestId,
-    SendError, StreamId, TabId, ops,
+    AnyOutcome, Bytes, Call, DeadlineMs, ElementTarget, EncodeError, Event, Operation, Reply,
+    Request, RequestId, SendError, StreamId, TabId, ops,
 };
 use betake_broker::adapter_client::{
     AdapterCommand, ConnectError, EngineDriver, EngineError, EngineEvents, EngineLink, LinkEnd,
@@ -862,10 +862,23 @@ fn hold_the_thread_until(done: impl Fn() -> bool) {
     panic!("what the thread was held for did not happen");
 }
 
-#[test]
-fn what_an_adapter_wrote_before_it_closed_its_input_is_applied_when_a_write_fails() {
+fn answered(id: RequestId, outcome: AnyOutcome) -> Vec<u8> {
+    Reply { id, outcome }.encode().unwrap().to_vec()
+}
+
+struct FailedWrite {
+    written: Result<(), EngineError>,
+    unwritten: Result<(), EngineError>,
+    seen: Vec<Seen>,
+    end: LinkEnd,
+}
+
+fn write_to_an_adapter_that_closed_its_input(
+    name: &str,
+    left: impl FnOnce(RequestId, RequestId) -> Vec<u8>,
+) -> FailedWrite {
     let fake = Fake::new(
-        "closed-input",
+        name,
         &json!({
             "replies": [{
                 "operation": "check_health",
@@ -875,18 +888,20 @@ fn what_an_adapter_wrote_before_it_closed_its_input_is_applied_when_a_write_fail
         }),
     );
     let closed = fake.directory.join("closed");
+    let answers = fake.directory.join("answers.bin");
+    let written_id = RequestId::MIN;
+    let unwritten_id = written_id.next().unwrap();
+    std::fs::write(&answers, left(written_id, unwritten_id)).unwrap();
     let mut arguments = vec![
         "-c".into(),
-        "\"$@\"; exec <&-; : > \"$0\"; exec sleep 120".into(),
+        "answers=$1; shift; \"$@\"; cat \"$answers\"; exec <&-; : > \"$0\"; exec sleep 120".into(),
         closed.clone(),
+        answers,
     ];
     arguments.extend(fake.arguments());
-    let command = AdapterCommand::new("sh", arguments).waiting(Waits {
-        exit: SHORT,
-        ..Waits::default()
-    });
+    let command = AdapterCommand::new("sh", arguments);
 
-    let (failures, seen, end) = run(async {
+    run(async {
         let (engine, driver) = Engine::unstarted(&command).await.unwrap();
         let mut driving = pin!(driver.run());
         let checking = engine.link.send(ops::CheckHealth {}, &deadline()).unwrap();
@@ -897,18 +912,60 @@ fn what_an_adapter_wrote_before_it_closed_its_input_is_applied_when_a_write_fail
         .await;
         hold_the_thread_until(|| closed.exists());
         let syncing = engine.link.send(ops::Sync {}, &deadline()).unwrap();
-        let end = driving.await.unwrap();
-        ((checking.await, syncing.await), engine.seen(), end)
+        assert_eq!((checking.id(), syncing.id()), (written_id, unwritten_id));
+        let (end, (written, unwritten)) = tokio::join!(driving, async {
+            let settled = (checking.await, syncing.await);
+            engine.link.kill();
+            settled
+        });
+        FailedWrite {
+            written,
+            unwritten,
+            seen: engine.seen(),
+            end: end.unwrap(),
+        }
+    })
+}
+
+#[test]
+fn what_an_adapter_wrote_before_it_closed_its_input_is_applied_when_a_write_fails() {
+    let failed = write_to_an_adapter_that_closed_its_input("closed-input", |written, _| {
+        answered(written, AnyOutcome::CheckHealth(Ok(())))
     });
 
     assert_eq!(
-        (failures, end),
-        (
-            (Err(EngineError::Lost), Err(EngineError::Lost)),
-            LinkEnd::Lost
-        )
+        (failed.written, failed.unwritten, failed.end),
+        (Ok(()), Err(EngineError::Lost), LinkEnd::Lost)
     );
-    assert_eq!(seen, [Seen::Event(Event::PageClosed { tab_id: tab() })]);
+    assert_eq!(
+        failed.seen,
+        [Seen::Event(Event::PageClosed { tab_id: tab() })]
+    );
+}
+
+#[test]
+fn a_result_for_a_request_whose_write_failed_breaks_the_protocol_after_earlier_results_apply() {
+    let failed = write_to_an_adapter_that_closed_its_input("early-result", |written, unwritten| {
+        [
+            answered(written, AnyOutcome::CheckHealth(Ok(()))),
+            answered(unwritten, AnyOutcome::Sync(Ok(()))),
+        ]
+        .concat()
+    });
+
+    assert!(
+        matches!(failed.unwritten, Err(EngineError::Violation(_))),
+        "{:?}",
+        failed.unwritten
+    );
+    assert_eq!(
+        (failed.written, failed.end),
+        (Ok(()), LinkEnd::BrokeProtocol)
+    );
+    assert_eq!(
+        failed.seen,
+        [Seen::Event(Event::PageClosed { tab_id: tab() })]
+    );
 }
 
 #[test]

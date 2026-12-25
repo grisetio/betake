@@ -16,6 +16,7 @@ concurrency:
 env:
   RUSTUP_TOOLCHAIN: 1.97.1
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -60,7 +61,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: tailnet/go.mod
-          cache: false
+          cache-dependency-path: |
+            tailnet/go.sum
+            nix/tailnet-tags.nix
       - name: Set Go build tags from nix/tailnet-tags.nix
         run: |
           tags=$(grep -o '"[^"]*"' nix/tailnet-tags.nix | tr -d '"' | paste -sd, -)

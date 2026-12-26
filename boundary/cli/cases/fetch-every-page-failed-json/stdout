@@ -1,0 +1,1 @@
+{"request_id":"<request-id>","status":"succeeded","result":{"pages":[{"url":"https://a.example/","error":{"code":"wait_timeout","detail":"the page did not finish within the fetch limit"}},{"url":"https://b.example/","error":{"code":"pacing_timeout","detail":"b.example navigation pacing would outlast the request deadline"}}]}}

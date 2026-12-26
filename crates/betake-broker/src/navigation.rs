@@ -15,7 +15,8 @@ use betake_core::navigation::{
 };
 use betake_core::shown_documents::shown_file_entry;
 use betake_core::site_pacing::{
-    Admission, BreakerLevel, PacingError, SiteBreaker, SitePacer, Step, Ticket, UnixSeconds,
+    Admission, BreakerLevel, PacingError, SiteAvailability, SiteBreaker, SitePacer, Step, Ticket,
+    UNPACED_SITES, UnixSeconds,
 };
 use betake_core::tab_slot::Page as TabPage;
 use betake_core::tabs::ShownTab;
@@ -26,6 +27,7 @@ use betake_journal::{
 };
 use betake_protocol::{JsonString, Object, Value};
 use betake_values::CanonicalUrl;
+use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::adapter_client::EngineLink;
@@ -46,6 +48,7 @@ pub struct Pacing {
     classifier: Rc<PageClassifier>,
     launch_config: String,
     waiting: HashMap<Ticket, UnboundedSender<Step>>,
+    turn_released: Rc<Notify>,
 }
 
 impl Pacing {
@@ -70,6 +73,7 @@ impl Pacing {
             classifier,
             launch_config: UNKNOWN_LAUNCH_CONFIG.to_owned(),
             waiting: HashMap::new(),
+            turn_released: Rc::new(Notify::new()),
         }
     }
 
@@ -141,11 +145,12 @@ impl Drop for Turn<'_> {
             return;
         };
         let now = self.broker.moment();
-        let (site, decisions) = {
+        let (site, decisions, turn_released) = {
             let mut pacing = self.broker.pacing.borrow_mut();
             pacing.waiting.remove(&ticket);
             let site = pacing.pacer.site_of(ticket).map(str::to_owned);
-            (site, pacing.pacer.finish(ticket, now.for_pacer()))
+            let decisions = pacing.pacer.finish(ticket, now.for_pacer());
+            (site, decisions, Rc::clone(&pacing.turn_released))
         };
         for decision in decisions {
             if decision.ticket == ticket {
@@ -162,6 +167,7 @@ impl Drop for Turn<'_> {
                 self.broker.deliver_pacing(decision.ticket, decision.step);
             }
         }
+        turn_released.notify_waiters();
     }
 }
 
@@ -499,20 +505,28 @@ impl Broker {
                     if let Some(ticket) = turn.ticket.take() {
                         self.pacing.borrow_mut().waiting.remove(&ticket);
                     }
+                    self.turn_released().notify_waiters();
                     return ending_failure(ending);
                 }
                 Progress::Running(navigation) => *navigation,
             };
             let held = navigation.ticket();
             if held != turn.ticket {
-                let mut pacing = self.pacing.borrow_mut();
-                if let Some(released) = turn.ticket.take() {
-                    pacing.waiting.remove(&released);
+                let released_any = turn.ticket.is_some();
+                let turn_released = {
+                    let mut pacing = self.pacing.borrow_mut();
+                    if let Some(released) = turn.ticket.take() {
+                        pacing.waiting.remove(&released);
+                    }
+                    if let Some(ticket) = held {
+                        pacing.waiting.insert(ticket, sender.clone());
+                    }
+                    turn.ticket = held;
+                    Rc::clone(&pacing.turn_released)
+                };
+                if released_any {
+                    turn_released.notify_waiters();
                 }
-                if let Some(ticket) = held {
-                    pacing.waiting.insert(ticket, sender.clone());
-                }
-                turn.ticket = held;
             }
             let wake_at = navigation.wake_at();
             let answered = async {
@@ -572,18 +586,38 @@ impl Broker {
         Ok(())
     }
 
+    fn registrable_site(&self, url: &str) -> Option<String> {
+        self.pacing
+            .borrow()
+            .classifier
+            .registrable_site(url)
+            .map(|site| site.as_str().to_owned())
+    }
+
+    pub(crate) fn paced_site(&self, url: &str) -> Option<String> {
+        self.registrable_site(url)
+            .filter(|site| !UNPACED_SITES.contains(&site.as_str()))
+    }
+
+    pub(crate) fn site_availability(&self, site: &str) -> Result<SiteAvailability, RequestFailure> {
+        let now = self.moment();
+        self.pacing
+            .borrow()
+            .pacer
+            .availability(site, now.for_pacer())
+            .map_err(pacing_refusal)
+    }
+
+    pub(crate) fn turn_released(&self) -> Rc<Notify> {
+        Rc::clone(&self.pacing.borrow().turn_released)
+    }
+
     pub(crate) async fn pace_url(
         &self,
         url: &str,
         deadline: Option<&Deadline>,
     ) -> Result<Turn<'_>, RequestFailure> {
-        let Some(site) = self
-            .pacing
-            .borrow()
-            .classifier
-            .registrable_site(url)
-            .map(|site| site.as_str().to_owned())
-        else {
+        let Some(site) = self.registrable_site(url) else {
             return Ok(Turn {
                 broker: self,
                 ticket: None,
@@ -655,13 +689,14 @@ impl Broker {
                         }
                         First::Right(()) => {
                             let now = self.moment();
-                            let decisions = if start <= give_up {
-                                self.pacing.borrow_mut().pacer.wake(ticket, now.for_pacer())
-                            } else {
-                                self.pacing
-                                    .borrow_mut()
-                                    .pacer
-                                    .give_up(ticket, now.for_pacer())
+                            let (decisions, turn_released) = {
+                                let mut pacing = self.pacing.borrow_mut();
+                                let decisions = if start <= give_up {
+                                    pacing.pacer.wake(ticket, now.for_pacer())
+                                } else {
+                                    pacing.pacer.give_up(ticket, now.for_pacer())
+                                };
+                                (decisions, Rc::clone(&pacing.turn_released))
                             };
                             let mut own = None;
                             for decision in decisions {
@@ -671,6 +706,7 @@ impl Broker {
                                     self.deliver_pacing(decision.ticket, decision.step);
                                 }
                             }
+                            turn_released.notify_waiters();
                             if let Some(next) = own {
                                 step = next;
                             }
@@ -687,11 +723,11 @@ impl Broker {
                         }
                         First::Right(()) => {
                             let now = self.moment();
-                            let decisions = self
-                                .pacing
-                                .borrow_mut()
-                                .pacer
-                                .give_up(ticket, now.for_pacer());
+                            let (decisions, turn_released) = {
+                                let mut pacing = self.pacing.borrow_mut();
+                                let decisions = pacing.pacer.give_up(ticket, now.for_pacer());
+                                (decisions, Rc::clone(&pacing.turn_released))
+                            };
                             let mut own = None;
                             for decision in decisions {
                                 if decision.ticket == ticket {
@@ -700,6 +736,7 @@ impl Broker {
                                     self.deliver_pacing(decision.ticket, decision.step);
                                 }
                             }
+                            turn_released.notify_waiters();
                             if let Some(next) = own {
                                 step = next;
                             }
@@ -801,13 +838,7 @@ impl Broker {
     }
 
     pub(crate) fn ensure_site_open(&self, url: &str) -> Result<(), RequestFailure> {
-        let site = self
-            .pacing
-            .borrow()
-            .classifier
-            .registrable_site(url)
-            .map(|site| site.as_str().to_owned());
-        let Some(site) = site else {
+        let Some(site) = self.registrable_site(url) else {
             return Ok(());
         };
         let wall = self.moment().pacer_wall();

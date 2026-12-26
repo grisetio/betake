@@ -127,6 +127,9 @@ fn argument(argument: &Argument) -> Json {
         Some(ValueType::PositiveInteger { maximum, default }) => {
             (&[][..], Json::count(default), None, Some(maximum))
         }
+        Some(ValueType::NonNegativeInteger { maximum }) => {
+            (&[][..], Json::Null, None, Some(maximum))
+        }
         Some(ValueType::Duration { maximum, default }) => {
             (&[][..], Json::milliseconds(default), Some(maximum), None)
         }

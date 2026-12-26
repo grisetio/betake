@@ -1,0 +1,2 @@
+== https://a.example/ failed: wait_timeout: the page did not finish within the fetch limit
+== https://b.example/ failed: pacing_timeout: b.example navigation pacing would outlast the request deadline

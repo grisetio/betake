@@ -4,7 +4,7 @@ Usage:
 
 Commands:
   betake fetch URL [URL...] [--from N] [--find PATTERN] [--private] [--full]
-      Read up to eight pages in parallel; each returns at most 12 KB of main content, all of them together at most 24 KB, and a page cut short ends with the command that continues it. For specific facts, --find PATTERN returns only the lines around those matching PATTERN, a case-insensitive regular expression such as 'price|cost'; a page where no line matches returns only its size and headings. --private reads through private tabs.
+      Read up to eight pages, four at a time; each returns at most 12 KB of main content, all of them together at most 24 KB, and a page cut short ends with the command that continues it. For specific facts, --find PATTERN returns only the lines around those matching PATTERN, a case-insensitive regular expression such as 'price|cost'; a page where no line matches returns only its size and headings. --private reads through private tabs.
       Fetching a page again within 2 minutes, to continue or try another pattern, reuses that load unless the session has since acted on a page.
 
 Options:

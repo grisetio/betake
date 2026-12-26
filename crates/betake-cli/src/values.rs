@@ -22,6 +22,8 @@ pub enum Problem {
     NotAnIdentifier,
     #[error("must be a positive integer")]
     NotAPositiveInteger,
+    #[error("must be zero or a positive integer")]
+    NotANonNegativeInteger,
     #[error("must not exceed {0}")]
     AboveMaximum(u64),
     #[error("must be a positive duration with ms, s, m, or h units")]
@@ -193,6 +195,14 @@ fn convert(value: ValueType, raw: &str) -> Result<Value, Problem> {
             match natural(raw, maximum) {
                 Ok(number) if number > 0 => Ok(Value::Integer(Integer::from(number))),
                 Ok(_) | Err(NumberProblem::Malformed) => Err(Problem::NotAPositiveInteger),
+                Err(NumberProblem::AboveMaximum) => Err(Problem::AboveMaximum(maximum)),
+            }
+        }
+        ValueType::NonNegativeInteger { maximum } => {
+            let maximum = maximum.get();
+            match natural(raw, maximum) {
+                Ok(number) => Ok(Value::Integer(Integer::from(number))),
+                Err(NumberProblem::Malformed) => Err(Problem::NotANonNegativeInteger),
                 Err(NumberProblem::AboveMaximum) => Err(Problem::AboveMaximum(maximum)),
             }
         }

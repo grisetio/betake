@@ -3,7 +3,7 @@
     "fetch",
     "https://a.example",
     "--from",
-    "0"
+    "1.5"
   ],
   "exit": 2
 }

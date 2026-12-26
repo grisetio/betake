@@ -315,6 +315,7 @@ fn default_of(argument: &Argument) -> Option<Value> {
             | ValueType::Ref
             | ValueType::Url
             | ValueType::Identifier
+            | ValueType::NonNegativeInteger { .. }
             | ValueType::Point
             | ValueType::Offset
             | ValueType::Box

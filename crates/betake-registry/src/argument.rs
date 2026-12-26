@@ -132,6 +132,9 @@ pub enum ValueType {
         maximum: Count,
         default: Option<Count>,
     },
+    NonNegativeInteger {
+        maximum: Count,
+    },
     Duration {
         maximum: Milliseconds,
         default: Option<Milliseconds>,
@@ -155,6 +158,7 @@ impl ValueType {
             Self::Url => "url",
             Self::Identifier => "identifier",
             Self::PositiveInteger { .. } => "positive_integer",
+            Self::NonNegativeInteger { .. } => "non_negative_integer",
             Self::Duration { .. } => "duration",
             Self::Choice { .. } => "choice",
             Self::Point => "point",

@@ -1,6 +1,7 @@
-use std::collections::{HashSet, VecDeque};
-use std::future::{Future, poll_fn};
-use std::pin::Pin;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::future::{Future, pending, poll_fn};
+use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::task::Poll;
@@ -12,8 +13,9 @@ use betake_core::navigation::{Page, UNBOUND_ENGINE_TIMEOUT_MS};
 use betake_core::recent_pages::RecentPages;
 use betake_core::search_results::{SearchResult, parse_results_with, search_url_with};
 use betake_core::search_sites::{SearchSites, SiteHost};
+use betake_core::site_pacing::{PACING_GRACE_MS, SiteAvailability};
 use betake_core::tabs::ShownTab;
-use betake_core::{Deadline, ErrorCode, SessionId, SiteRefusal, TabKind};
+use betake_core::{Deadline, ErrorCode, Monotonic, SessionId, SiteRefusal, Span, TabKind};
 use betake_installation::SearchEnginePlace;
 use betake_journal::Context;
 use betake_observation::{normalize_rendered_text, render_page_text};
@@ -31,7 +33,9 @@ use crate::convert::{engine_tab, rendered};
 use crate::engine::{EngineFailure, call};
 use crate::failure::RequestFailure;
 use crate::json::text;
+use crate::navigation::Turn;
 use crate::observation::{integer, milliseconds};
+use crate::race::{First, first};
 
 const SEARCH_ENGINE_TIMEOUT_MS: u64 = 20_000;
 const SEARCH_RENDER_WAIT_MS: u64 = 4_000;
@@ -41,6 +45,7 @@ const NO_RESULTS: &str = "no_results";
 
 const FETCH_CONCURRENCY: usize = 4;
 const FETCH_URL_TIMEOUT_MS: u64 = 30_000;
+const FETCH_ANSWER_RESERVE_MS: u64 = 50;
 const FETCH_CONTENT_BYTES: usize = 12_000;
 const FETCH_BATCH_CONTENT_BYTES: usize = 24_000;
 const FETCH_FULL_CONTENT_BYTES: usize = 262_144;
@@ -397,14 +402,44 @@ fn no_results_next(query: &str) -> String {
     }
 }
 
-fn failed_page(url: &str, code: ErrorCode, detail: String) -> Object {
-    let mut error = Object::new();
-    error.insert("code", text(code.as_str()));
-    error.insert("detail", text(detail));
-    let mut page = Object::new();
-    page.insert("url", text(url));
-    page.insert("error", Value::Object(error));
-    page
+struct PageFailure {
+    code: ErrorCode,
+    detail: String,
+}
+
+impl PageFailure {
+    fn unfinished() -> Self {
+        Self {
+            code: ErrorCode::WaitTimeout,
+            detail: "the page did not finish within the fetch limit".to_owned(),
+        }
+    }
+
+    fn of(failure: RequestFailure) -> Result<Self, RequestFailure> {
+        if matches!(
+            failure,
+            RequestFailure::Deadline | RequestFailure::Engine(EngineFailure::DeadlineExpired)
+        ) {
+            return Ok(Self::unfinished());
+        }
+        if !is_page_failure(failure.code()) {
+            return Err(failure);
+        }
+        Ok(Self {
+            code: failure.code(),
+            detail: failure.to_string(),
+        })
+    }
+
+    fn page(&self, url: &str) -> Object {
+        let mut error = Object::new();
+        error.insert("code", text(self.code.as_str()));
+        error.insert("detail", text(self.detail.as_str()));
+        let mut page = Object::new();
+        page.insert("url", text(url));
+        page.insert("error", Value::Object(error));
+        page
+    }
 }
 
 struct TemporaryTab {
@@ -466,12 +501,77 @@ struct WebAt<'a> {
     base: &'a Context,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FetchStage {
+    WaitingSlot,
+    WaitingPacing,
+    Loading,
+}
+
 struct FetchOne {
+    index: usize,
     url: String,
     from_byte: usize,
     full: bool,
     find: Option<String>,
     private: bool,
+    site: Option<String>,
+    stage: Cell<FetchStage>,
+}
+
+impl FetchOne {
+    fn queues_behind(&self, ahead: &Self, cached: bool) -> bool {
+        !cached
+            && self.site.is_some()
+            && self.site == ahead.site
+            && self.stage.get() != FetchStage::Loading
+            && ahead.stage.get() == FetchStage::WaitingPacing
+    }
+}
+
+enum PageSource<'a> {
+    Kept(Rc<LoadedPage>),
+    Load(Turn<'a>),
+}
+
+enum PageOutcome<'a> {
+    Unread(Object),
+    Read(ReadPage<'a>),
+}
+
+enum Fetched<'a> {
+    Page(PageOutcome<'a>),
+    Failed(PageFailure),
+}
+
+type FetchFuture<'a> = Pin<Box<dyn Future<Output = Result<Fetched<'a>, RequestFailure>> + 'a>>;
+
+enum FetchEvent<'a> {
+    Finished(&'a FetchOne, Result<Fetched<'a>, RequestFailure>),
+    TurnTaken,
+    OutOfTime,
+}
+
+fn next_to_start(
+    waiting: &VecDeque<&FetchOne>,
+    in_flight: &[(&FetchOne, FetchFuture<'_>)],
+    is_cached: impl Fn(&FetchOne) -> bool,
+) -> Option<usize> {
+    if let Some(cached) = waiting.iter().position(|one| is_cached(one)) {
+        return Some(cached);
+    }
+    let active_loads = in_flight
+        .iter()
+        .filter(|(one, _)| one.stage.get() != FetchStage::WaitingPacing)
+        .count();
+    if active_loads >= FETCH_CONCURRENCY {
+        return None;
+    }
+    waiting.iter().position(|one| {
+        !in_flight
+            .iter()
+            .any(|(ahead, _)| one.queues_behind(ahead, false))
+    })
 }
 
 impl FetchOne {
@@ -518,15 +618,15 @@ enum Reading {
     Missed,
 }
 
-struct ReadPage {
-    ask: FetchOne,
+struct ReadPage<'a> {
+    ask: &'a FetchOne,
     loaded: Rc<LoadedPage>,
     reading: Reading,
     loaded_seconds_ago: Option<i64>,
     downloads: Vec<Value>,
 }
 
-impl ReadPage {
+impl ReadPage<'_> {
     fn into_object(self, limit: usize) -> Object {
         let mut page = Object::new();
         page.insert("url", text(self.ask.url.as_str()));
@@ -582,16 +682,13 @@ impl ReadPage {
     }
 }
 
-enum Fetched {
-    Unread(Object),
-    Read(ReadPage),
-}
-
-fn batch_limit(fetched: &[Fetched]) -> usize {
+fn batch_limit(fetched: &[PageOutcome<'_>]) -> usize {
     let mut outlined = 0;
     let mut demands = Vec::with_capacity(fetched.len());
     for page in fetched {
-        let Fetched::Read(page) = page else { continue };
+        let PageOutcome::Read(page) = page else {
+            continue;
+        };
         match &page.reading {
             Reading::Text { body, .. } => demands.push(
                 body.len()
@@ -629,6 +726,7 @@ impl Broker {
         at: WebAt<'_>,
         tab: betake_core::TabId,
         url: &str,
+        turn: Turn<'_>,
     ) -> Result<Page, RequestFailure> {
         let cooling_before: HashSet<String> = self
             .pacing
@@ -637,19 +735,17 @@ impl Broker {
             .into_iter()
             .map(|breaker| breaker.site)
             .collect();
-        let navigated = {
-            let _paced = self.pace_url(url, at.deadline).await?;
-            call(
-                at.link,
-                ops::Navigate {
-                    tab_id: engine_tab(tab),
-                    url: url.to_owned(),
-                    wait_until: LoadState::Domcontentloaded,
-                },
-                at.deadline,
-            )
-            .await?
-        };
+        let navigated = call(
+            at.link,
+            ops::Navigate {
+                tab_id: engine_tab(tab),
+                url: url.to_owned(),
+                wait_until: LoadState::Domcontentloaded,
+            },
+            at.deadline,
+        )
+        .await?;
+        drop(turn);
         let page = Page {
             url: navigated.url,
             title: navigated.title,
@@ -800,7 +896,8 @@ impl Broker {
         let tab_id = shown.id;
         let temp = TemporaryTab::new(Rc::clone(self), at.link.clone(), shown);
         let outcome = async {
-            let page = self.load_temporary(at, tab_id, &url).await?;
+            let turn = self.pace_url(&url, at.deadline).await?;
+            let page = self.load_temporary(at, tab_id, &url, turn).await?;
             self.extract_search_results(at, tab_id, page, engine).await
         }
         .await;
@@ -1016,8 +1113,8 @@ impl Broker {
         at: WebAt<'_>,
         url: &str,
         private: bool,
+        turn: Turn<'_>,
     ) -> Result<(Option<LoadedPage>, Vec<DownloadedFile>), RequestFailure> {
-        self.ensure_site_open(url)?;
         let kind = if private {
             TabKind::Private
         } else {
@@ -1031,7 +1128,7 @@ impl Broker {
         let outcome = {
             let _collecting = self.collect_tab_downloads(tab_id);
             async {
-                let _ = self.load_temporary(at, tab_id, url).await?;
+                let _ = self.load_temporary(at, tab_id, url, turn).await?;
                 let downloads = self
                     .take_tab_downloads(tab_id, at.link, at.deadline)
                     .await?;
@@ -1059,31 +1156,28 @@ impl Broker {
         outcome
     }
 
-    async fn read_fetch_url(
+    async fn read_fetch_url<'a>(
         self: &Rc<Self>,
         at: WebAt<'_>,
-        ask: FetchOne,
-    ) -> Result<Fetched, RequestFailure> {
-        let now = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
-        let cached = self
-            .web_reader
-            .borrow_mut()
-            .get(at.session, &ask.url, ask.private, now);
-        let reused = cached.is_some();
-        let (loaded, downloads) = match cached {
-            Some(page) => (page, Vec::new()),
-            None => {
-                let (loaded, downloads) = self.load_page(at, &ask.url, ask.private).await?;
+        ask: &'a FetchOne,
+        source: PageSource<'_>,
+    ) -> Result<PageOutcome<'a>, RequestFailure> {
+        let reused = matches!(source, PageSource::Kept(_));
+        let (loaded, downloads) = match source {
+            PageSource::Kept(page) => (page, Vec::new()),
+            PageSource::Load(turn) => {
+                let (loaded, downloads) = self.load_page(at, &ask.url, ask.private, turn).await?;
                 let Some(loaded) = loaded else {
                     let mut out = Object::new();
                     out.insert("url", text(ask.url.as_str()));
                     out.insert("downloads", Value::Array(self.store_downloads(downloads)));
-                    return Ok(Fetched::Unread(out));
+                    return Ok(PageOutcome::Unread(out));
                 };
                 let loaded = Rc::new(loaded);
                 self.web_reader
                     .borrow_mut()
                     .put(at.session, &ask.url, &loaded, ask.private);
+                self.turn_released().notify_waiters();
                 (loaded, downloads)
             }
         };
@@ -1117,7 +1211,7 @@ impl Broker {
             let now = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
             (now - loaded.loaded_at).round_ties_even() as i64
         });
-        Ok(Fetched::Read(ReadPage {
+        Ok(PageOutcome::Read(ReadPage {
             ask,
             loaded,
             reading,
@@ -1133,51 +1227,136 @@ impl Broker {
             .collect()
     }
 
-    async fn fetch_within_budget(
-        self: &Rc<Self>,
-        session: SessionId,
-        ask: FetchOne,
-        link: &EngineLink,
-        outer_deadline: Option<&Deadline>,
-        base: &Context,
-    ) -> Result<Fetched, RequestFailure> {
-        let url = ask.url.clone();
-        let budget = self.sub_deadline(outer_deadline, FETCH_URL_TIMEOUT_MS);
-        let at = WebAt {
-            session,
-            link,
-            deadline: Some(&budget),
-            base,
-        };
-        let outcome = self
-            .within(Some(&budget), self.read_fetch_url(at, ask))
-            .await;
-        if outer_deadline.is_some_and(|outer| self.deadline_reached(outer)) {
-            return Err(RequestFailure::Deadline);
+    fn kept_page(&self, session: SessionId, url: &str, private: bool) -> Option<Rc<LoadedPage>> {
+        let now = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
+        self.web_reader.borrow_mut().get(session, url, private, now)
+    }
+
+    async fn acquire_load_and_turn<'a>(
+        self: &'a Rc<Self>,
+        batch: WebAt<'_>,
+        ask: &FetchOne,
+        load_slots: &'a tokio::sync::Semaphore,
+    ) -> Result<(PageSource<'a>, Option<tokio::sync::SemaphorePermit<'a>>), RequestFailure> {
+        if let Some(page) = self.kept_page(batch.session, &ask.url, ask.private) {
+            ask.stage.set(FetchStage::Loading);
+            return Ok((PageSource::Kept(page), None));
         }
-        match outcome {
-            None
-            | Some(Err(
-                RequestFailure::Deadline | RequestFailure::Engine(EngineFailure::DeadlineExpired),
-            )) => {
-                self.close_abandoned_temporary_tabs().await;
-                Ok(Fetched::Unread(failed_page(
-                    &url,
-                    ErrorCode::WaitTimeout,
-                    "the page did not finish within the fetch limit".to_owned(),
-                )))
+        let Some(site) = ask.site.as_deref() else {
+            ask.stage.set(FetchStage::WaitingSlot);
+            let permit = load_slots
+                .acquire()
+                .await
+                .map_err(|_| RequestFailure::Deadline)?;
+            if let Some(page) = self.kept_page(batch.session, &ask.url, ask.private) {
+                ask.stage.set(FetchStage::Loading);
+                return Ok((PageSource::Kept(page), None));
             }
-            Some(Ok(page)) => Ok(page),
-            Some(Err(failure)) => {
-                if !is_page_failure(failure.code()) {
-                    return Err(failure);
+            let turn = self.pace_url(&ask.url, batch.deadline).await?;
+            ask.stage.set(FetchStage::Loading);
+            return Ok((PageSource::Load(turn), Some(permit)));
+        };
+        let timeout_ms = batch
+            .deadline
+            .map_or(UNBOUND_ENGINE_TIMEOUT_MS, |deadline| {
+                deadline.remaining_ms(self.clock.monotonic())
+            });
+        let budget_ms = timeout_ms.saturating_sub(PACING_GRACE_MS).max(1);
+        let give_up_at = self
+            .clock
+            .monotonic()
+            .saturating_add(Span::from_millis(budget_ms));
+        loop {
+            let turn_released = self.turn_released();
+            let mut waited = pin!(turn_released.notified());
+            waited.as_mut().enable();
+            if let Some(page) = self.kept_page(batch.session, &ask.url, ask.private) {
+                ask.stage.set(FetchStage::Loading);
+                return Ok((PageSource::Kept(page), None));
+            }
+            match self.site_availability(site)? {
+                SiteAvailability::Ready => {
+                    ask.stage.set(FetchStage::WaitingSlot);
+                    let permit = match load_slots.try_acquire() {
+                        Ok(permit) => permit,
+                        Err(_) => load_slots
+                            .acquire()
+                            .await
+                            .map_err(|_| RequestFailure::Deadline)?,
+                    };
+                    if let Some(page) = self.kept_page(batch.session, &ask.url, ask.private) {
+                        ask.stage.set(FetchStage::Loading);
+                        return Ok((PageSource::Kept(page), None));
+                    }
+                    if self.site_availability(site)? == SiteAvailability::Ready {
+                        let turn = self.pace_url(&ask.url, batch.deadline).await?;
+                        ask.stage.set(FetchStage::Loading);
+                        return Ok((PageSource::Load(turn), Some(permit)));
+                    }
+                    drop(permit);
                 }
-                Ok(Fetched::Unread(failed_page(
-                    &url,
-                    failure.code(),
-                    failure.to_string(),
-                )))
+                SiteAvailability::WaitUntil(start_at) => {
+                    ask.stage.set(FetchStage::WaitingPacing);
+                    let wake = Monotonic::from_micros(start_at.as_micros());
+                    if wake > give_up_at || self.clock.monotonic() >= give_up_at {
+                        return Err(RequestFailure::Site(SiteRefusal::PacingTimeout {
+                            site: site.to_owned(),
+                        }));
+                    }
+                    let _ = first(self.clock.sleep_until(wake), waited).await;
+                }
+                SiteAvailability::Busy => {
+                    ask.stage.set(FetchStage::WaitingPacing);
+                    if self.clock.monotonic() >= give_up_at {
+                        return Err(RequestFailure::Site(SiteRefusal::PacingTimeout {
+                            site: site.to_owned(),
+                        }));
+                    }
+                    if matches!(
+                        first(waited, self.clock.sleep_until(give_up_at)).await,
+                        First::Right(())
+                    ) {
+                        if let Some(page) = self.kept_page(batch.session, &ask.url, ask.private) {
+                            ask.stage.set(FetchStage::Loading);
+                            return Ok((PageSource::Kept(page), None));
+                        }
+                        return Err(RequestFailure::Site(SiteRefusal::PacingTimeout {
+                            site: site.to_owned(),
+                        }));
+                    }
+                }
             }
+        }
+    }
+
+    async fn fetch_one<'a>(
+        self: &Rc<Self>,
+        batch: WebAt<'_>,
+        ask: &'a FetchOne,
+        load_slots: &tokio::sync::Semaphore,
+    ) -> Result<Fetched<'a>, RequestFailure> {
+        let (source, _load_slot) = match self.acquire_load_and_turn(batch, ask, load_slots).await {
+            Ok(acquired) => acquired,
+            Err(RequestFailure::Deadline) => {
+                return Ok(Fetched::Failed(PageFailure::unfinished()));
+            }
+            Err(failure) => return PageFailure::of(failure).map(Fetched::Failed),
+        };
+        let budget = self.sub_deadline(batch.deadline, FETCH_URL_TIMEOUT_MS);
+        let at = WebAt {
+            deadline: Some(&budget),
+            ..batch
+        };
+        let Some(outcome) = self
+            .within(Some(&budget), self.read_fetch_url(at, ask, source))
+            .await
+        else {
+            self.close_abandoned_temporary_tabs().await;
+            return Ok(Fetched::Failed(PageFailure::unfinished()));
+        };
+        match outcome {
+            Ok(page) => Ok(Fetched::Page(page)),
+            Err(failure) => PageFailure::of(failure).map(Fetched::Failed),
         }
     }
 
@@ -1189,67 +1368,138 @@ impl Broker {
         deadline: Option<&Deadline>,
         base: &Context,
     ) -> Result<Object, RequestFailure> {
-        let count = ask.urls.len();
-        let mut pending: VecDeque<(usize, FetchOne)> = ask
+        let answer_by = deadline.map(|outer| {
+            let now = self.clock.monotonic();
+            let left_ms = outer
+                .remaining_ms(now)
+                .saturating_sub(FETCH_ANSWER_RESERVE_MS);
+            Deadline::new(now, left_ms.max(1))
+        });
+        let batch = WebAt {
+            session,
+            link,
+            deadline: answer_by.as_ref(),
+            base,
+        };
+        let asked: Vec<FetchOne> = ask
             .urls
             .iter()
             .enumerate()
             .map(|(index, url)| {
-                (
+                let site = self.paced_site(url.as_str());
+                FetchOne {
                     index,
-                    FetchOne {
-                        url: url.as_str().to_owned(),
-                        from_byte: ask.from_byte,
-                        full: ask.full,
-                        find: ask.find.clone().filter(|find| !find.is_empty()),
-                        private: ask.private,
-                    },
-                )
+                    url: url.as_str().to_owned(),
+                    from_byte: ask.from_byte,
+                    full: ask.full,
+                    find: ask.find.clone().filter(|find| !find.is_empty()),
+                    private: ask.private,
+                    stage: Cell::new(FetchStage::WaitingSlot),
+                    site,
+                }
             })
             .collect();
-        type FetchFuture<'a> =
-            Pin<Box<dyn Future<Output = (usize, Result<Fetched, RequestFailure>)> + 'a>>;
-        let mut in_flight: Vec<FetchFuture<'_>> = Vec::with_capacity(FETCH_CONCURRENCY);
-        let mut pages: Vec<Option<Fetched>> = (0..count).map(|_| None).collect();
-        while !pending.is_empty() || !in_flight.is_empty() {
-            while in_flight.len() < FETCH_CONCURRENCY
-                && let Some((index, one)) = pending.pop_front()
-            {
-                in_flight.push(Box::pin(async move {
-                    (
-                        index,
-                        self.fetch_within_budget(session, one, link, deadline, base)
-                            .await,
-                    )
-                }));
+        let is_cached = |one: &FetchOne| self.kept_page(session, &one.url, one.private).is_some();
+        let load_slots = tokio::sync::Semaphore::new(FETCH_CONCURRENCY);
+        let mut waiting: VecDeque<&FetchOne> = asked.iter().collect();
+        let mut in_flight: Vec<(&FetchOne, FetchFuture<'_>)> = Vec::with_capacity(asked.len());
+        let mut pages: BTreeMap<usize, PageOutcome<'_>> = BTreeMap::new();
+        let mut out_of_time = pin!(async {
+            match batch.deadline.and_then(Deadline::wake_at) {
+                Some(at) => self.clock.sleep_until(at).await,
+                None => pending().await,
             }
-            let (index, outcome) = poll_fn(|cx| {
+        });
+        loop {
+            if let Some(next) = next_to_start(&waiting, &in_flight, is_cached)
+                && let Some(one) = waiting.remove(next)
+            {
+                in_flight.push((one, Box::pin(self.fetch_one(batch, one, &load_slots))));
+            }
+            if in_flight.is_empty() {
+                break;
+            }
+            let event = poll_fn(|cx| {
                 for slot in 0..in_flight.len() {
-                    if let Poll::Ready(done) = in_flight[slot].as_mut().poll(cx) {
+                    let (one, work) = &mut in_flight[slot];
+                    let one = *one;
+                    if let Poll::Ready(done) = work.as_mut().poll(cx) {
                         drop(in_flight.swap_remove(slot));
-                        return Poll::Ready(done);
+                        return Poll::Ready(FetchEvent::Finished(one, done));
                     }
+                }
+                if next_to_start(&waiting, &in_flight, is_cached).is_some() {
+                    return Poll::Ready(FetchEvent::TurnTaken);
+                }
+                if out_of_time.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(FetchEvent::OutOfTime);
                 }
                 Poll::Pending
             })
             .await;
-            match outcome {
-                Ok(page) => {
-                    if let Some(slot) = pages.get_mut(index) {
-                        *slot = Some(page);
+            match event {
+                FetchEvent::Finished(one, done) => match done? {
+                    Fetched::Page(page) => {
+                        pages.insert(one.index, page);
                     }
-                }
-                Err(failure) => {
-                    drop(in_flight);
-                    if deadline.is_none_or(|outer| !self.deadline_reached(outer)) {
+                    Fetched::Failed(failure) => {
+                        pages.insert(one.index, PageOutcome::Unread(failure.page(&one.url)));
+                        if failure.code == ErrorCode::PacingTimeout {
+                            waiting.retain(|later| {
+                                let refused = later.queues_behind(one, is_cached(later));
+                                if refused {
+                                    pages.insert(
+                                        later.index,
+                                        PageOutcome::Unread(failure.page(&later.url)),
+                                    );
+                                }
+                                !refused
+                            });
+                        }
+                    }
+                },
+                FetchEvent::TurnTaken => {}
+                FetchEvent::OutOfTime => {
+                    let mut still_loading = Vec::new();
+                    for (one, work) in in_flight.drain(..) {
+                        drop(work);
+                        if one.stage.get() == FetchStage::WaitingPacing
+                            && let Some(site) = one.site.clone()
+                        {
+                            let failure = PageFailure::of(RequestFailure::Site(
+                                SiteRefusal::PacingTimeout { site },
+                            ))?;
+                            pages.insert(one.index, PageOutcome::Unread(failure.page(&one.url)));
+                            waiting.retain(|later| {
+                                let refused = later.queues_behind(one, is_cached(later));
+                                if refused {
+                                    pages.insert(
+                                        later.index,
+                                        PageOutcome::Unread(failure.page(&later.url)),
+                                    );
+                                }
+                                !refused
+                            });
+                        } else {
+                            still_loading.push(one);
+                        }
+                    }
+                    if pages.is_empty() {
                         self.close_abandoned_temporary_tabs().await;
+                        return Err(RequestFailure::Deadline);
                     }
-                    return Err(failure);
+                    for one in still_loading.into_iter().chain(waiting) {
+                        pages.insert(
+                            one.index,
+                            PageOutcome::Unread(PageFailure::unfinished().page(&one.url)),
+                        );
+                    }
+                    break;
                 }
             }
         }
         self.close_abandoned_temporary_tabs().await;
-        let fetched: Vec<Fetched> = pages.into_iter().flatten().collect();
+        let fetched: Vec<PageOutcome<'_>> = pages.into_values().collect();
         let limit = if ask.full {
             FETCH_FULL_CONTENT_BYTES
         } else {
@@ -1263,8 +1513,8 @@ impl Broker {
                     .into_iter()
                     .map(|page| {
                         Value::Object(match page {
-                            Fetched::Unread(page) => page,
-                            Fetched::Read(page) => page.into_object(limit),
+                            PageOutcome::Unread(page) => page,
+                            PageOutcome::Read(page) => page.into_object(limit),
                         })
                     })
                     .collect(),
@@ -1276,12 +1526,15 @@ impl Broker {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use betake_core::Command;
     use betake_protocol::Value as Wire;
     use betake_values::CanonicalUrl;
     use serde_json::{Value, json};
 
-    use super::{FetchOne, no_results_next, shlex_quote};
+    use super::{FetchOne, FetchStage, no_results_next, shlex_quote};
+    use crate::requests::Recorded;
     use crate::workspace::tests::{
         Scripted, advance, ask, ask_within, created, failed, scenario_with_stores, session, settle,
         succeeded, text,
@@ -1332,11 +1585,14 @@ mod tests {
             shlex_quote("https://example.com/a")
         );
         let ask = FetchOne {
+            index: 0,
             url: "https://example.com/a?x=1&y=2".to_owned(),
             from_byte: 0,
             full: true,
             find: Some("price|cost".to_owned()),
             private: false,
+            site: None,
+            stage: Cell::new(FetchStage::Loading),
         };
         assert_eq!(
             "betake fetch 'https://example.com/a?x=1&y=2' --from 12000 --full --find 'price|cost'",
@@ -1347,11 +1603,14 @@ mod tests {
     #[test]
     fn next_commands_keep_a_private_fetch_private() {
         let mut ask = FetchOne {
+            index: 0,
             url: "https://example.com/a".to_owned(),
             from_byte: 0,
             full: false,
             find: Some("price".to_owned()),
             private: true,
+            site: None,
+            stage: Cell::new(FetchStage::Loading),
         };
 
         assert_eq!(
@@ -1403,7 +1662,7 @@ mod tests {
         format!("{}\n", "x".repeat(99)).repeat(count)
     }
 
-    fn fetching(urls: &[String], full: bool, find: Option<&str>) -> Command {
+    fn fetching_with(urls: &[String], full: bool, find: Option<&str>) -> Command {
         Command::WebFetch {
             urls: urls
                 .iter()
@@ -1449,7 +1708,7 @@ mod tests {
             ),
         );
         scenario_with_stores(&script, |broker| async move {
-            let command = fetching(std::slice::from_ref(&url), false, Some("zebra"));
+            let command = fetching_with(std::slice::from_ref(&url), false, Some("zebra"));
             let reply = ask(&broker, session("miss"), "m1", command).await;
             let result = succeeded(&reply);
             let [page] = pages(result)[..] else {
@@ -1503,7 +1762,7 @@ mod tests {
                     .collect()
             };
 
-            let eight = ask(&broker, s, "b1", fetching(&urls, false, None)).await;
+            let eight = ask(&broker, s, "b1", fetching_with(&urls, false, None)).await;
             let eight = succeeded(&eight);
             assert_eq!(
                 vec![1_000, 3_200, 3_200, 3_200, 3_200, 3_200, 3_200, 3_200],
@@ -1519,10 +1778,10 @@ mod tests {
                 );
             }
 
-            let two = ask(&broker, s, "b2", fetching(&urls[1..3], false, None)).await;
+            let two = ask(&broker, s, "b2", fetching_with(&urls[1..3], false, None)).await;
             assert_eq!(vec![12_000, 12_000], sizes(succeeded(&two)));
 
-            let full = ask(&broker, s, "b3", fetching(&urls[1..4], true, None)).await;
+            let full = ask(&broker, s, "b3", fetching_with(&urls[1..4], true, None)).await;
             assert_eq!(vec![20_000, 20_000, 20_000], sizes(succeeded(&full)));
         });
     }
@@ -1933,6 +2192,552 @@ mod tests {
             let (reply, ()) = tokio::join!(fetching, alongside);
             assert_eq!("wait_timeout", failed(&reply).0);
             assert!(broker.tabs.borrow().session_tab_ids(s).is_empty());
+        });
+    }
+
+    fn fetching(urls: &[&str]) -> Command {
+        Command::WebFetch {
+            urls: urls
+                .iter()
+                .map(|url| CanonicalUrl::parse(url).expect("url"))
+                .collect(),
+            from_byte: 0,
+            full: false,
+            find: None,
+            private: false,
+        }
+    }
+
+    fn outcomes(recorded: &Recorded) -> Vec<(String, String)> {
+        let Some(Wire::Array(pages)) = succeeded(recorded).get("pages") else {
+            panic!("pages");
+        };
+        pages
+            .iter()
+            .map(|page| {
+                let Wire::Object(page) = page else {
+                    panic!("page");
+                };
+                let outcome = match page.get("error") {
+                    Some(Wire::Object(error)) => text(error, "code"),
+                    _ => text(page, "content"),
+                };
+                (text(page, "url"), outcome)
+            })
+            .collect()
+    }
+
+    fn reads(url: &str) -> Vec<Value> {
+        vec![
+            json!({"operation": "navigate", "arguments": {"url": url},
+                   "result": {"tab_id": "tab-1", "url": url, "title": "Read"}}),
+            ok_signals(url, "Read"),
+            json!({"operation": "take_downloads", "result": [], "repeat": true}),
+            json!({"operation": "settle", "result": null, "repeat": true}),
+            json!({"operation": "run_page_script",
+                   "result": {"title": "Read", "text": "word ".repeat(100), "coverage": 0.9},
+                   "repeat": true}),
+            json!({"operation": "get_title", "result": "Read", "repeat": true}),
+            json!({"operation": "get_url", "result": url, "repeat": true}),
+            json!({"operation": "close_tab", "result": null, "repeat": true}),
+            json!({"operation": "check_health", "result": null, "repeat": true}),
+        ]
+    }
+
+    fn hangs(url: &str) -> Value {
+        json!({"operation": "navigate", "arguments": {"url": url}, "await_cancel": true})
+    }
+
+    fn opening(url: &str) -> Command {
+        Command::TabNew {
+            private: false,
+            url: Some(CanonicalUrl::parse(url).expect("url")),
+        }
+    }
+
+    #[test]
+    fn a_site_that_gives_no_turn_in_time_fails_only_its_own_urls() {
+        let busy: Vec<String> = (1..=5)
+            .map(|page| format!("https://busy.example/{page}"))
+            .collect();
+        let other = "https://other.example/";
+        let holding = "https://busy.example/held";
+        let mut replies = vec![created("tab-9"), hangs(holding)];
+        replies.extend((1..=6).map(|tab| created(&format!("tab-{tab}"))));
+        replies.extend(reads(other));
+        let script = web_script("web-fetch-pacing-isolated", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let mut urls: Vec<&str> = busy.iter().map(String::as_str).collect();
+            urls.push(other);
+            let holder = ask_within(
+                &broker,
+                session("holder"),
+                "h1",
+                opening(holding),
+                Some(20_000),
+            );
+            let fetched = async {
+                settle(&broker).await;
+                ask_within(
+                    &broker,
+                    session("fetch"),
+                    "f1",
+                    fetching(&urls),
+                    Some(10_000),
+                )
+                .await
+            };
+            let clock = async {
+                settle(&broker).await;
+                settle(&broker).await;
+                advance(&broker, 20_000_000).await;
+            };
+            let (held, reply, ()) = tokio::join!(holder, fetched, clock);
+            assert_eq!("unknown_outcome", failed(&held).0);
+            let mut expected: Vec<(String, String)> = busy
+                .iter()
+                .map(|url| (url.clone(), "pacing_timeout".to_owned()))
+                .collect();
+            expected.push((other.to_owned(), "word ".repeat(100)));
+            assert_eq!(expected, outcomes(&reply));
+        });
+        let navigated: Vec<Value> = script
+            .asked()
+            .into_iter()
+            .filter(|asked| asked[0] == "navigate")
+            .map(|asked| asked[1]["url"].clone())
+            .collect();
+        assert_eq!(vec![json!(holding), json!(other)], navigated);
+    }
+
+    #[test]
+    fn a_page_still_loading_at_the_request_deadline_does_not_lose_the_finished_ones() {
+        let slow = "https://slow.example/";
+        let other = "https://other.example/";
+        let mut replies = vec![created("tab-1"), created("tab-2"), hangs(slow)];
+        replies.extend(reads(other));
+        let script = web_script("web-fetch-partial", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("fetch");
+            let fetched = ask_within(&broker, s, "f1", fetching(&[slow, other]), Some(5_000));
+            let clock = async {
+                settle(&broker).await;
+                advance(&broker, 5_000_000).await;
+            };
+            let (reply, ()) = tokio::join!(fetched, clock);
+            assert_eq!(
+                vec![
+                    (slow.to_owned(), "wait_timeout".to_owned()),
+                    (other.to_owned(), "word ".repeat(100)),
+                ],
+                outcomes(&reply)
+            );
+            assert!(broker.tabs.borrow().session_tab_ids(s).is_empty());
+        });
+    }
+
+    #[test]
+    fn waiting_for_a_turn_does_not_use_up_the_time_a_page_has_to_load() {
+        let page = "https://busy.example/page";
+        let holding = "https://busy.example/held";
+        let mut replies = vec![created("tab-9"), hangs(holding), created("tab-1")];
+        replies.extend(reads(page));
+        let script = web_script("web-fetch-turn-budget", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let holder = ask_within(
+                &broker,
+                session("holder"),
+                "h1",
+                opening(holding),
+                Some(40_000),
+            );
+            let fetched = async {
+                settle(&broker).await;
+                ask_within(
+                    &broker,
+                    session("fetch"),
+                    "f1",
+                    fetching(&[page]),
+                    Some(90_000),
+                )
+                .await
+            };
+            let clock = async {
+                settle(&broker).await;
+                settle(&broker).await;
+                advance(&broker, 40_000_000).await;
+            };
+            let (held, reply, ()) = tokio::join!(holder, fetched, clock);
+            assert_eq!("unknown_outcome", failed(&held).0);
+            assert_eq!(
+                vec![(page.to_owned(), "word ".repeat(100))],
+                outcomes(&reply)
+            );
+        });
+        let budgets: Vec<Value> = script
+            .requests()
+            .into_iter()
+            .filter(|request| {
+                request["operation"] == "navigate" && request["arguments"]["url"] == page
+            })
+            .map(|request| request["deadline_ms"].clone())
+            .collect();
+        assert_eq!(vec![json!(30_000)], budgets);
+    }
+
+    #[test]
+    fn a_fetch_loads_at_most_four_pages_at_once() {
+        let urls: Vec<String> = (1..=8)
+            .map(|site| format!("https://site{site}.example/"))
+            .collect();
+        let mut replies: Vec<Value> = (1..=8).map(|tab| created(&format!("tab-{tab}"))).collect();
+        replies.extend(urls.iter().map(|url| hangs(url)));
+        replies.push(json!({"operation": "close_tab", "result": null, "repeat": true}));
+        let script = web_script("web-fetch-four", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let urls: Vec<&str> = urls.iter().map(String::as_str).collect();
+            let fetched = ask_within(
+                &broker,
+                session("fetch"),
+                "f1",
+                fetching(&urls),
+                Some(20_000),
+            );
+            let clock = async {
+                settle(&broker).await;
+                advance(&broker, 20_000_000).await;
+            };
+            let (reply, ()) = tokio::join!(fetched, clock);
+            assert_eq!("wait_timeout", failed(&reply).0);
+        });
+        let navigated = script
+            .asked()
+            .into_iter()
+            .filter(|asked| asked[0] == "navigate")
+            .count();
+        assert_eq!(super::FETCH_CONCURRENCY, navigated);
+    }
+
+    #[test]
+    fn four_held_sites_do_not_starve_a_fifth_ready_site() {
+        let held_urls: Vec<String> = (1..=4)
+            .map(|site| format!("https://held{site}.example/"))
+            .collect();
+        let ready = "https://ready.example/";
+        let mut replies: Vec<Value> = (1..=5).map(|tab| created(&format!("tab-{tab}"))).collect();
+        for url in &held_urls {
+            replies.push(hangs(url));
+        }
+        replies.extend(reads(ready));
+        replies.push(json!({"operation": "close_tab", "result": null, "repeat": true}));
+        let script = web_script("web-fetch-no-starve", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let h0 = ask_within(
+                &broker,
+                session("h0"),
+                "h0",
+                opening(&held_urls[0]),
+                Some(10_000),
+            );
+            let h1 = ask_within(
+                &broker,
+                session("h1"),
+                "h1",
+                opening(&held_urls[1]),
+                Some(10_000),
+            );
+            let h2 = ask_within(
+                &broker,
+                session("h2"),
+                "h2",
+                opening(&held_urls[2]),
+                Some(10_000),
+            );
+            let h3 = ask_within(
+                &broker,
+                session("h3"),
+                "h3",
+                opening(&held_urls[3]),
+                Some(10_000),
+            );
+            let mut batch_urls: Vec<&str> = held_urls.iter().map(String::as_str).collect();
+            batch_urls.push(ready);
+            let fetched = async {
+                settle(&broker).await;
+                ask_within(
+                    &broker,
+                    session("fetch"),
+                    "f1",
+                    fetching(&batch_urls),
+                    Some(2_000),
+                )
+                .await
+            };
+            let clock = async {
+                settle(&broker).await;
+                settle(&broker).await;
+                advance(&broker, 10_000_000).await;
+            };
+            let (_, _, _, _, reply, ()) = tokio::join!(h0, h1, h2, h3, fetched, clock);
+            let got = outcomes(&reply);
+            assert_eq!(
+                got.last().cloned(),
+                Some((ready.to_owned(), "word ".repeat(100)))
+            );
+            for (url, result) in &got[..4] {
+                assert_eq!(
+                    result, "pacing_timeout",
+                    "expected pacing_timeout for {url}, got {result}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn a_single_held_site_reports_pacing_timeout_at_the_request_deadline() {
+        let held = "https://held.example/";
+        let script = web_script(
+            "web-fetch-single-held-pacing-timeout",
+            vec![
+                created("tab-1"),
+                hangs(held),
+                json!({"operation": "close_tab", "result": null, "repeat": true}),
+            ],
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let holder = ask_within(&broker, session("h0"), "h0", opening(held), Some(10_000));
+            let fetched = async {
+                settle(&broker).await;
+                ask_within(
+                    &broker,
+                    session("fetch"),
+                    "f1",
+                    fetching(&[held]),
+                    Some(2_000),
+                )
+                .await
+            };
+            let clock = async {
+                settle(&broker).await;
+                settle(&broker).await;
+                advance(&broker, 10_000_000).await;
+            };
+            let (_, reply, ()) = tokio::join!(holder, fetched, clock);
+            assert_eq!(
+                vec![(held.to_owned(), "pacing_timeout".to_owned())],
+                outcomes(&reply)
+            );
+        });
+    }
+
+    #[test]
+    fn queued_urls_do_not_consume_pacing_before_a_load_slot_is_free() {
+        let slow: Vec<String> = (1..=4)
+            .map(|site| format!("https://slow{site}.example/"))
+            .collect();
+        let fast = "https://fast.example/1";
+        let mut replies: Vec<Value> = (1..=5).map(|tab| created(&format!("tab-{tab}"))).collect();
+        for url in &slow {
+            replies.push(hangs(url));
+        }
+        replies.extend(reads(fast));
+        replies.push(json!({"operation": "close_tab", "result": null, "repeat": true}));
+        let script = web_script("web-fetch-no-early-pacing", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let mut urls: Vec<&str> = slow.iter().map(String::as_str).collect();
+            urls.push(fast);
+            let fetched = ask_within(
+                &broker,
+                session("fetch"),
+                "f1",
+                fetching(&urls),
+                Some(2_000),
+            );
+            let check = async {
+                settle(&broker).await;
+                let immediate = betake_core::Deadline::new(broker.clock.monotonic(), 0);
+                let turn = broker.pace_url(fast, Some(&immediate)).await;
+                assert!(
+                    turn.is_ok(),
+                    "fast.example should not have acquired a pacing turn while 4 load slots are occupied"
+                );
+                drop(turn);
+                advance(&broker, 2_000_000).await;
+            };
+            let (_, ()) = tokio::join!(fetched, check);
+        });
+    }
+
+    #[test]
+    fn an_existing_pacing_waiter_does_not_take_a_turn_while_load_slots_are_full() {
+        let a1 = "https://a.example/1";
+        let a2 = "https://a.example/2";
+        let others = [
+            "https://b.example/",
+            "https://c.example/",
+            "https://d.example/",
+        ];
+        let mut replies: Vec<Value> = (1..=5).map(|tab| created(&format!("tab-{tab}"))).collect();
+        replies.push(json!({
+            "operation": "navigate",
+            "when": {"url": a1},
+            "result": {"tab_id": "tab-1", "url": a1, "title": "A1"}
+        }));
+        replies.push(ok_signals(a1, "A1"));
+        replies.push(json!({
+            "operation": "settle",
+            "when": {"tab_id": "tab-1"},
+            "await_cancel": true
+        }));
+        for url in others {
+            replies.push(hangs(url));
+        }
+        replies.push(json!({"operation": "close_tab", "result": null, "repeat": true}));
+        let script = web_script("web-fetch-existing-waiter-no-early-turn", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let urls = [a1, a2, others[0], others[1], others[2]];
+            let fetched = ask_within(
+                &broker,
+                session("fetch"),
+                "f1",
+                fetching(&urls),
+                Some(2_000),
+            );
+            let check = async {
+                settle(&broker).await;
+                settle(&broker).await;
+                let immediate = betake_core::Deadline::new(broker.clock.monotonic(), 0);
+                let turn = broker
+                    .pace_url("https://a.example/other", Some(&immediate))
+                    .await;
+                assert!(
+                    turn.is_ok(),
+                    "a.example turn should stay free while a1 extracts and b/c/d fill all 4 load slots"
+                );
+                drop(turn);
+                advance(&broker, 2_000_000).await;
+            };
+            let (_, ()) = tokio::join!(fetched, check);
+        });
+    }
+
+    #[test]
+    fn a_cached_page_is_not_dropped_by_a_same_site_pacing_timeout() {
+        let a1 = "https://a.example/1";
+        let a2 = "https://a.example/2";
+        let held = "https://a.example/held";
+        let mut replies = vec![created("tab-1")];
+        replies.extend(reads(a2));
+        replies.push(created("tab-2"));
+        replies.push(hangs(held));
+        replies.push(json!({"operation": "close_tab", "result": null, "repeat": true}));
+        let script = web_script("web-fetch-cached-survives-pacing-timeout", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("fetch");
+            let seeded = ask(&broker, s, "seed", fetching(&[a2])).await;
+            assert_eq!(
+                vec![(a2.to_owned(), "word ".repeat(100))],
+                outcomes(&seeded)
+            );
+
+            let holder = ask_within(&broker, session("h0"), "h0", opening(held), Some(10_000));
+            let fetched = async {
+                settle(&broker).await;
+                ask_within(&broker, s, "f1", fetching(&[a1, a2]), Some(2_000)).await
+            };
+            let clock = async {
+                settle(&broker).await;
+                settle(&broker).await;
+                advance(&broker, 10_000_000).await;
+            };
+            let (_, reply, ()) = tokio::join!(holder, fetched, clock);
+            assert_eq!(
+                vec![
+                    (a1.to_owned(), "pacing_timeout".to_owned()),
+                    (a2.to_owned(), "word ".repeat(100)),
+                ],
+                outcomes(&reply)
+            );
+        });
+    }
+
+    #[test]
+    fn a_page_cached_by_an_in_batch_redirect_survives_a_same_site_pacing_timeout() {
+        let old = "https://a.example/old";
+        let slow = "https://a.example/slow";
+        let other = "https://a.example/other";
+        let new = "https://a.example/new";
+        let mut redirect = reads(new);
+        redirect[0] = json!({
+            "operation": "navigate",
+            "arguments": {"url": old},
+            "result": {"tab_id": "tab-1", "url": new, "title": "Read"}
+        });
+        let mut replies = vec![created("tab-1"), created("tab-2")];
+        replies.extend(redirect);
+        replies.push(hangs(slow));
+        replies.push(json!({"operation": "close_tab", "result": null, "repeat": true}));
+        let script = web_script("web-fetch-in-batch-redirect-cache", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("fetch");
+            let fetched = ask_within(
+                &broker,
+                s,
+                "f1",
+                fetching(&[old, slow, other, new]),
+                Some(2_000),
+            );
+            let clock = async {
+                settle(&broker).await;
+                settle(&broker).await;
+                advance(&broker, 2_000_000).await;
+            };
+            let (reply, ()) = tokio::join!(fetched, clock);
+            assert_eq!(
+                vec![
+                    (old.to_owned(), "word ".repeat(100)),
+                    (slow.to_owned(), "wait_timeout".to_owned()),
+                    (other.to_owned(), "pacing_timeout".to_owned()),
+                    (new.to_owned(), "word ".repeat(100)),
+                ],
+                outcomes(&reply)
+            );
+        });
+    }
+
+    #[test]
+    fn an_in_flight_pacing_waiter_serves_a_page_cached_by_a_cross_site_redirect() {
+        let slow = "https://b.example/slow";
+        let old = "https://a.example/old";
+        let new = "https://b.example/new";
+        let mut redirect = reads(new);
+        redirect[0] = json!({
+            "operation": "navigate",
+            "arguments": {"url": old},
+            "result": {"tab_id": "tab-2", "url": new, "title": "Read"}
+        });
+        let mut replies = vec![created("tab-1"), created("tab-2")];
+        replies.push(hangs(slow));
+        replies.extend(redirect);
+        replies.push(json!({"operation": "close_tab", "result": null, "repeat": true}));
+        let script = web_script("web-fetch-in-flight-waiter-redirect-cache", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("fetch");
+            let fetched = ask_within(&broker, s, "f1", fetching(&[slow, old, new]), Some(2_000));
+            let clock = async {
+                settle(&broker).await;
+                settle(&broker).await;
+                advance(&broker, 2_000_000).await;
+            };
+            let (reply, ()) = tokio::join!(fetched, clock);
+            assert_eq!(
+                vec![
+                    (slow.to_owned(), "wait_timeout".to_owned()),
+                    (old.to_owned(), "word ".repeat(100)),
+                    (new.to_owned(), "word ".repeat(100)),
+                ],
+                outcomes(&reply)
+            );
         });
     }
 

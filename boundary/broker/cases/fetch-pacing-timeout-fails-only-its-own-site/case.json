@@ -1,0 +1,587 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "page_script",
+            "page_signals",
+            "downloads"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "url": "https://busy.example/held"
+            },
+            "await_cancel": true
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-2",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-3",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-4",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-5",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-6",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-7",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "url": "https://other.example/"
+            },
+            "result": {
+              "tab_id": "tab-2",
+              "url": "https://other.example/",
+              "title": "Other"
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "result": {
+              "url": "https://other.example/",
+              "title": "Other",
+              "status": 200,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "hello",
+              "body_length": 200,
+              "link_count": 3,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "take_downloads",
+            "result": [],
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "run_page_script",
+            "result": {
+              "title": "Other",
+              "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+              "coverage": 0.9
+            },
+            "repeat": true
+          },
+          {
+            "operation": "get_title",
+            "result": "Other",
+            "repeat": true
+          },
+          {
+            "operation": "get_url",
+            "result": "https://other.example/",
+            "repeat": true
+          },
+          {
+            "operation": "navigate",
+            "arguments": {
+              "url": "https://slow.example/"
+            },
+            "await_cancel": true
+          },
+          {
+            "operation": "close_tab",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "check_health",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "held",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "holder"
+      }
+    },
+    {
+      "send": "held",
+      "frame": {
+        "type": "request",
+        "request_id": "h1",
+        "operation": "tab.new",
+        "arguments": {
+          "url": "https://busy.example/held",
+          "timeout_ms": 20000
+        }
+      }
+    },
+    {
+      "receive": "held",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-6e45386daeb0b86da1ac4c609001d1e9",
+        "session": {
+          "id": "session-6e45386daeb0b86da1ac4c609001d1e9"
+        }
+      }
+    },
+    {
+      "receive": "held",
+      "frame": {
+        "type": "accepted",
+        "request_id": "h1"
+      }
+    },
+    {
+      "send": "settled",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "settled",
+      "frame": {
+        "type": "request",
+        "request_id": "c2",
+        "operation": "clock.read",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "settled",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "settled",
+      "frame": {
+        "type": "result",
+        "request_id": "c2",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": [
+            15000000,
+            20000000,
+            20000000,
+            86400000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "settled"
+    },
+    {
+      "send": "fetch",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "fetch",
+      "frame": {
+        "type": "request",
+        "request_id": "f1",
+        "operation": "web.fetch",
+        "arguments": {
+          "urls": [
+            "https://busy.example/1",
+            "https://busy.example/2",
+            "https://busy.example/3",
+            "https://busy.example/4",
+            "https://other.example/",
+            "https://slow.example/"
+          ],
+          "timeout_ms": 10000
+        }
+      }
+    },
+    {
+      "receive": "fetch",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "fetch",
+      "frame": {
+        "type": "accepted",
+        "request_id": "f1"
+      }
+    },
+    {
+      "send": "expire",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "expire",
+      "frame": {
+        "type": "request",
+        "request_id": "c3",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 10000000
+        }
+      }
+    },
+    {
+      "receive": "expire",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "expire",
+      "frame": {
+        "type": "result",
+        "request_id": "c3",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 10000000,
+          "wall_us": 4102444810000000,
+          "waits_us": [
+            15000000,
+            20000000,
+            20000000,
+            1800000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "expire"
+    },
+    {
+      "receive": "fetch",
+      "frame": {
+        "type": "result",
+        "request_id": "f1",
+        "status": "succeeded",
+        "result": {
+          "pages": [
+            {
+              "url": "https://busy.example/1",
+              "error": {
+                "code": "pacing_timeout",
+                "detail": "busy.example navigation pacing would outlast the request deadline"
+              }
+            },
+            {
+              "url": "https://busy.example/2",
+              "error": {
+                "code": "pacing_timeout",
+                "detail": "busy.example navigation pacing would outlast the request deadline"
+              }
+            },
+            {
+              "url": "https://busy.example/3",
+              "error": {
+                "code": "pacing_timeout",
+                "detail": "busy.example navigation pacing would outlast the request deadline"
+              }
+            },
+            {
+              "url": "https://busy.example/4",
+              "error": {
+                "code": "pacing_timeout",
+                "detail": "busy.example navigation pacing would outlast the request deadline"
+              }
+            },
+            {
+              "url": "https://other.example/",
+              "final_url": "https://other.example/",
+              "title": "Other",
+              "extraction": "article",
+              "content": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+              "from": 0,
+              "returned_bytes": 400,
+              "total_bytes": 400
+            },
+            {
+              "url": "https://slow.example/",
+              "error": {
+                "code": "wait_timeout",
+                "detail": "the page did not finish within the fetch limit"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "closed": "fetch"
+    },
+    {
+      "send": "release",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "release",
+      "frame": {
+        "type": "request",
+        "request_id": "c4",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 10000000
+        }
+      }
+    },
+    {
+      "receive": "release",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "release",
+      "frame": {
+        "type": "result",
+        "request_id": "c4",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 20000000,
+          "wall_us": 4102444820000000,
+          "waits_us": [
+            30000000,
+            1800000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "release"
+    },
+    {
+      "receive": "held",
+      "frame": {
+        "type": "result",
+        "request_id": "h1",
+        "status": "failed",
+        "error": {
+          "code": "unknown_outcome",
+          "detail": "request exceeded its execution timeout"
+        }
+      }
+    },
+    {
+      "closed": "held"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    }
+  ]
+}

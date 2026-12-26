@@ -56,6 +56,10 @@ pub enum BlindRefusal {
     #[error("this tab is in blind capture mode; run betake capture @REF or betake capture end")]
     BlindTab,
     #[error(
+        "this tab is in blind capture mode, which takes a @REF and no --role or --name; list refs with betake snapshot"
+    )]
+    NamedElement,
+    #[error(
         "screenshots are blocked on a document that revealed a secret; navigate away or close the tab first"
     )]
     RevealedPixels,

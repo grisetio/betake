@@ -150,6 +150,12 @@ const FIND_LIMIT: Argument = option(
         default: count(100),
     },
 );
+const NAMED_ROLE: Argument = option(ArgumentName::Role, "--role", "ROLE", ValueType::Text);
+const ELEMENT_NAME: Argument = option(ArgumentName::Name, "--name", "NAME", ValueType::Text);
+const REF_OR_NAMED: &[&[ArgumentName]] = &[
+    &[ArgumentName::Ref, ArgumentName::Role],
+    &[ArgumentName::Ref, ArgumentName::Name],
+];
 const FIND_EXCLUSIVE: &[&[ArgumentName]] = &[&[ArgumentName::Full, ArgumentName::Limit]];
 const LOG_ARGUMENTS: &[Argument] = &[
     switch(ArgumentName::Failed, "--failed"),
@@ -548,8 +554,8 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
         operation: Operation::PageFindRole,
         path: &["find", "role"],
-        summary: "Find elements by accessibility role; --name matches whole names, \
-            and --with-url adds link targets.",
+        summary: "Find elements by accessibility role; --name matches whole names, or parts \
+            of names when no whole name does, and --with-url adds link or img URLs.",
         kind: CommandKind::Observation,
         audience: Audience::Model(Session {
             recovery_tags: &[RecoveryTag::SemanticLookup],
@@ -557,7 +563,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         }),
         arguments: &[
             positional(ArgumentName::Role, "ROLE", ValueType::Text),
-            option(ArgumentName::Name, "--name", "NAME", ValueType::Text),
+            ELEMENT_NAME,
             FIND_LIMIT,
             switch(ArgumentName::WithUrl, "--with-url"),
         ],
@@ -605,8 +611,8 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
         operation: Operation::PageClick,
         path: &["click"],
-        summary: "Click a ref, or --at X,Y in pixels of the latest look of that ref \
-            or else the page.",
+        summary: "Click a ref, the one element --role and --name match, or --at X,Y in \
+            pixels of the latest look of that ref or else the page.",
         kind: CommandKind::Action,
         audience: Audience::Model(typing()),
         details: Some(
@@ -619,7 +625,15 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         ),
         arguments: &[
             OPTIONAL_REF,
+            NAMED_ROLE,
+            ELEMENT_NAME,
             option(ArgumentName::At, "--at", "X,Y", ValueType::Point),
+        ],
+        exclusive: &[
+            &[ArgumentName::Ref, ArgumentName::Role],
+            &[ArgumentName::Ref, ArgumentName::Name],
+            &[ArgumentName::At, ArgumentName::Role],
+            &[ArgumentName::At, ArgumentName::Name],
         ],
         plain_result: PlainResult::ActionChanges,
         timeout: Some(Timeout::of(10_000)),
@@ -661,11 +675,17 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
         operation: Operation::PageFill,
         path: &["fill"],
-        summary: "Replace a field's value. In rich-text editors, send all paragraphs at \
-            once. Give dates and times as 2026-11-02T14:30.",
+        summary: "Replace a field's value, by ref or by --role and --name. In rich-text \
+            editors, send all paragraphs at once. Give dates and times as 2026-11-02T14:30.",
         kind: CommandKind::Action,
         audience: Audience::Model(typing()),
-        arguments: &[REF, positional(ArgumentName::Text, "TEXT", ValueType::Text)],
+        arguments: &[
+            OPTIONAL_REF,
+            positional(ArgumentName::Text, "TEXT", ValueType::Text),
+            NAMED_ROLE,
+            ELEMENT_NAME,
+        ],
+        exclusive: REF_OR_NAMED,
         plain_result: PlainResult::ActionChanges,
         timeout: Some(Timeout::of(10_000)),
         ..MODEL_DEFAULTS
@@ -813,13 +833,16 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
         operation: Operation::PageSelect,
         path: &["select"],
-        summary: "Choose an option in a select control.",
+        summary: "Choose an option in a select control, by ref or by --role and --name.",
         kind: CommandKind::Action,
         audience: Audience::Model(typing()),
         arguments: &[
-            REF,
+            OPTIONAL_REF,
             positional(ArgumentName::Value, "VALUE", ValueType::Text),
+            NAMED_ROLE,
+            ELEMENT_NAME,
         ],
+        exclusive: REF_OR_NAMED,
         plain_result: PlainResult::ActionChanges,
         timeout: Some(Timeout::of(10_000)),
         ..MODEL_DEFAULTS

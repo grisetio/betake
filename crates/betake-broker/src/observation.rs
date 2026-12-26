@@ -5,24 +5,29 @@ use betake_adapter_protocol::ops;
 use betake_adapter_protocol::types::{
     ElementInspection, ElementInspectionKind, ElementWaitState, LookupKind as EngineLookup,
 };
+use betake_core::actions::NamedElement;
 use betake_core::browser::Refusal;
 use betake_core::modal::describe_modal;
 use betake_core::modal_notices::modal_notice;
 use betake_core::refs::{
-    Document, ElementSearch, HeldAnswer, ObservationRefusal, RefRefusal, TabHeldRefs, TabSurvey,
-    Unpublished, Unresolved, WorkspaceRefs,
+    Document, ElementSearch, HeldAnswer, ListedControl, ObservationRefusal, RefRefusal,
+    TabHeldRefs, TabSurvey, Unpublished, UnpublishedFind, Unresolved, WorkspaceRefs,
 };
-use betake_core::told_apart::{boxes, repeated, targets, told_rows, unplaced, within};
+use betake_core::told_apart::{
+    boxes, repeated, targets, told_apart_suffix, told_rows, unplaced, within,
+};
 use betake_core::{
     BrowserGeneration, Deadline, ErrorCode, GateError, Inspection, Lookup, PageError, SessionId,
     TabId, WaitState,
 };
 use betake_journal::WarningKind;
 use betake_observation::{
-    CheckedMatches, DEFAULT_CONTENT_BYTES, ElementTarget, Escape, Extent, FindExtent, FindRequest,
-    Found, HARD_OUTPUT_BYTES, Lines, LookupKind, Mode, ObservationError, ObservedPage, Ref, Scope,
-    Snapshot, SnapshotRequest, bound_text, json_quoted, normalize_rendered_text, render_page_text,
+    AriaRole, CheckedMatches, DEFAULT_CONTENT_BYTES, ElementTarget, Escape, Extent, FindExtent,
+    FindRequest, Found, FoundRow, HARD_OUTPUT_BYTES, Lines, LookupKind, Mode, ObservationError,
+    ObservedPage, Ref, Scope, Snapshot, SnapshotRequest, bound_text, json_quoted,
+    normalize_rendered_text, render_page_text,
 };
+use betake_page_data::redaction::safe_url;
 use betake_protocol::{Integer, JsonString, Object, Value};
 use betake_registry::{ArgumentName, Need, Operation, Shape};
 
@@ -33,14 +38,15 @@ use crate::convert::{
 };
 use crate::engine::{EngineFailure, call};
 use crate::failure::RequestFailure;
-use crate::input::Acting;
+use crate::input::{Acting, InputRefusal};
 use crate::json::text;
-use crate::modals::{Dismissal, Spot};
+use crate::modals::{Dismissal, ModalCheck, Spot};
 use crate::trace::{Running, Trace};
 use crate::workspace::TabLoad;
 
 const NO_MATCHES: &str = "no matches";
-const EXACT_NAME: &str = "must match the whole name, ignoring case";
+const NAME_MATCHES: &str = "matches a whole name or part of one, ignoring case";
+const NAMED_CANDIDATES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(19);
 const HIDDEN_INPUT: &str = "hidden";
 const PASSWORD_INPUT: &str = "password";
 
@@ -216,16 +222,16 @@ fn name_flag() -> &'static str {
 fn no_matches_notice(named: bool, near_names: &[String], modal: Option<&Object>) -> String {
     let mut notes = Vec::new();
     if named {
-        let mut exact = format!("{} {EXACT_NAME}", name_flag());
+        let mut name = format!("{} {NAME_MATCHES}", name_flag());
         if !near_names.is_empty() {
             let closest: Vec<String> = near_names
                 .iter()
                 .map(|name| json_quoted(name, Escape::Controls))
                 .collect();
-            exact.push_str("; closest names: ");
-            exact.push_str(&closest.join(", "));
+            name.push_str("; closest names: ");
+            name.push_str(&closest.join(", "));
         }
-        notes.push(exact);
+        notes.push(name);
     }
     if let Some(modal) = modal {
         notes.push(modal_notice(modal).to_string_lossy());
@@ -296,6 +302,24 @@ pub fn bounded_output_recovery(operation: Operation, selected: &[ArgumentName]) 
         }
     }
     invocations.into_iter().map(text).collect()
+}
+
+fn image_url(url: Option<String>) -> Option<String> {
+    url.map(|url| safe_url(&url)).filter(|url| !url.is_empty())
+}
+
+fn candidate(told: &Object, row: &FoundRow) -> Result<String, RequestFailure> {
+    let suffix =
+        told_apart_suffix(told).map_err(|_| observed(ObservationError::MalformedMatches))?;
+    Ok(format!(
+        "{}{}",
+        ListedControl {
+            reference: Some(row.reference),
+            role: row.role.clone(),
+            name: row.name.clone(),
+        },
+        suffix.to_string_lossy().replace('\t', " ")
+    ))
 }
 
 fn found_rows(found: &Found) -> Vec<Object> {
@@ -681,6 +705,119 @@ impl Broker {
         Ok(urls)
     }
 
+    async fn matched(
+        &self,
+        at: At<'_>,
+        tab: TabId,
+        request: &FindRequest,
+    ) -> Result<UnpublishedFind, RequestFailure> {
+        let document = self.with_refs(at.session, |refs| refs.document(tab));
+        let found = call(
+            at.link,
+            ops::Find {
+                tab_id: engine_tab(tab),
+                kind: engine_lookup(request.kind),
+                query: request.query.clone(),
+                name: request.name.clone(),
+                limit: request
+                    .adapter_limit()
+                    .map(|limit| i64::try_from(limit).unwrap_or(i64::MAX)),
+            },
+            at.deadline().as_ref(),
+        )
+        .await
+        .map_err(adapter_observation)?;
+        let found = {
+            let secrets = self.secrets.borrow();
+            found
+                .into_iter()
+                .map(|mut found| {
+                    secrets.mask_match(tab, &mut found);
+                    element_match(found)
+                })
+                .collect()
+        };
+        let matches = CheckedMatches::check(found).map_err(observed)?;
+        let listed = matches.listed();
+        let held = self.held(at, document, &listed).await?;
+        self.with_refs(at.session, |refs| {
+            refs.find(&document, &matches, &held, request)
+        })
+        .map_err(observed)
+    }
+
+    async fn no_matches(
+        &self,
+        spot: Spot<'_>,
+        named: bool,
+        found: &Found,
+        modals: &ModalCheck,
+    ) -> Result<RequestFailure, RequestFailure> {
+        let modal = match &modals.open {
+            Some(open) => Some(describe_modal(
+                open,
+                self.modal_close_ref(spot, open).await?,
+            )),
+            None => None,
+        };
+        Ok(RequestFailure::NoMatches(no_matches_notice(
+            named,
+            &found.near_names,
+            modal.as_ref(),
+        )))
+    }
+
+    pub(crate) async fn named_element(
+        &self,
+        at: At<'_>,
+        spot: Spot<'_>,
+        element: &NamedElement,
+        modals: &ModalCheck,
+    ) -> Result<FoundRow, RequestFailure> {
+        let request = FindRequest {
+            kind: LookupKind::Role,
+            query: element.role.clone(),
+            name: Some(element.name.clone()),
+            extent: FindExtent::Limit(NAMED_CANDIDATES),
+            with_url: false,
+        };
+        let prepared = self
+            .matched(at, spot.tab, &request)
+            .await?
+            .finish(Vec::new())
+            .map_err(observed)?;
+        let found = prepared.view();
+        if found.rows.is_empty() {
+            return Err(self.no_matches(spot, true, found, modals).await?);
+        }
+        let has_more = found.has_more;
+        let only = match found.rows.as_slice() {
+            [only] if !has_more => Some(only.clone()),
+            _ => None,
+        };
+        let candidates = match only {
+            Some(_) => Vec::new(),
+            None => self
+                .tell_apart(at, spot.tab, &prepared)
+                .await?
+                .iter()
+                .zip(&found.rows)
+                .map(|(told, row)| candidate(told, row))
+                .collect::<Result<Vec<_>, _>>()?,
+        };
+        self.with_refs(at.session, |refs| refs.add(prepared).map(drop))
+            .map_err(observed)?;
+        only.ok_or_else(|| {
+            InputRefusal::SeveralMatch {
+                role: element.role.clone(),
+                name: element.name.clone(),
+                candidates,
+                has_more,
+            }
+            .into()
+        })
+    }
+
     pub async fn page_find(
         self: &std::rc::Rc<Self>,
         at: At<'_>,
@@ -711,61 +848,24 @@ impl Broker {
             extent: ask.extent,
             with_url: ask.with_url,
         };
-        let document = self.with_refs(at.session, |refs| refs.document(shown.id));
-        let found = call(
-            at.link,
-            ops::Find {
-                tab_id: engine_tab(shown.id),
-                kind: engine_lookup(lookup.kind),
-                query: lookup.query.clone(),
-                name: lookup.name.clone(),
-                limit: request
-                    .adapter_limit()
-                    .map(|limit| i64::try_from(limit).unwrap_or(i64::MAX)),
-            },
-            at.deadline().as_ref(),
-        )
-        .await
-        .map_err(adapter_observation)?;
-        let found = {
-            let secrets = self.secrets.borrow();
-            found
-                .into_iter()
-                .map(|mut found| {
-                    secrets.mask_match(shown.id, &mut found);
-                    element_match(found)
-                })
-                .collect()
-        };
-        let matches = CheckedMatches::check(found).map_err(observed)?;
-        let listed = matches.listed();
-        let held = self.held(at, document, &listed).await?;
-        let unfinished = self
-            .with_refs(at.session, |refs| {
-                refs.find(&document, &matches, &held, &request)
-            })
-            .map_err(observed)?;
+        let unfinished = self.matched(at, shown.id, &request).await?;
         let urls = self
             .resolve_urls(at, shown.id, unfinished.url_targets())
             .await?;
+        let urls = if AriaRole::parse(&lookup.query) == Some(AriaRole::Img) {
+            urls.into_iter().map(image_url).collect()
+        } else {
+            urls
+        };
         let mut prepared = unfinished
             .finish(urls)
             .map_err(observed)
             .map_err(|failure| self.output_bounded(trace, failure))?;
         let rows = self.tell_apart(at, shown.id, &prepared).await?;
         if rows.is_empty() {
-            let modal = match &modals.open {
-                Some(open) => Some(describe_modal(
-                    open,
-                    self.modal_close_ref(spot, open).await?,
-                )),
-                None => None,
-            };
-            return Err(RequestFailure::NoMatches(no_matches_notice(
-                lookup.name.is_some(),
-                &prepared.view().near_names,
-                modal.as_ref(),
-            )));
+            return Err(self
+                .no_matches(spot, lookup.name.is_some(), prepared.view(), &modals)
+                .await?);
         }
         let mut result = Object::new();
         result.insert(

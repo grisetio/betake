@@ -1,0 +1,1384 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "input",
+            "dialogs",
+            "downloads"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "find",
+            "arguments": {
+              "query": "button",
+              "name": "add to cart"
+            },
+            "result": [
+              {
+                "role": "button",
+                "name": "Add to cart (3)",
+                "target": "c1",
+                "text": null,
+                "name_mismatch": false
+              }
+            ]
+          },
+          {
+            "operation": "find",
+            "arguments": {
+              "query": "button",
+              "name": "remove"
+            },
+            "result": [
+              {
+                "role": "button",
+                "name": "Remove",
+                "target": "r1",
+                "text": null,
+                "name_mismatch": false
+              },
+              {
+                "role": "button",
+                "name": "Remove",
+                "target": "r2",
+                "text": null,
+                "name_mismatch": false
+              }
+            ]
+          },
+          {
+            "operation": "find",
+            "arguments": {
+              "query": "button",
+              "name": "check out"
+            },
+            "result": [
+              {
+                "role": "button",
+                "name": "Checkout",
+                "target": null,
+                "text": null,
+                "name_mismatch": true
+              }
+            ]
+          },
+          {
+            "operation": "row_texts",
+            "result": [
+              "Blue shirt $20",
+              "Red shirt $25"
+            ]
+          },
+          {
+            "operation": "find",
+            "arguments": {
+              "query": "textbox"
+            },
+            "result": [
+              {
+                "role": "textbox",
+                "name": "Coupon code",
+                "target": "t1",
+                "text": null,
+                "name_mismatch": false
+              }
+            ]
+          },
+          {
+            "operation": "find",
+            "arguments": {
+              "query": "combobox"
+            },
+            "result": [
+              {
+                "role": "combobox",
+                "name": "Size",
+                "target": "s1",
+                "text": null,
+                "name_mismatch": false
+              }
+            ]
+          },
+          {
+            "operation": "click",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "fill",
+            "result": null
+          },
+          {
+            "operation": "select",
+            "result": null
+          },
+          {
+            "operation": "inspect_element",
+            "result": {
+              "kind": "value",
+              "input_type": "text",
+              "value": "SPRING"
+            }
+          },
+          {
+            "operation": "inertness",
+            "result": {
+              "dialogs": [],
+              "inert_controls": 0
+            },
+            "repeat": true
+          },
+          {
+            "operation": "hold_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "release_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "same_elements",
+            "result": [],
+            "repeat": true
+          },
+          {
+            "operation": "capture",
+            "repeat": true,
+            "result": {
+              "url": "https://shop.test/",
+              "document": {
+                "entries": [
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "button",
+                    "name": "Add to cart (3)",
+                    "states": [],
+                    "target": "c1",
+                    "interactive": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "await_download",
+            "result": {
+              "started": false,
+              "loading": null
+            },
+            "repeat": true
+          },
+          {
+            "operation": "take_downloads",
+            "result": [],
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.click",
+        "arguments": {
+          "role": "button",
+          "name": "add to cart"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "matched": {
+            "ref": "@e1",
+            "role": "button",
+            "name": "Add to cart (3)"
+          },
+          "changed": false
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "page.click",
+        "arguments": {
+          "role": "button",
+          "name": "remove"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "failed",
+        "error": {
+          "code": "invalid_target",
+          "detail": "2 button elements match --name \"remove\"; act on one ref: @e2 button \"Remove\" in \"Blue shirt $20\"; @e3 button \"Remove\" in \"Red shirt $25\""
+        }
+      }
+    },
+    {
+      "closed": "b"
+    },
+    {
+      "send": "c",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "c",
+      "frame": {
+        "type": "request",
+        "request_id": "r3",
+        "operation": "page.click",
+        "arguments": {
+          "ref": "@e3"
+        }
+      }
+    },
+    {
+      "receive": "c",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "c",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r3"
+      }
+    },
+    {
+      "receive": "c",
+      "frame": {
+        "type": "result",
+        "request_id": "r3",
+        "status": "succeeded",
+        "result": {
+          "changed": false
+        }
+      }
+    },
+    {
+      "closed": "c"
+    },
+    {
+      "send": "d",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "d",
+      "frame": {
+        "type": "request",
+        "request_id": "r4",
+        "operation": "page.click",
+        "arguments": {
+          "role": "button",
+          "name": "check out"
+        }
+      }
+    },
+    {
+      "receive": "d",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "d",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r4"
+      }
+    },
+    {
+      "receive": "d",
+      "frame": {
+        "type": "result",
+        "request_id": "r4",
+        "status": "failed",
+        "error": {
+          "code": "not_found",
+          "detail": "no matches: --name matches a whole name or part of one, ignoring case; closest names: \"Checkout\""
+        }
+      }
+    },
+    {
+      "closed": "d"
+    },
+    {
+      "send": "e",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "e",
+      "frame": {
+        "type": "request",
+        "request_id": "r5",
+        "operation": "page.fill",
+        "arguments": {
+          "role": "textbox",
+          "name": "coupon",
+          "text": "SPRING"
+        }
+      }
+    },
+    {
+      "receive": "e",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "e",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r5"
+      }
+    },
+    {
+      "receive": "e",
+      "frame": {
+        "type": "result",
+        "request_id": "r5",
+        "status": "succeeded",
+        "result": {
+          "matched": {
+            "ref": "@e4",
+            "role": "textbox",
+            "name": "Coupon code"
+          },
+          "changed": false
+        }
+      }
+    },
+    {
+      "closed": "e"
+    },
+    {
+      "send": "f",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "f",
+      "frame": {
+        "type": "request",
+        "request_id": "r6",
+        "operation": "page.select",
+        "arguments": {
+          "role": "combobox",
+          "name": "size",
+          "value": "L"
+        }
+      }
+    },
+    {
+      "receive": "f",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "f",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r6"
+      }
+    },
+    {
+      "receive": "f",
+      "frame": {
+        "type": "result",
+        "request_id": "r6",
+        "status": "succeeded",
+        "result": {
+          "matched": {
+            "ref": "@e5",
+            "role": "combobox",
+            "name": "Size"
+          },
+          "changed": false
+        }
+      }
+    },
+    {
+      "closed": "f"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 4,
+              "minors": [
+                0,
+                1
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "create_tab",
+            "deadline_ms": 10000,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 4,
+            "operation": "find",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "kind": "role",
+              "query": "button",
+              "name": "add to cart",
+              "limit": 21
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 5,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 6,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "c1"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 7,
+            "operation": "hold_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 8,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "c1"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 9,
+            "operation": "click",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": "c1",
+              "point": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 10,
+            "operation": "await_download",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "since_ms": 0,
+              "timeout_ms": 3333
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 11,
+            "operation": "settle",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "quiet_ms": 150,
+              "timeout_ms": 2000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 12,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 13,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 14,
+            "operation": "release_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "hold": 7
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 15,
+            "operation": "take_downloads",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "timeout_ms": 5000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 16,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 17,
+            "operation": "find",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "kind": "role",
+              "query": "button",
+              "name": "remove",
+              "limit": 21
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 18,
+            "operation": "same_elements",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "known": [
+                "c1"
+              ],
+              "found": [
+                "r1",
+                "r2"
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 19,
+            "operation": "row_texts",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "r1",
+                "r2"
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 20,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 21,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 22,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "c1",
+                "r1",
+                "r2"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 23,
+            "operation": "hold_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 24,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "r2"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 25,
+            "operation": "click",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": "r2",
+              "point": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 26,
+            "operation": "await_download",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "since_ms": 0,
+              "timeout_ms": 3333
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 27,
+            "operation": "settle",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "quiet_ms": 150,
+              "timeout_ms": 2000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 28,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 29,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 30,
+            "operation": "release_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "hold": 23
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 31,
+            "operation": "take_downloads",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "timeout_ms": 5000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 32,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 33,
+            "operation": "find",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "kind": "role",
+              "query": "button",
+              "name": "check out",
+              "limit": 21
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 34,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 35,
+            "operation": "find",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "kind": "role",
+              "query": "textbox",
+              "name": "coupon",
+              "limit": 21
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 36,
+            "operation": "same_elements",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "known": [
+                "c1",
+                "r1",
+                "r2"
+              ],
+              "found": [
+                "t1"
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 37,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 38,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "c1",
+                "r1",
+                "r2",
+                "t1"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 39,
+            "operation": "hold_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 40,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "t1"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 41,
+            "operation": "fill",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "text": "SPRING",
+              "target": "t1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 42,
+            "operation": "inspect_element",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": "t1",
+              "kind": "value",
+              "attribute_name": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 43,
+            "operation": "await_download",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "since_ms": 0,
+              "timeout_ms": 3333
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 44,
+            "operation": "settle",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "quiet_ms": 150,
+              "timeout_ms": 2000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 45,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 46,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 47,
+            "operation": "release_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "hold": 39
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 48,
+            "operation": "take_downloads",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "timeout_ms": 5000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 49,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 50,
+            "operation": "find",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "kind": "role",
+              "query": "combobox",
+              "name": "size",
+              "limit": 21
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 51,
+            "operation": "same_elements",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "known": [
+                "c1",
+                "r1",
+                "r2",
+                "t1"
+              ],
+              "found": [
+                "s1"
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 52,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 53,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "c1",
+                "r1",
+                "r2",
+                "t1",
+                "s1"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 54,
+            "operation": "hold_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 55,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "s1"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 56,
+            "operation": "select",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "value": "L",
+              "target": "s1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 57,
+            "operation": "await_download",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "since_ms": 0,
+              "timeout_ms": 3333
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 58,
+            "operation": "settle",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "quiet_ms": 150,
+              "timeout_ms": 2000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 59,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 60,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 61,
+            "operation": "release_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "hold": 54
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 62,
+            "operation": "take_downloads",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "timeout_ms": 5000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 63,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

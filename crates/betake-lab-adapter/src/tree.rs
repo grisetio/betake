@@ -1,8 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use betake_adapter_protocol::types::{
-    ElementMatch, LookupKind, SnapshotEntry, SnapshotFrame, SnapshotNode,
-};
+use betake_adapter_protocol::types::{ElementMatch, SnapshotEntry, SnapshotFrame, SnapshotNode};
+use betake_page::{Candidate, Wanted, find_matches};
 use serde_json::{Map, Value};
 
 use crate::target::Target;
@@ -25,6 +24,46 @@ pub(crate) struct Entry {
     pub(crate) hit: Option<bool>,
     pub(crate) children: Vec<usize>,
     pub(crate) shown: Option<String>,
+}
+
+impl Candidate for Entry {
+    type Target = Target;
+
+    fn role(&self) -> &str {
+        &self.role
+    }
+
+    fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    fn value(&self) -> Option<&str> {
+        self.value.as_deref()
+    }
+
+    fn children(&self) -> &[usize] {
+        &self.children
+    }
+
+    fn reference(&self) -> Option<&Target> {
+        self.handle.as_ref()
+    }
+
+    fn choice(&self) -> Option<&Target> {
+        self.choice.as_ref()
+    }
+
+    fn content_named(&self) -> bool {
+        self.content_named
+    }
+
+    fn hit(&self) -> Option<bool> {
+        self.hit
+    }
+
+    fn take_content_name(&mut self) {
+        self.name.clone_from(&self.content_name);
+    }
 }
 
 #[derive(Debug, Default)]
@@ -199,12 +238,6 @@ impl Tree {
         None
     }
 
-    fn rename(&mut self, index: usize) {
-        if let Some(entry) = self.entries.get_mut(index) {
-            entry.name = entry.content_name.clone();
-        }
-    }
-
     pub(crate) fn parts(&mut self, roots: &[usize]) -> Vec<SnapshotEntry> {
         let mut targets: HashMap<usize, Target> = HashMap::new();
         for index in self.walk(roots) {
@@ -222,8 +255,11 @@ impl Tree {
                 continue;
             };
             targets.insert(index, target);
-            if entry.handle.is_some() && entry.content_named {
-                self.rename(index);
+            if let Some(entry) = self.entries.get_mut(index)
+                && entry.handle.is_some()
+                && entry.content_named
+            {
+                entry.take_content_name();
             }
         }
         enum Work {
@@ -299,194 +335,17 @@ impl Tree {
         parts
     }
 
-    fn text_of(&self, index: usize) -> Option<String> {
-        enum Item {
-            Entry(usize),
-            Named(String),
-        }
-        let mut parts: Vec<String> = Vec::new();
-        let mut pending = vec![Item::Entry(index)];
-        while let Some(item) = pending.pop() {
-            let index = match item {
-                Item::Named(name) => {
-                    parts.push(name);
-                    continue;
-                }
-                Item::Entry(index) => index,
-            };
-            let Some(entry) = self.entry(index) else {
-                continue;
-            };
-            if let Some(value) = &entry.value {
-                parts.push(value.clone());
-            }
-            pending.extend(
-                entry
-                    .children
-                    .iter()
-                    .rev()
-                    .map(|child| match self.entry(*child) {
-                        Some(Entry {
-                            role,
-                            name: Some(name),
-                            ..
-                        }) if role != "text" => Item::Named(name.clone()),
-                        Some(_) | None => Item::Entry(*child),
-                    }),
-            );
-        }
-        if parts.is_empty() {
-            self.entry(index)?.name.clone()
-        } else {
-            Some(parts.join(" "))
-        }
-    }
-
-    fn contains_text(&self, entry: &Entry, query: &str) -> bool {
-        let within = |text: &Option<String>| text.as_ref().is_some_and(|text| text.contains(query));
-        within(&entry.name)
-            || within(&entry.value)
-            || entry.children.iter().any(|child| {
-                self.entry(*child)
-                    .is_some_and(|child| child.role == "text" && within(&child.value))
-            })
-    }
-
-    pub(crate) fn matches(
-        &mut self,
-        roots: &[usize],
-        kind: LookupKind,
-        query: &str,
-        wanted_name: Option<&str>,
-        candidate: impl Fn(&Entry) -> bool,
-        limit: Option<i64>,
-    ) -> Vec<ElementMatch> {
-        let by_role = kind == LookupKind::Role;
-        let wanted: Vec<usize> = self
-            .walk(roots)
+    pub(crate) fn matches(&mut self, roots: &[usize], wanted: &Wanted<'_>) -> Vec<ElementMatch> {
+        let ordered = self.walk(roots);
+        find_matches(&mut self.entries, &ordered, wanted)
             .into_iter()
-            .filter(|index| self.entry(*index).is_some_and(&candidate))
-            .collect();
-        let named = |entry: &Entry| {
-            entry
-                .name
-                .as_ref()
-                .map(|name| Some(name.to_lowercase().as_str()) == wanted_name)
-        };
-        let mut resolved: HashMap<usize, Target> = HashMap::new();
-        for index in &wanted {
-            let Some(entry) = self.entry(*index) else {
-                continue;
-            };
-            if let Some(handle) = &entry.handle {
-                if !by_role || wanted_name.is_none() || named(entry) != Some(false) {
-                    resolved.insert(*index, handle.clone());
-                }
-            } else if let (Some(choice), true) = (&entry.choice, kind != LookupKind::Text) {
-                resolved.insert(*index, choice.clone());
-            }
-        }
-        if by_role {
-            for index in &wanted {
-                if self.entry(*index).is_some_and(|entry| entry.content_named)
-                    && resolved.contains_key(index)
-                {
-                    self.rename(*index);
-                }
-            }
-        }
-        let mut mismatched = Vec::new();
-        let mut matched = HashSet::new();
-        for index in &wanted {
-            let Some(entry) = self.entry(*index) else {
-                continue;
-            };
-            if !by_role || wanted_name.is_none() || named(entry) == Some(true) {
-                matched.insert(*index);
-            } else {
-                mismatched.push(*index);
-            }
-        }
-        let located: HashMap<usize, Target> = wanted
-            .iter()
-            .filter(|index| {
-                matched.contains(*index)
-                    && self
-                        .entry(**index)
-                        .is_some_and(|entry| entry.hit == Some(true))
+            .map(|found| ElementMatch {
+                role: found.role,
+                name: found.name,
+                target: found.target.as_ref().and_then(Target::token),
+                text: found.text,
+                name_mismatch: found.name_mismatch,
             })
-            .filter_map(|index| Some((*index, resolved.get(index)?.clone())))
-            .collect();
-        if !by_role {
-            for index in &wanted {
-                if self
-                    .entry(*index)
-                    .is_some_and(|entry| entry.content_named && entry.handle.is_some())
-                    && located.contains_key(index)
-                {
-                    self.rename(*index);
-                }
-            }
-        }
-        let mut found = Vec::new();
-        for index in &wanted {
-            let Some(entry) = self.entry(*index).filter(|_| matched.contains(index)) else {
-                continue;
-            };
-            let unlocated = || ElementMatch {
-                role: entry.role.clone(),
-                name: entry.name.clone(),
-                target: None,
-                text: None,
-                name_mismatch: false,
-            };
-            match located.get(index).and_then(Target::token) {
-                Some(target) => found.push(ElementMatch {
-                    target: Some(target),
-                    text: (kind == LookupKind::Text)
-                        .then(|| self.text_of(*index))
-                        .flatten(),
-                    ..unlocated()
-                }),
-                None => {
-                    let listed = match kind {
-                        LookupKind::Role => true,
-                        LookupKind::Label => entry.name.as_deref() == Some(query),
-                        LookupKind::Text => self.contains_text(entry, query),
-                    };
-                    if listed {
-                        found.push(unlocated());
-                    }
-                }
-            }
-        }
-        if found.iter().all(|found| found.target.is_none()) {
-            found.extend(mismatched.iter().filter_map(|index| {
-                let entry = self.entry(*index)?;
-                Some(ElementMatch {
-                    role: entry.role.clone(),
-                    name: entry.name.clone(),
-                    target: None,
-                    text: None,
-                    name_mismatch: true,
-                })
-            }));
-        }
-        let Some(limit) = limit else {
-            return found;
-        };
-        let mut addressable = 0;
-        let mut collected = Vec::new();
-        for item in found {
-            let located = item.target.is_some();
-            collected.push(item);
-            if located {
-                addressable += 1;
-                if addressable == limit {
-                    break;
-                }
-            }
-        }
-        collected
+            .collect()
     }
 }

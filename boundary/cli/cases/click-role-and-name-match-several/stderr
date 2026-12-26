@@ -1,0 +1,6 @@
+invalid_target: 2 button elements match --name "Add to cart"; act on one ref: @e3 button "Add to cart" in "Blue shirt $20"; @e4 button "Add to cart" in "Red shirt $25"
+Try:
+  betake snapshot -i
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

@@ -262,11 +262,19 @@ impl RefTable {
         prepared: Prepared<T>,
     ) -> Result<Published<T>, ObservationError> {
         self.require(prepared.token)?;
+        self.current = Ordered::default();
+        self.add(prepared)
+    }
+
+    pub fn add<T: Observed>(
+        &mut self,
+        prepared: Prepared<T>,
+    ) -> Result<Published<T>, ObservationError> {
+        self.require(prepared.token)?;
         for (reference, descriptor) in &prepared.descriptors {
             self.descriptors.insert(*reference, descriptor.clone());
         }
         self.keep(&prepared.refs, T::KIND);
-        self.current = Ordered::default();
         for (reference, _) in &prepared.refs {
             self.current.assign(*reference, ());
         }

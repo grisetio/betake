@@ -1,0 +1,400 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "input"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "find",
+            "result": [
+              {
+                "role": "img",
+                "name": "Blue shirt",
+                "target": "i1",
+                "text": null,
+                "name_mismatch": false
+              },
+              {
+                "role": "img",
+                "name": "Red shirt",
+                "target": "i2",
+                "text": null,
+                "name_mismatch": false
+              },
+              {
+                "role": "img",
+                "name": "Icon",
+                "target": "i3",
+                "text": null,
+                "name_mismatch": false
+              },
+              {
+                "role": "img",
+                "name": "Chart",
+                "target": "i4",
+                "text": null,
+                "name_mismatch": false
+              }
+            ]
+          },
+          {
+            "operation": "resolve_url",
+            "arguments": {
+              "target": "i1"
+            },
+            "result": "https://cdn.shop.test/blue.jpg?w=640&q=75"
+          },
+          {
+            "operation": "resolve_url",
+            "arguments": {
+              "target": "i2"
+            },
+            "result": "https://ann:pw@cdn.shop.test/red.jpg?X-Amz-Signature=5f2c9e&w=640#zoom"
+          },
+          {
+            "operation": "resolve_url",
+            "arguments": {
+              "target": "i3"
+            },
+            "result": "data:image/png;base64,..."
+          },
+          {
+            "operation": "resolve_url",
+            "arguments": {
+              "target": "i4"
+            },
+            "result": null
+          },
+          {
+            "operation": "inertness",
+            "result": {
+              "dialogs": [],
+              "inert_controls": 0
+            },
+            "repeat": true
+          },
+          {
+            "operation": "hold_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "release_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "same_elements",
+            "result": [],
+            "repeat": true
+          },
+          {
+            "operation": "capture",
+            "repeat": true,
+            "result": {
+              "url": "https://shop.test/",
+              "document": {
+                "entries": [
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "button",
+                    "name": "Add to cart (3)",
+                    "states": [],
+                    "target": "c1",
+                    "interactive": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.find_role",
+        "arguments": {
+          "role": "img",
+          "with_url": true,
+          "limit": 100
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "matches": [
+            {
+              "ref": "@e1",
+              "role": "img",
+              "name": "Blue shirt",
+              "url": "https://cdn.shop.test/blue.jpg?w=640&q=75"
+            },
+            {
+              "ref": "@e2",
+              "role": "img",
+              "name": "Red shirt",
+              "url": "https://cdn.shop.test/red.jpg?X-Amz-Signature=[redacted]&w=640"
+            },
+            {
+              "ref": "@e3",
+              "role": "img",
+              "name": "Icon",
+              "url": "data:image/png;base64,..."
+            },
+            {
+              "ref": "@e4",
+              "role": "img",
+              "name": "Chart",
+              "url": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 4,
+              "minors": [
+                0,
+                1
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "create_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "inertness",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 4,
+            "operation": "find",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "kind": "role",
+              "query": "img",
+              "name": null,
+              "limit": 101
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 5,
+            "operation": "resolve_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": "i1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 6,
+            "operation": "resolve_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": "i2"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 7,
+            "operation": "resolve_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": "i3"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 8,
+            "operation": "resolve_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": "i4"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 9,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

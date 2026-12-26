@@ -1,0 +1,8 @@
+{
+  "args": [
+    "click",
+    "--role",
+    "button"
+  ],
+  "exit": 2
+}

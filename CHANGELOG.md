@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `click`, `fill` and `select` take `--role ROLE --name NAME` in place of a ref. They act on the one element that matches and name it in the report. When several match, nothing changes and the refusal lists their refs. `fill --secret` still takes only a ref.
+- `find role img --with-url` gives the address each image shows, with credentials and signatures redacted and inline data cut to its type.
+
 ### Changed
 
 - Ordinary journal appends no longer scan the entire journal. The first start after an update adds an index to an existing journal, which an older betake still opens.
@@ -15,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `betake fetch` help says it loads its eight pages four at a time, as it does.
 - Looks, downloads, saves, and diagnostic captures are stored under a directory of the session that made them, so a mount of one session's directory shows no other session's files. Files stored by an earlier version still expire after 24 hours.
 - Raised the per-file upload and download limit from 25 MiB to 45 MiB (#930).
+- `find role ROLE --name NAME` matches part of a name when no element has the whole name, and refuses a blank name.
 
 ### Fixed
 

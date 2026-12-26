@@ -591,6 +591,40 @@ async fn text_inspection_geometry_and_waits_reach_into_every_frame() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn an_image_resolves_to_the_address_it_shows() {
+    let Some(mut lab) = Lab::open().await else {
+        return;
+    };
+    lab.visit("images.html").await;
+    let found = lab.find(LookupKind::Role, "img", None).await;
+    let mut shown = Vec::new();
+    for image in found {
+        let (_, url) = lab
+            .adapter
+            .call(ops::ResolveUrl {
+                tab_id: lab.tab.clone(),
+                target: image.target.unwrap(),
+            })
+            .await;
+        shown.push((image.name.unwrap(), url.unwrap()));
+    }
+    let beside = |name: &str| Some(format!("{}/{name}", lab.site.origin));
+    assert_eq!(
+        vec![
+            ("Plain".to_owned(), beside("plain.png?w=640&q=75")),
+            ("Responsive".to_owned(), beside("large.png")),
+            (
+                "Inline".to_owned(),
+                Some("data:image/gif;base64,...".to_owned())
+            ),
+            ("Drawn".to_owned(), None),
+        ],
+        shown
+    );
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_dialog_covers_what_lies_behind_it() {
     let Some(mut lab) = Lab::open().await else {
         return;

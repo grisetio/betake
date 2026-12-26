@@ -1,0 +1,8 @@
+{
+  "args": [
+    "click",
+    "--name",
+    "Save"
+  ],
+  "exit": 2
+}

@@ -11,7 +11,7 @@ To look something up, search, then fetch the best results together in one call. 
 
 Use --private to see what a signed-out visitor sees, or to keep a site away from the user's accounts; private tabs share their own cookie jar, emptied when the last closes. Private is not anonymous: sites still see the user's address and device and can link the visit to them.
 
-read shows the page as text with refs such as @e1 on its links, buttons, and form controls, while find returns only matching elements, with refs; pass a ref to any element command. Element actions report what they changed, so read again only for content you have not seen. betake prints the saved path on the command that started a download or as a late download on a later command. Answer any open dialog first. If the path is missing, run wait --download instead of repeating the action.
+read shows the page as text with refs such as @e1 on its links, buttons, and form controls, while find returns only matching elements, with refs; pass a ref to any element command. When you know a control's role and name, give click, fill or select --role and --name instead of a ref: it acts on the one element that matches, and otherwise changes nothing and lists the refs to choose from. Element actions report what they changed, so read again only for content you have not seen. betake prints the saved path on the command that started a download or as a late download on a later command. Answer any open dialog first. If the path is missing, run wait --download instead of repeating the action.
 
 When meaning is visual, such as canvases, charts, colours, layout, or controls without names, run look first and view the image it saves. When an exact number matters and the image does not show it, run data: charts and configurators often draw from JSON. Skip data when the image already answered. To keep or inspect a picture itself, save its ref.
 
@@ -58,21 +58,21 @@ Commands:
   betake data [SOURCE] [--find PATTERN] [--path PATH] [--full] [--tab TAB_ID]
       List the JSON the page received and the data it embeds, with each source's size and top-level keys; sends no request. --find PATTERN, as in fetch, lists matching keys and values in context; SOURCE prints one source, or its value at --path.
   betake find role ROLE [--name NAME] [--limit N] [--with-url] [--full] [--tab TAB_ID]
-      Find elements by accessibility role; --name matches whole names, and --with-url adds link targets.
+      Find elements by accessibility role; --name matches whole names, or parts of names when no whole name does, and --with-url adds link or img URLs.
   betake find label LABEL [--limit N] [--full] [--tab TAB_ID]
       Find elements by label.
   betake find text TEXT [--limit N] [--full] [--tab TAB_ID]
       Find elements by literal text; lists the text around each match.
-  betake click [@REF] [--at X,Y] [--tab TAB_ID]
-      Click a ref, or --at X,Y in pixels of the latest look of that ref or else the page.
+  betake click [@REF] [--role ROLE] [--name NAME] [--at X,Y] [--tab TAB_ID]
+      Click a ref, the one element --role and --name match, or --at X,Y in pixels of the latest look of that ref or else the page.
   betake hover @REF [--tab TAB_ID]
       Hover over a ref.
   betake check @REF [--tab TAB_ID]
       Check a checkbox or radio button.
   betake uncheck @REF [--tab TAB_ID]
       Uncheck a checkbox.
-  betake fill @REF TEXT [--tab TAB_ID]
-      Replace a field's value. In rich-text editors, send all paragraphs at once. Give dates and times as 2026-11-02T14:30.
+  betake fill [@REF] TEXT [--role ROLE] [--name NAME] [--tab TAB_ID]
+      Replace a field's value, by ref or by --role and --name. In rich-text editors, send all paragraphs at once. Give dates and times as 2026-11-02T14:30.
   betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
       Fill a field from the user's vault without seeing the value; --secret is username, password, totp or field:NAME.
   betake capture [@REF] [--label LABEL] [--via auto|clipboard|dom] [--tab TAB_ID]
@@ -87,8 +87,8 @@ Commands:
       Press a key, such as Enter, on a ref or else the focused element.
   betake drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] [--release] [--measure X,Y,W,H] [--tab TAB_ID]
       Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y or --by DX,DY, in latest-look pixels. --hold keeps the button down for later drag --to or --by steps until drag --release. --measure X,Y,W,H reports that box's shift and turn.
-  betake select @REF VALUE [--tab TAB_ID]
-      Choose an option in a select control.
+  betake select [@REF] VALUE [--role ROLE] [--name NAME] [--tab TAB_ID]
+      Choose an option in a select control, by ref or by --role and --name.
   betake scroll [@REF] DIRECTION PIXELS [--tab TAB_ID]
       Scroll the page or a ref.
   betake upload @REF FILE [--tab TAB_ID]

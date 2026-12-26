@@ -258,6 +258,13 @@ impl WorkspaceRefs {
         self.parts(unpublished.tab).0.publish(unpublished.prepared)
     }
 
+    pub fn add<T: Observed>(
+        &mut self,
+        unpublished: Unpublished<T>,
+    ) -> Result<Published<T>, ObservationError> {
+        self.parts(unpublished.tab).0.add(unpublished.prepared)
+    }
+
     pub fn attach(
         &mut self,
         survey: &TabSurvey,

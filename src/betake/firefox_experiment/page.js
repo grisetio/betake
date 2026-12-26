@@ -277,7 +277,7 @@ var betakePage =
           return found;
         };
 
-        const roleMatcher = (role, name, exact) => element => {
+        const roleMatcher = (role, name) => element => {
           if (aria.getAriaRole(element) !== role || aria.isElementHiddenForAria(element)) {
             return false;
           }
@@ -287,10 +287,7 @@ var betakePage =
           const accessible = aria.normalizeWhiteSpace(
             aria.getElementAccessibleNameText(element, false)
           );
-          const wanted = aria.normalizeWhiteSpace(name);
-          return exact
-            ? accessible === wanted
-            : accessible.toUpperCase().includes(wanted.toUpperCase());
+          return accessible === aria.normalizeWhiteSpace(name);
         };
 
         const countNamed = (entries, role, name) => {
@@ -335,7 +332,7 @@ var betakePage =
             }
             const found = queryRole(
               anchor === null ? document : anchor.element,
-              roleMatcher(entry.role, entry.name, true)
+              roleMatcher(entry.role, entry.name)
             );
             if (found.length === 1 && found[0].isConnected && !known.has(found[0]) && !owning) {
               entry.choice = handleOf(found[0]);
@@ -368,10 +365,10 @@ var betakePage =
           return shownName(roots[0].name);
         };
 
-        const lookupMatcher = ({ kind, query, name }) => {
+        const lookupMatcher = ({ kind, query }) => {
           const texts = new Map();
           if (kind === "role") {
-            return roleMatcher(query, name, false);
+            return roleMatcher(query, null);
           }
           if (kind === "label") {
             const wanted = aria.normalizeWhiteSpace(query).toLowerCase();

@@ -106,21 +106,6 @@ pub(crate) const INTERACTIVE_ROLES: &[&str] = &[
     "textbox",
     "treeitem",
 ];
-pub(crate) const LABEL_CONTROL_ROLES: &[&str] = &[
-    "button",
-    "checkbox",
-    "combobox",
-    "listbox",
-    "meter",
-    "progressbar",
-    "radio",
-    "searchbox",
-    "slider",
-    "spinbutton",
-    "status",
-    "switch",
-    "textbox",
-];
 pub(crate) const NAMED_REF_ROLES: &[&str] = &[
     "article",
     "cell",
@@ -176,6 +161,7 @@ pub(crate) fn target_required(role: &str, name: Option<&str>, interactive: bool)
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use betake_observation::AriaRole;
     use serde_json::{Value, json};
 
     use super::*;
@@ -187,12 +173,17 @@ pub(crate) mod tests {
     #[test]
     fn the_role_sets_and_limits_are_the_python_driver_s() {
         let python = python();
+        let label_control: Vec<&str> = ARIA_ROLES
+            .iter()
+            .copied()
+            .filter(|role| AriaRole::parse(role).is_some_and(AriaRole::labels_a_control))
+            .collect();
         for (name, ours) in [
             ("aria_roles", json!(ARIA_ROLES)),
             ("clickable_scan_budget", json!(CLICKABLE_SCAN_BUDGET)),
             ("dialog_roles", json!(DIALOG_ROLES)),
             ("interactive_roles", json!(INTERACTIVE_ROLES)),
-            ("label_control_roles", json!(LABEL_CONTROL_ROLES)),
+            ("label_control_roles", json!(label_control)),
             ("look_clickable_limit", json!(LOOK_CLICKABLE_LIMIT)),
             ("look_frame_limit", json!(LOOK_FRAME_LIMIT)),
             ("look_quiet_ms", json!(LOOK_QUIET_MS)),

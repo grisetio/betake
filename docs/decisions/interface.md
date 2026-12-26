@@ -55,3 +55,17 @@ The private browser presents the same device, add-ons, prefs and pacing as the s
 ## A private tab's looks and saves are output, not records (2026-11-20, user)
 
 Files that `look` and `save` write from a private tab are what the agent asked for, so they are kept like other captures. Deleting a private tab's files when its cookie jar is discarded was rejected, because it needs a mapping from each file to its tab, and private tabs exist to read and save pages. Accepted risk: those files outlive the jar by up to the capture expiry.
+
+## A name matches whole before it matches in part (2026-12-26)
+
+Labels carry counts, prices and states that an agent cannot know before it reads the page, and 439 of the 2,038 `not_found` errors in the usage behind #934 were a `--name` that had to match in full. A part of a name now matches, but only when no element has the whole name, so `Save` still means the button named Save where the page also has Save as draft. Rejected: a separate option for partial matches, because the agent learns that it needs it from a failed call, and matching parts always, because the exact name could then no longer single out its element. A blank name is refused, because an empty shell variable would otherwise match every element.
+
+## An action can name its element, and a secret cannot (2026-12-26)
+
+A click, fill or select by role and name saves the find that only fetches a ref, and the empty refs that failed pipelines passed on (#934). It acts only on a single match. Several matches change nothing and come back as refs, because choosing the first would act on whichever the page put first. The report names the element it reached, since the agent may have given only part of the name.
+
+A fill with `--secret` still takes only a ref. The page chooses its names and a name can match in part, so a page could decide which field receives the secret. With a ref, the agent has seen the field before the secret goes there. A tab in blind capture refuses these actions altogether, because whether a guessed name matches would confirm part of a secret that the page shows.
+
+## Image addresses are cleaned and link addresses are not (2026-12-26)
+
+An image address is often signed, and an agent passes on what it is shown, so a find of images with `--with-url` redacts credentials and signatures as the record of a saved source does. The redacted address still tells the images apart, and saving by ref fetches the picture without it. A link keeps its address whole because the agent opens it. An image drawn from inline data shows only its type, because its bytes would fill the output.

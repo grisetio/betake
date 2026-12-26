@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use betake_observation::{AriaRole, LookupKind, collect_addressable};
 
+use crate::name::{NameFit, WantedName};
+
 pub trait Candidate {
     type Target: Clone;
 
@@ -21,7 +23,7 @@ pub struct Wanted<'a> {
     pub kind: LookupKind,
     pub role: &'a str,
     pub query: &'a str,
-    pub name: Option<&'a str>,
+    pub name: Option<&'a WantedName>,
     pub limit: Option<usize>,
 }
 
@@ -54,11 +56,10 @@ fn candidate(kind: LookupKind, wanted_role: &str, entry: &impl Candidate) -> boo
     }
 }
 
-fn named(entry: &impl Candidate, wanted_name: Option<&str>) -> bool {
-    match (wanted_name, entry.name()) {
-        (None, _) => true,
-        (Some(wanted), Some(name)) => name.to_lowercase() == wanted,
-        (Some(_), None) => false,
+fn fit(entry: &impl Candidate, wanted: &Wanted<'_>) -> NameFit {
+    match wanted.name.filter(|_| wanted.kind == LookupKind::Role) {
+        None => NameFit::Whole,
+        Some(name) => name.fit(entry.name()),
     }
 }
 
@@ -131,11 +132,7 @@ pub fn find_matches<E: Candidate>(
             continue;
         };
         if let Some(reference) = entry.reference() {
-            if kind != LookupKind::Role
-                || wanted.name.is_none()
-                || entry.name().is_none()
-                || named(entry, wanted.name)
-            {
+            if entry.name().is_none() || fit(entry, wanted) != NameFit::Other {
                 resolved.insert(*index, reference.clone());
             }
         } else if let Some(choice) = entry.choice()
@@ -154,18 +151,18 @@ pub fn find_matches<E: Candidate>(
             }
         }
     }
-    let mut mismatched = Vec::new();
-    let mut matched = HashSet::new();
-    for index in &chosen {
-        let Some(entry) = entries.get(*index) else {
-            continue;
-        };
-        if kind != LookupKind::Role || named(entry, wanted.name) {
-            matched.insert(*index);
-        } else {
-            mismatched.push(*index);
-        }
-    }
+    let fits: Vec<(usize, NameFit)> = chosen
+        .iter()
+        .filter_map(|index| Some((*index, fit(entries.get(*index)?, wanted))))
+        .collect();
+    let accepted = if fits.iter().any(|(_, fit)| *fit == NameFit::Whole) {
+        NameFit::Whole
+    } else {
+        NameFit::Part
+    };
+    let (matched, mismatched): (Vec<_>, Vec<_>) =
+        fits.into_iter().partition(|(_, fit)| *fit == accepted);
+    let matched: HashSet<usize> = matched.into_iter().map(|(index, _)| index).collect();
     let located: HashMap<usize, E::Target> = chosen
         .iter()
         .filter(|index| matched.contains(*index))
@@ -218,7 +215,7 @@ pub fn find_matches<E: Candidate>(
         found.extend(
             mismatched
                 .iter()
-                .filter_map(|index| entries.get(*index))
+                .filter_map(|(index, _)| entries.get(*index))
                 .map(|entry| Match::without_target(entry.role(), entry.name(), true)),
         );
     }
@@ -232,6 +229,7 @@ mod tests {
     use betake_observation::LookupKind;
 
     use super::{Candidate, Wanted, find_matches};
+    use crate::name::WantedName;
 
     struct Entry {
         role: &'static str,
@@ -308,21 +306,92 @@ mod tests {
         assert_eq!(vec![None, Some(2), None, Some(3)], targets);
     }
 
-    #[test]
-    fn a_role_search_by_name_offers_the_mismatched_names_when_nothing_matches() {
-        let mut entries = vec![button("Send", Some(1), true), button("Save", Some(2), true)];
+    fn named(entries: &mut [Entry], name: &str) -> Vec<(Option<&'static str>, Option<u32>, bool)> {
+        let ordered: Vec<usize> = (0..entries.len()).collect();
+        let name = WantedName::new(name);
         let wanted = Wanted {
             kind: LookupKind::Role,
             role: "button",
             query: "button",
-            name: Some("submit"),
+            name: Some(&name),
             limit: None,
         };
-        let found = find_matches(&mut entries, &[0, 1], &wanted);
-        let offered: Vec<(Option<&str>, bool)> = found
+        let found = find_matches(entries, &ordered, &wanted);
+        found
             .iter()
-            .map(|item| (item.name.as_deref(), item.name_mismatch))
-            .collect();
-        assert_eq!(vec![(Some("Send"), true), (Some("Save"), true)], offered);
+            .map(|item| {
+                let name = entries.iter().find_map(|entry| {
+                    entry
+                        .name
+                        .filter(|name| item.name.as_deref() == Some(*name))
+                });
+                (name, item.target, item.name_mismatch)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_role_search_by_name_offers_the_mismatched_names_when_nothing_matches() {
+        let mut entries = vec![button("Send", Some(1), true), button("Save", Some(2), true)];
+        assert_eq!(
+            vec![(Some("Send"), None, true), (Some("Save"), None, true)],
+            named(&mut entries, "submit")
+        );
+    }
+
+    #[test]
+    fn a_part_of_a_name_matches_every_name_that_holds_it() {
+        let mut entries = vec![
+            button("Add to cart (3)", Some(1), true),
+            button("Checkout", Some(2), true),
+            button("Quick add to cart", Some(3), true),
+        ];
+        assert_eq!(
+            vec![
+                (Some("Add to cart (3)"), Some(1), false),
+                (Some("Quick add to cart"), Some(3), false)
+            ],
+            named(&mut entries, "add to cart")
+        );
+    }
+
+    #[test]
+    fn a_whole_name_leaves_out_the_names_that_only_hold_it() {
+        let mut entries = vec![
+            button("Save as draft", Some(1), true),
+            button("Save", Some(2), true),
+            button("save", Some(3), true),
+        ];
+        assert_eq!(
+            vec![
+                (Some("Save"), Some(2), false),
+                (Some("save"), Some(3), false)
+            ],
+            named(&mut entries, "SAVE")
+        );
+    }
+
+    #[test]
+    fn a_whole_name_without_a_target_is_not_swapped_for_a_part_of_another() {
+        let mut entries = vec![
+            button("Save as draft", Some(1), true),
+            button("Save", None, true),
+        ];
+        assert_eq!(
+            vec![
+                (Some("Save"), None, false),
+                (Some("Save as draft"), None, true)
+            ],
+            named(&mut entries, "save")
+        );
+    }
+
+    #[test]
+    fn a_blank_name_matches_nothing() {
+        let mut entries = vec![button("Delete account", Some(1), true)];
+        assert_eq!(
+            vec![(Some("Delete account"), None, true)],
+            named(&mut entries, " ")
+        );
     }
 }

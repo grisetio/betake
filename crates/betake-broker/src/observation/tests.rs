@@ -179,22 +179,103 @@ fn a_password_value_is_refused_as_sensitive() {
 }
 
 #[test]
-fn a_named_find_without_matches_says_the_name_must_match_whole() {
+fn a_named_find_without_matches_says_what_a_name_matches_and_lists_the_closest() {
     let agent = session("agent");
     let script = script(
         "none",
-        vec![inert(), json!({"operation": "find", "result": []})],
+        vec![
+            inert(),
+            json!({"operation": "find", "result": []}),
+            json!({"operation": "find", "result": [
+                {"role": "button", "name": "Save draft", "target": null, "text": null,
+                 "name_mismatch": true}]}),
+        ],
     );
     scenario(&script, |broker| async move {
-        let refused = ask(&broker, agent, "r1", find_role(Some("Sav"))).await;
-        assert_eq!(
-            (
-                "not_found".to_owned(),
-                "no matches: --name must match the whole name, ignoring case".to_owned()
-            ),
-            failed(&refused)
+        let miss = "no matches: --name matches a whole name or part of one, ignoring case";
+        for (request, closest) in [("r1", ""), ("r2", r#"; closest names: "Save draft""#)] {
+            let refused = ask(&broker, agent, request, find_role(Some("Save drafts"))).await;
+            assert_eq!(
+                ("not_found".to_owned(), format!("{miss}{closest}")),
+                failed(&refused)
+            );
+        }
+    });
+}
+
+fn urls_of(role: &str, name: &str, resolved: &[Value]) -> Vec<Option<String>> {
+    let agent = session("agent");
+    let found: Vec<Value> = (0..resolved.len())
+        .map(|index| {
+            json!({"role": role, "name": format!("Item {index}"), "target": format!("t{index}"),
+                   "text": null, "name_mismatch": false})
+        })
+        .collect();
+    let mut replies = vec![inert(), json!({"operation": "find", "result": found})];
+    replies.extend(
+        resolved
+            .iter()
+            .map(|url| json!({"operation": "resolve_url", "result": url})),
+    );
+    let script = script(name, replies);
+    let mut command = find_role(None);
+    if let Command::PageFind {
+        lookup, with_url, ..
+    } = &mut command
+    {
+        lookup.query = role.to_owned();
+        *with_url = true;
+    }
+    let urls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let kept = std::rc::Rc::clone(&urls);
+    scenario(&script, |broker| async move {
+        let found = ask(&broker, agent, "r1", command).await;
+        kept.borrow_mut().extend(
+            rows(succeeded(&found))
+                .iter()
+                .map(|row| match row.get("url") {
+                    Some(Wire::String(url)) => url.to_utf8(),
+                    Some(Wire::Null) => None,
+                    other => panic!("url is {other:?}"),
+                }),
         );
     });
+    urls.take()
+}
+
+#[test]
+fn an_image_url_comes_back_without_credentials_or_signatures() {
+    assert_eq!(
+        [
+            Some("https://cdn.example/a/shoe.jpg?w=640&q=75"),
+            Some("https://cdn.example/b.png?X-Amz-Signature=[redacted]&w=2"),
+            Some("data:image/png;base64,..."),
+            Some("blob:https://shop.example/1b9d"),
+            None,
+        ]
+        .map(|url| url.map(str::to_owned))
+        .to_vec(),
+        urls_of(
+            "img",
+            "img-urls",
+            &[
+                json!("https://cdn.example/a/shoe.jpg?w=640&q=75"),
+                json!("https://ann:pw@cdn.example/b.png?X-Amz-Signature=5f2c&w=2#top"),
+                json!("data:image/png;base64,..."),
+                json!("blob:https://shop.example/1b9d"),
+                json!(null),
+            ]
+        )
+    );
+}
+
+#[test]
+fn a_link_url_comes_back_as_the_page_has_it() {
+    let url = "https://shop.example/reset?token=abc#form";
+    assert_eq!(
+        vec![Some(url.to_owned())],
+        urls_of("link", "link-urls", &[json!(url)])
+    );
 }
 
 #[test]

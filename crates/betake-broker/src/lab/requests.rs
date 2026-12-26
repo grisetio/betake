@@ -277,6 +277,7 @@ impl Lab {
                 | Command::TabHandoff { .. }
                 | Command::TabTakeBack { .. }
                 | Command::PageInput { .. }
+                | Command::PageNamedInput { .. }
                 | Command::PageFillSecret { .. }
                 | Command::PageCaptureSecret { .. }
                 | Command::PageCaptureReveal { .. }

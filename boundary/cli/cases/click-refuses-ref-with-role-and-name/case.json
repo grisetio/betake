@@ -1,0 +1,11 @@
+{
+  "args": [
+    "click",
+    "@e1",
+    "--role",
+    "button",
+    "--name",
+    "Save"
+  ],
+  "exit": 2
+}

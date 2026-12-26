@@ -373,7 +373,7 @@ fn a_form_modal_is_reported_with_its_refs_and_left_open(ctx: &mut CaseContext<'_
         )?;
         ctx.assert_eq("", &plain.stdout)?;
         ctx.assert_contains(
-            "no matches: --name must match the whole name, ignoring case; \
+            "no matches: --name matches a whole name or part of one, ignoring case; \
              dialog \"Join the waitlist\" is open",
             &plain.stderr,
         )?;

@@ -40,6 +40,8 @@ find label "Email"
 find text "terms"
   link "terms" text="terms" ref
 find role "button" name "create"
+  button "Create account" ref
+find role "button" name "Creat account"
   button "Create account" name-mismatch
   button "Cancel" name-mismatch
 page nested.html {origin}/nested.html

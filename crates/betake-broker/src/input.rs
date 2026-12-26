@@ -4,13 +4,13 @@ use std::rc::Rc;
 
 use betake_adapter_protocol::ops::Call;
 use betake_adapter_protocol::{Bytes, RequestId, ops, types};
-use betake_core::actions::{ImageOffset, Input, ScrollWay};
+use betake_core::actions::{ImageOffset, Input, NamedInput, ScrollWay};
 use betake_core::modal::{Modal, describe_dismissed, describe_modal};
 use betake_core::modal_notices::{dismissed_holder_notice, modal_notice};
 use betake_core::refs::{ElementSearch, RefRefusal, Replacement, StaleReplay, Unresolved};
 use betake_core::{Capability, Deadline, ErrorCode, SessionId, Span, TabId};
 use betake_journal::SanitizedCause;
-use betake_observation::{ElementTarget, Ref};
+use betake_observation::{ElementTarget, Escape, FoundRow, Ref, json_quoted};
 use betake_protocol::{JsonString, Object, Value};
 use betake_registry::Operation;
 use betake_values::{WireUpload, is_within};
@@ -27,7 +27,7 @@ use crate::engine::EngineFailure;
 use crate::failure::RequestFailure;
 use crate::json::{integer, text};
 use crate::look::{LookFrame, bounds, engine_point, image_point, page_offset, whole};
-use crate::modals::{Dismissal, Spot, expired};
+use crate::modals::{Dismissal, ModalCheck, Spot, expired};
 use crate::observation::At;
 use crate::race::{First, first};
 use crate::workspace::TabLoad;
@@ -42,6 +42,13 @@ pub enum InputRefusal {
     NoDragHeld,
     #[error("{reference} is covered by the modal: {notice}")]
     Covered { reference: String, notice: String },
+    #[error("{}", several_match(.role, .name, .candidates, *.has_more))]
+    SeveralMatch {
+        role: String,
+        name: String,
+        candidates: Vec<String>,
+        has_more: bool,
+    },
     #[error("{0}")]
     HeldByDismissed(String),
     #[error("no dialog is open")]
@@ -68,12 +75,24 @@ pub enum InputRefusal {
     ImageStorage,
 }
 
+fn several_match(role: &str, name: &str, candidates: &[String], has_more: bool) -> String {
+    let more = if has_more { "more than " } else { "" };
+    format!(
+        "{more}{} {role} elements match --name {}; act on one ref: {}",
+        candidates.len(),
+        json_quoted(name, Escape::Controls),
+        candidates.join("; ")
+    )
+}
+
 impl InputRefusal {
     pub const fn code(&self) -> ErrorCode {
         match self {
-            Self::HeldButton | Self::NoDragHeld | Self::PromptOnly | Self::Look(_) => {
-                ErrorCode::InvalidTarget
-            }
+            Self::HeldButton
+            | Self::NoDragHeld
+            | Self::PromptOnly
+            | Self::SeveralMatch { .. }
+            | Self::Look(_) => ErrorCode::InvalidTarget,
             Self::Covered { .. } | Self::OpenDialog(_) => ErrorCode::CoveredByModal,
             Self::HeldByDismissed(_) => ErrorCode::StaleRef,
             Self::NoDialog => ErrorCode::NotFound,
@@ -95,6 +114,7 @@ impl InputRefusal {
             Self::HeldButton
             | Self::NoDragHeld
             | Self::Covered { .. }
+            | Self::SeveralMatch { .. }
             | Self::HeldByDismissed(_)
             | Self::NoDialog
             | Self::OpenDialog(_)
@@ -412,6 +432,23 @@ fn scroll_direction(way: ScrollWay) -> types::ScrollDirection {
         ScrollWay::Left => types::ScrollDirection::Left,
         ScrollWay::Right => types::ScrollDirection::Right,
     }
+}
+
+fn matched(row: &FoundRow) -> Object {
+    let mut shown = Object::new();
+    for (key, value) in row.columns() {
+        shown.insert(key, value.map_or(Value::Null, text));
+    }
+    shown
+}
+
+fn led_by(name: &str, value: Value, report: &Object) -> Object {
+    let mut led = Object::new();
+    led.insert(name, value);
+    for (key, value) in report.iter() {
+        led.insert(key.clone(), value.clone());
+    }
+    led
 }
 
 fn with_scroll(
@@ -1160,7 +1197,6 @@ impl Broker {
             tab: shown.id,
             link,
         };
-        let key = (session, shown.id);
         let public_ref = input.reference();
         let ref_target = public_ref.and_then(parsed_ref).and_then(|parsed| {
             self.with_refs(session, |refs| {
@@ -1181,6 +1217,66 @@ impl Broker {
             )
             .into());
         }
+        self.act_on(spot, input, modals).await
+    }
+
+    pub async fn page_named_input(
+        self: &Rc<Self>,
+        at: At<'_>,
+        tab: Option<&JsonString>,
+        named: &NamedInput,
+    ) -> Result<Object, RequestFailure> {
+        let shown = self
+            .resolve(
+                at.session,
+                tab,
+                TabLoad::Restored,
+                at.link,
+                at.deadline().as_ref(),
+            )
+            .await?;
+        let spot = Spot {
+            session: at.session,
+            tab: shown.id,
+            link: at.link,
+        };
+        let inspected = self.check_modals(spot, Dismissal::Keep, None).await?;
+        let row = self
+            .named_element(at, spot, &named.element, &inspected)
+            .await?;
+        let modals = if inspected.open.is_some() {
+            let ref_target = self.with_refs(at.session, |refs| {
+                refs.resolve(shown.id, row.reference)
+                    .ok()
+                    .map(|scoped| scoped.target().clone())
+            });
+            let modals = self
+                .check_modals(spot, Dismissal::Dismiss, ref_target.as_ref())
+                .await?;
+            if let Some(holding) = &modals.holding {
+                self.with_refs(at.session, |refs| refs.expire(shown.id, row.reference));
+                return Err(InputRefusal::HeldByDismissed(
+                    dismissed_holder_notice(&describe_dismissed(holding)).to_string_lossy(),
+                )
+                .into());
+            }
+            modals
+        } else {
+            inspected
+        };
+        let report = self.act_on(spot, &named.on(row.reference), modals).await?;
+        Ok(led_by("matched", Value::Object(matched(&row)), &report))
+    }
+
+    async fn act_on(
+        self: &Rc<Self>,
+        spot: Spot<'_>,
+        input: &Input,
+        modals: ModalCheck,
+    ) -> Result<Object, RequestFailure> {
+        let key = (spot.session, spot.tab);
+        let link = spot.link;
+        let public_ref = input.reference();
         let covering = match &modals.open {
             None => None,
             Some(open) => {
@@ -1247,7 +1343,7 @@ impl Broker {
         if drove.nudged {
             report.insert("nudged", Value::Bool(true));
         }
-        let engine = engine_tab(shown.id);
+        let engine = engine_tab(spot.tab);
         let held = link.with_mirrors(|mirrors| mirrors.held_pointer(&engine).is_some());
         if held {
             report.insert("holding", Value::Bool(true));
@@ -1294,12 +1390,7 @@ impl Broker {
         let Some(dismissed) = modals.dismissed_rows() else {
             return Ok(report);
         };
-        let mut shown_report = Object::new();
-        shown_report.insert("modal_dismissed", dismissed);
-        for (key, value) in report.iter() {
-            shown_report.insert(key.clone(), value.clone());
-        }
-        Ok(shown_report)
+        Ok(led_by("modal_dismissed", dismissed, &report))
     }
 }
 

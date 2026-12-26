@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A Linux host without `DISPLAY` or `WAYLAND_DISPLAY` presents betake's built-in display when a monitor is plugged in, instead of failing every browsing command with `identity_incompatible`.
 - `betake machine identity` applies after a failed launch and clears the refusal that launch left, so the next command starts the browser without a broker restart.
 - Commands wait up to about a second for a broker that is still starting before they report that it is not running.
+- `betake search` keeps only results on the hosts a query's `site:` terms name, asks Bing for one fixed market and language, and says what to try next when nothing is left, instead of listing Bing's unrelated pages as matches (#922).
 
 ## [0.2.0] - 2026-12-20
 

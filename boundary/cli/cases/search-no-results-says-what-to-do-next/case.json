@@ -1,0 +1,76 @@
+{
+  "args": [
+    "search",
+    "site:x.com \"paper.design\""
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "web.search",
+          "arguments": {
+            "query": "site:x.com \"paper.design\"",
+            "limit": 8,
+            "private": false,
+            "timeout_ms": 60000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "engine": "bing",
+              "skipped": [
+                {
+                  "engine": "duckduckgo",
+                  "reason": "no_results"
+                }
+              ],
+              "results": [],
+              "next": "nothing found on x.com; drop the quotes, use broader words, or leave out site: to search every site"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

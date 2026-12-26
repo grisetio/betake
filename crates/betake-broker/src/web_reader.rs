@@ -11,6 +11,7 @@ use betake_core::inputs::{RedirectWrapper, SEARCH_ENGINES};
 use betake_core::navigation::{Page, UNBOUND_ENGINE_TIMEOUT_MS};
 use betake_core::recent_pages::RecentPages;
 use betake_core::search_results::{SearchResult, parse_results_with, search_url_with};
+use betake_core::search_sites::{SearchSites, SiteHost};
 use betake_core::tabs::ShownTab;
 use betake_core::{Deadline, ErrorCode, SessionId, SiteRefusal, TabKind};
 use betake_installation::SearchEnginePlace;
@@ -378,6 +379,22 @@ fn skipped_projection(skipped: &[SkippedEngine], exclude: Option<&str>) -> Value
             })
             .collect(),
     )
+}
+
+fn no_results_next(query: &str) -> String {
+    let sites = SearchSites::of_query(query);
+    let hosts: Vec<&str> = sites.wanted().iter().map(SiteHost::as_str).collect();
+    let hosts = hosts.join(" or ");
+    match (hosts.is_empty(), query.contains('"')) {
+        (true, true) => "drop the quotes or use broader words".to_owned(),
+        (true, false) => "use broader words".to_owned(),
+        (false, true) => format!(
+            "nothing found on {hosts}; drop the quotes, use broader words, or leave out site: to search every site"
+        ),
+        (false, false) => format!(
+            "nothing found on {hosts}; use broader words, or leave out site: to search every site"
+        ),
+    }
 }
 
 fn failed_page(url: &str, code: ErrorCode, detail: String) -> Object {
@@ -791,7 +808,8 @@ impl Broker {
             .await;
         temp.close().await;
         let raw = outcome?;
-        parse_results_with(&engine.host, engine.wrappers, &raw, ask.limit)
+        let sites = SearchSites::of_query(ask.query);
+        parse_results_with(&engine.host, engine.wrappers, &raw, &sites, ask.limit)
             .map_err(|_| RequestFailure::Engine(EngineFailure::Unexpected))
     }
 
@@ -908,6 +926,7 @@ impl Broker {
         out.insert("engine", text(empty_engine));
         out.insert("skipped", skipped_projection(&skipped, Some(empty_engine)));
         out.insert("results", Value::Array(Vec::new()));
+        out.insert("next", text(no_results_next(ask.query)));
         Ok(out)
     }
 
@@ -1262,7 +1281,7 @@ mod tests {
     use betake_values::CanonicalUrl;
     use serde_json::{Value, json};
 
-    use super::{FetchOne, shlex_quote};
+    use super::{FetchOne, no_results_next, shlex_quote};
     use crate::workspace::tests::{
         Scripted, advance, ask, ask_within, created, failed, scenario_with_stores, session, settle,
         succeeded, text,
@@ -1556,6 +1575,144 @@ mod tests {
             assert_eq!(1, skipped.len());
             assert!(broker.tabs.borrow().session_tab_ids(s).is_empty());
         });
+    }
+
+    const BING_LOCALE: &str = "&mkt=en-US&setlang=en-US";
+
+    fn engine_page(tab: &str, url: &str, rows: &Value) -> Vec<Value> {
+        let mut signals = ok_signals(url, "Results");
+        signals["arguments"] = json!({"tab_id": tab});
+        vec![
+            created(tab),
+            json!({
+                "operation": "navigate",
+                "arguments": {"tab_id": tab},
+                "result": {"tab_id": tab, "url": url, "title": "Results"}
+            }),
+            signals,
+            json!({"operation": "run_page_script", "arguments": {"tab_id": tab}, "result": rows}),
+            json!({"operation": "close_tab", "arguments": {"tab_id": tab}, "result": null}),
+        ]
+    }
+
+    fn row(url: &str) -> Value {
+        json!({"href": url, "title": "Title", "snippet": "Snippet"})
+    }
+
+    fn result_urls(result: &betake_protocol::Object) -> Vec<String> {
+        let Some(Wire::Array(results)) = result.get("results") else {
+            panic!("results");
+        };
+        results
+            .iter()
+            .map(|item| {
+                let Wire::Object(item) = item else {
+                    panic!("result");
+                };
+                text(item, "url")
+            })
+            .collect()
+    }
+
+    fn search(query: &str, limit: i64) -> Command {
+        Command::WebSearch {
+            query: query.to_owned(),
+            limit,
+            private: false,
+        }
+    }
+
+    #[test]
+    fn web_search_drops_fallback_results_off_the_site_the_query_names() {
+        let mut replies = engine_page("tab-1", "https://duckduckgo.com/?q=x", &json!([]));
+        replies.extend(engine_page(
+            "tab-2",
+            "https://www.bing.com/search?q=x",
+            &json!([row("https://news.example/a"), row("https://notx.com/b")]),
+        ));
+        let script = web_script("web-search-off-site", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let query = "site:x.com \"open source\" \"paper.design\"";
+            let reply = ask(&broker, session("search"), "s1", search(query, 8)).await;
+            let result = succeeded(&reply);
+            assert_eq!("bing", text(result, "engine"));
+            assert_eq!(Vec::<String>::new(), result_urls(result));
+            assert_eq!(
+                "nothing found on x.com; drop the quotes, use broader words, or leave out site: to search every site",
+                text(result, "next")
+            );
+        });
+        let bing = script
+            .asked()
+            .into_iter()
+            .filter(|asked| asked[0] == "navigate")
+            .filter_map(|asked| asked[1]["url"].as_str().map(str::to_owned))
+            .find(|url| url.contains("bing.com"))
+            .expect("bing was asked");
+        assert!(bing.ends_with(BING_LOCALE), "{bing}");
+    }
+
+    #[test]
+    fn web_search_counts_only_results_on_the_site_toward_the_limit() {
+        let mut replies = engine_page(
+            "tab-1",
+            "https://duckduckgo.com/?q=x",
+            &json!([row("https://news.example/a")]),
+        );
+        replies.extend(engine_page(
+            "tab-2",
+            "https://www.bing.com/search?q=x",
+            &json!([
+                row("https://news.example/a"),
+                row("https://a.example/1"),
+                row("https://docs.b.example/2"),
+                row("https://a.example/3"),
+            ]),
+        ));
+        let script = web_script("web-search-site-limit", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let query = "SITE:a.example/docs OR site:b.example rust";
+            let reply = ask(&broker, session("search"), "s1", search(query, 2)).await;
+            let result = succeeded(&reply);
+            assert_eq!("bing", text(result, "engine"));
+            assert_eq!(
+                vec!["https://a.example/1", "https://docs.b.example/2"],
+                result_urls(result)
+            );
+            assert_eq!(None, result.get("next"));
+        });
+    }
+
+    #[test]
+    fn web_search_says_what_to_do_next_when_the_fallback_does_not_answer() {
+        let mut replies = engine_page("tab-1", "https://duckduckgo.com/?q=x", &json!([]));
+        replies.extend([
+            created("tab-2"),
+            json!({
+                "operation": "navigate",
+                "arguments": {"tab_id": "tab-2"},
+                "error": {"kind": "navigation_failed", "reason": "name_not_resolved"}
+            }),
+            json!({"operation": "close_tab", "arguments": {"tab_id": "tab-2"}, "result": null}),
+        ]);
+        let script = web_script("web-search-fallback-down", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let reply = ask(&broker, session("search"), "s1", search("rust \"a b\"", 8)).await;
+            let result = succeeded(&reply);
+            assert_eq!("duckduckgo", text(result, "engine"));
+            assert_eq!(Vec::<String>::new(), result_urls(result));
+            assert_eq!("drop the quotes or use broader words", text(result, "next"));
+        });
+    }
+
+    #[test]
+    fn the_next_step_names_only_what_the_query_has_to_give_up() {
+        assert_eq!("use broader words", no_results_next("rust"));
+        assert_eq!("use broader words", no_results_next("rust -site:a.example"));
+        assert_eq!(
+            "nothing found on a.example or b.example; use broader words, or leave out site: to search every site",
+            no_results_next("site:a.example OR site:b.example rust")
+        );
     }
 
     #[test]

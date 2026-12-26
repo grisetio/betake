@@ -11,6 +11,7 @@ use betake_core::python::number::RoundError;
 use betake_core::python::repr::PythonText;
 use betake_core::python::{mimetypes, text, url};
 use betake_core::recent_pages::RecentPages;
+use betake_core::search_sites::SearchSites;
 use betake_core::{modal_notices, page_media, search_results, shown_documents, told_apart};
 use betake_protocol::{FiniteF64, Object, Value as ProtocolValue, decode_payload, encode_frame};
 use serde_json::Value;
@@ -456,6 +457,7 @@ fn search_results_match_python() {
         let parsed = search_results::parse_results(
             engine(string(&entry[0])).unwrap(),
             wire.get("raw").unwrap(),
+            &SearchSites::default(),
             entry[2].as_i64().unwrap(),
         );
         let produced = match parsed {

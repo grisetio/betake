@@ -81,7 +81,7 @@ pub const SEARCH_ENGINES: [SearchEngine; 2] = [
     SearchEngine {
         name: "bing",
         host: "bing.com",
-        url_template: "https://www.bing.com/search?q={query}",
+        url_template: "https://www.bing.com/search?q={query}&mkt=en-US&setlang=en-US",
         wrappers: &[RedirectWrapper {
             path: "/ck/a",
             parameter: "u",

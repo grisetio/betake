@@ -13,7 +13,7 @@ pub use classify::{
     Classification, PageClassifier, PageSignals, interstitial_shaped, protection_cookie_names,
 };
 pub use error::LoadError;
-pub use idna::IdnaError;
+pub use idna::{IdnaError, encode_host, encode_host_uts46};
 pub use python_re::{PatternError, PatternFlags};
 pub use rules::{
     ABCK_COOKIE, ABCK_MARKERS, AbckState, BODY_PREFIX_LIMIT, CLASS_PRECEDENCE, CONFIRMING_STATUSES,

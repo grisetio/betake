@@ -1,8 +1,12 @@
+use std::sync::OnceLock;
+
 use crate::unicode::{UnicodeData, UnicodeVersion};
 
 const MAX_LABEL_BYTES: usize = 63;
 const ACE_PREFIX: &str = "xn--";
 const DOTS: [char; 4] = ['.', '\u{3002}', '\u{FF0E}', '\u{FF61}'];
+
+static UNICODE: OnceLock<Option<UnicodeData>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum IdnaError {
@@ -18,19 +22,53 @@ pub enum IdnaError {
     AcePrefix,
 }
 
+fn encode_ascii(input: &str) -> Result<String, IdnaError> {
+    let labels: Vec<&str> = input.split('.').collect();
+    if let Some((last, leading)) = labels.split_last() {
+        if leading.iter().any(|label| !label_length_allowed(label)) {
+            return Err(IdnaError::LabelLength);
+        }
+        if last.len() > MAX_LABEL_BYTES {
+            return Err(IdnaError::LabelLength);
+        }
+    }
+    Ok(input.to_owned())
+}
+
+pub fn encode_host(input: &str) -> Result<String, IdnaError> {
+    if input.is_ascii() {
+        return encode_ascii(input);
+    }
+    let data = UNICODE
+        .get_or_init(|| UnicodeData::load().ok())
+        .as_ref()
+        .ok_or(IdnaError::ProhibitedCharacter)?;
+    encode(data, input)
+}
+
+pub fn encode_host_uts46(input: &str) -> Result<String, IdnaError> {
+    if input.is_ascii() {
+        return encode_ascii(&input.to_ascii_lowercase());
+    }
+    let data = UNICODE
+        .get_or_init(|| UnicodeData::load().ok())
+        .as_ref()
+        .ok_or(IdnaError::ProhibitedCharacter)?;
+    encode_with(data, input, to_ascii_uts46)
+}
+
 pub fn encode(data: &UnicodeData, input: &str) -> Result<String, IdnaError> {
     if input.is_ascii() {
-        let labels: Vec<&str> = input.split('.').collect();
-        if let Some((last, leading)) = labels.split_last() {
-            if leading.iter().any(|label| !label_length_allowed(label)) {
-                return Err(IdnaError::LabelLength);
-            }
-            if last.len() > MAX_LABEL_BYTES {
-                return Err(IdnaError::LabelLength);
-            }
-        }
-        return Ok(input.to_owned());
+        return encode_ascii(input);
     }
+    encode_with(data, input, to_ascii)
+}
+
+fn encode_with(
+    data: &UnicodeData,
+    input: &str,
+    convert: fn(&UnicodeData, &str) -> Result<String, IdnaError>,
+) -> Result<String, IdnaError> {
     let mut labels: Vec<&str> = input.split(DOTS).collect();
     let trailing_dot = labels.last() == Some(&"");
     if trailing_dot {
@@ -38,7 +76,7 @@ pub fn encode(data: &UnicodeData, input: &str) -> Result<String, IdnaError> {
     }
     let mut encoded = labels
         .into_iter()
-        .map(|label| to_ascii(data, label))
+        .map(|label| convert(data, label))
         .collect::<Result<Vec<_>, _>>()?
         .join(".");
     if trailing_dot {
@@ -64,6 +102,18 @@ fn to_ascii(data: &UnicodeData, label: &str) -> Result<String, IdnaError> {
         return checked_label(label.to_owned());
     }
     let label = nameprep(data, label)?;
+    encode_prepared_label(label)
+}
+
+fn to_ascii_uts46(data: &UnicodeData, label: &str) -> Result<String, IdnaError> {
+    if label.is_ascii() {
+        return checked_label(label.to_ascii_lowercase());
+    }
+    let label = uts46_prepare(data, label)?;
+    encode_prepared_label(label)
+}
+
+fn encode_prepared_label(label: String) -> Result<String, IdnaError> {
     if label.is_ascii() {
         return checked_label(label);
     }
@@ -76,6 +126,42 @@ fn to_ascii(data: &UnicodeData, label: &str) -> Result<String, IdnaError> {
     checked_label(format!("{ACE_PREFIX}{}", punycode(&label)))
 }
 
+fn uts46_prepare(data: &UnicodeData, label: &str) -> Result<String, IdnaError> {
+    let mut mapped = String::with_capacity(label.len());
+    for character in label.chars() {
+        match character {
+            '\u{00DF}' | '\u{03C2}' | '\u{200C}' | '\u{200D}' => mapped.push(character),
+            '\u{1E9E}' => mapped.push('\u{00DF}'),
+            _ => {
+                if let Some(replacement) = data.nameprep_mapping(character) {
+                    mapped.extend(replacement);
+                } else if let Some(replacement) = data.lower_char(character) {
+                    mapped.extend(replacement);
+                } else {
+                    mapped.push(character);
+                }
+            }
+        }
+    }
+    let normalized = data.nfkc(&mapped, UnicodeVersion::Current);
+    validate_uts46_label(&normalized)?;
+    Ok(normalized)
+}
+
+fn validate_uts46_label(normalized: &str) -> Result<(), IdnaError> {
+    if normalized.chars().any(|character| {
+        character.is_control()
+            || character.is_whitespace()
+            || matches!(
+                character,
+                '#' | '/' | ':' | '<' | '>' | '?' | '@' | '[' | '\\' | ']' | '^' | '|' | '%'
+            )
+    }) {
+        return Err(IdnaError::ProhibitedCharacter);
+    }
+    Ok(())
+}
+
 fn nameprep(data: &UnicodeData, label: &str) -> Result<String, IdnaError> {
     let mut mapped = String::with_capacity(label.len());
     for character in label.chars() {
@@ -85,6 +171,11 @@ fn nameprep(data: &UnicodeData, label: &str) -> Result<String, IdnaError> {
         }
     }
     let normalized = data.nfkc(&mapped, UnicodeVersion::Unicode32);
+    validate_label(data, &normalized)?;
+    Ok(normalized)
+}
+
+fn validate_label(data: &UnicodeData, normalized: &str) -> Result<(), IdnaError> {
     if normalized
         .chars()
         .any(|character| data.nameprep_prohibited.contains(character))
@@ -108,7 +199,7 @@ fn nameprep(data: &UnicodeData, label: &str) -> Result<String, IdnaError> {
             return Err(IdnaError::BidiEnds);
         }
     }
-    Ok(normalized)
+    Ok(())
 }
 
 const BASE: u64 = 36;
@@ -210,4 +301,36 @@ fn adapt(delta: u64, first: bool, characters: u64) -> u64 {
         divisions += BASE;
     }
     divisions + (BASE * delta) / (delta + SKEW)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::encode_host_uts46;
+
+    #[test]
+    fn uts46_non_transitional_matches_browser_host_normalization() {
+        for (input, expected) in [
+            ("straße.de", "xn--strae-oqa.de"),
+            ("STRAẞE.de", "xn--strae-oqa.de"),
+            ("strasse.de", "strasse.de"),
+            ("xn--strae-oqa.de", "xn--strae-oqa.de"),
+            ("münchen.de", "xn--mnchen-3ya.de"),
+            ("mu\u{0308}nchen.de", "xn--mnchen-3ya.de"),
+            ("MÜNCHEN.DE", "xn--mnchen-3ya.de"),
+            ("βόλος.com", "xn--nxasmm1c.com"),
+            ("ΒΌΛΟΣ.com", "xn--nxasmq6b.com"),
+            ("خانه‌ها.ir", "xn--mgbat1hfa2927b.ir"),
+            ("أخبار24.com", "xn--24-ysdqe9ax.com"),
+            ("ݢورو.my", "xn--wgb9bb93i.my"),
+            ("বাংলা.com", "xn--54b7fta0cc.com"),
+            ("தமிழ்.com", "xn--rlcus7b3d.com"),
+            ("日本語.jp", "xn--wgv71a119e.jp"),
+            ("한국어.kr", "xn--3e0bk47br7k.kr"),
+            ("faß.de", "xn--fa-hia.de"),
+            ("ﬁle.de", "file.de"),
+            ("foo\u{ff0e}bar\u{3002}com\u{ff61}jp", "foo.bar.com.jp"),
+        ] {
+            assert_eq!(encode_host_uts46(input), Ok(expected.to_owned()), "{input}");
+        }
+    }
 }

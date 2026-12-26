@@ -37,6 +37,7 @@ mod firefox_webgpu;
 mod firefox_window_fit;
 mod firefox_window_focus;
 mod frame_changes;
+mod interstitials;
 mod juggler_probe;
 mod kept_refs;
 mod lab_observation;
@@ -139,6 +140,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &firefox_window_fit::SUITE,
     &firefox_window_focus::SUITE,
     &frame_changes::SUITE,
+    &interstitials::SUITE,
     &juggler_probe::SUITE,
     &kept_refs::SUITE,
     &lab_observation::SUITE,

@@ -20,7 +20,9 @@ use betake_core::site_pacing::{
 };
 use betake_core::tab_slot::Page as TabPage;
 use betake_core::tabs::ShownTab;
-use betake_core::{Deadline, ErrorCode, SessionId, SiteRefusal, TabId, TabKind, UtcSecond, Wall};
+use betake_core::{
+    Capability, Deadline, ErrorCode, SessionId, SiteRefusal, TabId, TabKind, UtcSecond, Wall,
+};
 use betake_journal::{
     ChallengeOutcome, Context, FlagName, Kind, LaunchId, Match, OwnershipKind, PageClass,
     PageLoad as JournalLoad, PageLoadParts, RuleName, Site, Vendor,
@@ -847,6 +849,43 @@ impl Broker {
             .pacer
             .ensure_open(&site, wall)
             .map_err(pacing_refusal)
+    }
+
+    pub(crate) async fn check_readable(
+        &self,
+        tab: TabId,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+    ) -> Result<(), RequestFailure> {
+        if !link.capabilities().contains(Capability::PageSignals) {
+            return Ok(());
+        }
+        let current = match call(
+            link,
+            ops::ReadCurrentPageSignals {
+                tab_id: engine_tab(tab),
+            },
+            deadline,
+        )
+        .await
+        {
+            Ok(current) => signals(current),
+            Err(EngineFailure::ViewerShown) => return Ok(()),
+            Err(failure) => return Err(failure.into()),
+        };
+        self.absorb_page_loads(link);
+        let refusal = self
+            .pacing
+            .borrow_mut()
+            .world()
+            .reading_refusal(tab, current, self.moment(), |site, breaker| {
+                self.save_breaker(site, breaker)
+            })
+            .map_err(|_| EngineFailure::Unexpected)?;
+        match refusal {
+            Some(refusal) => Err(refusal.into()),
+            None => Ok(()),
+        }
     }
 
     pub(crate) async fn clear_challenge(

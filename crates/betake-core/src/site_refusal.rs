@@ -22,6 +22,8 @@ pub enum SiteRefusal {
          automated navigation reopens at {reopens_at}"
     )]
     Blocked { site: String, reopens_at: UtcSecond },
+    #[error("sign in to {site} to read this page")]
+    SignInRequired { site: String },
     #[error("{site} navigation pacing would outlast the request deadline")]
     PacingTimeout { site: String },
     #[error(
@@ -40,7 +42,7 @@ impl SiteRefusal {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::CoolingDown { .. } => ErrorCode::SiteCoolingDown,
-            Self::Blocked { .. } => ErrorCode::SiteBlocked,
+            Self::Blocked { .. } | Self::SignInRequired { .. } => ErrorCode::SiteBlocked,
             Self::PacingTimeout { .. } => ErrorCode::PacingTimeout,
             Self::ChallengeNeedsHuman { .. } => ErrorCode::ChallengeNeedsHuman,
         }

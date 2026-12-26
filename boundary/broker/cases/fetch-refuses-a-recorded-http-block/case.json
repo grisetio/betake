@@ -1,0 +1,246 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "page_signals",
+            "page_script",
+            "downloads"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "navigate",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "https://store.example.com/story",
+              "title": "Story"
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "result": {
+              "url": "https://store.example.com/story",
+              "title": "Story",
+              "status": null,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "Loading",
+              "body_length": 7,
+              "link_count": 2,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "send": [
+              {
+                "event": "page_loaded",
+                "data": {
+                  "tab_id": "tab-1",
+                  "load": {
+                    "url": "https://store.example.com/story",
+                    "status": 403
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "operation": "read_page_signals",
+            "result": {
+              "url": "https://store.example.com/story",
+              "title": "Access Denied",
+              "status": 403,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "Access Denied",
+              "body_length": 13,
+              "link_count": 9,
+              "control_count": 1,
+              "content_type": "text/html"
+            },
+            "arguments": {
+              "tab_id": "tab-1",
+              "load": {
+                "url": "https://store.example.com/story",
+                "status": 403
+              }
+            }
+          },
+          {
+            "operation": "read_current_page_signals",
+            "result": {
+              "url": "https://store.example.com/story#notice",
+              "title": "Access Denied",
+              "status": null,
+              "frame_urls": [],
+              "shown_frame_urls": [],
+              "cookie_names": [],
+              "abck_state": "absent",
+              "body_prefix": "Access Denied",
+              "body_length": 13,
+              "link_count": 9,
+              "control_count": 1,
+              "content_type": "text/html"
+            }
+          },
+          {
+            "operation": "close_tab",
+            "result": null
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "web.fetch",
+        "arguments": {
+          "urls": [
+            "https://store.example.com/story"
+          ]
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "failed",
+        "error": {
+          "code": "site_blocked",
+          "detail": "example.com blocked this load and offers nothing to solve; automated navigation reopens at 2100-01-01T00:10:00Z"
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    }
+  ]
+}

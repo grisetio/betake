@@ -124,10 +124,13 @@ pub const PRIVATE_SITE: &str = "<private>";
 pub const MAX_SITE_LENGTH: usize = 253;
 pub const BODY_PREFIX_LIMIT: usize = 8_192;
 pub const INTERSTITIAL_MAX_LINKS: usize = 8;
+pub(crate) const CORROBORATED_MAX_LINKS: usize = 16;
 pub const INTERSTITIAL_MAX_CONTROLS: usize = 20;
 pub const INTERSTITIAL_MAX_CHARS: usize = 2_500;
 pub const CONFIRMING_STATUSES: [u16; 4] = [403, 405, 429, 503];
 pub const HTML_CONTENT_TYPES: [&str; 2] = ["text/html", "application/xhtml+xml"];
+pub(crate) const SIGN_IN_REQUIRED: &str = r"^((Login|Sign[- ]in) required|(?:please |you (?:must|need to) )?(?:(?:log|sign) in(?: or sign up)?|be (?:logged|signed) in) to (?:continue(?: reading)?|(?:read|view|access|see) (?:this|the) (?:page|article|post|content|story)))[.!]?$";
+pub(crate) const VERIFICATION_PROMPT: &str = r"^(?:to continue, please click the box below|(?:please )?(?:complete the (?:verification|security check|challenge) below|verify (?:that )?you are (?:a )?human (?:by completing the action below|to continue))|verifying you are human\. This may take a few seconds|enable JavaScript and cookies to continue|as you were browsing .*your browser made us think you were a bot)";
 pub const PRIVATE_SUFFIXES: [&str; 5] = ["local", "internal", "lan", "localdomain", "home.arpa"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -530,7 +533,7 @@ pub const CONTENT_RULES: [ContentRule; 55] = [
         vendor: Vendor::Imperva,
         page_class: Some(PageClass::Blocked),
         zone: Zone::Body,
-        pattern: r"Pardon Our Interruption|Incapsula incident ID: ?\d",
+        pattern: r"Pardon Our Interruption|your browser made us think you were a bot|Incapsula incident ID: ?\d",
         exclude: None,
         flags: PatternFlags::IgnoreCase,
         max_block_chars: Some(4000),
@@ -771,7 +774,7 @@ pub const CONTENT_RULES: [ContentRule; 55] = [
         vendor: Vendor::Unidentified,
         page_class: Some(PageClass::Challenge),
         zone: Zone::Title,
-        pattern: r"^(Bot check|Human Verification|Verifying Connection|Security check( \|.*)?|Are you a robot\??|Robot Check|Captcha|CAPTCHA|Please verify you are a human|Verification Required|Access to this page has been denied|Verify your identity|One more step|DDoS protection by .*)$",
+        pattern: r"^(Bot check|(Human Verification|Security verification|Verify (that )?you are (a )?human|Are you a robot\??|Pardon Our Interruption)( \| .+)?|Verifying Connection|Security check( \|.*)?|Robot Check|Captcha|CAPTCHA|Please verify you are a human|Verification Required|Access to this page has been denied|Verify your identity|One more step|DDoS protection by .*)$",
         exclude: None,
         flags: PatternFlags::IgnoreCase,
         max_block_chars: None,
@@ -804,7 +807,7 @@ pub const CONTENT_RULES: [ContentRule; 55] = [
         vendor: Vendor::Unidentified,
         page_class: Some(PageClass::Challenge),
         zone: Zone::Body,
-        pattern: r"Let.s confirm you are human|Complete the security check before|confirm you are (a )?human|verify (that )?you are (a )?human|Verifying your connection|Verification successful\. You will now be taken|automated (queries|requests)|suspicious activity from your|not a robot|are you a robot|verify you.re (a )?human",
+        pattern: r"Let.s confirm you are human|Complete the security check before|complete the (verification|security check|challenge)( below)? to continue|confirm you are (a )?human|verify (that )?you are (a )?human|Verifying your connection|Verification successful\. You will now be taken|automated (queries|requests)|suspicious activity from your|not a robot|are you a robot|verify you.re (a )?human",
         exclude: Some(
             r#"textbox "|combobox "|Message|E-?mail|Password|Mot de passe|Envoyer|Submit"#,
         ),

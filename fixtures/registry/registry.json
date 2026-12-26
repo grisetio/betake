@@ -4099,6 +4099,11 @@
     },
     {
       "code": "challenge_needs_human",
+      "operation": "web.fetch",
+      "tags": []
+    },
+    {
+      "code": "challenge_needs_human",
       "operation": null,
       "tags": [
         "hand_off"

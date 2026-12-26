@@ -55,7 +55,7 @@ pub struct WarningRule {
     pub tags: &'static [RecoveryTag],
 }
 
-pub static RECOVERY_RULES: [RecoveryRule; 22] = [
+pub static RECOVERY_RULES: [RecoveryRule; 23] = [
     RecoveryRule {
         code: "output_too_large",
         operation: Some(Operation::PageSnapshot),
@@ -160,6 +160,11 @@ pub static RECOVERY_RULES: [RecoveryRule; 22] = [
     RecoveryRule {
         code: "site_blocked",
         operation: None,
+        tags: &[],
+    },
+    RecoveryRule {
+        code: "challenge_needs_human",
+        operation: Some(Operation::WebFetch),
         tags: &[],
     },
     RecoveryRule {

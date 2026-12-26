@@ -237,6 +237,7 @@ fn every_recorded_page_gets_the_class_and_rule_python_gives_it() {
             texts,
         };
         let signals = page.signals().unwrap_or_else(|| panic!("{record}"));
+        assert!(!classifier.requires_sign_in(&signals), "{signals:?}");
         assert_eq!(
             recorded(&classifier.classify(&signals), &signals),
             page.expected().unwrap(),

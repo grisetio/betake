@@ -580,6 +580,8 @@ impl Broker {
                     .await?;
             }
         }
+        self.check_readable(shown.id, at.link, at.deadline().as_ref())
+            .await?;
         let mut extra = self.modal_notice(spot, &modals).await?;
         if let Some(state) = page_text_state {
             extra.insert("page_text", text(state.as_str()));

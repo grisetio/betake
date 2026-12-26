@@ -125,7 +125,10 @@ async fn welcome_names_webkit_revision_and_refuses_undeclared_capabilities_befor
     assert_eq!(
         adapter.try_send(
             ops::PageData {
-                tab_id: tab.clone()
+                tab_id: tab.clone(),
+                quiet_ms: 150,
+                hold_ms: 1_000,
+                timeout_ms: 1_000,
             },
             30_000
         ),
@@ -165,6 +168,9 @@ async fn welcome_names_webkit_revision_and_refuses_undeclared_capabilities_befor
             9001,
             AnyCall::PageData(ops::PageData {
                 tab_id: tab.clone(),
+                quiet_ms: 150,
+                hold_ms: 1_000,
+                timeout_ms: 1_000,
             }),
         )
         .await;
@@ -344,6 +350,25 @@ async fn navigation_cross_site_target_swap_history_popup_and_errors_work() {
         Event::PageLoaded { tab_id, load }
             if tab_id == &tab && load.url == "http://127.0.0.1/first" && load.status == Some(200)
     )));
+    let requests: Vec<&String> = events
+        .iter()
+        .filter_map(|event| {
+            if let Event::NetworkRequestStarted { request, .. }
+            | Event::NetworkRequestEnded { request, .. } = event
+            {
+                Some(request)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(!requests.is_empty());
+    assert!(
+        requests
+            .iter()
+            .all(|request| !request.ends_with("-picture")),
+        "a picture was reported: {requests:?}"
+    );
 
     let (_, swapped) = adapter
         .call(ops::Navigate {

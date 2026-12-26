@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
 use betake_adapter_protocol::{ops, types};
+use betake_core::Deadline;
+use betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS;
 use betake_page_data::driver::{EmbeddedDataKind, EmbeddedScript, JsonResponse, MetaTag};
 use betake_page_data::page_data::{
     DataRequest, embedded_sources, meta_sources, render_data, response_sources,
@@ -13,12 +15,15 @@ use crate::broker::Broker;
 use crate::convert::engine_tab;
 use crate::engine::call;
 use crate::failure::RequestFailure;
-use crate::observation::At;
+use crate::observation::{At, milliseconds};
 use crate::trace::{Running, Trace};
 use crate::workspace::TabLoad;
 
-const SETTLE_QUIET_MS: i64 = 150;
-const SETTLE_TIMEOUT_MS: i64 = 2_000;
+const QUIET_MS: i64 = 150;
+const SETTLE_TIMEOUT_MS: u64 = 2_000;
+const RESPONSE_HOLD_MS: i64 = 10_000;
+const RESPONSE_TIMEOUT_MS: u64 = 10_000;
+const DEADLINE_RESERVE_MS: u64 = 1_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct DataAsk<'a> {
@@ -38,6 +43,13 @@ fn convert_embedded_kind(kind: types::EmbeddedDataKind) -> EmbeddedDataKind {
 }
 
 impl Broker {
+    fn page_data_budget(&self, limit_ms: u64, deadline: Option<&Deadline>) -> i64 {
+        let remaining_ms = deadline.map_or(UNBOUND_ENGINE_TIMEOUT_MS, |deadline| {
+            deadline.remaining_ms(self.clock.monotonic())
+        });
+        milliseconds(limit_ms.min(remaining_ms.saturating_sub(DEADLINE_RESERVE_MS)))
+    }
+
     pub async fn page_data(
         self: &Rc<Self>,
         at: At<'_>,
@@ -59,13 +71,28 @@ impl Broker {
             at.link,
             ops::Settle {
                 tab_id: tab_id.clone(),
-                quiet_ms: SETTLE_QUIET_MS,
-                timeout_ms: SETTLE_TIMEOUT_MS,
+                include_frames: false,
+                quiet_ms: QUIET_MS,
+                timeout_ms: self.page_data_budget(SETTLE_TIMEOUT_MS, deadline.as_ref()),
             },
             deadline.as_ref(),
         )
         .await?;
-        let data = call(at.link, ops::PageData { tab_id }, deadline.as_ref()).await?;
+        let response_timeout_ms = match ask.source {
+            Some(_) => 0,
+            None => RESPONSE_TIMEOUT_MS,
+        };
+        let data = call(
+            at.link,
+            ops::PageData {
+                tab_id,
+                quiet_ms: QUIET_MS,
+                hold_ms: RESPONSE_HOLD_MS,
+                timeout_ms: self.page_data_budget(response_timeout_ms, deadline.as_ref()),
+            },
+            deadline.as_ref(),
+        )
+        .await?;
         let skipped = if ask.source.is_none() {
             skipped_notes(&data.skipped)
         } else {
@@ -146,7 +173,7 @@ mod tests {
     use crate::json::compact;
     use crate::requests::Recorded;
     use crate::workspace::tests::{
-        Scripted, ask, created, failed, scenario, session, succeeded, text,
+        Scripted, ask, ask_within, created, failed, scenario, session, succeeded, text,
     };
 
     fn page_data_script(name: &str, replies: Vec<Value>) -> Scripted {
@@ -343,5 +370,46 @@ mod tests {
             let read = ask(&broker, s, "d4", command(Some("p1"), None)).await;
             assert_eq!(Value::Null, noted(&read));
         });
+    }
+
+    #[test]
+    fn a_listing_waits_for_responses_within_the_deadline_and_a_named_source_does_not() {
+        let nothing = json!({
+            "responses": [], "embedded": [], "loading": 1, "meta": [], "skipped": nothing_skipped()
+        });
+        let script = page_data_script(
+            "page-data-waits",
+            vec![
+                json!({"operation": "settle", "result": null, "repeat": true}),
+                json!({"operation": "page_data", "result": nothing, "repeat": true}),
+            ],
+        );
+        scenario(&script, |broker| async move {
+            let s = session("data");
+            for (name, source, timeout_ms) in [
+                ("d1", None, None),
+                ("d2", None, Some(5_000)),
+                ("d3", None, Some(500)),
+                ("d4", Some("r1".to_owned()), None),
+            ] {
+                let listed = Command::PageData {
+                    tab: None,
+                    source,
+                    find: None,
+                    path: None,
+                    full: false,
+                };
+                ask_within(&broker, s, name, listed, timeout_ms).await;
+            }
+        });
+        let asked = script.asked();
+        let limits = |operation: &str, name: &str| -> Vec<Value> {
+            let calls = asked.iter().filter(|call| call[0] == operation);
+            calls.map(|call| call[1][name].clone()).collect()
+        };
+        assert_eq!(limits("settle", "timeout_ms"), [2_000, 2_000, 0, 2_000]);
+        assert_eq!(limits("page_data", "timeout_ms"), [10_000, 4_000, 0, 0]);
+        assert_eq!(limits("page_data", "hold_ms"), [10_000; 4]);
+        assert_eq!(limits("page_data", "quiet_ms"), [150; 4]);
     }
 }

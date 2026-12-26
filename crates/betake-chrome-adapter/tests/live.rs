@@ -162,6 +162,20 @@ impl FixtureServer {
                             "text/html",
                             "<!doctype html><html><head><title>Cross Site Child</title></head><body><script>fetch('/held');</script></body></html>".to_owned(),
                         ),
+                        "/drawing-parent" => (
+                            "200 OK",
+                            "",
+                            "text/html",
+                            format!(
+                                "<!doctype html><html><head><title>Drawing Parent</title></head><body><iframe src=\"{cross_site}/drawing-child\"></iframe></body></html>"
+                            ),
+                        ),
+                        "/drawing-child" => (
+                            "200 OK",
+                            "",
+                            "text/html",
+                            "<!doctype html><html><head><title>Drawing Child</title></head><body><p id=\"line\"></p><script>const ends = performance.now() + 1500; const drawing = setInterval(() => { const drawn = performance.now() >= ends; if (drawn) clearInterval(drawing); document.getElementById('line').textContent = drawn ? 'Drawn' : performance.now(); }, 50);</script></body></html>".to_owned(),
+                        ),
                         "/flood" => (
                             "200 OK",
                             "",
@@ -331,6 +345,7 @@ async fn chrome_adapter_drives_two_tabs_navigation_history_reload_settle_popup_a
     let (settle_events, settled) = adapter
         .call(ops::Settle {
             tab_id: tab1.clone(),
+            include_frames: false,
             quiet_ms: 50,
             timeout_ms: 5_000,
         })
@@ -449,6 +464,7 @@ async fn chrome_adapter_drives_two_tabs_navigation_history_reload_settle_popup_a
     let (_, settled) = adapter
         .call(ops::Settle {
             tab_id: tab1.clone(),
+            include_frames: false,
             quiet_ms: 50,
             timeout_ms: 5_000,
         })
@@ -716,6 +732,7 @@ async fn a_request_inside_a_cross_site_frame_reaches_network_events_and_holds_se
     let (more, settled) = adapter
         .call(ops::Settle {
             tab_id: tab.clone(),
+            include_frames: false,
             quiet_ms: 50,
             timeout_ms: 1_000,
         })
@@ -745,12 +762,60 @@ async fn a_request_inside_a_cross_site_frame_reaches_network_events_and_holds_se
     let (_, settled) = adapter
         .call(ops::Settle {
             tab_id: tab,
+            include_frames: false,
             quiet_ms: 50,
             timeout_ms: 5_000,
         })
         .await;
     assert_eq!(settled, Ok(()));
     assert!(began.elapsed() < Duration::from_secs(4));
+
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(adapter_pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_settle_that_includes_frames_outlasts_a_cross_site_frame_that_draws_itself() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = FixtureServer::start().await;
+    let mut adapter = AdapterProcess::spawn(Some(&chrome_dir));
+    let adapter_pid = adapter.pid;
+    adapter.connect().await;
+    adapter.next().await;
+    assert_eq!(adapter.call(ops::Start {}).await.1, Ok(()));
+    let tab = TabId::new("tab-1");
+    adapter
+        .call(ops::CreateTab {
+            url: Some(site.url("/drawing-parent")),
+            tab_id: Some(tab.clone()),
+            jar: None,
+        })
+        .await
+        .1
+        .unwrap();
+
+    let began = Instant::now();
+    let (_, settled) = adapter
+        .call(ops::Settle {
+            tab_id: tab.clone(),
+            include_frames: true,
+            quiet_ms: 300,
+            timeout_ms: 10_000,
+        })
+        .await;
+    assert_eq!(settled, Ok(()));
+    assert!(began.elapsed() < Duration::from_secs(9));
+    let (_, shown) = adapter
+        .call(ops::WaitForText {
+            tab_id: tab,
+            text: "Drawn".to_owned(),
+            timeout_ms: 0,
+        })
+        .await;
+    assert_eq!(shown, Ok(()), "settle returned while the frame was drawing");
 
     assert!(adapter.wait_exit().await.success());
     assert_no_browser_running(adapter_pid).await;

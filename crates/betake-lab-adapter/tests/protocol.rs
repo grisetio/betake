@@ -30,8 +30,9 @@ use betake_lab_adapter::fake::{
 };
 use betake_lab_adapter::{
     Backend, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey, EvaluateFailure,
-    Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation,
-    MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
+    Evaluation, EventSink, Failure, FrameInfo, FrameKey, JsonWait, KeyEvent, MediaArrival,
+    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared,
+    serve,
 };
 use serde_json::{Value, json};
 use tokio::io::{
@@ -586,6 +587,7 @@ async fn page_reads_answer_from_the_page_and_waits_keep_their_own_budgets() {
     let (_, settled) = lab
         .call(ops::Settle {
             tab_id: tab(),
+            include_frames: false,
             quiet_ms: 500,
             timeout_ms: 5000,
         })
@@ -1392,6 +1394,7 @@ async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
     let (_, settled) = lab
         .call(ops::Settle {
             tab_id: tab(),
+            include_frames: false,
             quiet_ms: 500,
             timeout_ms: 5000,
         })
@@ -1628,7 +1631,7 @@ macro_rules! delegate_backend {
             async fn json_responses(
                 &self,
                 page: PageKey,
-                wait: Duration,
+                wait: JsonWait,
             ) -> Result<CapturedJson, Failure> {
                 self.0.json_responses(page, wait).await
             }
@@ -2073,6 +2076,7 @@ async fn a_request_without_a_deadline_or_with_the_largest_one_runs_to_its_end() 
     let settled = lab.send(
         ops::Settle {
             tab_id: tab(),
+            include_frames: false,
             quiet_ms: 500,
             timeout_ms: i64::MAX,
         },
@@ -2088,6 +2092,25 @@ async fn a_request_without_a_deadline_or_with_the_largest_one_runs_to_its_end() 
         i64::MAX,
     );
     assert_eq!(lab.finish(&waited).await, (Vec::new(), Ok(())));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_picture_that_loads_holds_a_settle_but_is_not_reported() {
+    let mut lab = Lab::started().await;
+    let settle = ops::Settle {
+        tab_id: tab(),
+        include_frames: false,
+        quiet_ms: 0,
+        timeout_ms: 5_000,
+    };
+
+    lab.backend.load_picture("picture", false);
+    lab.quiet().await;
+    let asked = Instant::now();
+    assert_eq!(lab.call(settle).await, (Vec::new(), Ok(())));
+    assert_eq!(asked.elapsed().as_millis(), 1_500);
+    lab.backend.load_picture("picture", true);
+    lab.quiet().await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -2846,7 +2869,13 @@ async fn page_data_joins_the_engine_s_json_responses_to_the_page_s_embedded_data
     let mut lab = Lab::started().await;
     lab.navigate(PAGE).await.1.unwrap();
     assert_eq!(
-        lab.call(ops::PageData { tab_id: tab() }).await,
+        lab.call(ops::PageData {
+            tab_id: tab(),
+            quiet_ms: 150,
+            hold_ms: 8_000,
+            timeout_ms: 9_000,
+        })
+        .await,
         (
             Vec::new(),
             Ok(PageData {
@@ -2890,7 +2919,7 @@ async fn page_data_joins_the_engine_s_json_responses_to_the_page_s_embedded_data
     assert!(
         lab.backend
             .calls()
-            .contains(&"json_responses 1000".to_owned())
+            .contains(&"json_responses 150 8000 9000".to_owned())
     );
 }
 
@@ -3136,4 +3165,40 @@ async fn a_canvas_the_page_may_not_read_or_that_has_no_pixels_is_refused_plainly
             Err(failed(ErrorCode::NotFound, detail))
         );
     }
+}
+
+async fn settled_after(lab: &mut Lab, include_frames: bool) -> Duration {
+    let asked = Instant::now();
+    let settle = ops::Settle {
+        tab_id: tab(),
+        include_frames,
+        quiet_ms: 500,
+        timeout_ms: 3_000,
+    };
+    assert_eq!(lab.call(settle).await.1, Ok(()));
+    asked.elapsed()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_settle_that_includes_frames_outlasts_a_frame_that_draws_itself() {
+    let mut lab = Lab::started().await;
+    lab.navigate(FRAMED).await.1.unwrap();
+
+    lab.backend.draw_child_for(Duration::from_secs(2));
+    assert_eq!(settled_after(&mut lab, false).await, Duration::ZERO);
+    assert_eq!(
+        settled_after(&mut lab, true).await,
+        Duration::from_millis(2_500)
+    );
+    lab.backend.draw_child_for(Duration::from_secs(60));
+    assert_eq!(settled_after(&mut lab, true).await, Duration::from_secs(3));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_that_never_answers_holds_a_settle_only_to_its_timeout() {
+    let mut lab = Lab::started().await;
+    lab.navigate(FRAMED).await.1.unwrap();
+
+    let _unanswered = lab.backend.gate("child_quiet");
+    assert_eq!(settled_after(&mut lab, true).await, Duration::from_secs(3));
 }

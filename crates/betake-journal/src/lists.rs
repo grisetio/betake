@@ -45,6 +45,7 @@ pub const OPERATIONS: &[&str] = &[
     "page.uncheck",
     "page.upload",
     "page.wait_download",
+    "page.wait_idle",
     "page.wait_ref",
     "page.wait_text",
     "page.wait_url",

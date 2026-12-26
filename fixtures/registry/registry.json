@@ -875,7 +875,7 @@
           "path"
         ]
       ],
-      "details": "The page's meta tags are one source, m1, keyed by name, such as data m1 --path citation_pdf_url; a name the page repeats holds a list.",
+      "details": "Listing and searching wait up to 10 seconds for responses still loading. The page's meta tags are one source, m1, keyed by name, such as data m1 --path citation_pdf_url; a name the page repeats holds a list.",
       "after_handoff": "unguarded",
       "wait_timeout_detail": null,
       "accepted_common_options": [
@@ -2617,6 +2617,62 @@
         "debug"
       ],
       "syntax": "betake wait --text TEXT"
+    },
+    {
+      "path": [
+        "wait"
+      ],
+      "operation": "page.wait_idle",
+      "summary": "Wait until the page has finished loading and drawing what it shows.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "idle",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--idle"
+          ],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "idle",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "Use it in place of sleep when a page fills in after open or an action. It ends once nothing on the page has loaded or changed for half a second. A request still open after 10 seconds, or a page that never stops changing, does not hold it: it prints a line that says so.",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": "the page kept loading for the whole wait; read shows what it has so far",
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake wait --idle"
     },
     {
       "path": [

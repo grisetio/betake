@@ -27,8 +27,8 @@ use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Ex
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
     Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
-    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
-    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, JsonWait, KeyEvent,
+    MediaArrival, MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -1164,10 +1164,10 @@ impl Backend for ChromeBackend {
     async fn json_responses(
         &self,
         page_key: PageKey,
-        wait: Duration,
+        wait: JsonWait,
     ) -> Result<CapturedJson, Failure> {
         let running = self.current()?;
-        running.page(page_key)?.json_responses(wait).await
+        running.page(page_key)?.json_responses(&wait).await
     }
 
     async fn received_media(

@@ -1,0 +1,9 @@
+{
+  "args": [
+    "wait",
+    "--idle",
+    "--text",
+    "done"
+  ],
+  "exit": 2
+}

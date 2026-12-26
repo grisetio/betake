@@ -26,6 +26,7 @@ pub struct Mirrors {
     prints: BTreeSet<TabId>,
     held_pointers: BTreeMap<TabId, Point>,
     requests: BTreeMap<TabId, BTreeMap<String, Monotonic>>,
+    requests_changed: BTreeMap<TabId, Monotonic>,
     watched_inputs: Vec<(RequestId, bool)>,
 }
 
@@ -78,6 +79,15 @@ impl Mirrors {
         })
     }
 
+    pub fn open_requests(&self, tab: &TabId) -> usize {
+        self.requests.get(tab).map_or(0, BTreeMap::len)
+    }
+
+    pub fn since_request_change(&self, tab: &TabId, now: Monotonic) -> Option<Span> {
+        let changed = self.requests_changed.get(tab)?;
+        Some(now.saturating_since(*changed))
+    }
+
     pub fn watch_input(&mut self, request: RequestId) {
         self.watched_inputs.push((request, false));
     }
@@ -114,6 +124,7 @@ impl Mirrors {
                 self.prints.remove(tab_id);
                 self.held_pointers.remove(tab_id);
                 self.requests.remove(tab_id);
+                self.requests_changed.remove(tab_id);
             }
             Event::PageLoaded { tab_id, load } => {
                 match self.page_loads.iter_mut().find(|(tab, _)| tab == tab_id) {
@@ -129,10 +140,13 @@ impl Mirrors {
                     .or_default()
                     .entry(request.clone())
                     .or_insert(now);
+                self.requests_changed.insert(tab_id.clone(), now);
             }
             Event::NetworkRequestEnded { tab_id, request } => {
-                if let Some(started) = self.requests.get_mut(tab_id) {
-                    started.remove(request);
+                if let Some(started) = self.requests.get_mut(tab_id)
+                    && started.remove(request).is_some()
+                {
+                    self.requests_changed.insert(tab_id.clone(), now);
                 }
             }
             Event::PointerHeld { tab_id, point } => match point {
@@ -288,9 +302,33 @@ mod tests {
                 mirrors.open_dialog(&tab()),
                 mirrors.held_pointer(&tab()),
                 mirrors.requests_in_flight(&tab(), Span::from_secs(1), now),
+                mirrors.since_request_change(&tab(), now),
             ),
-            (None, None, 0)
+            (None, None, 0, None)
         );
+    }
+
+    #[test]
+    fn a_request_change_is_a_start_or_the_end_of_an_open_request() {
+        let at = |ms: u64| Monotonic::from_micros(ms * 1_000);
+        let started = |request: &str| Event::NetworkRequestStarted {
+            tab_id: tab(),
+            request: request.into(),
+        };
+        let ended = |request: &str| Event::NetworkRequestEnded {
+            tab_id: tab(),
+            request: request.into(),
+        };
+        let mut mirrors = Mirrors::default();
+        let since = |mirrors: &Mirrors, ms| mirrors.since_request_change(&tab(), at(ms));
+        assert_eq!(since(&mirrors, 5), None);
+        mirrors.apply(&started("one"), at(10));
+        mirrors.apply(&started("two"), at(20));
+        assert_eq!(since(&mirrors, 50), Some(Span::from_millis(30)));
+        mirrors.apply(&ended("one"), at(60));
+        mirrors.apply(&ended("one"), at(70));
+        assert_eq!(since(&mirrors, 80), Some(Span::from_millis(20)));
+        assert_eq!(mirrors.open_requests(&tab()), 1);
     }
 
     fn load(index: usize) -> PageLoad {

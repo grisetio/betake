@@ -537,7 +537,8 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         kind: CommandKind::Observation,
         audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         details: Some(
-            "The page's meta tags are one source, m1, keyed by name, such as \
+            "Listing and searching wait up to 10 seconds for responses still \
+             loading. The page's meta tags are one source, m1, keyed by name, such as \
             data m1 --path citation_pdf_url; a name the page repeats holds a \
             list.",
         ),
@@ -958,6 +959,28 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             ValueType::Text,
         )],
         timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
+    },
+    Command {
+        operation: Operation::PageWaitIdle,
+        path: &["wait"],
+        summary: "Wait until the page has finished loading and drawing what it shows.",
+        details: Some(
+            "Use it in place of sleep when a page fills in after open or an action. \
+             It ends once nothing on the page has loaded or changed for half a second. \
+             A request still open after 10 seconds, or a page that never stops \
+             changing, does not hold it: it prints a line that says so.",
+        ),
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
+        arguments: &[required_switch(ArgumentName::Idle, "--idle")],
+        plain_result: PlainResult::Idle,
+        timeout: Some(Timeout {
+            expiry_detail: Some(
+                "the page kept loading for the whole wait; read shows what it has so far",
+            ),
+            ..Timeout::of(30_000)
+        }),
         ..MODEL_DEFAULTS
     },
     Command {

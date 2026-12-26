@@ -67,6 +67,7 @@ impl At<'_> {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Wait<'a> {
+    Idle,
     Url {
         glob: &'a str,
         timeout_ms: u64,
@@ -1099,6 +1100,7 @@ impl Broker {
         self.check_modals(spot, Dismissal::Keep, None).await?;
         let tab_id = engine_tab(shown.id);
         match wait {
+            Wait::Idle => return self.wait_idle(at, &tab_id).await,
             Wait::Url { glob, timeout_ms } => {
                 call(
                     at.link,

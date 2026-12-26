@@ -423,6 +423,7 @@ impl Input {
             | Operation::PageGetAttribute
             | Operation::PageWaitUrl
             | Operation::PageWaitText
+            | Operation::PageWaitIdle
             | Operation::PageWaitRef
             | Operation::PageWaitDownload
             | Operation::TabList
@@ -498,6 +499,7 @@ impl Imaging {
             | Operation::PageGetAttribute
             | Operation::PageWaitUrl
             | Operation::PageWaitText
+            | Operation::PageWaitIdle
             | Operation::PageWaitRef
             | Operation::PageWaitDownload
             | Operation::TabList

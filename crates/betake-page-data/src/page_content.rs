@@ -140,6 +140,10 @@ fn is_zero(number: &Integer) -> bool {
     number.as_str() == "0"
 }
 
+fn counts_any(raw: &Value, name: &str) -> bool {
+    integer(raw, name).is_some_and(|count| !is_negative(count) && !is_zero(count))
+}
+
 fn text_field(raw: &Value, name: &str) -> Option<PyStr> {
     match field(raw, name)? {
         Value::String(text) => Some(PyStr::from(text)),
@@ -232,17 +236,19 @@ pub fn page_text(text: &str, measured: &Value) -> Option<PageText> {
     if strip(&points).is_empty() {
         return Some(PageText::Empty);
     }
-    let shown = integer(measured, "text")?;
     let main = integer(measured, "main")?;
-    if !is_true(measured, "complete") {
+    if !is_true(measured, "complete") || counts_any(measured, "frames") {
         return None;
     }
-    let shows_text = !is_negative(shown) && !is_zero(shown);
-    (shows_text && is_zero(main)).then_some(PageText::ChromeOnly)
+    (counts_any(measured, "text") && is_zero(main)).then_some(PageText::ChromeOnly)
 }
 
 pub fn shows_main_text(measured: &Value) -> bool {
-    integer(measured, "main").is_some_and(|main| !is_negative(main) && !is_zero(main))
+    counts_any(measured, "main")
+}
+
+pub fn shows_only_frames(measured: &Value) -> bool {
+    counts_any(measured, "frames") && !shows_main_text(measured)
 }
 
 pub fn quiet_ms(measured: &Value) -> Option<Integer> {

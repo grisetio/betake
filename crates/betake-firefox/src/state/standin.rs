@@ -128,6 +128,12 @@ pub struct Finished {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageEvent {
+    PageRequest {
+        request: NetworkRequest,
+    },
+    PageRequestEnded {
+        request: NetworkRequest,
+    },
     DataRequest {
         request: NetworkRequest,
     },

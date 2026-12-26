@@ -562,6 +562,7 @@
             "deadline_ms": 10000,
             "arguments": {
               "tab_id": "tab-1",
+              "include_frames": false,
               "quiet_ms": 150,
               "timeout_ms": 2000
             }
@@ -623,6 +624,7 @@
             "deadline_ms": 10000,
             "arguments": {
               "tab_id": "tab-1",
+              "include_frames": false,
               "quiet_ms": 150,
               "timeout_ms": 2000
             }

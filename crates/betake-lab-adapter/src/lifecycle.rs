@@ -3,11 +3,12 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{DialogKind, LoadState, StreamEndReason, Tab, WindowRoom};
 use betake_adapter_protocol::{Event, StreamId, TabId, ops};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::OwnedMutexGuard;
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::backend::{Backend, PageKey};
+use crate::files::millis;
 use crate::page::{Ran, Runner};
 use crate::refusal::Refusal;
 use crate::scripts;
@@ -322,6 +323,41 @@ async fn held_dialog<B: Backend>(core: &Shared<B>, tab: &TabId) {
     }
 }
 
+fn whole_ms(span: Duration) -> i64 {
+    i64::try_from(span.as_millis()).unwrap_or(i64::MAX)
+}
+
+async fn frames_quiet_ms<B: Backend>(runner: &Runner<'_, B>, watch_ms: i64) -> Result<i64, Ran> {
+    let mut quiet = i64::MAX;
+    let mut pending = vec![TOP_FRAME];
+    while let Some(frame) = pending.pop() {
+        let found = match runner
+            .run(frame, scripts::QUIET, json!(watch_ms), None)
+            .await
+        {
+            Ok(found) => found,
+            Err(Ran::Stale | Ran::Gone | Ran::Thrown | Ran::Malformed) if frame != TOP_FRAME => {
+                continue;
+            }
+            Err(ran) => return Err(ran),
+        };
+        let (Some(unchanged), Some(shown)) = (
+            found.get("quietMs").and_then(Value::as_i64),
+            found.get("frames").and_then(Value::as_array),
+        ) else {
+            return Err(Ran::Malformed);
+        };
+        quiet = quiet.min(unchanged);
+        pending.extend(
+            shown
+                .iter()
+                .filter_map(|child| u32::try_from(child.as_i64()?).ok())
+                .filter(|child| runner.parent(*child) == Some(frame)),
+        );
+    }
+    Ok(quiet)
+}
+
 async fn quiet<B: Backend>(core: &Shared<B>, call: &ops::Settle) -> Result<(), Refusal> {
     let deadline = deadline_in(call.timeout_ms);
     let holding = || {
@@ -331,20 +367,26 @@ async fn quiet<B: Backend>(core: &Shared<B>, call: &ops::Settle) -> Result<(), R
                 .requests_holding(Instant::now()),
         )
     };
+    let mut quiet_from = Instant::now();
     let mut replaced = false;
     loop {
+        let now = Instant::now();
         let remaining = deadline.map_or(Duration::MAX, |deadline| {
-            deadline.saturating_duration_since(Instant::now())
+            deadline.saturating_duration_since(now)
         });
-        let remaining_ms = i64::try_from(remaining.as_millis()).unwrap_or(i64::MAX);
+        let remaining_ms = whole_ms(remaining);
         if remaining_ms <= 0 {
             return Ok(());
         }
         if holding()? > 0 {
             sleep(WAIT_POLL.min(remaining)).await;
+            quiet_from = Instant::now();
             continue;
         }
         let ran = match Runner::open(core, &call.tab_id).await {
+            Ok(runner) if call.include_frames => frames_quiet_ms(&runner, remaining_ms)
+                .await
+                .map(|quiet| quiet.min(whole_ms(now.saturating_duration_since(quiet_from)))),
             Ok(runner) => runner
                 .run(
                     TOP_FRAME,
@@ -356,12 +398,15 @@ async fn quiet<B: Backend>(core: &Shared<B>, call: &ops::Settle) -> Result<(), R
                     None,
                 )
                 .await
-                .map(drop),
+                .map(|_| call.quiet_ms),
             Err(Refusal::TabClosed) => Err(Ran::Gone),
             Err(refusal) => Err(Ran::Refused(refusal)),
         };
         match ran {
-            Ok(()) => {
+            Ok(quiet) if quiet < call.quiet_ms => {
+                sleep(millis(call.quiet_ms.saturating_sub(quiet)).min(remaining)).await;
+            }
+            Ok(_) => {
                 if holding()? == 0 {
                     return Ok(());
                 }
@@ -386,7 +431,7 @@ pub(crate) async fn settle<B: Backend>(
     tokio::select! {
         biased;
         () = held_dialog(&core, &call.tab_id) => Ok(()),
-        settled = quiet(&core, &call) => settled,
+        settled = timeout(millis(call.timeout_ms), quiet(&core, &call)) => settled.unwrap_or(Ok(())),
     }
 }
 

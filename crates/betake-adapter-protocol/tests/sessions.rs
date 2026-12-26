@@ -91,6 +91,7 @@ fn events_precede_the_result_they_belong_to_and_streams_cancels_and_sync_keep_or
         .send(
             ops::Settle {
                 tab_id: tab(),
+                include_frames: false,
                 quiet_ms: 500,
                 timeout_ms: 5_000,
             },
@@ -729,7 +730,15 @@ fn cancelled_stream_opens_hold_only_their_cleanups_in_flight() {
 fn a_result_whose_attachments_pass_the_message_limit_is_answered_as_too_large() {
     let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::PageData]);
     let ticket = broker
-        .send(ops::PageData { tab_id: tab() }, Some(deadline()))
+        .send(
+            ops::PageData {
+                tab_id: tab(),
+                quiet_ms: 150,
+                hold_ms: 10_000,
+                timeout_ms: 10_000,
+            },
+            Some(deadline()),
+        )
         .unwrap();
     to_adapter(&mut broker, &mut adapter);
     let Ok([FromBroker::Call(Received::PageData(incoming))]) =

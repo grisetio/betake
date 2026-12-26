@@ -18,9 +18,9 @@ use betake_core::tabs::ShownTab;
 use betake_core::{Deadline, ErrorCode, Monotonic, SessionId, SiteRefusal, Span, TabKind};
 use betake_installation::SearchEnginePlace;
 use betake_journal::Context;
-use betake_observation::{normalize_rendered_text, render_page_text};
+use betake_observation::{frames_show_text, normalize_rendered_text, render_page_text};
 use betake_page_data::page_content::{
-    Outline, PageText, compact_text, content_window, find_passages, parse_article, parse_outline,
+    Outline, compact_text, content_window, find_passages, parse_article, parse_outline,
     shared_limit,
 };
 use betake_page_data::text::PyStr;
@@ -35,6 +35,7 @@ use crate::failure::RequestFailure;
 use crate::json::text;
 use crate::navigation::Turn;
 use crate::observation::{integer, milliseconds};
+use crate::page_read::{PageContent, ShownText};
 use crate::race::{First, first};
 
 const SEARCH_ENGINE_TIMEOUT_MS: u64 = 20_000;
@@ -267,7 +268,7 @@ pub struct LoadedPage {
     pub outline: Outline,
     pub extraction: &'static str,
     pub loaded_at: f64,
-    pub page_text: Option<PageText>,
+    pub shown: ShownText,
 }
 
 pub struct WebReaderState {
@@ -660,7 +661,7 @@ impl ReadPage<'_> {
                 (Some(0), false, next)
             }
         };
-        if let Some(state) = self.loaded.page_text {
+        if let Some(state) = self.loaded.shown.state {
             page.insert("page_text", text(state.as_str()));
         }
         if let Some(count) = matches {
@@ -776,6 +777,7 @@ impl Broker {
         &self,
         tab: betake_core::TabId,
         link: &EngineLink,
+        include_frames: bool,
         deadline: Option<&Deadline>,
     ) -> Result<(), RequestFailure> {
         let timeout_ms = FETCH_SETTLE_MS.min(self.remaining_ms(deadline));
@@ -783,6 +785,7 @@ impl Broker {
             link,
             ops::Settle {
                 tab_id: engine_tab(tab),
+                include_frames,
                 quiet_ms: milliseconds(FETCH_QUIET_MS),
                 timeout_ms: milliseconds(timeout_ms),
             },
@@ -842,7 +845,7 @@ impl Broker {
                     {
                         return Err(failure);
                     }
-                    self.settle_fetch(tab, at.link, at.deadline).await?;
+                    self.settle_fetch(tab, at.link, false, at.deadline).await?;
                     page = self
                         .clear_challenge(at.session, tab, page, at.link, at.deadline, Some(at.base))
                         .await?;
@@ -1073,7 +1076,12 @@ impl Broker {
                 if title.is_empty() {
                     title = article.title.to_string_lossy();
                 }
-                (article.text, "article", "articleHeadings", None)
+                (
+                    article.text,
+                    "article",
+                    "articleHeadings",
+                    ShownText::of(None),
+                )
             }
             Some(_) | None => {
                 let raw = call(
@@ -1091,9 +1099,11 @@ impl Broker {
                 let normalized =
                     normalize_rendered_text(&render_page_text(&rendered, |_, _, _| None));
                 let compacted = compact_text(&PyStr::from(normalized.as_str()));
-                let shown = self
-                    .shown_page_text(link, tab, &compacted.to_string_lossy(), deadline)
-                    .await?;
+                let content = PageContent {
+                    text: compacted.to_string_lossy(),
+                    frames_show_text: frames_show_text(&rendered),
+                };
+                let shown = self.shown_page_text(link, tab, &content, deadline).await?;
                 (compacted, "page", "pageHeadings", shown)
             }
         };
@@ -1105,7 +1115,7 @@ impl Broker {
             outline: parse_outline(&extracted, headings, FETCH_OUTLINE_BYTES),
             extraction,
             loaded_at,
-            page_text: shown,
+            shown,
         })
     }
 
@@ -1136,12 +1146,14 @@ impl Broker {
                 if !downloads.is_empty() {
                     return Ok((None, downloads));
                 }
-                self.settle_fetch(tab_id, at.link, at.deadline).await?;
+                self.settle_fetch(tab_id, at.link, false, at.deadline)
+                    .await?;
                 let mut loaded = self.extract_page(tab_id, at.link, at.deadline).await?;
-                if loaded.page_text.is_some()
+                if loaded.shown.may_arrive
                     && self.main_text_arrived(at.link, tab_id, at.deadline).await?
                 {
-                    self.settle_fetch(tab_id, at.link, at.deadline).await?;
+                    self.settle_fetch(tab_id, at.link, true, at.deadline)
+                        .await?;
                     loaded = self.extract_page(tab_id, at.link, at.deadline).await?;
                 }
                 self.check_readable(tab_id, at.link, at.deadline).await?;

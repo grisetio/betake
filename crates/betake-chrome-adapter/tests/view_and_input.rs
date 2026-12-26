@@ -796,6 +796,7 @@ async fn open_live_tab(chrome_dir: &Path, url: &str) -> (AdapterProcess, TabId) 
     let (_, settled) = adapter
         .call(ops::Settle {
             tab_id: tab.clone(),
+            include_frames: false,
             quiet_ms: 100,
             timeout_ms: 5_000,
         })

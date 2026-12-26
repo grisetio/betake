@@ -409,6 +409,7 @@ impl Broker {
                     link,
                     ops::Settle {
                         tab_id: engine_tab(tab),
+                        include_frames: false,
                         quiet_ms: milliseconds(quiet_ms),
                         timeout_ms: milliseconds(timeout_ms),
                     },

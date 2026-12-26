@@ -180,6 +180,8 @@ impl PageLoads {
             | Event::FileChooserOpened { .. }
             | Event::PrintRequested { .. }
             | Event::ExternalAppRequested { .. }
+            | Event::PageRequest { .. }
+            | Event::PageRequestEnded { .. }
             | Event::DataRequest { .. }
             | Event::DataRequestEnded { .. }
             | Event::DataResponse { .. }

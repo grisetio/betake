@@ -799,6 +799,9 @@ fn page_data_media_and_signals_cover_redaction_slots_and_cancel_cleanup() {
     let data = adapter
         .call(ops::PageData {
             tab_id: tab("tab-1"),
+            quiet_ms: 150,
+            hold_ms: 1_000,
+            timeout_ms: 1_000,
         })
         .unwrap();
     assert_eq!(data.loading, 0);
@@ -1372,6 +1375,9 @@ fn page_data_skips_ninth_response_while_eight_reading_slots_are_held() {
     let first = adapter
         .call(ops::PageData {
             tab_id: tab("tab-1"),
+            quiet_ms: 150,
+            hold_ms: 1_000,
+            timeout_ms: 1_000,
         })
         .unwrap();
     let urls: Vec<&str> = first
@@ -1401,6 +1407,9 @@ fn page_data_skips_ninth_response_while_eight_reading_slots_are_held() {
     let second = adapter
         .call(ops::PageData {
             tab_id: tab("tab-1"),
+            quiet_ms: 150,
+            hold_ms: 1_000,
+            timeout_ms: 1_000,
         })
         .unwrap();
     let second_urls: Vec<&str> = second

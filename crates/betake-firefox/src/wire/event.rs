@@ -15,6 +15,8 @@ named!(EventName {
     PrintRequested => "print_requested",
     ExternalAppRequested => "external_app_requested",
     PageLoad => "page_load",
+    PageRequest => "page_request",
+    PageRequestEnded => "page_request_ended",
     DataRequest => "data_request",
     DataRequestEnded => "data_request_ended",
     DataResponse => "data_response",
@@ -81,6 +83,14 @@ pub enum Event {
         tab: TabHandle,
         url: String,
         status: i64,
+    },
+    PageRequest {
+        tab: TabHandle,
+        request: DataRequest,
+    },
+    PageRequestEnded {
+        tab: TabHandle,
+        request: DataRequest,
     },
     DataRequest {
         tab: TabHandle,
@@ -203,6 +213,14 @@ impl Event {
                     .and_then(Json::as_i64)
                     .ok_or(IgnoredEvent::Malformed(name))?,
             },
+            EventName::PageRequest => Self::PageRequest {
+                tab,
+                request: DataRequest::new(needed("request")?),
+            },
+            EventName::PageRequestEnded => Self::PageRequestEnded {
+                tab,
+                request: DataRequest::new(needed("request")?),
+            },
             EventName::DataRequest => Self::DataRequest {
                 tab,
                 request: DataRequest::new(needed("request")?),
@@ -267,6 +285,8 @@ impl Event {
             Self::PrintRequested { .. } => EventName::PrintRequested,
             Self::ExternalAppRequested { .. } => EventName::ExternalAppRequested,
             Self::PageLoad { .. } => EventName::PageLoad,
+            Self::PageRequest { .. } => EventName::PageRequest,
+            Self::PageRequestEnded { .. } => EventName::PageRequestEnded,
             Self::DataRequest { .. } => EventName::DataRequest,
             Self::DataRequestEnded { .. } => EventName::DataRequestEnded,
             Self::DataResponse { .. } => EventName::DataResponse,
@@ -287,6 +307,8 @@ impl Event {
             | Self::PrintRequested { tab }
             | Self::ExternalAppRequested { tab, .. }
             | Self::PageLoad { tab, .. }
+            | Self::PageRequest { tab, .. }
+            | Self::PageRequestEnded { tab, .. }
             | Self::DataRequest { tab, .. }
             | Self::DataRequestEnded { tab, .. }
             | Self::DataResponse { tab, .. }

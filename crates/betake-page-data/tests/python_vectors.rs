@@ -627,6 +627,7 @@ mod python_vectors {
                                 },
                                 navigation: boolean(field(step, "navigation")),
                             },
+                            Duration::ZERO,
                         );
                         check.same(what, boolean(field(step, "reads")), read.is_some());
                         if let Some(read) = read {
@@ -644,7 +645,7 @@ mod python_vectors {
                     }
                     "started" => {
                         sequence_guess += 1;
-                        bodies.started(page, request);
+                        bodies.started(page, request, Duration::ZERO);
                     }
                     "release" => {
                         for entry in pending
@@ -660,10 +661,10 @@ mod python_vectors {
                         pending = held;
                         for entry in released {
                             let end = entry.body.as_deref().map_or(BodyEnd::Lost, BodyEnd::Read);
-                            bodies.finish(entry.read, end);
+                            bodies.finish(entry.read, end, Duration::ZERO);
                         }
                     }
-                    "request_ended" => bodies.request_ended(&page, &request),
+                    "request_ended" => bodies.request_ended(&page, &request, Duration::ZERO),
                     "navigated" => bodies.navigated(&page, Duration::ZERO),
                     "forget" => {
                         bodies.forget(&page);

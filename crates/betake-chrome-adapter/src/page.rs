@@ -24,8 +24,8 @@ use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpP
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
     BackendEvent, CapturedJson, Chosen, DialogKey, EvaluateFailure, Evaluation, EventSink, Failure,
-    FrameInfo, FrameKey, KeyEvent, KeyEventKind, MediaArrival, MediaExpectation, MouseButton,
-    MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    FrameInfo, FrameKey, JsonWait, KeyEvent, KeyEventKind, MediaArrival, MediaExpectation,
+    MouseButton, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use betake_page_data::page_data::DATA_BODY_MAX_BYTES;
 use betake_page_data::response_bodies::BodyEnd;
@@ -1225,12 +1225,12 @@ impl ChromePage {
         })
     }
 
-    pub(crate) async fn json_responses(&self, wait: Duration) -> Result<CapturedJson, Failure> {
-        let deadline = tokio::time::Instant::now() + wait;
+    pub(crate) async fn json_responses(&self, wait: &JsonWait) -> Result<CapturedJson, Failure> {
+        let deadline = tokio::time::Instant::now() + wait.timeout;
         self.sync_events().await;
         loop {
             let now = tokio::time::Instant::now();
-            if self.open()?.capture.settled() || now >= deadline {
+            if self.open()?.capture.settled(wait) || now >= deadline {
                 break;
             }
             tokio::time::sleep(DATA_LOADING_POLL.min(deadline - now)).await;
@@ -2144,6 +2144,7 @@ fn handle_network_domain(
                 owner.events.send(BackendEvent::RequestStarted {
                     page,
                     request: sent.request_id.as_str().to_owned(),
+                    builds_page: sent.kind.is_none_or(builds_page),
                 });
             }
         }
@@ -2228,6 +2229,17 @@ fn handle_network_domain(
             lock(&owner.state).capture.socket_received(&received);
         }
     }
+}
+
+fn builds_page(kind: ResourceType) -> bool {
+    matches!(
+        kind,
+        ResourceType::Document
+            | ResourceType::Stylesheet
+            | ResourceType::Script
+            | ResourceType::Fetch
+            | ResourceType::Xhr
+    )
 }
 
 fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>, session: &SessionId) {

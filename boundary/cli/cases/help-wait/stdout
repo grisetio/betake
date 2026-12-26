@@ -9,6 +9,9 @@ Commands:
       Wait until the URL matches a glob.
   betake wait --text TEXT [--tab TAB_ID]
       Wait until literal text appears.
+  betake wait --idle [--tab TAB_ID]
+      Wait until the page has finished loading and drawing what it shows.
+      Use it in place of sleep when a page fills in after open or an action. It ends once nothing on the page has loaded or changed for half a second. A request still open after 10 seconds, or a page that never stops changing, does not hold it: it prints a line that says so.
   betake wait --download
       Print the last action's saved path once, or wait for a late download. Answer any open dialog first.
 

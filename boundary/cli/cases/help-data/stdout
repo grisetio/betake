@@ -5,7 +5,7 @@ Usage:
 Commands:
   betake data [SOURCE] [--find PATTERN] [--path PATH] [--full] [--tab TAB_ID]
       List the JSON the page received and the data it embeds, with each source's size and top-level keys; sends no request. --find PATTERN, as in fetch, lists matching keys and values in context; SOURCE prints one source, or its value at --path.
-      The page's meta tags are one source, m1, keyed by name, such as data m1 --path citation_pdf_url; a name the page repeats holds a list.
+      Listing and searching wait up to 10 seconds for responses still loading. The page's meta tags are one source, m1, keyed by name, such as data m1 --path citation_pdf_url; a name the page repeats holds a list.
 
 Options:
   --timeout DURATION  Limit how long the command runs once started.

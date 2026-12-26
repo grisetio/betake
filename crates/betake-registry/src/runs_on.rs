@@ -159,6 +159,7 @@ impl Operation {
             | Self::PageWaitRef
             | Self::PageWaitUrl
             | Self::PageWaitText
+            | Self::PageWaitIdle
             | Self::PageGetText
             | Self::PageGetValue
             | Self::PageGetAttribute => shared(OBSERVE),

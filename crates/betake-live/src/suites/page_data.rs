@@ -40,6 +40,10 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
             data_right_after_open_sees_a_json_response_still_loading,
         ),
         LiveCaseSpec::new(
+            "test_data_waits_for_a_json_response_that_takes_seconds",
+            data_waits_for_a_json_response_that_takes_seconds,
+        ),
+        LiveCaseSpec::new(
             "test_meta_tags_are_read_by_name_without_a_request",
             meta_tags_are_read_by_name_without_a_request,
         ),
@@ -73,6 +77,7 @@ const TOKEN_SENTINEL: &str = "tok-sentinel-51b7";
 const QUERY_SENTINEL: &str = "query-sentinel-9e02";
 const HELD_SECONDS: Duration = Duration::from_secs(60);
 const RELEASE_AFTER: Duration = Duration::from_millis(500);
+const SLOW_RELEASE: Duration = Duration::from_secs(4);
 const CONFIGURATOR_PATH: &str = "/configurator";
 const CONFIGURATOR_DATA_PATH: &str = "/configurator/options.json";
 const JSON_CONTENT_TYPE: &str = "application/json";
@@ -429,6 +434,24 @@ fn data_right_after_open_sees_a_json_response_still_loading(
     ctx.assert_not_contains("still loading", &listed)?;
     ctx.assert_regex(&waited, &format!(r"(?m)^r\d+ response \S+{held_rows}"))?;
     ctx.assert_not_contains("still loading", &waited)
+}
+
+fn data_waits_for_a_json_response_that_takes_seconds(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    let mut held = HeldJson::start()?;
+    let outcome = browsing(ctx, |ctx, _, session| {
+        ctx.session_result(session, &["tab", "new", &held.page_url()])?;
+        let bounded = data(ctx, session, &["--timeout", "3s"])?;
+        ctx.assert_contains("1 request that may return JSON is still loading", &bounded)?;
+
+        let timer = held.release_after(SLOW_RELEASE);
+        let waited = data(ctx, session, &[]);
+        let _ = timer.join();
+        let waited = waited?;
+        ctx.assert_regex(&waited, r"(?m)^r\d+ response \S+/held\.json ")?;
+        ctx.assert_not_contains("still loading", &waited)
+    });
+    held.close();
+    outcome
 }
 
 fn meta_tags_are_read_by_name_without_a_request(ctx: &mut CaseContext<'_>) -> CaseOutcome {

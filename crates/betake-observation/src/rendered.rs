@@ -62,6 +62,29 @@ pub fn rendered_controls(document: &RenderedText) -> Vec<&ElementTarget> {
     controls
 }
 
+fn frame_documents(document: &RenderedText) -> impl Iterator<Item = &RenderedText> {
+    document.parts.iter().filter_map(|part| match part {
+        RenderedPart::Frame(ChildFrame { document }) => document.as_ref(),
+        RenderedPart::Text(_) | RenderedPart::Control(_) => None,
+    })
+}
+
+pub fn frames_show_text(document: &RenderedText) -> bool {
+    let mut frames: Vec<&RenderedText> = frame_documents(document).collect();
+    while let Some(frame) = frames.pop() {
+        let shows = frame.parts.iter().any(|part| match part {
+            RenderedPart::Text(chunk) => !chunk.text.trim().is_empty(),
+            RenderedPart::Control(_) => true,
+            RenderedPart::Frame(_) => false,
+        });
+        if shows {
+            return true;
+        }
+        frames.extend(frame_documents(frame));
+    }
+    false
+}
+
 pub fn render_page_text(
     document: &RenderedText,
     mut mark: impl FnMut(&ControlMark, &str, &str) -> Option<String>,

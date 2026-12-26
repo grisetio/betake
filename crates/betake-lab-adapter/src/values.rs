@@ -130,7 +130,6 @@ pub(crate) use betake_page_data::page_data::DATA_EMBEDDED_MAX_SCRIPTS;
 pub(crate) const DATA_META_MAX_TAGS: i64 = 256;
 pub(crate) const FRAME_READY_MS: u64 = 1000;
 pub(crate) const MEDIA_WAIT_MS: u64 = 2000;
-pub(crate) const PAGE_DATA_WAIT_MS: u64 = 1000;
 pub(crate) const INERT_SCAN_LIMIT: i64 = 5000;
 pub(crate) const LOOK_CLICKABLE_LIMIT: usize = 60;
 pub(crate) const LOOK_FRAME_LIMIT: usize = 16;
@@ -147,7 +146,6 @@ pub(crate) const REPLACEMENT_POLL: Duration = Duration::from_millis(REPLACEMENT_
 pub(crate) const SETTLE_REQUEST_HOLD: Duration = Duration::from_millis(SETTLE_REQUEST_HOLD_MS);
 pub(crate) const WAIT_POLL: Duration = Duration::from_millis(WAIT_POLL_MS);
 pub(crate) const MEDIA_WAIT: Duration = Duration::from_millis(MEDIA_WAIT_MS);
-pub(crate) const PAGE_DATA_WAIT: Duration = Duration::from_millis(PAGE_DATA_WAIT_MS);
 
 pub(crate) fn is_interactive(role: &str) -> bool {
     INTERACTIVE_ROLES.contains(&role)
@@ -198,7 +196,6 @@ pub(crate) mod tests {
             ("data_meta_max_tags", json!(DATA_META_MAX_TAGS)),
             ("frame_ready_ms", json!(FRAME_READY_MS)),
             ("media_wait_ms", json!(MEDIA_WAIT_MS)),
-            ("page_data_wait_ms", json!(PAGE_DATA_WAIT_MS)),
             ("inert_scan_limit", json!(INERT_SCAN_LIMIT)),
             ("replacement_poll_ms", json!(REPLACEMENT_POLL_MS)),
             ("row_text_scan_chars", json!(ROW_TEXT_SCAN_CHARS)),

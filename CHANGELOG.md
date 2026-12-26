@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `click`, `fill` and `select` take `--role ROLE --name NAME` in place of a ref. They act on the one element that matches and name it in the report. When several match, nothing changes and the refusal lists their refs. `fill --secret` still takes only a ref.
 - `find role img --with-url` gives the address each image shows, with credentials and signatures redacted and inline data cut to its type.
+- `betake wait --idle` waits until a page and the frames it shows have finished loading and drawing, in place of `sleep`. It lets go of a request open for over 10 seconds and of a page that never stops changing, and prints a line that says so (#933).
 
 ### Changed
 
@@ -21,7 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Looks, downloads, saves, and diagnostic captures are stored under a directory of the session that made them, so a mount of one session's directory shows no other session's files. Files stored by an earlier version still expire after 24 hours.
 - Raised the per-file upload and download limit from 25 MiB to 45 MiB (#930).
 - `find role ROLE --name NAME` matches part of a name when no element has the whole name, and refuses a blank name.
-- The broker and browser adapters now require adapter protocol 5.0 for guarded secret fills, `page_data` skipped-source reporting, and structured covered-element diagnostics. Upgrade them together.
+- `betake data` waits up to 10 seconds, or until just before `--timeout`, for JSON responses that are still loading instead of asking for another run after about a second (#933).
+- `betake read` and `betake fetch` wait up to 4 seconds for a frame that is still loading when neither the page nor its frames show any main text yet (#933).
+- The broker and browser adapters now require adapter protocol 5.0 for guarded secret fills, `page_data` skipped-source reporting and wait limits, structured covered-element diagnostics, frame-aware `settle`, and cross-engine request events. Upgrade them together.
 
 ### Fixed
 
@@ -44,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Named the JSON responses, embedded scripts, and WebSockets `betake data` skips, with how many, why, and their addresses and sizes, instead of reporting that the page received no JSON.
 - Decoded compressed bodies in Firefox: `betake data` had dropped compressed JSON as unreadable, and `betake save` had written compressed images and documents undecoded.
 - Told agents what covers a ref and how to get past it, with the scroll that clears a fixed bar or the control that closes a menu, banner or panel, instead of telling them to wait. A click that would miss its ref no longer reports `covered by another element: nothing`.
+- A page with an open event stream no longer makes `betake data` report a JSON request that is still loading (#933).
 
 ## [0.2.0] - 2026-12-20
 

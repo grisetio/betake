@@ -144,7 +144,7 @@ fn the_events_are_exactly_the_events_the_extension_emits() {
     let extension = gathered(&sources, |source| quoted_after(source, "name: \""));
     let ours: BTreeSet<&str> = EventName::ALL.iter().map(|name| name.as_str()).collect();
 
-    assert_eq!(15, ours.len());
+    assert_eq!(17, ours.len());
     assert_eq!(extension, ours);
 }
 

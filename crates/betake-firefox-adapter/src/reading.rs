@@ -7,9 +7,9 @@ use betake_adapter_protocol::types::{
     PageSignals, PageSnapshot, RenderedText, ShownDocument, ShownFile, SkippedData, View,
 };
 use betake_adapter_protocol::{Bytes, Json as PageJson, TabId, ops};
-use betake_firefox::page::{Host as PageHost, PAGE_DATA_WAIT_MS, Page, Target as PageTarget};
+use betake_firefox::page::{Host as PageHost, Page, Target as PageTarget};
 use betake_firefox::state::dialogs::DialogWatch;
-use betake_firefox::state::responses::CaptureWait;
+use betake_firefox::state::responses::{CaptureWait, Patience};
 use betake_firefox::state::standin::TabId as StateTabId;
 use betake_firefox::wire::command::Command as FirefoxCommand;
 use betake_firefox::wire::ids::TabHandle;
@@ -17,6 +17,7 @@ use betake_firefox::wire::json::Json as WireJson;
 
 use crate::adapter::Adapter;
 use crate::channel::ExtensionChannel;
+use crate::downloads::bounded_count;
 use crate::failure::Failure;
 use crate::input::Input;
 use crate::private::BrowserKind;
@@ -225,9 +226,12 @@ pub async fn settle(
             handle.clone(),
         );
         let settling = adapter.bounded(&request, async move {
+            let limit = Duration::from_millis(u64::try_from(call.timeout_ms).unwrap_or_default());
             let mut page = Page::new(&mut host, TabHandle::new(handle));
-            page.settle(call.quiet_ms, call.timeout_ms)
+            let settling = page.settle(call.include_frames, call.quiet_ms, call.timeout_ms);
+            tokio::time::timeout(limit, settling)
                 .await
+                .unwrap_or(Ok(()))
                 .map_err(Failure::Page)
         });
         match watch {
@@ -455,7 +459,11 @@ pub async fn page_data(
 ) -> Result<ProtocolPageData, Failure> {
     let TabBinding { browser, handle } = adapter.tabs.borrow().binding(&call.tab_id)?;
     let state_id = StateTabId::new(call.tab_id.as_str());
-    let wait_budget = Duration::from_millis(PAGE_DATA_WAIT_MS);
+    let patience = Patience {
+        quiet: bounded_count(call.quiet_ms),
+        hold: bounded_count(call.hold_ms),
+        timeout: bounded_count(call.timeout_ms),
+    };
     let run = async {
         let channel = adapter.channel_for(browser)?;
         let mut host = AdapterPageHost::new(
@@ -472,7 +480,7 @@ pub async fn page_data(
                 let capture = reader.bookkeeping_for(browser).borrow().responses.capture(
                     &state_id,
                     reader.now(),
-                    wait_budget,
+                    patience,
                 );
                 loop {
                     let notified = reader.responses_changed.notified();

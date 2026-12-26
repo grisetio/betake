@@ -12,14 +12,15 @@ use betake_page_data::skipped::SKIPPED_LATEST;
 use betake_protocol::FiniteF64;
 use serde_json::{Map, Value, json};
 
-use crate::backend::{Backend, MediaArrival};
+use crate::backend::{Backend, JsonWait, MediaArrival};
+use crate::files::millis;
 use crate::page::{Ran, Runner};
 use crate::reads::{element_failure, scoped};
 use crate::refusal::Refusal;
 use crate::scripts;
 use crate::server::Shared;
 use crate::target::{TOP_FRAME, Target};
-use crate::values::{DATA_EMBEDDED_MAX_SCRIPTS, DATA_META_MAX_TAGS, MEDIA_WAIT, PAGE_DATA_WAIT};
+use crate::values::{DATA_EMBEDDED_MAX_SCRIPTS, DATA_META_MAX_TAGS, MEDIA_WAIT};
 
 const EMBEDDED_FAILURE: &str = "the page's embedded data could not be read";
 const MEDIA_FAILURE: &str = "the ref's media could not be read";
@@ -107,7 +108,12 @@ pub(crate) async fn page_data<B: Backend>(
     call: ops::PageData,
 ) -> Result<PageData, Refusal> {
     let page = core.page(&call.tab_id)?;
-    let captured = core.backend.json_responses(page, PAGE_DATA_WAIT).await?;
+    let wait = JsonWait {
+        quiet: millis(call.quiet_ms),
+        hold: millis(call.hold_ms),
+        timeout: millis(call.timeout_ms),
+    };
+    let captured = core.backend.json_responses(page, wait).await?;
     let runner = Runner::open(&core, &call.tab_id).await?;
     let limits = json!({
         "maxChars": DATA_BODY_MAX_BYTES,

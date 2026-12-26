@@ -1,0 +1,357 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "page_data"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "inertness",
+            "result": {
+              "dialogs": [],
+              "inert_controls": 0
+            },
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "page_data",
+            "result": {
+              "responses": [],
+              "embedded": [],
+              "loading": 1,
+              "meta": [],
+              "skipped": {
+                "too_large": {
+                  "count": 0,
+                  "latest": []
+                },
+                "evicted": {
+                  "count": 0,
+                  "latest": []
+                },
+                "busy": {
+                  "count": 0,
+                  "latest": []
+                },
+                "scripts": {
+                  "count": 0,
+                  "latest": []
+                },
+                "sockets": {
+                  "count": 0,
+                  "latest": []
+                }
+              }
+            },
+            "repeat": true
+          },
+          {
+            "operation": "check_health",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.data",
+        "arguments": {
+          "timeout_ms": 5000
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "content": "no data yet: the page has received no JSON responses and embeds no JSON data or meta tags, but 1 request that may return JSON is still loading; run data again\n"
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "page.data",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "succeeded",
+        "result": {
+          "content": "no data yet: the page has received no JSON responses and embeds no JSON data or meta tags, but 1 request that may return JSON is still loading; run data again\n"
+        }
+      }
+    },
+    {
+      "closed": "b"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 5,
+              "minors": [
+                0
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "create_tab",
+            "deadline_ms": 5000,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "settle",
+            "deadline_ms": 5000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "include_frames": false,
+              "quiet_ms": 150,
+              "timeout_ms": 2000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 4,
+            "operation": "page_data",
+            "deadline_ms": 5000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "quiet_ms": 150,
+              "hold_ms": 10000,
+              "timeout_ms": 4000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 5,
+            "operation": "settle",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "include_frames": false,
+              "quiet_ms": 150,
+              "timeout_ms": 2000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 6,
+            "operation": "page_data",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "quiet_ms": 150,
+              "hold_ms": 10000,
+              "timeout_ms": 10000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 7,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

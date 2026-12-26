@@ -331,6 +331,18 @@
     },
     {
       "type": "event",
+      "name": "page_request",
+      "tab": "t1",
+      "request": "r0"
+    },
+    {
+      "type": "event",
+      "name": "page_request_ended",
+      "tab": "t1",
+      "request": "r0"
+    },
+    {
+      "type": "event",
       "name": "data_request",
       "tab": "t1",
       "request": "r1"

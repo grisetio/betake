@@ -41,17 +41,25 @@ impl Bookkeeping {
     pub fn event(&mut self, tab: &TabId, event: PageEvent, now: Duration) -> Vec<Effect> {
         let emitted = |event: Option<Event>| event.map(Effect::Emit).into_iter().collect();
         match event {
+            PageEvent::PageRequest { request } => {
+                emitted(self.responses.page_requested(tab, request, now))
+            }
+            PageEvent::PageRequestEnded { request } => {
+                emitted(self.responses.page_request_ended(tab, request))
+            }
             PageEvent::DataRequest { request } => {
                 emitted(self.responses.requested(tab, request, now))
             }
-            PageEvent::DataRequestEnded { request } => emitted(self.responses.ended(tab, request)),
+            PageEvent::DataRequestEnded { request } => {
+                emitted(self.responses.ended(tab, request, now))
+            }
             PageEvent::DataResponse { request, response } => {
-                self.responses.responded(tab, request, response);
+                self.responses.responded(tab, request, response, now);
                 Vec::new()
             }
             PageEvent::DataBody { request, body } => self
                 .responses
-                .arrived(tab, &request, body)
+                .arrived(tab, &request, body, now)
                 .map(Effect::Read)
                 .into_iter()
                 .collect(),

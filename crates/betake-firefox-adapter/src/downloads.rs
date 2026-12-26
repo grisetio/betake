@@ -34,7 +34,7 @@ fn protocol_failure(failure: DownloadFailure) -> ProtocolFailure {
     }
 }
 
-fn bounded_count(ms: i64) -> Duration {
+pub(crate) fn bounded_count(ms: i64) -> Duration {
     Duration::from_millis(ms.max(0).unsigned_abs())
 }
 

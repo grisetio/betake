@@ -35,7 +35,8 @@ pub use page::ObservedPage;
 pub use python::{Escape, casefold, is_alnum, is_space, json_quoted, split_join};
 pub use reference::{Ref, RefNumbers};
 pub use rendered::{
-    FrameBoundary, FrameMarkers, normalize_rendered_text, render_page_text, rendered_controls,
+    FrameBoundary, FrameMarkers, frames_show_text, normalize_rendered_text, render_page_text,
+    rendered_controls,
 };
 pub use role::{AriaRole, Role};
 pub use snapshot::{Extent, Mode, Snapshot, SnapshotRequest, prepare_snapshot};

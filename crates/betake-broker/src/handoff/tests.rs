@@ -197,6 +197,7 @@ async fn ask(
         },
         Command::PageWaitUrl { .. } => Operation::PageWaitUrl,
         Command::PageWaitText { .. } => Operation::PageWaitText,
+        Command::PageWaitIdle { .. } => Operation::PageWaitIdle,
         Command::PageWaitRef { .. } => Operation::PageWaitRef,
         Command::TabList => Operation::TabList,
         Command::TabNew { .. } => Operation::TabNew,

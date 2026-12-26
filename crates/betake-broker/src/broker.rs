@@ -410,6 +410,7 @@ fn requested_tab_json(command: &Command) -> Option<&JsonString> {
         | Command::PageInspect { tab, .. }
         | Command::PageWaitUrl { tab, .. }
         | Command::PageWaitText { tab, .. }
+        | Command::PageWaitIdle { tab }
         | Command::PageWaitRef { tab, .. }
         | Command::TabHandoff { tab, .. }
         | Command::TabTakeBack { tab }
@@ -540,6 +541,7 @@ fn requested_ref(command: &Command) -> Option<String> {
         | Command::PageFind { .. }
         | Command::PageWaitUrl { .. }
         | Command::PageWaitText { .. }
+        | Command::PageWaitIdle { .. }
         | Command::TabList
         | Command::TabNew { .. }
         | Command::TabSelect { .. }
@@ -575,6 +577,7 @@ fn blind_policy(command: &Command) -> BlindPolicy<'_> {
         | Command::PageInspect { .. }
         | Command::PageWaitUrl { .. }
         | Command::PageWaitText { .. }
+        | Command::PageWaitIdle { .. }
         | Command::PageWaitRef { .. }
         | Command::PageImage { .. }
         | Command::TabHandoff { .. }
@@ -1695,6 +1698,7 @@ impl Broker {
                 | Command::PageInspect { .. }
                 | Command::PageWaitUrl { .. }
                 | Command::PageWaitText { .. }
+                | Command::PageWaitIdle { .. }
                 | Command::PageWaitRef { .. }
                 | Command::PageWaitDownload
                 | Command::TabClose { .. }
@@ -1866,6 +1870,7 @@ impl Broker {
             | Command::PageInspect { .. }
             | Command::PageWaitUrl { .. }
             | Command::PageWaitText { .. }
+            | Command::PageWaitIdle { .. }
             | Command::PageWaitRef { .. }
             | Command::TabList
             | Command::TabNew { .. }
@@ -2097,6 +2102,7 @@ impl Broker {
                 };
                 self.page_wait(at, tab.as_ref(), wait).await
             }
+            Command::PageWaitIdle { tab } => self.page_wait(at, tab.as_ref(), Wait::Idle).await,
             Command::PageWaitRef {
                 tab,
                 reference,

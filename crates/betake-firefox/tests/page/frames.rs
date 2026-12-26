@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use betake_adapter_protocol::ElementTarget;
@@ -430,4 +431,73 @@ fn a_zero_viewport_keeps_page_signals_with_no_shown_frames() {
         ]
     );
     assert!(signals.shown_frame_urls.is_empty());
+}
+
+const QUIET_MS: u64 = 500;
+const SETTLE_MS: u64 = 3_000;
+
+fn drawing(
+    children: impl Fn(i64) -> Vec<i64> + 'static,
+    drawn_at: impl Fn(i64) -> u64 + 'static,
+) -> Replay {
+    let mut watched = HashMap::new();
+    Replay::answering(move |key, now| {
+        assert_eq!("QUIET_SOURCE", script_of(key));
+        let frame = frame_of(key);
+        let watched = *watched.entry(frame).or_insert(now);
+        let changed = watched.max(now.min(drawn_at(frame)));
+        json!({"value": {"quietMs": now - changed, "frames": children(frame)}})
+    })
+}
+
+fn settled_at(host: &mut Replay) -> u64 {
+    let mut page = Page::new(host, TabHandle::new("tab"));
+    let limit = |ms: u64| i64::try_from(ms).unwrap();
+    block_on(page.settle(true, limit(QUIET_MS), limit(SETTLE_MS))).unwrap();
+    host.now_ms()
+}
+
+fn nested(frame: i64) -> Vec<i64> {
+    match frame {
+        0 => vec![1, 2],
+        2 => vec![3],
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn frames_settle_together_after_one_quiet_time() {
+    assert_eq!(QUIET_MS, settled_at(&mut drawing(nested, |_| 0)));
+}
+
+#[test]
+fn a_settle_outlasts_whichever_frame_draws_longest() {
+    for drawer in [0, 1, 3] {
+        let mut host = drawing(nested, move |frame| if frame == drawer { 2_000 } else { 0 });
+        assert_eq!(2_000 + QUIET_MS, settled_at(&mut host), "frame {drawer}");
+    }
+}
+
+#[test]
+fn a_frame_that_never_stops_drawing_holds_a_settle_only_to_its_timeout() {
+    let mut host = drawing(nested, |frame| if frame == 3 { u64::MAX } else { 0 });
+    assert_eq!(SETTLE_MS, settled_at(&mut host));
+}
+
+#[test]
+fn a_frame_that_cannot_be_read_does_not_hold_a_settle() {
+    let mut host = Replay::answering(|key, now| match frame_of(key) {
+        0 => json!({"value": {"quietMs": now, "frames": [1, null]}}),
+        _ => json!({"gone": true}),
+    });
+    assert_eq!(QUIET_MS, settled_at(&mut host));
+}
+
+#[test]
+fn a_request_starts_the_quiet_time_of_every_frame_again() {
+    let mut host = Replay::answering(
+        |_, _| json!({"value": {"quietMs": SETTLE_MS, "frames": Vec::<i64>::new()}}),
+    )
+    .holding_until(300);
+    assert_eq!(300 + QUIET_MS, settled_at(&mut host));
 }

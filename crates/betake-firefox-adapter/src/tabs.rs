@@ -1071,7 +1071,7 @@ impl Adapter {
                                 .bookkeeping_for(browser)
                                 .borrow_mut()
                                 .responses
-                                .finish(read, redacted);
+                                .finish(read, redacted, adapter.now());
                             adapter.responses_changed.notify_waiters();
                         }
                     });
@@ -1159,6 +1159,24 @@ impl Adapter {
             }
             FirefoxEvent::PageLoad { tab, url, status } => {
                 self.route_page_event(browser, &tab, PageEvent::PageLoad { url, status });
+            }
+            FirefoxEvent::PageRequest { tab, request } => {
+                self.route_page_event(
+                    browser,
+                    &tab,
+                    PageEvent::PageRequest {
+                        request: NetworkRequest::new(request.as_str()),
+                    },
+                );
+            }
+            FirefoxEvent::PageRequestEnded { tab, request } => {
+                self.route_page_event(
+                    browser,
+                    &tab,
+                    PageEvent::PageRequestEnded {
+                        request: NetworkRequest::new(request.as_str()),
+                    },
+                );
             }
             FirefoxEvent::DataRequest { tab, request } => {
                 self.route_page_event(
@@ -1812,6 +1830,7 @@ mod tests {
                     Rc::clone(&request),
                     ops::Settle {
                         tab_id: TabId::new("tab-99"),
+                        include_frames: false,
                         quiet_ms: 50,
                         timeout_ms: 0,
                     },
@@ -1823,6 +1842,7 @@ mod tests {
                     request,
                     ops::Settle {
                         tab_id: TabId::new("tab-1"),
+                        include_frames: false,
                         quiet_ms: 50,
                         timeout_ms: 0,
                     },
@@ -1872,6 +1892,7 @@ mod tests {
                     request,
                     ops::Settle {
                         tab_id: TabId::new("tab-1"),
+                        include_frames: false,
                         quiet_ms: 50,
                         timeout_ms: 5_000,
                     },
@@ -1922,6 +1943,7 @@ mod tests {
                         Rc::new(first),
                         ops::Settle {
                             tab_id: TabId::new("tab-1"),
+                            include_frames: false,
                             quiet_ms: 50,
                             timeout_ms: 500,
                         },
@@ -1939,6 +1961,7 @@ mod tests {
                     Rc::new(second),
                     ops::Settle {
                         tab_id: TabId::new("tab-1"),
+                        include_frames: false,
                         quiet_ms: 50,
                         timeout_ms: 500,
                     },

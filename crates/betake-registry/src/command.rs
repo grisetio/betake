@@ -85,6 +85,7 @@ pub enum PlainResult {
     Handoff,
     HandoffStarted,
     LateDownloads,
+    Idle,
     SignIn,
     Capture,
 }
@@ -115,6 +116,7 @@ impl PlainResult {
             Self::Handoff => "handoff",
             Self::HandoffStarted => "handoff_started",
             Self::LateDownloads => "late_downloads",
+            Self::Idle => "idle",
             Self::SignIn => "sign_in",
             Self::Capture => "capture",
         }
@@ -143,6 +145,7 @@ impl PlainResult {
             | Self::Handoff
             | Self::HandoffStarted
             | Self::LateDownloads
+            | Self::Idle
             | Self::SignIn
             | Self::Capture => None,
         }

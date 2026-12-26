@@ -397,6 +397,7 @@ async fn chrome_loads_a_loopback_fixture_and_captures_non_blank_pixels_inside_ma
     let (_, settled) = adapter
         .call(ops::Settle {
             tab_id: tab,
+            include_frames: false,
             quiet_ms: 50,
             timeout_ms: 5_000,
         })

@@ -11,7 +11,7 @@ To look something up, search, then fetch the best results together in one call. 
 
 Use --private to see what a signed-out visitor sees, or to keep a site away from the user's accounts; private tabs share their own cookie jar, emptied when the last closes. Private is not anonymous: sites still see the user's address and device and can link the visit to them.
 
-read shows the page as text with refs such as @e1 on its links, buttons, and form controls, while find returns only matching elements, with refs; pass a ref to any element command. When you know a control's role and name, give click, fill or select --role and --name instead of a ref: it acts on the one element that matches, and otherwise changes nothing and lists the refs to choose from. Element actions report what they changed, so read again only for content you have not seen. betake prints the saved path on the command that started a download or as a late download on a later command. Answer any open dialog first. If the path is missing, run wait --download instead of repeating the action.
+read shows the page as text with refs such as @e1 on its links, buttons, and form controls, while find returns only matching elements, with refs; pass a ref to any element command. When you know a control's role and name, give click, fill or select --role and --name instead of a ref: it acts on the one element that matches, and otherwise changes nothing and lists the refs to choose from. When a page is still filling in, run wait --idle, never sleep, then read; data waits for its responses itself. Element actions report what they changed, so read again only for content you have not seen. betake prints the saved path on the command that started a download or as a late download on a later command. Answer any open dialog first. If the path is missing, run wait --download instead of repeating the action.
 
 When meaning is visual, such as canvases, charts, colours, layout, or controls without names, run look first and view the image it saves. When an exact number matters and the image does not show it, run data: charts and configurators often draw from JSON. Skip data when the image already answered. To keep or inspect a picture itself, save its ref.
 
@@ -103,6 +103,8 @@ Commands:
       Wait until the URL matches a glob.
   betake wait --text TEXT [--tab TAB_ID]
       Wait until literal text appears.
+  betake wait --idle [--tab TAB_ID]
+      Wait until the page has finished loading and drawing what it shows.
   betake wait --download
       Print the last action's saved path once, or wait for a late download. Answer any open dialog first.
   betake get url [--tab TAB_ID]

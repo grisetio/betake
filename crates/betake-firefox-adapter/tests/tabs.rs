@@ -505,6 +505,7 @@ fn failed_create_tab_leaves_no_tab_and_emits_no_network_events() {
                  {"event": {"name": "data_request", "tab": "h2", "request": "r-short"}},
                  {"event": {"name": "data_request_ended", "tab": "h2", "request": "r-short"}},
                  {"event": {"name": "data_request", "tab": "h2", "request": "r-live"}},
+                 {"event": {"name": "page_request", "tab": "h2", "request": "r-chunk"}},
              ],
              "result": {"tab": "h2", "url": "https://ok.test/", "title": "Ok"}},
             {"method": "close_tab", "params": {"tab": "h2"}, "result": {}},
@@ -588,6 +589,10 @@ fn failed_create_tab_leaves_no_tab_and_emits_no_network_events() {
                 tab_id: tab("mine"),
                 request: "r-live".into(),
             },
+            Event::NetworkRequestStarted {
+                tab_id: tab("mine"),
+                request: "r-chunk".into(),
+            },
         ]
     );
     adapter.events.clear();
@@ -600,10 +605,16 @@ fn failed_create_tab_leaves_no_tab_and_emits_no_network_events() {
     );
     assert_eq!(
         adapter.events,
-        [Event::NetworkRequestEnded {
-            tab_id: tab("mine"),
-            request: "r-live".into(),
-        }]
+        [
+            Event::NetworkRequestEnded {
+                tab_id: tab("mine"),
+                request: "r-live".into(),
+            },
+            Event::NetworkRequestEnded {
+                tab_id: tab("mine"),
+                request: "r-chunk".into(),
+            },
+        ]
     );
     assert!(adapter.close().success());
     assert_eq!(
@@ -722,7 +733,7 @@ fn stale_tab_replies_forget_the_tab_and_end_in_flight_requests() {
             open_tab_reply("h3"),
             open_tab_reply("h4"),
             {"method": "ping", "send": [
-                {"event": {"name": "data_request", "tab": "h1", "request": "r2"}},
+                {"event": {"name": "page_request", "tab": "h1", "request": "r2"}},
                 {"event": {"name": "data_request", "tab": "h1", "request": "r1"}},
             ], "result": {}},
             {"method": "traverse", "params": {"tab": "h1"}, "error": {"class": "no_tab"}},
@@ -944,6 +955,7 @@ fn settle_waits_for_requests_retries_gone_and_honours_cancel_and_deadline() {
     assert_eq!(adapter.call(ops::Sync {}), Ok(()));
     let settling = adapter.send(ops::Settle {
         tab_id: tab("tab-1"),
+        include_frames: false,
         quiet_ms: 40,
         timeout_ms: 5_000,
     });
@@ -952,6 +964,7 @@ fn settle_waits_for_requests_retries_gone_and_honours_cancel_and_deadline() {
 
     let cancelled = adapter.send(ops::Settle {
         tab_id: tab("tab-1"),
+        include_frames: false,
         quiet_ms: 40,
         timeout_ms: 5_000,
     });
@@ -964,6 +977,7 @@ fn settle_waits_for_requests_retries_gone_and_honours_cancel_and_deadline() {
     let expiring = adapter.send_within(
         ops::Settle {
             tab_id: tab("tab-1"),
+            include_frames: false,
             quiet_ms: 40,
             timeout_ms: 5_000,
         },

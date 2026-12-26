@@ -71,7 +71,12 @@ fn pages(path: &str) -> Option<(String, Vec<u8>)> {
         "/upload" => html(UPLOAD_PAGE),
         "/downloads" => html(DOWNLOADS_PAGE),
         "/data" => html(DATA_PAGE),
-        "/api" => Some((
+        "/late" => html(LATE_PAGE),
+        "/late.js" => Some((
+            "Content-Type: text/javascript".to_owned(),
+            b"window.late = true;".to_vec(),
+        )),
+        "/api" | "/slow-api" => Some((
             "Content-Type: application/json".to_owned(),
             b"{\"items\": [1, 2]}".to_vec(),
         )),
@@ -83,7 +88,9 @@ fn pages(path: &str) -> Option<(String, Vec<u8>)> {
             "Content-Type: application/json".to_owned(),
             format!("[\"{}\"]", "y".repeat(DATA_BODY_MAX_BYTES)).into_bytes(),
         )),
-        "/pic.png" | "/other.png" | "/bg.png" => Some(("Content-Type: image/png".to_owned(), png())),
+        "/pic.png" | "/other.png" | "/bg.png" | "/slow-pic.png" => {
+            Some(("Content-Type: image/png".to_owned(), png()))
+        }
         "/report" => Some((
             "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"Q3 report.pdf\""
                 .to_owned(),
@@ -98,6 +105,8 @@ fn pages(path: &str) -> Option<(String, Vec<u8>)> {
     }
 }
 
+const SLOW: Duration = Duration::from_millis(2_500);
+const LATE_PAGE: &str = "<img src=\"/slow-pic.png\" alt=\"Picture\"><script src=\"/late.js\"></script><script>fetch('/slow-api').then((response) => response.json());</script>";
 const DOWNLOADS_PAGE: &str = "<a id=\"report\" href=\"/report\">Report</a><a id=\"notes\" download=\"notes.txt\" href=\"data:text/plain,hello\">Notes</a><a id=\"big\" href=\"/big\">Big</a>";
 const REPORT: &[u8] = b"%PDF-1.4 lab";
 const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -136,6 +145,9 @@ impl Site {
                         .and_then(|line| line.split(' ').nth(1))
                         .unwrap_or("/")
                         .to_owned();
+                    if path.starts_with("/slow-") {
+                        tokio::time::sleep(SLOW).await;
+                    }
                     let (status, headers, body) = match respond(&path) {
                         Some((headers, body)) => ("200 OK", headers, body),
                         None => (
@@ -1118,6 +1130,40 @@ async fn a_download_a_click_starts_is_taken_from_the_tab_and_one_past_the_limit_
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn page_data_waits_for_a_slow_response_and_pictures_are_not_reported() {
+    let Some(mut lab) = Lab::open(pages).await else {
+        return;
+    };
+    let mut events = lab.visit("/late").await;
+    let (later, data) = lab
+        .adapter
+        .call(ops::PageData {
+            tab_id: lab.tab.clone(),
+            quiet_ms: 150,
+            hold_ms: 10_000,
+            timeout_ms: 10_000,
+        })
+        .await;
+    events.extend(later);
+    let data = data.unwrap();
+    assert_eq!((data.responses.len(), data.loading), (1, 0));
+    assert_eq!(data.responses[0].url, lab.site.url("/slow-api"));
+    let (mut started, mut ended) = (Vec::new(), Vec::new());
+    for event in events {
+        if let Event::NetworkRequestStarted { request, .. } = event {
+            started.push(request);
+        } else if let Event::NetworkRequestEnded { request, .. } = event {
+            ended.push(request);
+        }
+    }
+    started.sort();
+    ended.sort();
+    assert_eq!(started.len(), 3, "a document, a script and a fetch");
+    assert_eq!(started, ended);
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn page_data_media_and_json_are_read_from_what_the_page_shows_and_received() {
     let Some(mut lab) = Lab::open(pages).await else {
         return;
@@ -1127,6 +1173,9 @@ async fn page_data_media_and_json_are_read_from_what_the_page_shows_and_received
         .adapter
         .call(ops::PageData {
             tab_id: lab.tab.clone(),
+            quiet_ms: 150,
+            hold_ms: 1_000,
+            timeout_ms: 1_000,
         })
         .await;
     let data = data.unwrap();
@@ -1240,6 +1289,9 @@ async fn page_data_names_the_large_response_and_script_it_skipped() {
         .adapter
         .call(ops::PageData {
             tab_id: lab.tab.clone(),
+            quiet_ms: 150,
+            hold_ms: 1_000,
+            timeout_ms: 1_000,
         })
         .await;
     let data = data.unwrap();
@@ -1277,6 +1329,9 @@ async fn scripted_bodies_chrome_evicts_and_sockets_are_named_as_skipped() {
         .adapter
         .call(ops::PageData {
             tab_id: lab.tab.clone(),
+            quiet_ms: 150,
+            hold_ms: 1_000,
+            timeout_ms: 1_000,
         })
         .await;
     assert_eq!(
@@ -1322,6 +1377,9 @@ async fn scripted_json_and_image_responses_are_read_back_from_their_session() {
         .adapter
         .call(ops::PageData {
             tab_id: lab.tab.clone(),
+            quiet_ms: 150,
+            hold_ms: 1_000,
+            timeout_ms: 1_000,
         })
         .await;
     let data = data.unwrap();

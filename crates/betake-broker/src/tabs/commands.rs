@@ -201,6 +201,7 @@ served! {
         PageWaitRef => EitherKind,
         PageWaitUrl => EitherKind,
         PageWaitText => EitherKind,
+        PageWaitIdle => EitherKind,
         PageWaitDownload => EitherKind,
         PageGetUrl => EitherKind,
         PageGetTitle => EitherKind,

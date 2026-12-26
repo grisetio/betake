@@ -2604,6 +2604,9 @@ async fn observation_and_page_data_route_to_private_browser_and_probe_on_crash()
                 rig.req(),
                 ops::PageData {
                     tab_id: private_tab.tab_id.clone(),
+                    quiet_ms: 150,
+                    hold_ms: 1_000,
+                    timeout_ms: 1_000,
                 },
             )
             .await
@@ -3003,6 +3006,7 @@ async fn dialogs_on_private_tab_route_dismiss_and_answer_to_private_and_clean_up
                 rig.req(),
                 ops::Settle {
                     tab_id: private_tab.tab_id.clone(),
+                    include_frames: false,
                     quiet_ms: 50,
                     timeout_ms: 500,
                 },

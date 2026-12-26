@@ -75,3 +75,15 @@ A fill with `--secret` still takes only a ref. The page chooses its names and a 
 ## Image addresses are cleaned and link addresses are not (2026-12-26)
 
 An image address is often signed, and an agent passes on what it is shown, so a find of images with `--with-url` redacts credentials and signatures as the record of a saved source does. The redacted address still tells the images apart, and saving by ref fetches the picture without it. A link keeps its address whole because the agent opens it. An image drawn from inline data shows only its type, because its bytes would fill the output.
+
+## Waiting for a page to finish is asked for, and gives up on what never ends (2026-12-25, #933)
+
+Agents ran shell sleeps between commands and read pages before they had filled in, so `betake wait --idle` ends when the page stops loading and changing, and `data` waits for the responses it lists. Neither `open` nor `read` waits this way by default, because every static page would pay for it.
+
+A long poll never ends and some pages never stop changing, so a wait for complete silence would always run to its timeout on them. The wait instead gives up on a request that has been open for a while and on a page that keeps changing, and says so, because the agent must know that content may be missing. Pictures and event streams never hold it: a picture carries no text, and a stream is open for as long as the page is.
+
+The broker builds the idle wait from the adapter's `settle` and its request events, so all engines wait alike and the adapter needs no second kind of quiet. `data` waits in the adapter, because only the adapter knows which requests may return JSON.
+
+Only the idle wait, and a `read` or `fetch` whose text arrived late, also wait for the frames a page shows to stop changing. Doing so after every click, `open` and `data` was rejected, because one advertisement that animates in a frame would hold each of them to its limit.
+
+Accepted limit: content that a timer draws, with no request behind it, is not seen as loading. `betake wait --text` covers a page whose finished text the agent knows.

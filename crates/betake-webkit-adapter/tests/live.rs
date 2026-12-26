@@ -367,15 +367,18 @@ mod linux {
             .await
             .1
             .unwrap();
+        let settling = tokio::time::Instant::now();
         adapter
             .call(ops::Settle {
                 tab_id: tab1.clone(),
+                include_frames: true,
                 quiet_ms: 200,
                 timeout_ms: 5_000,
             })
             .await
             .1
             .unwrap();
+        assert!(settling.elapsed() < Duration::from_millis(4_500));
         let (_, snap) = adapter
             .call(ops::Capture {
                 tab_id: tab1.clone(),
@@ -753,14 +756,25 @@ mod linux {
         assert_eq!(
             adapter.try_send(
                 ops::PageData {
-                    tab_id: tab1.clone()
+                    tab_id: tab1.clone(),
+                    quiet_ms: 150,
+                    hold_ms: 1_000,
+                    timeout_ms: 1_000,
                 },
                 30_000
             ),
             Err(SendError::Unsupported(Operation::PageData))
         );
         let unsupported = adapter
-            .call_raw(9001, AnyCall::PageData(ops::PageData { tab_id: tab1 }))
+            .call_raw(
+                9001,
+                AnyCall::PageData(ops::PageData {
+                    tab_id: tab1,
+                    quiet_ms: 150,
+                    hold_ms: 1_000,
+                    timeout_ms: 1_000,
+                }),
+            )
             .await;
         assert!(matches!(
             unsupported,

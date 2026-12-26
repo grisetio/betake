@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use rustix::fs::OFlags;
@@ -39,6 +40,8 @@ const SHELL: &str = "/bin/sh";
 const TERMINAL_READ_BYTES: usize = 65536;
 const FIRST_POLL: Duration = Duration::from_millis(1);
 const LONGEST_POLL: Duration = Duration::from_millis(10);
+const LATE_OPENING: Duration = Duration::from_millis(100);
+const UNOPENED_SOCKET: &str = "unopened.sock";
 
 pub type Values = Vec<(&'static str, String)>;
 
@@ -417,6 +420,13 @@ fn run_binary(
     Ok((status, out, err))
 }
 
+fn open_later(bound: PathBuf, opened: PathBuf) -> JoinHandle<io::Result<()>> {
+    std::thread::spawn(move || {
+        clock::sleep(LATE_OPENING);
+        std::fs::rename(bound, opened)
+    })
+}
+
 fn request_id(connections: &[Vec<Received>]) -> Option<String> {
     for message in connections.iter().flatten() {
         let Received::Payload(payload) = message else {
@@ -446,16 +456,22 @@ pub fn run(case: &Case, executable: &Path, skill_hash: &str) -> io::Result<Outco
     }
     let arguments = command(case, executable, &places)?;
     let (status, stdout, stderr, connections) = match case.socket {
-        SocketMode::Listening => {
-            let broker = FakeBroker::start(
-                &places.socket,
-                case.connections.clone(),
-                seconds(case.timeout),
-            )?;
+        SocketMode::Listening | SocketMode::Late => {
+            let late = case.socket == SocketMode::Late;
+            let bound = if late {
+                places.root.join(UNOPENED_SOCKET)
+            } else {
+                places.socket.clone()
+            };
+            let broker =
+                FakeBroker::start(&bound, case.connections.clone(), seconds(case.timeout))?;
+            let opening = late.then(|| open_later(bound, places.socket.clone()));
             let hanging = broker.hanging();
             let ran = run_binary(case, &arguments, &places, Some(&hanging));
+            let opened = opening.map_or(Ok(Ok(())), JoinHandle::join);
             let connections = broker.finish();
             let (status, stdout, stderr) = ran?;
+            opened.map_err(|_| io::Error::other("the late socket never opened"))??;
             (status, stdout, stderr, connections)
         }
         SocketMode::Refusing | SocketMode::Absent => {

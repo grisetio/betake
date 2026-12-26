@@ -4412,10 +4412,77 @@
         }
       ],
       "cores": 12,
-      "runs": [],
+      "runs": [
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
       "python": {
         "error": "this machine has a display betake can only measure through an X display; start betake where DISPLAY reaches it, then run betake machine identity",
         "kind": "measure"
+      },
+      "rust": {
+        "measurement": {
+          "display": null,
+          "fonts": [
+            "DejaVu Sans",
+            "DejaVu Sans Mono",
+            "DejaVu Serif",
+            "Liberation Mono",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Color Emoji",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+            "Noto Serif",
+            "文泉驿微米黑"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1920,
+              "height": 1080
+            },
+            "available": {
+              "left": 0,
+              "top": 0,
+              "width": 1920,
+              "height": 1080
+            },
+            "pixel_ratio": 1,
+            "colour_depth": 24,
+            "hdr": false,
+            "refresh_rate": 60,
+            "graphics": null,
+            "fonts": [
+              "DejaVu Sans",
+              "DejaVu Sans Mono",
+              "DejaVu Serif",
+              "Liberation Mono",
+              "Liberation Sans",
+              "Liberation Serif",
+              "Noto Color Emoji",
+              "Noto Sans",
+              "Noto Sans CJK JP",
+              "Noto Serif",
+              "文泉驿微米黑"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US"
+            ]
+          }
+        }
       }
     },
     {

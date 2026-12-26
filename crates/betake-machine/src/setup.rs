@@ -18,7 +18,7 @@ pub const MACHINE_IDENTITY_COMMAND: &str = "betake machine identity";
 
 const LISTED_FONT_CHANGES: usize = 8;
 const VALUE_CHARACTERS: usize = 1024;
-const BUILT_IN_NOTE: &str = ", with betake's built-in display as this machine has none";
+const BUILT_IN_NOTE: &str = ", with betake's built-in display as no display reaches the broker";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IdentityField {

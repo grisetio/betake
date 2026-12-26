@@ -514,13 +514,16 @@ fn linux_display(host: &dyn Host) -> Result<Option<MeasuredDisplay>, MachineMeas
         } else {
             String::new()
         };
-        let display = xrandr_display(&run_output(host, &XRANDR_COMMAND)?, &workarea)?;
+        let xrandr = run_output(host, &XRANDR_COMMAND)?;
+        let display = xrandr_display(&xrandr, &workarea)?;
         if display.is_some() {
             return Ok(display);
         }
+        if xrandr.is_empty() || !connected_displays(host).is_empty() {
+            return Err(MachineMeasureError::DisplayNeedsX);
+        }
     }
-    let connected = connected_displays(host);
-    if is_set(host, "WAYLAND_DISPLAY") || !connected.is_empty() {
+    if is_set(host, "WAYLAND_DISPLAY") {
         return Err(MachineMeasureError::DisplayNeedsX);
     }
     Ok(None)

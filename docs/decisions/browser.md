@@ -52,6 +52,14 @@ The browser's clipboard can hold what another site copied, so betake grants no p
 
 Sites bind logged-in accounts to the device they observe, and betake acts as the user from the user's own machine, so it presents that machine. The browser may be any real release of what it claims to be, because one person often runs several. The identity is never changed to get past a block. Moving to it was accepted as a single device change for the user's accounts.
 
+## A Linux host without a desktop session presents the built-in display (2026-12-25, orchestrator under #931)
+
+A server can have a television or monitor plugged in while its broker runs as a service, with neither `DISPLAY` nor `WAYLAND_DISPLAY` set. It browses with betake's built-in display, where it used to refuse as a machine that cannot be measured. No desktop draws on that screen, so no browser on the machine shows a page there. When either variable is set a desktop is running, and one that cannot be measured still refuses.
+
+Rejected: the size from the kernel's list of modes for the plugged-in screen. The list names no refresh rate, scale or usable area, and the device the user's accounts see would change whenever the screen is plugged in or unplugged.
+
+Accepted risk: a broker started on a desktop machine without the session's environment presents the built-in display instead of the user's own. `betake machine identity` then says that no display reaches the broker, and the browser's next start warns of the change.
+
 ## Recovery needs proof (2026-10-25, 2026-10-28)
 
 A restart discards every session's tabs and refs, so it needs proof that the browser is gone, and a frozen browser can still own its profile. A browser that fails to launch several times in a row usually has a fault in its host, such as a read-only or full disk, that no retry fixes, so agents are told to stop. A leftover browser is terminated only when it is provably this installation's, because a wrong signal costs more than a delayed start.

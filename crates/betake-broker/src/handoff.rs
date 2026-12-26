@@ -235,17 +235,17 @@ pub struct HandoffRequest<'a> {
 
 pub struct HandoffManager {
     view: Rc<dyn HandoffView>,
-    classifier: Option<PageClassifier>,
+    classifier: Rc<PageClassifier>,
     custodies: RefCell<CustodyMap>,
     active: RefCell<BTreeMap<(SessionId, TabId), Rc<ActiveHandoff>>>,
     returns: Tasks,
 }
 
 impl HandoffManager {
-    pub fn new(view: Rc<dyn HandoffView>) -> Self {
+    pub fn new(view: Rc<dyn HandoffView>, classifier: Rc<PageClassifier>) -> Self {
         Self {
             view,
-            classifier: PageClassifier::load().ok(),
+            classifier,
             custodies: RefCell::new(BTreeMap::new()),
             active: RefCell::new(BTreeMap::new()),
             returns: Tasks::default(),
@@ -394,9 +394,8 @@ fn random_token() -> Result<String, getrandom::Error> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-pub fn handoff_site(classifier: Option<&PageClassifier>, url: &str) -> String {
-    if let Some(classifier) = classifier
-        && let Some(site) = classifier.registrable_site(url)
+pub fn handoff_site(classifier: &PageClassifier, url: &str) -> String {
+    if let Some(site) = classifier.registrable_site(url)
         && site.as_str() != LOOPBACK_SITE
         && site.as_str() != PRIVATE_SITE
     {
@@ -594,7 +593,7 @@ impl Broker {
             deadline,
         )
         .await?;
-        let site = handoff_site(self.handoffs.classifier.as_ref(), &url);
+        let site = handoff_site(&self.handoffs.classifier, &url);
         let timeout = Span::from_millis(timeout_ms);
         let now_mono = self.clock.monotonic();
         let now_wall = self.clock.wall();

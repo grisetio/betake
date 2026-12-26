@@ -933,7 +933,7 @@ fn tailnet_broker_view_status_reflects_live_node_state() {
         security: Security::new(&directory, None),
         policy: SupervisionPolicy::default(),
         start_browser: false,
-        classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+        classifier: Rc::new(betake_classifier::PageClassifier::load().expect("classifier")),
         account_sites: Vec::new(),
         handoff_view: HandoffViewSetup::Tailnet {
             spawner: in_process_spawner(Rc::clone(&helper_slot)),
@@ -1489,7 +1489,7 @@ fn a_broker_started_before_setup_serves_the_view_once_setup_finishes() {
         security: Security::new(&directory, None),
         policy: SupervisionPolicy::default(),
         start_browser: false,
-        classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+        classifier: Rc::new(betake_classifier::PageClassifier::load().expect("classifier")),
         account_sites: Vec::new(),
         handoff_view: HandoffViewSetup::TailnetAwaitingSetup {
             spawner: in_process_spawner(Rc::clone(&helper_slot)),

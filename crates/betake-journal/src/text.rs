@@ -18,6 +18,9 @@ pub const RETIRED_OPERATIONS: &[&str] = &[
     "page.login",
 ];
 const SHORT_DIGEST_LENGTH: usize = 16;
+const UUID_LENGTH: usize = 36;
+const UUID_HYPHENS: [usize; 4] = [8, 13, 18, 23];
+const HEX_DIGITS: [u8; 16] = *b"0123456789abcdef";
 
 pub(crate) fn is_python_space(character: char) -> bool {
     PYTHON_WHITESPACE.contains(&u32::from(character))
@@ -176,24 +179,44 @@ impl Uuid {
     }
 
     pub fn parse(text: &str) -> Option<Uuid> {
-        let text = text.replace("urn:", "").replace("uuid:", "");
-        let text = text.trim_matches(['{', '}']).replace('-', "");
-        if text.chars().count() != 32 {
-            return None;
-        }
-        python_hex(&text).map(Uuid)
+        hyphenated_hex(text).or_else(|| python_uuid(text)).map(Uuid)
     }
 }
 
 impl fmt::Display for Uuid {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let hex = format!("{:032x}", self.0);
-        let (first, rest) = hex.split_at(8);
-        let (second, rest) = rest.split_at(4);
-        let (third, rest) = rest.split_at(4);
-        let (fourth, fifth) = rest.split_at(4);
-        write!(formatter, "{first}-{second}-{third}-{fourth}-{fifth}")
+        let mut text = [b'-'; UUID_LENGTH];
+        let mut value = self.0;
+        for (index, byte) in text.iter_mut().enumerate().rev() {
+            if !UUID_HYPHENS.contains(&index) {
+                *byte = HEX_DIGITS[(value & 0xf) as usize];
+                value >>= 4;
+            }
+        }
+        formatter.write_str(str::from_utf8(&text).map_err(|_| fmt::Error)?)
     }
+}
+
+fn hyphenated_hex(text: &str) -> Option<u128> {
+    let bytes: &[u8; UUID_LENGTH] = text.as_bytes().try_into().ok()?;
+    let mut value = 0_u128;
+    for (index, byte) in bytes.iter().enumerate() {
+        if !UUID_HYPHENS.contains(&index) {
+            value = (value << 4) | u128::from(char::from(*byte).to_digit(16)?);
+        } else if *byte != b'-' {
+            return None;
+        }
+    }
+    Some(value)
+}
+
+fn python_uuid(text: &str) -> Option<u128> {
+    let text = text.replace("urn:", "").replace("uuid:", "");
+    let text = text.trim_matches(['{', '}']).replace('-', "");
+    if text.chars().count() != 32 {
+        return None;
+    }
+    python_hex(&text)
 }
 
 fn python_hex(text: &str) -> Option<u128> {
@@ -281,6 +304,65 @@ mod tests {
             "+-11111111111141118111111111111",
         ] {
             assert_eq!(None, Uuid::parse(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_hyphenated_uuid_reads_as_python_reads_it() {
+        let canonical = "01234567-89ab-cdef-0123-456789abcdef";
+        let value = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef;
+        for text in [canonical, &canonical.to_uppercase()] {
+            assert_eq!(Some(value), hyphenated_hex(text), "{text}");
+            assert_eq!(Some(value), python_uuid(text), "{text}");
+        }
+        for position in 0..canonical.len() {
+            for replacement in [
+                "0", "F", "g", "-", "_", "+", "x", " ", "{", "\u{ff11}", "é", "",
+            ] {
+                let mut text = canonical.to_owned();
+                text.replace_range(position..=position, replacement);
+                assert_eq!(
+                    python_uuid(&text),
+                    Uuid::parse(&text).map(|id| id.0),
+                    "{text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_that_is_not_hyphenated_hex_is_left_to_python() {
+        for text in [
+            "",
+            "0123456789abcdef0123456789abcdef",
+            "{01234567-89ab-cdef-0123-456789abcdef}",
+            "01234567-89ab-cdef-0123-456789abcdef ",
+            "0123456-789ab-cdef-0123-456789abcdef",
+            "01234567-89ab-cdef-0123-456789abcde",
+            "01234567-89ab-cdef-0123-456789abcdeg",
+            "0x234567-89ab-cdef-0123-456789abcdef",
+            "012345678-9ab-cdef-0123-456789abcdef",
+            "01234567_89ab_cdef_0123_456789abcdef",
+        ] {
+            assert_eq!(None, hyphenated_hex(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_uuid_is_written_in_lowercase_groups() {
+        for (value, expected) in [
+            (0, "00000000-0000-0000-0000-000000000000"),
+            (1, "00000000-0000-0000-0000-000000000001"),
+            (u128::MAX, "ffffffff-ffff-ffff-ffff-ffffffffffff"),
+            (
+                0x0123_4567_89ab_cdef_0123_4567_89ab_cdef,
+                "01234567-89ab-cdef-0123-456789abcdef",
+            ),
+        ] {
+            let id = Uuid::from_u128(value);
+            assert_eq!(expected, id.to_string());
+            assert_eq!(expected, format!("{id:>40}"));
+            assert_eq!(Some(id), Uuid::parse(expected));
         }
     }
 }

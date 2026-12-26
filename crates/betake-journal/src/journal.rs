@@ -22,6 +22,9 @@ const MICROS_PER_DAY: i64 = 86_400_000_000;
 const DEFAULT_MAX_AGE_DAYS: i64 = 30;
 const DEFAULT_MAX_BYTES: i64 = 100 * 1024 * 1024;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const DELETE_EXPIRED: &str =
+    "DELETE FROM journal_events WHERE timestamp_us < ? RETURNING record_bytes";
+const SUM_STORED_BYTES: &str = "SELECT COALESCE(SUM(record_bytes), 0) FROM journal_events";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RetentionPolicy {
@@ -358,16 +361,30 @@ fn table(
     Ok((names, rows))
 }
 
+fn each_record(
+    connection: &Connection,
+    sql: &str,
+    parameters: &[SqlValue],
+    mut visit: impl FnMut(Record),
+) -> Result<(), Unreadable> {
+    let mut statement = connection.prepare(sql)?;
+    let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut rows = statement.query(params_from_iter(parameters))?;
+    while let Some(row) = rows.next()? {
+        visit(Row::new(&names, read_cells(row, names.len())??).decode()?);
+    }
+    Ok(())
+}
+
 fn records(
     connection: &Connection,
     sql: &str,
     parameters: &[SqlValue],
 ) -> Result<Vec<Record>, Unreadable> {
-    let (names, rows) = table(connection, sql, parameters)?;
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    rows.into_iter()
-        .map(|cells| Row::new(&names, cells).decode().map_err(Unreadable::from))
-        .collect()
+    let mut records = Vec::new();
+    each_record(connection, sql, parameters, |record| records.push(record))?;
+    Ok(records)
 }
 
 fn summary(
@@ -392,9 +409,16 @@ fn summary(
     )
 }
 
+#[derive(Clone, Copy)]
+struct StoredBytes {
+    total: i64,
+    data_version: i64,
+}
+
 pub struct Journal {
     connection: Connection,
     retention: RetentionPolicy,
+    stored_bytes: Option<StoredBytes>,
     failed: bool,
 }
 
@@ -408,9 +432,15 @@ impl Journal {
         let mut journal = Journal {
             connection: Journal::connect(directory)?,
             retention,
+            stored_bytes: None,
             failed: false,
         };
-        match journal.prune(now, false) {
+        let pruned = journal.cutoff(now).and_then(|cutoff| {
+            journal
+                .transact(|journal| journal.prune_before(cutoff))
+                .map_err(|_| JournalError::Retention)
+        });
+        match pruned {
             Ok(_) => Ok(journal),
             Err(error) => {
                 journal.close();
@@ -459,8 +489,9 @@ impl Journal {
             schema::create(connection).map_err(storage)?;
         }
         schema::validate(connection)?;
-        records(connection, "SELECT * FROM journal_events", &[])
+        each_record(connection, "SELECT * FROM journal_events", &[], drop)
             .map_err(|_| JournalError::Records)?;
+        schema::index_timestamps(connection)?;
         storage::verify_private_file(&paths.database)?;
         paths.verify_sidecars()
     }
@@ -477,12 +508,7 @@ impl Journal {
             return Err(Invalid::MissingSite.into());
         }
         let stored = now.stored();
-        let appended = self
-            .connection
-            .execute_batch("BEGIN IMMEDIATE")
-            .map_err(Abort::from)
-            .and_then(|()| self.append_within(event, usage, now, stored));
-        match appended {
+        match self.transact(|journal| journal.append_within(event, usage, now, stored)) {
             Ok(sequence) => Ok(Record {
                 sequence,
                 timestamp: now,
@@ -490,11 +516,30 @@ impl Journal {
             }),
             Err(Abort::Invalid(invalid)) => Err(invalid.into()),
             Err(Abort::Failed) => {
-                let _ = self.connection.execute_batch("ROLLBACK");
                 self.failed = true;
                 Err(JournalError::Append)
             }
         }
+    }
+
+    fn transact<T>(
+        &mut self,
+        work: impl FnOnce(&mut Journal) -> Result<T, Abort>,
+    ) -> Result<T, Abort> {
+        let done = self
+            .connection
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(Abort::from)
+            .and_then(|()| work(self))
+            .and_then(|value| {
+                self.connection.execute_batch("COMMIT")?;
+                Ok(value)
+            });
+        if done.is_err() {
+            self.stored_bytes = None;
+            let _ = self.connection.execute_batch("ROLLBACK");
+        }
+        done
     }
 
     fn append_within(
@@ -508,7 +553,7 @@ impl Journal {
         for count in usage {
             self.count_usage(count, now.day())?;
         }
-        let pruned = self.prune(now, true)?;
+        let pruned = self.prune(now)?;
         if pruned > 0 && !matches!(event.kind(), Kind::Retention(_)) {
             let context = event.context();
             let mut total = pruned;
@@ -526,7 +571,7 @@ impl Journal {
                 )
                 .map_err(Abort::Invalid)?;
                 let summary_sequence = self.insert(&summary, stored)?;
-                let additionally = self.prune(now, true)?;
+                let additionally = self.prune(now)?;
                 let remains = self
                     .connection
                     .query_row(
@@ -546,13 +591,13 @@ impl Journal {
                     "DELETE FROM journal_events WHERE sequence = ?",
                     [summary_sequence],
                 )?;
+                self.resize(-summary.record_bytes())?;
             }
         }
-        self.connection.execute_batch("COMMIT")?;
         Ok(sequence)
     }
 
-    fn insert(&self, event: &Event, stored: i64) -> Result<i64, Abort> {
+    fn insert(&mut self, event: &Event, stored: i64) -> Result<i64, Abort> {
         let columns = event.columns(stored);
         let names = columns
             .iter()
@@ -565,6 +610,7 @@ impl Journal {
             params_from_iter(columns.iter().map(|(_, value)| Value::sql(value.as_ref()))),
         )?;
         let sequence = self.connection.last_insert_rowid();
+        self.resize(event.record_bytes())?;
         self.aggregate(event, stored)?;
         Ok(sequence)
     }
@@ -634,36 +680,49 @@ impl Journal {
         Ok(())
     }
 
-    fn prune(&mut self, now: Timestamp, in_transaction: bool) -> Result<i64, JournalError> {
-        let cutoff = now
-            .earlier_by(self.retention.max_age_micros)
-            .ok_or(JournalError::OutOfRange)?
-            .stored();
-        let pruned = self.prune_before(cutoff, in_transaction);
-        pruned.map_err(|_| {
-            if !in_transaction {
-                let _ = self.connection.execute_batch("ROLLBACK");
-            }
-            self.failed = true;
-            JournalError::Retention
-        })
+    fn resize(&mut self, change: i64) -> Result<(), Abort> {
+        if let Some(stored) = &mut self.stored_bytes {
+            stored.total = stored.total.checked_add(change).ok_or(Abort::Failed)?;
+        }
+        Ok(())
     }
 
-    fn prune_before(&self, cutoff: i64, in_transaction: bool) -> rusqlite::Result<i64> {
-        if !in_transaction {
-            self.connection.execute_batch("BEGIN IMMEDIATE")?;
+    fn cutoff(&self, now: Timestamp) -> Result<i64, JournalError> {
+        now.earlier_by(self.retention.max_age_micros)
+            .map(Timestamp::stored)
+            .ok_or(JournalError::OutOfRange)
+    }
+
+    fn prune(&mut self, now: Timestamp) -> Result<i64, Abort> {
+        let cutoff = self.cutoff(now)?;
+        self.prune_before(cutoff)
+    }
+
+    fn prune_before(&mut self, cutoff: i64) -> Result<i64, Abort> {
+        let data_version = self
+            .connection
+            .query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        let mut known = self
+            .stored_bytes
+            .take()
+            .filter(|stored| stored.data_version == data_version)
+            .map(|stored| stored.total);
+        let mut removed = 0;
+        let mut statement = self.connection.prepare(DELETE_EXPIRED)?;
+        let mut expired = statement.query([cutoff])?;
+        while let Some(row) = expired.next()? {
+            removed += 1;
+            if let Some(total) = &mut known {
+                *total -= row.get::<_, i64>(0)?;
+            }
         }
-        let mut removed = i64::try_from(self.connection.execute(
-            "DELETE FROM journal_events WHERE timestamp_us < ?",
-            [cutoff],
-        )?)
-        .unwrap_or(i64::MAX);
-        let mut size: i64 = self.connection.query_row(
-            "SELECT COALESCE(SUM(record_bytes), 0) FROM journal_events",
-            [],
-            |row| row.get(0),
-        )?;
-        while size > self.retention.max_bytes {
+        let mut total = match known {
+            Some(total) => total,
+            None => self
+                .connection
+                .query_row(SUM_STORED_BYTES, [], |row| row.get(0))?,
+        };
+        while total > self.retention.max_bytes {
             let oldest: Option<(i64, i64)> = self
                 .connection
                 .query_row(
@@ -678,16 +737,17 @@ impl Journal {
             self.connection
                 .execute("DELETE FROM journal_events WHERE sequence = ?", [sequence])?;
             removed += 1;
-            size -= record_bytes;
+            total -= record_bytes;
         }
         if removed > 0 {
             self.connection.execute_batch(
                 "UPDATE journal_metadata SET pruning_occurred = 1 WHERE singleton = 1",
             )?;
         }
-        if !in_transaction {
-            self.connection.execute_batch("COMMIT")?;
-        }
+        self.stored_bytes = Some(StoredBytes {
+            total,
+            data_version,
+        });
         Ok(removed)
     }
 
@@ -1086,4 +1146,94 @@ fn build_rows(
             .then(left.site.cmp(&right.site))
     });
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::vocabulary::BrokerPhase;
+
+    const NOW: i64 = 1_767_323_045_000_000;
+
+    fn at(micros: i64) -> Timestamp {
+        Timestamp::from_unix_micros(micros).unwrap()
+    }
+
+    fn started() -> Event {
+        let context = Context {
+            broker: Uuid::from_u128(1),
+            scope: Scope::System,
+            trace: None,
+            generation: None,
+        };
+        Event::new(context, Kind::Broker(BrokerPhase::Started)).unwrap()
+    }
+
+    fn with_journal(name: &str, max_bytes: i64, test: impl FnOnce(Journal, &Path)) {
+        let directory =
+            std::env::temp_dir().join(format!("betake-journal-{}-{name}", std::process::id()));
+        let retention = RetentionPolicy::new(MICROS_PER_DAY, max_bytes).unwrap();
+        test(
+            Journal::open(&directory, at(NOW), retention).unwrap(),
+            &directory,
+        );
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    fn holds_the_stored_sum(journal: &Journal) -> i64 {
+        let held = journal.stored_bytes.unwrap();
+        let sum: i64 = journal
+            .connection
+            .query_row(SUM_STORED_BYTES, [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(sum, held.total);
+        held.data_version
+    }
+
+    #[test]
+    fn expired_records_are_found_through_the_timestamp_index() {
+        with_journal("plan", DEFAULT_MAX_BYTES, |journal, _| {
+            let plan: String = journal
+                .connection
+                .query_row(
+                    &format!("EXPLAIN QUERY PLAN {DELETE_EXPIRED}"),
+                    [NOW],
+                    |row| row.get("detail"),
+                )
+                .unwrap();
+            assert!(
+                plan.ends_with("INDEX journal_events_timestamp_us (timestamp_us<?)"),
+                "{plan}"
+            );
+        });
+    }
+
+    #[test]
+    fn the_held_total_is_the_stored_sum_and_only_another_connection_ends_it() {
+        let event = started();
+        with_journal(
+            "held",
+            5 * event.record_bytes(),
+            |mut journal, directory| {
+                let opened = holds_the_stored_sum(&journal);
+                for hour in (0..48).chain((48..240).step_by(13)) {
+                    let now = at(NOW + hour * MICROS_PER_DAY / 24);
+                    journal.append(&event, &[], now).unwrap();
+                    assert_eq!(opened, holds_the_stored_sum(&journal));
+                }
+                let other = Connection::open(directory.join(storage::DATABASE_NAME)).unwrap();
+                other
+                    .execute("DELETE FROM journal_events WHERE sequence % 2 = 0", [])
+                    .unwrap();
+                journal
+                    .append(&event, &[], at(NOW + 10 * MICROS_PER_DAY))
+                    .unwrap();
+                assert_ne!(opened, holds_the_stored_sum(&journal));
+                other.close().unwrap();
+                journal.close();
+            },
+        );
+    }
 }

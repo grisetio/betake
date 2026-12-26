@@ -125,7 +125,7 @@ fn scenario<Done: std::future::Future<Output = ()>>(
         security: Security::new(&script.directory, None),
         policy: SupervisionPolicy::default(),
         start_browser: false,
-        classifier: betake_classifier::PageClassifier::load().expect("classifier"),
+        classifier: Rc::new(betake_classifier::PageClassifier::load().expect("classifier")),
         account_sites: Vec::new(),
         handoff_view,
         machine_setup: None,
@@ -721,19 +721,16 @@ impl WsClient {
 
 #[test]
 fn handoff_site_formats_domains_loopback_and_blank_pages() {
-    let classifier = betake_classifier::PageClassifier::load().ok();
+    let classifier = betake_classifier::PageClassifier::load().expect("classifier");
     assert_eq!(
         "example.com",
-        handoff_site(classifier.as_ref(), "https://accounts.example.com/login")
+        handoff_site(&classifier, "https://accounts.example.com/login")
     );
     assert_eq!(
         "127.0.0.1",
-        handoff_site(classifier.as_ref(), "http://127.0.0.1:8080/sign-in")
+        handoff_site(&classifier, "http://127.0.0.1:8080/sign-in")
     );
-    assert_eq!(
-        "a blank page",
-        handoff_site(classifier.as_ref(), "about:blank")
-    );
+    assert_eq!("a blank page", handoff_site(&classifier, "about:blank"));
 }
 
 #[test]

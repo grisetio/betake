@@ -123,6 +123,8 @@ const IMMUTABILITY_TRIGGER: &str = "
         BEFORE UPDATE ON journal_events
         BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END
 ";
+const TIMESTAMP_INDEX: &str = "CREATE INDEX IF NOT EXISTS journal_events_timestamp_us \
+     ON journal_events (timestamp_us)";
 const SET_VERSION: &str = "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1";
 
 fn names<'a>(columns: impl IntoIterator<Item = &'a (&'a str, &'a str)>) -> Vec<String> {
@@ -206,6 +208,7 @@ fn create_script() -> String {
                 ON journal_events(workspace_id, sequence DESC);
             CREATE INDEX journal_events_trace_sequence
                 ON journal_events(trace_id, sequence);
+            {TIMESTAMP_INDEX};
             {IMMUTABILITY_TRIGGER};
             {tables};
             COMMIT;
@@ -215,6 +218,12 @@ fn create_script() -> String {
 
 pub(crate) fn create(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(&create_script())
+}
+
+pub(crate) fn index_timestamps(connection: &Connection) -> Result<(), JournalError> {
+    connection
+        .execute_batch(TIMESTAMP_INDEX)
+        .map_err(|_| JournalError::Migration)
 }
 
 fn column_names(connection: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {

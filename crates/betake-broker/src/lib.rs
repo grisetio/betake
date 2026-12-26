@@ -125,7 +125,7 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
         }
     };
     let classifier = match betake_classifier::PageClassifier::load() {
-        Ok(classifier) => classifier,
+        Ok(classifier) => Rc::new(classifier),
         Err(error) => {
             recorder.close();
             return Err(error.into());

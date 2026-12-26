@@ -37,7 +37,7 @@
     },
     {
       "do": "sql",
-      "statements": ["UPDATE journal_metadata SET schema_version = 99 WHERE singleton = 1"]
+      "statements": ["DROP INDEX journal_events_timestamp_us", "UPDATE journal_metadata SET schema_version = 99 WHERE singleton = 1"]
     },
     {
       "do": "open",

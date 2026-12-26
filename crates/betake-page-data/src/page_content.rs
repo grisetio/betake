@@ -204,19 +204,22 @@ pub fn find_passages(
 ) -> Result<Passages, PatternError> {
     let lines = non_blank_lines(text);
     let matcher = text_matcher(pattern)?;
-    let hits: Vec<usize> = (0..lines.len())
-        .filter(|&index| lines.get(index).is_some_and(|line| matcher.matches(line)))
-        .collect();
+    let mut matches = 0;
+    let mut heading = None;
     let mut spans = Vec::new();
-    for &hit in &hits {
-        let start = hit.saturating_sub(context_lines);
-        let heading = (0..=hit)
-            .rev()
-            .find(|&index| lines.get(index).and_then(|line| line.first()) == Some(&HEADING));
+    for (index, line) in lines.iter().enumerate() {
+        if line.first() == Some(&HEADING) {
+            heading = Some(index);
+        }
+        if !matcher.matches(line) {
+            continue;
+        }
+        matches += 1;
+        let start = index.saturating_sub(context_lines);
         if let Some(heading) = heading.filter(|&heading| heading < start) {
             spans.push((heading, heading + 1));
         }
-        spans.push((start, lines.len().min(hit + context_lines + 1)));
+        spans.push((start, lines.len().min(index + context_lines + 1)));
     }
     spans.sort_unstable();
     let mut merged: Vec<(usize, usize)> = Vec::new();
@@ -242,10 +245,7 @@ pub fn find_passages(
             }
         }
     }
-    Ok(Passages {
-        text: out,
-        matches: hits.len(),
-    })
+    Ok(Passages { text: out, matches })
 }
 
 pub fn compact_text(text: &PyStr) -> PyStr {
@@ -302,5 +302,46 @@ pub fn content_window(text: &str, start: usize, limit: usize) -> ContentWindow {
         start: begin,
         end: begin + content.len(),
         total_bytes: total,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(text: &str, pattern: &str, context_lines: usize) -> (String, usize) {
+        let passages = find_passages(&PyStr::from(text), pattern, context_lines).unwrap();
+        (passages.text.to_string_lossy(), passages.matches)
+    }
+
+    #[test]
+    fn a_passage_carries_the_nearest_heading_above_it() {
+        for (text, context_lines, expected, matches) in [
+            ("hit\n# A\nx\ny", 0, "hit", 1),
+            ("# A\nx\n# B\ny\nhit", 0, "# B\n…\nhit", 1),
+            ("# A\nx\nhit\n# B\ny\nhit", 0, "# A\n…\nhit\n# B\n…\nhit", 2),
+            ("# A\nx\n#\ny\nhit", 0, "#\n…\nhit", 1),
+            ("# A\nx\n  # B\ny\nhit", 0, "# A\n…\nhit", 1),
+            ("# A\nx\n# hit", 0, "# hit", 1),
+            ("# A\nhit", 1, "# A\nhit", 1),
+            ("# A\nx\ny\nhit\nz", 1, "# A\n…\ny\nhit\nz", 1),
+            ("# A\nx\nhit\nhit", 0, "# A\n…\nhit\nhit", 2),
+            ("x\nhit\ny", 0, "hit", 1),
+            ("# A\nx", 0, "", 0),
+            ("", 0, "", 0),
+        ] {
+            assert_eq!(
+                (expected.to_owned(), matches),
+                found(text, "hit", context_lines),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_page_without_headings_is_searched_in_one_pass() {
+        let lines = 100_000;
+        let page = vec!["hit"; lines].join("\n");
+        assert_eq!((page.clone(), lines), found(&page, "hit", 2));
     }
 }

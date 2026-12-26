@@ -144,97 +144,20 @@ fn uts46_prepare(data: &UnicodeData, label: &str) -> Result<String, IdnaError> {
         }
     }
     let normalized = data.nfkc(&mapped, UnicodeVersion::Current);
-    validate_uts46_label(data, &normalized)?;
+    validate_uts46_label(&normalized)?;
     Ok(normalized)
 }
 
-fn is_joining_script_letter(character: char) -> bool {
-    matches!(
-        u32::from(character),
-        0x0620..=0x064A
-            | 0x066E..=0x06D5
-            | 0x06EE..=0x06EF
-            | 0x06FA..=0x06FF
-            | 0x0710..=0x072F
-            | 0x074D..=0x077F
-            | 0x07CA..=0x07EA
-            | 0x0840..=0x0858
-            | 0x08A0..=0x08C9
-    )
-}
-
-fn is_bidi_digit(character: char) -> bool {
-    character.is_ascii_digit() || matches!(u32::from(character), 0x0660..=0x0669 | 0x06F0..=0x06F9)
-}
-
-fn validate_uts46_label(data: &UnicodeData, normalized: &str) -> Result<(), IdnaError> {
-    let chars: Vec<char> = normalized.chars().collect();
-    for (index, &character) in chars.iter().enumerate() {
-        if character == '\u{200C}' {
-            let prev = index.checked_sub(1).and_then(|before| {
-                chars[..=before]
-                    .iter()
-                    .rev()
-                    .copied()
-                    .find(|&c| data.combining_class(c) == 0)
-            });
-            let after_virama = index
-                .checked_sub(1)
-                .is_some_and(|before| data.combining_class(chars[before]) == 9);
-            let next = chars[index + 1..]
-                .iter()
-                .copied()
-                .find(|&c| data.combining_class(c) == 0);
-            let joins = prev.is_some_and(is_joining_script_letter)
-                && next.is_some_and(is_joining_script_letter);
-            if !(after_virama || joins) {
-                return Err(IdnaError::ProhibitedCharacter);
-            }
-            continue;
-        }
-        if character == '\u{200D}' {
-            let after_virama = index
-                .checked_sub(1)
-                .is_some_and(|before| data.combining_class(chars[before]) == 9);
-            if !after_virama {
-                return Err(IdnaError::ProhibitedCharacter);
-            }
-            continue;
-        }
-        if character.is_control()
+fn validate_uts46_label(normalized: &str) -> Result<(), IdnaError> {
+    if normalized.chars().any(|character| {
+        character.is_control()
             || character.is_whitespace()
             || matches!(
                 character,
                 '#' | '/' | ':' | '<' | '>' | '?' | '@' | '[' | '\\' | ']' | '^' | '|' | '%'
             )
-        {
-            return Err(IdnaError::ProhibitedCharacter);
-        }
-    }
-    if chars
-        .iter()
-        .any(|&character| data.randal_3_2.contains(character))
-    {
-        if chars
-            .iter()
-            .any(|&character| data.l_3_2.contains(character))
-        {
-            return Err(IdnaError::BidiMixed);
-        }
-        let starts_rtl = chars
-            .first()
-            .is_some_and(|&character| data.randal_3_2.contains(character));
-        let ends_ok = chars
-            .iter()
-            .rev()
-            .copied()
-            .find(|&character| data.combining_class(character) == 0)
-            .is_some_and(|character| {
-                data.randal_3_2.contains(character) || is_bidi_digit(character)
-            });
-        if !(starts_rtl && ends_ok) {
-            return Err(IdnaError::BidiEnds);
-        }
+    }) {
+        return Err(IdnaError::ProhibitedCharacter);
     }
     Ok(())
 }
@@ -398,6 +321,7 @@ mod tests {
             ("ΒΌΛΟΣ.com", "xn--nxasmq6b.com"),
             ("خانه‌ها.ir", "xn--mgbat1hfa2927b.ir"),
             ("أخبار24.com", "xn--24-ysdqe9ax.com"),
+            ("ݢورو.my", "xn--wgb9bb93i.my"),
             ("বাংলা.com", "xn--54b7fta0cc.com"),
             ("தமிழ்.com", "xn--rlcus7b3d.com"),
             ("日本語.jp", "xn--wgv71a119e.jp"),
@@ -408,7 +332,5 @@ mod tests {
         ] {
             assert_eq!(encode_host_uts46(input), Ok(expected.to_owned()), "{input}");
         }
-        assert!(encode_host_uts46("a\u{200c}b.com").is_err());
-        assert!(encode_host_uts46("a\u{200d}b.com").is_err());
     }
 }

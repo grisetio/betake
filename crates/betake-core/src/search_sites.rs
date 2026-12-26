@@ -367,6 +367,16 @@ mod tests {
         assert!(!arabic_excluded.admits("أخبار24.com"));
         assert!(arabic_excluded.admits("unrelated.com"));
 
+        let jawi = SearchSites::of_query("site:ݢورو.my belajar");
+        assert!(jawi.admits("xn--wgb9bb93i.my"));
+        assert!(jawi.admits("ݢورو.my"));
+        assert!(!jawi.admits("unrelated.my"));
+
+        let jawi_excluded = SearchSites::of_query("belajar -site:ݢورو.my");
+        assert!(!jawi_excluded.admits("xn--wgb9bb93i.my"));
+        assert!(!jawi_excluded.admits("ݢورو.my"));
+        assert!(jawi_excluded.admits("unrelated.my"));
+
         assert!(!sites.admits("notexample.com"));
         assert!(!sites.admits("example.com.evil.example"));
         assert!(!sites.admits("com"));

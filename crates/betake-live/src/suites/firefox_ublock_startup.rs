@@ -1,6 +1,8 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use serde_json::Value;
 
 use crate::clock;
 use crate::engine::BrowsingSettings;
@@ -10,8 +12,8 @@ use crate::registry::{
     shown,
 };
 use crate::suites::slice5_helpers::{
-    Browse as _, PATCHED_FIREFOX_ISSUE, PHISHING_LIST, is_adapter_error, offline_ublock, os_error,
-    ublock_source,
+    AddonCase, Browse as _, PATCHED_FIREFOX_ISSUE, PHISHING_LIST, is_adapter_error, offline_ublock,
+    os_error, ublock_source,
 };
 
 pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
@@ -33,6 +35,10 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
             "test_uBO_holds_early_tabs_while_it_fetches_an_unshipped_list",
             ubo_holds_early_tabs_while_it_fetches_an_unshipped_list,
         ),
+        LiveCaseSpec::new(
+            "test_a_full_session_of_tabs_opened_right_after_start_finishes_within_its_deadlines",
+            a_full_session_of_tabs_opened_right_after_start_finishes_within_its_deadlines,
+        ),
     ],
 );
 
@@ -42,6 +48,9 @@ const HELD_LIST_PATH: &str = "/phishing-filter.txt";
 const HOLD: Duration = Duration::from_secs(15);
 const PAGE: &str = "<!doctype html><title>tab</title><p>tab</p>";
 const TAB_NEW_TIMEOUT_DEFAULT_MS: f64 = 10_000.0;
+const OPEN_TIMEOUT_DEFAULT_MS: f64 = 30_000.0;
+const TABS_IN_A_SESSION: usize = 8;
+const ADDON_SEPARATOR: &str = ":";
 
 fn tab_new_budget_seconds() -> f64 {
     TAB_NEW_TIMEOUT_DEFAULT_MS / 1000.0
@@ -169,4 +178,137 @@ fn ubo_holds_early_tabs_while_it_fetches_an_unshipped_list(
         )));
     }
     Ok(())
+}
+
+struct Call {
+    command: String,
+    seconds: f64,
+    budget: f64,
+    status: Option<i32>,
+    stderr: String,
+    payload: Value,
+}
+
+impl Call {
+    fn timed(
+        ctx: &CaseContext<'_>,
+        session: &str,
+        command: &[&str],
+        url: &str,
+        path: &str,
+        budget_ms: f64,
+    ) -> CaseOutcome<Self> {
+        let mut arguments = command.to_vec();
+        arguments.extend([url, "--json"]);
+        let started = clock::now();
+        let completed = ctx.cli(Some(session), &arguments)?;
+        let seconds = clock::now().duration_since(started).as_secs_f64();
+        Ok(Self {
+            command: format!("{} {path}", command.join(" ")),
+            seconds,
+            budget: budget_ms / 1000.0,
+            status: completed.status,
+            stderr: completed.stderr.trim().to_owned(),
+            payload: serde_json::from_str(&completed.stdout).unwrap_or(Value::Null),
+        })
+    }
+
+    fn succeeded(&self) -> bool {
+        self.status == Some(0) && self.payload["status"] == "succeeded"
+    }
+
+    fn in_time(&self) -> bool {
+        self.succeeded() && self.seconds < self.budget
+    }
+
+    fn shown(&self) -> String {
+        let outcome = if self.succeeded() {
+            "succeeded".to_owned()
+        } else if let Some(code) = self.payload["error"]["code"].as_str() {
+            code.to_owned()
+        } else if !self.stderr.is_empty() {
+            format!("exit {:?}: {}", self.status, self.stderr)
+        } else {
+            format!("exit {:?}, no result", self.status)
+        };
+        format!(
+            "{}: {:.2}s of {:.1}s, {outcome}",
+            self.command, self.seconds, self.budget
+        )
+    }
+}
+
+fn opened_right_after_start(
+    ctx: &mut CaseContext<'_>,
+    case: &AddonCase,
+    phishing_list: &Path,
+) -> CaseOutcome {
+    let before = case.addon_starts();
+    ctx.broker(true)?;
+    let environ = &mut ctx.running_broker()?.environ;
+    environ.insert(
+        "BETAKE_ADDON_PATHS".into(),
+        case.addon_path_texts().join(ADDON_SEPARATOR),
+    );
+    environ.insert(
+        "BETAKE_UBLOCK_PHISHING_LIST".into(),
+        phishing_list.display().to_string(),
+    );
+    ctx.start_broker()?;
+    let result = (|| -> CaseOutcome {
+        let session = ctx.session_name("agent");
+        let mut calls = Vec::new();
+        for index in 0..TABS_IN_A_SESSION {
+            let path = format!("/tab-{index}");
+            calls.push(Call::timed(
+                ctx,
+                &session,
+                &["tab", "new"],
+                &case.server.url(&path),
+                &path,
+                TAB_NEW_TIMEOUT_DEFAULT_MS,
+            )?);
+        }
+        let tabs: Vec<(usize, String)> = calls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, call)| {
+                call.payload["result"]["tab_id"]
+                    .as_str()
+                    .map(|tab| (index, tab.to_owned()))
+            })
+            .collect();
+        for (index, tab) in &tabs {
+            let path = format!("/open-{index}");
+            calls.push(Call::timed(
+                ctx,
+                &session,
+                &["open", "--tab", tab],
+                &case.server.url(&path),
+                &path,
+                OPEN_TIMEOUT_DEFAULT_MS,
+            )?);
+        }
+        let opened = calls.len() == 2 * TABS_IN_A_SESSION;
+        if !opened || !calls.iter().all(Call::in_time) {
+            let listed: Vec<String> = calls.iter().map(Call::shown).collect();
+            return Err(CaseError::Failed(format!(
+                "not every tab opened within its deadline: {}",
+                listed.join("; ")
+            )));
+        }
+        case.assert_addons_started(ctx, before)
+    })();
+    let stopped = ctx.stop_broker();
+    result?;
+    stopped
+}
+
+fn a_full_session_of_tabs_opened_right_after_start_finishes_within_its_deadlines(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    let case = AddonCase::new(&ctx.root.clone())?;
+    let phishing_list = ctx.root.join("phishing-filter.txt");
+    fs::write(&phishing_list, PHISHING_LIST).map_err(os_error)?;
+    opened_right_after_start(ctx, &case, &phishing_list)
 }

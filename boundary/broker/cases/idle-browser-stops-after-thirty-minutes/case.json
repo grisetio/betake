@@ -842,10 +842,9 @@
             "type": "hello",
             "protocol": {
               "name": "betake-adapter",
-              "major": 4,
+              "major": 5,
               "minors": [
-                0,
-                1
+                0
               ]
             }
           },

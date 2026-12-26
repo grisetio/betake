@@ -17,8 +17,8 @@ use crate::wire::{
 
 pub const PROTOCOL: &str = "betake-adapter";
 pub const INCOMPATIBLE_PROTOCOL: &str = "incompatible_protocol";
-pub const MAJOR: i64 = 4;
-pub const MINORS: &[i64] = &[0, 1];
+pub const MAJOR: i64 = 5;
+pub const MINORS: &[i64] = &[0];
 
 macro_rules! message_fields {
     ($(#[$meta:meta])* $name:ident { $($field:ident : $ty:ty),* $(,)? }) => {

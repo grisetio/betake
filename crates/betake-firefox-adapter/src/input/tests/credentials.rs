@@ -4,8 +4,8 @@ use betake_adapter_protocol::types::{
     FieldOrigins, SecretFillKind, SecretFillResult, SecretFillStatus,
 };
 use betake_firefox::scripts::{
-    CAPTURE_CANDIDATES_SCRIPT, CAPTURE_READ_SCRIPT, FIELD_CONTEXT_SCRIPT, OTP_BOX_SCRIPT,
-    OTP_GROUP_SCRIPT, SECRET_MATCH_SCRIPT,
+    CAPTURE_CANDIDATES_SCRIPT, CAPTURE_READ_SCRIPT, CONNECTED_SOURCE, FIELD_CONTEXT_SCRIPT,
+    GUARD_FORM_SCRIPT, OTP_BOX_SCRIPT, OTP_GROUP_SCRIPT, SECRET_MATCH_SCRIPT,
 };
 
 use super::*;
@@ -558,6 +558,47 @@ async fn a_single_fill_tracks_the_replacement_and_checks_it_even_when_the_paste_
                     filled_targets: fields(2)
                 })
             );
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_unprotected_default_get_form_never_receives_input() {
+    local(async {
+        let detached = Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::StaleRef,
+            detail: "element is detached".into(),
+        }));
+        for (guard, expected) in [
+            (
+                json!({"value": false}),
+                Ok(SecretFillResult {
+                    status: SecretFillStatus::UnsafeForm,
+                    filled_targets: Vec::new(),
+                }),
+            ),
+            (json!({"stale": true}), detached.clone()),
+            (json!({"gone": true}), detached),
+        ] {
+            let mut harness = Harness::new(move |method, params| match method {
+                "page_run" if params["source"] == FIELD_CONTEXT_SCRIPT => Some(content(json!({
+                    "document_origin": ORIGIN, "sandboxed": false, "has_form": true,
+                    "actions": [ORIGIN], "methods": ["default-get"], "input_type": "password",
+                    "autocomplete": "", "visible": true, "unoccluded": true
+                }))),
+                "page_run" if params["source"] == GUARD_FORM_SCRIPT => {
+                    assert_eq!(params["receiver"], marker(1));
+                    Some(Reply::Done(guard.clone()))
+                }
+                "page_run" if params["source"] == CONNECTED_SOURCE => Some(content(json!(false))),
+                _ => context(method, params, None),
+            })
+            .await;
+            let (outcome, events) = harness.call(secret(SecretFillKind::Password)).await;
+            assert_eq!(outcome, expected);
+            assert_eq!(visible(&events), 0);
+            assert!(harness.sent("input_run").is_empty());
         }
     })
     .await;

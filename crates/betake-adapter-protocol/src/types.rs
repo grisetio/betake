@@ -1105,13 +1105,22 @@ wire_struct! {
     }
 }
 
+wire_enum! {
+    FormMethod {
+        Post = "post",
+        DefaultGet = "default-get",
+        Get = "get",
+        Dialog = "dialog",
+    }
+}
+
 wire_struct! {
     FieldContext {
         top_origin: Option<String>,
         frame_origin: Option<String>,
         sandboxed: bool,
         form_action_origin: Option<String>,
-        form_method: Option<String>,
+        form_method: Option<FormMethod>,
         input_type: String,
         autocomplete: String,
         visible: bool,
@@ -1139,6 +1148,7 @@ wire_enum! {
     SecretFillStatus {
         Filled = "filled",
         OriginChanged = "origin_changed",
+        UnsafeForm = "unsafe_form",
         NotPassword = "not_password",
         Hidden = "hidden",
         Occluded = "occluded",

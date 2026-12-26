@@ -1,0 +1,298 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "input",
+            "credentials",
+            "cookies"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "capture",
+            "result": {
+              "url": "https://bank.test/login",
+              "document": {
+                "entries": [
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "textbox",
+                    "name": "Email",
+                    "states": [],
+                    "target": "u1",
+                    "interactive": true
+                  },
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "textbox",
+                    "name": "Password",
+                    "states": [],
+                    "target": "p1",
+                    "interactive": true
+                  },
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "button",
+                    "name": "Sign in",
+                    "states": [],
+                    "target": "s1",
+                    "interactive": true
+                  }
+                ]
+              }
+            },
+            "repeat": true
+          },
+          {
+            "operation": "field_context",
+            "result": {
+              "top_origin": "https://bank.test/login",
+              "frame_origin": "https://bank.test/login",
+              "sandboxed": false,
+              "form_action_origin": "https://bank.test/session",
+              "form_method": "get",
+              "input_type": "password",
+              "autocomplete": "current-password",
+              "visible": true,
+              "unoccluded": true
+            }
+          },
+          {
+            "operation": "inertness",
+            "result": {
+              "dialogs": [],
+              "inert_controls": 0
+            },
+            "repeat": true
+          },
+          {
+            "operation": "hold_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "release_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ],
+    "vault": {
+      "replies": []
+    }
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.snapshot",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "content": "[tab=tab-1 url=\"https://bank.test/login\"]\n- textbox \"Email\" [ref=e1]\n- textbox \"Password\" [ref=e2]\n- button \"Sign in\" [ref=e3]"
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "page.fill_secret",
+        "arguments": {
+          "ref": "@e2",
+          "secret": "password"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "succeeded",
+        "result": {
+          "status": "unsafe_form",
+          "reason": "the form submits with GET",
+          "next": "do not enter secrets here; use another sign-in form"
+        }
+      }
+    },
+    {
+      "closed": "b"
+    },
+    {
+      "vault": []
+    }
+  ]
+}

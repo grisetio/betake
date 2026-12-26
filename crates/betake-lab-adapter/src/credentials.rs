@@ -7,7 +7,7 @@ use betake_adapter_protocol::types::{
 };
 use betake_adapter_protocol::{ElementTarget, SecretText, ops};
 use betake_core::credentials::{
-    FieldReading, FrameTruth, WebOrigin, capture_refusal, fill_refusal,
+    FieldReading, FrameTruth, Submission, WebOrigin, capture_refusal, check_fill,
     is_masked_secret_placeholder, redact_blind_label,
 };
 use serde_json::{Value, json};
@@ -329,6 +329,33 @@ fn record_fill(
     Ok(())
 }
 
+async fn prepare_secret<B: Backend>(
+    runner: &Runner<'_, B>,
+    target: &Target,
+    call: &ops::FillSecret,
+) -> Result<Option<SecretFillStatus>, Refusal> {
+    let context = read_context(runner, target).await?;
+    match check_fill(&context, &call.origins, call.kind) {
+        Err(status) => Ok(Some(status)),
+        Ok(Submission::Allow) => Ok(None),
+        Ok(Submission::BlockNative) => {
+            match runner
+                .run(
+                    target.frame,
+                    scripts::GUARD_FORM,
+                    Value::Bool(true),
+                    Some(target),
+                )
+                .await
+            {
+                Ok(Value::Bool(true)) => Ok(None),
+                Ok(_) => Ok(Some(SecretFillStatus::UnsafeForm)),
+                Err(ran) => Err(element_failure(runner, ran, Some(target), CONTEXT_FAILURE).await),
+            }
+        }
+    }
+}
+
 pub(crate) async fn fill_secret<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::FillSecret,
@@ -341,8 +368,7 @@ pub(crate) async fn fill_secret<B: Backend>(
         status: SecretFillStatus::NotApplied,
         filled_targets: Vec::new(),
     };
-    let context = read_context(&runner, &target).await?;
-    if let Some(refused) = fill_refusal(&context, &call.origins, call.kind) {
+    if let Some(refused) = prepare_secret(&runner, &target, &call).await? {
         result.status = refused;
         return Ok(result);
     }
@@ -376,8 +402,7 @@ pub(crate) async fn fill_secret<B: Backend>(
     } else {
         let mut serial = Arc::clone(&core.input).lock_owned().await;
         for field in &fields[1..] {
-            let context = read_context(&runner, field).await?;
-            if let Some(refused) = fill_refusal(&context, &call.origins, call.kind) {
+            if let Some(refused) = prepare_secret(&runner, field, &call).await? {
                 result.status = refused;
                 return Ok(result);
             }

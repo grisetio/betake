@@ -342,6 +342,7 @@ name = "betake-live"
 version = "0.2.0"
 dependencies = [
  "betake-adapter-protocol",
+ "betake-boundary",
  "betake-cdp",
  "betake-image",
  "flate2",

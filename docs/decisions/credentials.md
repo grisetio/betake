@@ -16,6 +16,20 @@ Rejected: a login command that found and submitted the form and presented passke
 
 Accepted risk: a failed sign-in can leave a filled password in the page. The broker still masks that field in every read and look, and scrubs the value from every result.
 
+## Trust scripted sign-in, not its native fallback (2026-12-25)
+
+An omitted method is common on sign-in forms whose script sends a request body. It is not evidence that the site meant to send credentials in a URL. An explicit GET, including a submit button's override, is different. Refuse it as an unsafe form, not a vault or origin mismatch.
+
+For an omitted method, require the browser to block native form submissions before entering any secret. A document policy survives removal of the policy element and replacement of the form. It leaves submit handlers and scripted requests available. A submit listener can miss a direct programmatic submission. Guessing whether a handler will cancel the event fails if the handler throws. Changing GET to POST alone risks sending credentials to an unintended endpoint.
+
+Firefox checks the policy before it encodes the query. In the Chrome lab, the blocked URL in a policy violation event already had a query. There the browser also needs a body encoding behind the policy, and a way to discard form data if the form reverts to GET. Discarding all form data would also empty the scripted request.
+
+Removing the submit button immediately after requesting submission let an empty GET through in Chrome. Cancel the event as it bubbles to the root, before the browser starts a native submission. Cancelling during capture makes site handlers that skip already cancelled events ignore the sign-in. Keep the policy and the encoding guard because direct submissions and events that stop propagating can bypass the listener.
+
+Accepted cost: the policy blocks other native forms in the same document, including POST, until a fresh navigation or reload. In Chrome, scripts see a POST method on the guarded form and listeners that run after the guard see a cancelled event. Scripts that ask for data from other GET forms in the same tree receive no entries. Limiting that protection to the original form exposed a query when a replacement form took over the filled input.
+
+The approved origin must still be trusted with the value. Script that reads it can construct its own URL or send it elsewhere, just as on a POST form.
+
 ## Only a completed fill lets a chained submit run (2026-12-13, orchestrator for the user)
 
 `betake fill @REF --secret KIND` exits nonzero for every status except `filled`. A submit chained with && cannot send an empty form while approval is pending, the item is ambiguous or the fill is refused. Plain text and `--json` keep the full result on stdout so the agent can decide what to do next.

@@ -20,7 +20,10 @@ pub(crate) const CAPTURE_READ: &str =
 pub(crate) const CLICKABLES: &str = script!("clickables");
 pub(crate) const CONNECTED: &str = script!("connected");
 pub(crate) const EMBEDDED_DATA: &str = script!("embedded_data");
-pub(crate) const FIELD_CONTEXT: &str = script!("field_context");
+pub(crate) const FIELD_CONTEXT: &str =
+    include_str!("../../../fixtures/firefox/scripts/FIELD_CONTEXT_SCRIPT.js");
+pub(crate) const GUARD_FORM: &str =
+    include_str!("../../../fixtures/firefox/scripts/GUARD_FORM_SCRIPT.js");
 pub(crate) const FRAME_BOXES: &str = script!("frame_boxes");
 pub(crate) const FRAME_ORIGIN: &str = script!("frame_origin");
 pub(crate) const GEOMETRY: &str = script!("geometry");

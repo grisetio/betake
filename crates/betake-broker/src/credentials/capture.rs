@@ -261,9 +261,9 @@ fn refused_origins(refusal: FieldRefusal) -> Reply {
         FieldRefusal::TopOrigin => PAGE_NOT_HTTPS,
         FieldRefusal::FrameOrigin => "the element's frame is not on the page's own https origin",
         FieldRefusal::Sandboxed => "the element is in a sandboxed or opaque frame",
-        FieldRefusal::CrossOriginAction | FieldRefusal::GetSubmission => {
-            "the element's origins cannot hold a capture"
-        }
+        FieldRefusal::CrossOriginAction
+        | FieldRefusal::GetSubmission
+        | FieldRefusal::UnsupportedSubmission => "the element's origins cannot hold a capture",
     };
     Reply::because(CaptureStatus::OriginMismatch, reason)
 }

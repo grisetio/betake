@@ -184,9 +184,9 @@ mod tests {
             .as_deref()
         );
         assert_eq!(
-            Some("status: origin_mismatch\nreason: the form submits with GET\n"),
+            Some("status: unsafe_form\nreason: the form submits with GET\n"),
             rendered(vec![
-                ("status", text("origin_mismatch")),
+                ("status", text("unsafe_form")),
                 ("reason", text("the form submits with GET")),
             ])
             .as_deref()

@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Bounds, ElementInspection, ElementInspectionKind, ErrorCode, LookupKind,
-    PlainFailure, Point, ScrollDirection,
+    AdapterError, Bounds, ElementInspection, ElementInspectionKind, ErrorCode, FieldOrigins,
+    FormMethod, LookupKind, PlainFailure, Point, ScrollDirection, SecretFillKind, SecretFillResult,
+    SecretFillStatus,
 };
 use betake_adapter_protocol::{ElementTarget, Event, FiniteF64, Json, TabId, ops};
 use betake_cdp::{DIRECTORY_VARIABLE, EXECUTABLE_IN_DIRECTORY, Executable};
@@ -642,6 +643,49 @@ const CLIP_CHILD_HTML: &str = r#"<!doctype html>
 
 const CONTROLS_HTML: &str = include_str!("../../../fixtures/keyboard-focus/controls.html");
 const FRAMED_HTML: &str = include_str!("../../../fixtures/keyboard-focus/framed.html");
+const LOGIN_HTML: &str = r#"<!doctype html><title>Login</title>
+<form action="/fallback"><label>Password <input name="pass" type="password"></label></form>
+<script>
+const form = document.forms[0];
+let blocked = 0;
+let scripted = false;
+form.addEventListener('submit', event => {
+  if (event.defaultPrevented) document.title = 'cancelled before site handler';
+  event.preventDefault();
+  scripted = new FormData(form).get('pass') === 'c0rrect horse';
+}, {once: true});
+document.addEventListener('securitypolicyviolation', event => {
+  if (event.effectiveDirective !== 'form-action') return;
+  if (new URL(event.blockedURI).search) document.title = 'query exposed';
+  if (++blocked === 1) {
+    const button = form.appendChild(document.createElement('button'));
+    button.formMethod = 'get';
+    let cancelled = false;
+    window.addEventListener('submit', event => {
+      cancelled = event.defaultPrevented;
+    }, {once: true});
+    form.requestSubmit(button);
+    if (!cancelled) document.title = 'uncancelled submit';
+    button.remove();
+    form.removeAttribute('method');
+    form.submit();
+  } else if (blocked === 2) {
+    const replacement = form.cloneNode(false);
+    form.replaceWith(replacement);
+    replacement.append(form.querySelector('input'));
+    replacement.submit();
+  } else {
+    document.body.append('all native paths blocked');
+  }
+});
+form.addEventListener('input', () => {
+  form.requestSubmit();
+  if (scripted) form.submit();
+}, {once: true});
+</script>"#;
+
+const EDITABLE_HTML: &str = r#"<!doctype html><title>Login</title>
+<form><div contenteditable role="textbox" aria-label="Account"></div></form>"#;
 
 struct LiveSite {
     origin: String,
@@ -676,6 +720,8 @@ impl LiveSite {
                             "200 OK",
                             include_str!("../../../fixtures/contenteditable.html"),
                         ),
+                        "/login" => ("200 OK", LOGIN_HTML),
+                        "/editable" => ("200 OK", EDITABLE_HTML),
                         "/drag" => ("200 OK", DRAG_HTML),
                         "/pictures" => ("200 OK", PICTURES_HTML),
                         "/dates" => ("200 OK", DATES_HTML),
@@ -777,6 +823,118 @@ async fn find_label(adapter: &mut AdapterProcess, tab: &TabId, label: &str) -> E
         [only] => only.target.clone().unwrap(),
         _ => panic!("expected one match for label={label}: {found:?}"),
     }
+}
+
+async fn fill_default_get_field(
+    adapter: &mut AdapterProcess,
+    tab: &TabId,
+    target: ElementTarget,
+    origin: String,
+    kind: SecretFillKind,
+    text: &str,
+) {
+    let (_, context) = adapter
+        .call(ops::FieldContext {
+            tab_id: tab.clone(),
+            target: target.clone(),
+        })
+        .await;
+    assert_eq!(
+        context.map(|field| field.form_method),
+        Ok(Some(FormMethod::DefaultGet))
+    );
+    let (_, result) = adapter
+        .call(ops::FillSecret {
+            tab_id: tab.clone(),
+            target: target.clone(),
+            text: text.to_owned(),
+            origins: FieldOrigins {
+                top_origin: origin.clone(),
+                frame_origin: origin.clone(),
+                form_action_origin: origin,
+            },
+            kind,
+        })
+        .await;
+    assert_eq!(
+        result,
+        Ok(SecretFillResult {
+            status: SecretFillStatus::Filled,
+            filled_targets: vec![target]
+        })
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_secret_is_guarded_before_the_first_input_can_submit_the_form() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let url = site.url("/login");
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &url).await;
+    let pid = adapter.pid;
+    let target = find_label(&mut adapter, &tab, "Password").await;
+    fill_default_get_field(
+        &mut adapter,
+        &tab,
+        target,
+        site.origin,
+        SecretFillKind::Password,
+        "c0rrect horse",
+    )
+    .await;
+    let (_, violation) = adapter
+        .call(ops::WaitForText {
+            tab_id: tab.clone(),
+            text: "all native paths blocked".to_owned(),
+            timeout_ms: 5_000,
+        })
+        .await;
+    assert_eq!(violation, Ok(()));
+    let (_, title) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab.clone(),
+            script: "() => document.title".to_owned(),
+            argument: Json::Null,
+        })
+        .await;
+    assert_eq!(title, Ok(Json::String("Login".to_owned())));
+    assert_eq!(adapter.call(ops::GetUrl { tab_id: tab }).await.1, Ok(url));
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_secret_guards_the_ancestor_form_of_a_contenteditable_field() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/editable")).await;
+    let pid = adapter.pid;
+    let target = find_role(&mut adapter, &tab, "textbox", "Account").await;
+    fill_default_get_field(
+        &mut adapter,
+        &tab,
+        target,
+        site.origin,
+        SecretFillKind::General,
+        "alice",
+    )
+    .await;
+    let (_, method) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab,
+            script: "() => document.forms[0].method".to_owned(),
+            argument: Json::Null,
+        })
+        .await;
+    assert_eq!(method, Ok(Json::String("post".to_owned())));
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
 }
 
 #[tokio::test(flavor = "current_thread")]

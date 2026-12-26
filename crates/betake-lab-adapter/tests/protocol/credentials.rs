@@ -6,7 +6,8 @@ use serde_json::json;
 
 use super::*;
 
-const CONTEXT: &str = include_str!("../../../../fixtures/lab-adapter/scripts/field_context.js");
+const CONTEXT: &str = include_str!("../../../../fixtures/firefox/scripts/FIELD_CONTEXT_SCRIPT.js");
+const GUARD: &str = include_str!("../../../../fixtures/firefox/scripts/GUARD_FORM_SCRIPT.js");
 const BOX: &str = include_str!("../../../../fixtures/firefox/scripts/OTP_BOX_SCRIPT.js");
 const GROUP: &str = include_str!("../../../../fixtures/firefox/scripts/OTP_GROUP_SCRIPT.js");
 const CHECK: &str = include_str!("../../../../fixtures/firefox/scripts/SECRET_MATCH_SCRIPT.js");
@@ -23,6 +24,7 @@ enum Form {
     Advance,
     Manual,
     RefuseLast,
+    UnguardedLast,
     RejectSecond,
     Navigate,
     Replace,
@@ -61,11 +63,18 @@ impl Form {
         let value = if function.contains(CONTEXT) {
             assert_eq!(clicks, 0);
             assert!(typed.is_empty());
+            let has_form = matches!(self, Self::UnguardedLast) && receiver == &marker(count);
             json!({
-                "document_origin": ORIGIN, "sandboxed": false, "has_form": false,
-                "actions": [], "methods": [], "input_type": "password", "autocomplete": "",
+                "document_origin": ORIGIN, "sandboxed": false, "has_form": has_form,
+                "actions": has_form.then_some(ORIGIN).as_slice(),
+                "methods": has_form.then_some("default-get").as_slice(), "input_type": "password", "autocomplete": "",
                 "visible": true, "unoccluded": !(matches!(self, Self::RefuseLast) && receiver == &marker(count))
             })
+        } else if function.contains(GUARD) {
+            assert_eq!(arg, true);
+            assert_eq!(receiver, &marker(count));
+            assert!(typed.is_empty());
+            json!(false)
         } else if function.contains(CAPTURE_READ) {
             if arg["via"] == "clipboard" || (arg["via"] == "auto" && receiver == &marker(2)) {
                 json!({"action":"clipboard","masked":false,"value":null})
@@ -116,6 +125,7 @@ impl Form {
                     Self::Detach => Value::Null,
                     Self::Advance
                     | Self::Manual
+                    | Self::UnguardedLast
                     | Self::RefuseLast
                     | Self::RejectSecond
                     | Self::Navigate
@@ -285,7 +295,10 @@ async fn fill(form: Form, kind: SecretFillKind) -> (SecretFillResult, Vec<String
         .count();
     assert_eq!(
         visible,
-        usize::from(!matches!(form, Form::RefuseLast | Form::Untypable))
+        usize::from(!matches!(
+            form,
+            Form::RefuseLast | Form::UnguardedLast | Form::Untypable
+        ))
     );
     (result.unwrap(), lab.backend.calls())
 }
@@ -298,6 +311,7 @@ async fn split_codes_use_keys_keep_replacements_and_only_click_when_needed() {
         (Form::RejectSecond, 2, 1, SecretFillStatus::NotApplied),
         (Form::Navigate, 7, 1, SecretFillStatus::Filled),
         (Form::RefuseLast, 0, 0, SecretFillStatus::Occluded),
+        (Form::UnguardedLast, 0, 0, SecretFillStatus::UnsafeForm),
     ] {
         let (result, calls) = fill(form, SecretFillKind::Totp).await;
         assert_eq!(result.status, status);

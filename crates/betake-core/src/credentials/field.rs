@@ -1,5 +1,5 @@
 use betake_adapter_protocol::types::{
-    CaptureOrigins, CaptureSecretStatus, FieldContext, FieldOrigins, SecretFillKind,
+    CaptureOrigins, CaptureSecretStatus, FieldContext, FieldOrigins, FormMethod, SecretFillKind,
     SecretFillStatus,
 };
 use serde_json::{Map, Value};
@@ -7,9 +7,6 @@ use serde_json::{Map, Value};
 use super::origin::{OriginPolicy, WebOrigin};
 
 const PASSWORD_INPUT: &str = "password";
-const GET_METHOD: &str = "get";
-const DIALOG_METHOD: &str = "dialog";
-const POST_METHOD: &str = "post";
 const OPAQUE_ORIGIN: &str = "null";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +15,7 @@ pub struct FieldReading {
     pub sandboxed: bool,
     pub has_form: bool,
     pub actions: Vec<String>,
-    pub methods: Vec<String>,
+    pub methods: Vec<FormMethod>,
     pub input_type: String,
     pub autocomplete: String,
     pub visible: bool,
@@ -54,7 +51,12 @@ impl FieldReading {
             sandboxed: flag("sandboxed")?,
             has_form: flag("has_form")?,
             actions: texts(read, "actions")?,
-            methods: texts(read, "methods")?,
+            methods: read
+                .get("methods")?
+                .as_array()?
+                .iter()
+                .map(|method| FormMethod::from_name(method.as_str()?))
+                .collect::<Option<_>>()?,
             input_type: word("input_type")?,
             autocomplete: word("autocomplete")?,
             visible: flag("visible")?,
@@ -83,13 +85,18 @@ impl FieldReading {
                 .cloned()
                 .unwrap_or_else(|| OPAQUE_ORIGIN.to_owned())
         });
-        let method = self.has_form.then(|| {
-            [GET_METHOD, DIALOG_METHOD]
-                .into_iter()
-                .find(|method| self.methods.iter().any(|seen| seen == method))
-                .unwrap_or(POST_METHOD)
-                .to_owned()
-        });
+        let method = if self.has_form {
+            [
+                FormMethod::Get,
+                FormMethod::Dialog,
+                FormMethod::DefaultGet,
+                FormMethod::Post,
+            ]
+            .into_iter()
+            .find(|method| self.methods.contains(method))
+        } else {
+            None
+        };
         FieldContext {
             sandboxed: self.sandboxed || truth.frame_sandboxed || !agrees,
             form_action_origin: action,
@@ -116,6 +123,25 @@ pub enum FieldRefusal {
     CrossOriginAction,
     #[error("the field's form submits with GET")]
     GetSubmission,
+    #[error("the form has no supported submission method")]
+    UnsupportedSubmission,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Submission {
+    Allow,
+    BlockNative,
+}
+
+fn submission(context: &FieldContext) -> Result<Submission, FieldRefusal> {
+    match (context.form_action_origin.is_some(), context.form_method) {
+        (false, None) | (true, Some(FormMethod::Post)) => Ok(Submission::Allow),
+        (true, Some(FormMethod::DefaultGet)) => Ok(Submission::BlockNative),
+        (_, Some(FormMethod::Get)) => Err(FieldRefusal::GetSubmission),
+        (_, Some(FormMethod::Dialog))
+        | (false, Some(FormMethod::Post | FormMethod::DefaultGet))
+        | (true, None) => Err(FieldRefusal::UnsupportedSubmission),
+    }
 }
 
 pub fn field_origins(
@@ -136,13 +162,7 @@ pub fn field_origins(
             .filter(|action| *action == frame)
             .ok_or(FieldRefusal::CrossOriginAction)?,
     };
-    if matches!(
-        context.form_method.as_deref(),
-        Some(GET_METHOD | DIALOG_METHOD)
-    ) && context.form_action_origin.is_some()
-    {
-        return Err(FieldRefusal::GetSubmission);
-    }
+    submission(context)?;
     Ok(FieldOrigins {
         top_origin: top.to_string(),
         frame_origin: frame.to_string(),
@@ -193,49 +213,44 @@ pub fn capture_refusal(
     }
 }
 
-pub fn fill_refusal(
+pub fn check_fill(
     context: &FieldContext,
     expected: &FieldOrigins,
     kind: SecretFillKind,
-) -> Option<SecretFillStatus> {
-    let same = |seen: &Option<String>, wanted: &str| same_origin(seen.as_ref(), wanted);
+) -> Result<Submission, SecretFillStatus> {
     let action = context
         .form_action_origin
         .as_ref()
         .or(context.frame_origin.as_ref());
     let origins_hold = !context.sandboxed
         && expected.top_origin == expected.frame_origin
-        && same(&context.top_origin, &expected.top_origin)
-        && same(&context.frame_origin, &expected.frame_origin)
-        && same(&action.cloned(), &expected.form_action_origin)
-        && !(context.form_action_origin.is_some()
-            && matches!(
-                context.form_method.as_deref(),
-                Some(GET_METHOD | DIALOG_METHOD)
-            ));
+        && same_origin(context.top_origin.as_ref(), &expected.top_origin)
+        && same_origin(context.frame_origin.as_ref(), &expected.frame_origin)
+        && expected.form_action_origin == expected.frame_origin
+        && same_origin(action, &expected.form_action_origin);
     if !origins_hold {
-        Some(SecretFillStatus::OriginChanged)
+        Err(SecretFillStatus::OriginChanged)
     } else if kind == SecretFillKind::Password && context.input_type != PASSWORD_INPUT {
-        Some(SecretFillStatus::NotPassword)
+        Err(SecretFillStatus::NotPassword)
     } else if !context.visible {
-        Some(SecretFillStatus::Hidden)
+        Err(SecretFillStatus::Hidden)
     } else if !context.unoccluded {
-        Some(SecretFillStatus::Occluded)
+        Err(SecretFillStatus::Occluded)
     } else {
-        None
+        submission(context).map_err(|_| SecretFillStatus::UnsafeForm)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use betake_adapter_protocol::types::{
-        CaptureOrigins, CaptureSecretStatus, FieldContext, FieldOrigins, SecretFillKind,
-        SecretFillStatus,
+        CaptureOrigins, CaptureSecretStatus, FieldContext, FieldOrigins, FormMethod,
+        SecretFillKind, SecretFillStatus,
     };
 
     use super::{
-        FieldReading, FieldRefusal, FrameTruth, OriginPolicy, capture_origins, capture_refusal,
-        field_origins, fill_refusal,
+        FieldReading, FieldRefusal, FrameTruth, OriginPolicy, Submission, capture_origins,
+        capture_refusal, check_fill, field_origins,
     };
 
     fn reading() -> FieldReading {
@@ -244,7 +259,7 @@ mod tests {
             sandboxed: false,
             has_form: true,
             actions: vec!["https://example.com/session".to_owned()],
-            methods: vec!["post".to_owned()],
+            methods: vec![FormMethod::Post],
             input_type: "password".to_owned(),
             autocomplete: "current-password".to_owned(),
             visible: true,
@@ -313,13 +328,13 @@ mod tests {
         changed
             .actions
             .push("https://evil.example/steal".to_owned());
-        changed.methods.push("get".to_owned());
+        changed.methods.push(FormMethod::Get);
         let context = changed.context(truth("https://example.com/", "https://example.com/"));
         assert_eq!(
             Some("https://evil.example".to_owned()),
             context.form_action_origin
         );
-        assert_eq!(Some("get".to_owned()), context.form_method);
+        assert_eq!(Some(FormMethod::Get), context.form_method);
         let mut scripted = reading();
         scripted.actions = vec!["javascript:void(0)".to_owned()];
         let opaque = scripted.context(truth("https://example.com/", "https://example.com/"));
@@ -339,7 +354,7 @@ mod tests {
             frame_origin: Some("https://example.com".to_owned()),
             sandboxed: false,
             form_action_origin: Some("https://example.com".to_owned()),
-            form_method: Some("post".to_owned()),
+            form_method: Some(FormMethod::Post),
             input_type: "password".to_owned(),
             autocomplete: "current-password".to_owned(),
             visible: true,
@@ -352,8 +367,40 @@ mod tests {
         let origins = field_origins(&context(), OriginPolicy::default()).unwrap();
         assert_eq!("https://example.com", origins.form_action_origin);
         assert_eq!(
-            None,
-            fill_refusal(&context(), &origins, SecretFillKind::Password)
+            Ok(Submission::Allow),
+            check_fill(&context(), &origins, SecretFillKind::Password)
+        );
+    }
+
+    #[test]
+    fn an_omitted_method_is_not_a_post_and_never_overrides_an_explicit_get() {
+        let origin = "https://example.com";
+        let mut read = reading();
+        read.methods = vec![FormMethod::DefaultGet, FormMethod::Post];
+        let field = read.clone().context(truth(origin, origin));
+        assert_eq!(Some(FormMethod::DefaultGet), field.form_method);
+        let origins = FieldOrigins {
+            top_origin: origin.to_owned(),
+            frame_origin: origin.to_owned(),
+            form_action_origin: origin.to_owned(),
+        };
+        assert_eq!(
+            Ok(&origins),
+            field_origins(&field, OriginPolicy::default()).as_ref()
+        );
+        assert_eq!(
+            Ok(Submission::BlockNative),
+            check_fill(&field, &origins, SecretFillKind::Password)
+        );
+        read.methods.push(FormMethod::Get);
+        let explicit = read.context(truth(origin, origin));
+        assert_eq!(
+            Err(SecretFillStatus::UnsafeForm),
+            check_fill(&explicit, &origins, SecretFillKind::General)
+        );
+        assert_eq!(
+            Err(FieldRefusal::GetSubmission),
+            field_origins(&explicit, OriginPolicy::default())
         );
     }
 
@@ -361,7 +408,7 @@ mod tests {
 
     #[test]
     fn an_unsafe_field_is_refused_before_the_vault_is_asked() {
-        let cases: [(Change, FieldRefusal); 5] = [
+        let cases: [(Change, FieldRefusal); 8] = [
             (|field| field.top_origin = None, FieldRefusal::TopOrigin),
             (
                 |field| field.frame_origin = Some("http://example.com".to_owned()),
@@ -373,8 +420,20 @@ mod tests {
                 FieldRefusal::CrossOriginAction,
             ),
             (
-                |field| field.form_method = Some("get".to_owned()),
+                |field| field.form_method = Some(FormMethod::Get),
                 FieldRefusal::GetSubmission,
+            ),
+            (
+                |field| field.form_method = Some(FormMethod::Dialog),
+                FieldRefusal::UnsupportedSubmission,
+            ),
+            (
+                |field| field.form_method = None,
+                FieldRefusal::UnsupportedSubmission,
+            ),
+            (
+                |field| field.form_action_origin = None,
+                FieldRefusal::UnsupportedSubmission,
             ),
         ];
         for (change, refusal) in cases {
@@ -406,13 +465,13 @@ mod tests {
             form_action_origin: "https://login.example.net".to_owned(),
         };
         assert_eq!(
-            Some(SecretFillStatus::OriginChanged),
-            fill_refusal(&framed, &split, SecretFillKind::Password)
+            Err(SecretFillStatus::OriginChanged),
+            check_fill(&framed, &split, SecretFillKind::Password)
         );
         let same = field_origins(&context(), OriginPolicy::default()).unwrap();
         assert_eq!(
-            None,
-            fill_refusal(&context(), &same, SecretFillKind::Password)
+            Ok(Submission::Allow),
+            check_fill(&context(), &same, SecretFillKind::Password)
         );
     }
 
@@ -442,28 +501,34 @@ mod tests {
         let mut moved = context();
         moved.top_origin = Some("https://other.example".to_owned());
         assert_eq!(
-            Some(SecretFillStatus::OriginChanged),
-            fill_refusal(&moved, &origins, SecretFillKind::Password)
+            Err(SecretFillStatus::OriginChanged),
+            check_fill(&moved, &origins, SecretFillKind::Password)
         );
         let mut text = context();
         text.input_type = "text".to_owned();
         assert_eq!(
-            Some(SecretFillStatus::NotPassword),
-            fill_refusal(&text, &origins, SecretFillKind::Password)
+            Err(SecretFillStatus::NotPassword),
+            check_fill(&text, &origins, SecretFillKind::Password)
         );
-        assert_eq!(None, fill_refusal(&text, &origins, SecretFillKind::General));
-        assert_eq!(None, fill_refusal(&text, &origins, SecretFillKind::Totp));
+        assert_eq!(
+            Ok(Submission::Allow),
+            check_fill(&text, &origins, SecretFillKind::General)
+        );
+        assert_eq!(
+            Ok(Submission::Allow),
+            check_fill(&text, &origins, SecretFillKind::Totp)
+        );
         let mut hidden = context();
         hidden.visible = false;
         assert_eq!(
-            Some(SecretFillStatus::Hidden),
-            fill_refusal(&hidden, &origins, SecretFillKind::Password)
+            Err(SecretFillStatus::Hidden),
+            check_fill(&hidden, &origins, SecretFillKind::Password)
         );
         let mut covered = context();
         covered.unoccluded = false;
         assert_eq!(
-            Some(SecretFillStatus::Occluded),
-            fill_refusal(&covered, &origins, SecretFillKind::Password)
+            Err(SecretFillStatus::Occluded),
+            check_fill(&covered, &origins, SecretFillKind::Password)
         );
     }
 
@@ -471,7 +536,7 @@ mod tests {
     fn a_capture_needs_one_https_origin_and_ignores_the_form() {
         let mut field = context();
         field.form_action_origin = Some("https://evil.example".to_owned());
-        field.form_method = Some("get".to_owned());
+        field.form_method = Some(FormMethod::Get);
         let origins = capture_origins(&field, OriginPolicy::default()).unwrap();
         assert_eq!(
             CaptureOrigins {

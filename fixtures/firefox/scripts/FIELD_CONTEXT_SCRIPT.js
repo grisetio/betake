@@ -3,7 +3,6 @@
   const getter = (prototype, name) => Object.getOwnPropertyDescriptor(prototype, name).get;
   const formAction = getter(HTMLFormElement.prototype, 'action');
   const formMethod = getter(HTMLFormElement.prototype, 'method');
-  const formElements = getter(HTMLFormElement.prototype, 'elements');
   const hasAttribute = Element.prototype.hasAttribute;
   const prototypes = Object.assign(Object.create(null), {
     button: HTMLButtonElement.prototype,
@@ -25,8 +24,12 @@
   const methods = [];
   if (owner) {
     actions.push(formAction.call(owner));
-    methods.push(formMethod.call(owner));
-    for (const control of formElements.call(owner)) {
+    methods.push(hasAttribute.call(owner, 'method') ? formMethod.call(owner) : 'default-get');
+    const overrides = element.getRootNode().querySelectorAll(
+      'button[formaction],button[formmethod],input[formaction],input[formmethod]'
+    );
+    for (const control of overrides) {
+      if (control.form !== owner) continue;
       const prototype = prototypes[control.localName];
       const type = prototype ? typed(control) : null;
       const submits = control.localName === 'button'

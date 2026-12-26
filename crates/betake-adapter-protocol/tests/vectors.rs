@@ -29,7 +29,7 @@ pub fn attachments(value: &Value) -> Vec<Bytes> {
 }
 
 fn root() -> PathBuf {
-    repository().join("fixtures/adapter/v4")
+    repository().join(format!("fixtures/adapter/v{MAJOR}"))
 }
 
 fn manifest() -> Object {
@@ -109,6 +109,21 @@ fn the_vectors_speak_this_protocol_version() {
         get(&manifest, "frame_limit_bytes"),
         &Value::Integer(i64::try_from(MAX_FRAME_BYTES).unwrap().into())
     );
+    let handshake = load(&root().join("messages/handshake.json"));
+    for vector in list(get(&handshake, "vectors")) {
+        let vector = object(vector);
+        let frame = read_one(&hex(get(vector, "bytes_hex"))).unwrap();
+        assert_eq!(frame.object(), object(get(vector, "message")));
+        if let Some(protocol) = frame.object().get("protocol") {
+            let protocol = object(protocol);
+            assert_eq!(get(protocol, "major"), get(&manifest, "major"));
+            if let Some(minor) = protocol.get("minor") {
+                assert!(minors.contains(minor));
+            } else {
+                assert_eq!(list(get(protocol, "minors")), minors.as_slice());
+            }
+        }
+    }
 }
 
 #[test]

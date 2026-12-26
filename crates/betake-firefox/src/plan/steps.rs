@@ -52,6 +52,7 @@ pub enum StepKind {
     KeyDown,
     KeyUp,
     Compose,
+    ReplaceEditor,
     Copy,
     Clear,
     Wheel,
@@ -67,6 +68,7 @@ impl StepKind {
             Self::KeyDown => "keydown",
             Self::KeyUp => "keyup",
             Self::Compose => "compose",
+            Self::ReplaceEditor => "replaceEditor",
             Self::Copy => "copy",
             Self::Clear => "clear",
             Self::Wheel => "wheel",
@@ -97,6 +99,9 @@ pub enum Action {
     Compose {
         text: char,
     },
+    ReplaceEditor {
+        text: String,
+    },
     Copy {
         text: String,
         frame: Option<i64>,
@@ -126,6 +131,7 @@ impl Action {
             Self::KeyDown { .. } => StepKind::KeyDown,
             Self::KeyUp { .. } => StepKind::KeyUp,
             Self::Compose { .. } => StepKind::Compose,
+            Self::ReplaceEditor { .. } => StepKind::ReplaceEditor,
             Self::Copy { .. } => StepKind::Copy,
             Self::Clear { .. } => StepKind::Clear,
             Self::Wheel { .. } => StepKind::Wheel,
@@ -143,6 +149,7 @@ impl Action {
             Self::KeyDown { .. }
             | Self::KeyUp { .. }
             | Self::Compose { .. }
+            | Self::ReplaceEditor { .. }
             | Self::Copy { .. }
             | Self::Clear { .. } => None,
         }
@@ -200,6 +207,7 @@ impl Step {
             }
             Action::KeyDown { key } | Action::KeyUp { key } => fields.extend(key_fields(key)),
             Action::Compose { text } => fields.push(("text", Field::Text(text.to_string()))),
+            Action::ReplaceEditor { text } => fields.push(("text", Field::Text(text.clone()))),
             Action::Copy { text, frame } => {
                 fields.push(("text", Field::Text(text.clone())));
                 fields.push(("frame", frame_field(*frame)));

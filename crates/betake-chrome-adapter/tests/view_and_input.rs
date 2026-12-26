@@ -5,6 +5,7 @@ mod support;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     AdapterError, Bounds, ElementInspection, ElementInspectionKind, ErrorCode, LookupKind,
@@ -15,6 +16,7 @@ use betake_cdp::{DIRECTORY_VARIABLE, EXECUTABLE_IN_DIRECTORY, Executable};
 use betake_chrome_adapter::pinned_version;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::time::Instant;
 
 use crate::support::{AdapterProcess, assert_no_browser_running};
 
@@ -670,6 +672,10 @@ impl LiveSite {
                         "/controls.html" => ("200 OK", CONTROLS_HTML),
                         "/framed.html" => ("200 OK", FRAMED_HTML),
                         "/form" => ("200 OK", FORM_HTML),
+                        "/editor" => (
+                            "200 OK",
+                            include_str!("../../../fixtures/contenteditable.html"),
+                        ),
                         "/drag" => ("200 OK", DRAG_HTML),
                         "/pictures" => ("200 OK", PICTURES_HTML),
                         "/dates" => ("200 OK", DATES_HTML),
@@ -770,6 +776,326 @@ async fn find_label(adapter: &mut AdapterProcess, tab: &TabId, label: &str) -> E
     match found.as_slice() {
         [only] => only.target.clone().unwrap(),
         _ => panic!("expected one match for label={label}: {found:?}"),
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_fill_replaces_a_focused_contenteditable_in_one_edit_before_focus_moves() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/editor")).await;
+    let draft = find_role(&mut adapter, &tab, "textbox", "Draft").await;
+    let block = "Résumé 📝 <b>literal</b>\n\nAnother paragraph.\n".repeat(60) + "End.";
+    let started = Instant::now();
+    let ticket = adapter.send(
+        ops::Fill {
+            tab_id: tab.clone(),
+            text: block.clone(),
+            target: draft,
+        },
+        10_000,
+    );
+    let (events, result) = adapter.finish(&ticket).await;
+    assert_eq!(result, Ok(None));
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(events.contains(&Event::InputVisible {
+        request_id: ticket.id()
+    }));
+    let (_, received) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab,
+            script: "() => {
+                const draft = document.querySelector('#draft');
+                return [draft.dataset.events, draft.dataset.received, document.querySelector('#other').value];
+            }".into(),
+            argument: Json::Null,
+        })
+        .await;
+    assert_eq!(
+        received,
+        Ok(Json::Array(
+            vec![
+                Json::String("draft:paste:false,draft:beforeinput:false,draft:input:false".into()),
+                Json::String(block),
+                Json::String(String::new()),
+            ]
+            .into()
+        ))
+    );
+    let pid = adapter.pid;
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_contenteditable_fill_replaces_type_appends_and_empty_fill_clears() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/editor")).await;
+    let subject = find_role(&mut adapter, &tab, "textbox", "Subject").await;
+    let plain = find_role(&mut adapter, &tab, "textbox", "Plain").await;
+    for (target, append, text, expected) in [
+        (&subject, false, "New", "New"),
+        (&subject, true, "!", "New!"),
+        (&subject, false, "", ""),
+        (&plain, false, "One\n\nTwo", "One\n\nTwo"),
+    ] {
+        let (_, result) = if append {
+            adapter
+                .call(ops::TypeText {
+                    tab_id: tab.clone(),
+                    target: target.clone(),
+                    text: text.into(),
+                })
+                .await
+        } else {
+            adapter
+                .call(ops::Fill {
+                    tab_id: tab.clone(),
+                    target: target.clone(),
+                    text: text.into(),
+                })
+                .await
+        };
+        assert_eq!(result, Ok(None));
+        let (_, value) = adapter
+            .call(ops::RunPageScript {
+                tab_id: tab.clone(),
+                script: "() => {
+                const field = document.activeElement;
+                return field.textContent ? field.innerText : '';
+            }"
+                .into(),
+                argument: Json::Null,
+            })
+            .await;
+        assert_eq!(value, Ok(Json::String(expected.into())));
+    }
+    let outer = find_role(&mut adapter, &tab, "textbox", "Outer").await;
+    let (_, refused) = adapter
+        .call(ops::Fill {
+            tab_id: tab.clone(),
+            target: outer,
+            text: "Do not send".into(),
+        })
+        .await;
+    assert!(matches!(
+        refused,
+        Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::InvalidTarget,
+            ..
+        }))
+    ));
+    let (_, kept) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab,
+            script: "() => document.querySelector('#redirect input').value".into(),
+            argument: Json::Null,
+        })
+        .await;
+    assert_eq!(kept, Ok(Json::String("Keep".into())));
+    let pid = adapter.pid;
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+async fn assert_received(
+    adapter: &mut AdapterProcess,
+    tab: &TabId,
+    target: ElementTarget,
+    expected: &str,
+) {
+    let (_, inspected) = adapter
+        .call(ops::InspectElement {
+            tab_id: tab.clone(),
+            target,
+            kind: ElementInspectionKind::Attribute,
+            attribute_name: Some("data-received".into()),
+        })
+        .await;
+    let ElementInspection::Attribute(attribute) = inspected.unwrap() else {
+        panic!("the editor did not record an edit");
+    };
+    assert_eq!(attribute.value, expected);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_contenteditable_fill_uses_editor_models_and_honors_rejection_under_trusted_types() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/editor")).await;
+    let text = "One  two\n\n  indented\nEnd.";
+    let model = r#"["One  two","","  indented","End."]"#;
+    let spaces = "a  b\n    indented\n\ttab\n";
+    let indented = "First.  Second.\n\n  - nested\n    - deeper\n";
+    for (name, value, expected) in [
+        ("Paste model", text, model),
+        ("Input model", text, model),
+        ("Chips", "", "cleared"),
+        ("Image", "", "cleared"),
+        ("Placeholder widget", "", "cleared"),
+        ("Placeholder widget", "", "cleared"),
+        (
+            "Collapsed paste",
+            "if x:\n\treturn 1",
+            r#"["if x:","    return 1"]"#,
+        ),
+        (
+            "Collapsed paste",
+            "One\ttwo\nThree",
+            r#"["One    two","Three"]"#,
+        ),
+        ("Collapsed paste", "One\ttwo", r#"["One    two"]"#),
+        (
+            "Collapsed paste",
+            "First.  Second.",
+            r#"["First.  Second."]"#,
+        ),
+        (
+            "Collapsed list",
+            "if x:\n\treturn 1\n",
+            r#"["if x:","    return 1",""]"#,
+        ),
+        (
+            "Collapsed heading",
+            "Hi team,\n\nFirst.  Second.\nBye",
+            r#"["Hi team,","","First.  Second.","Bye"]"#,
+        ),
+        (
+            "Draft blocks",
+            "if x:\n\treturn 1\n",
+            r#"["if x:","\treturn 1",""]"#,
+        ),
+        (
+            "Draft blocks",
+            "Hi team,\n\nFirst.  Second.\nBye",
+            r#"["Hi team,","","First.  Second.","Bye"]"#,
+        ),
+        (
+            "Trix blocks",
+            "if x:\n\treturn 1\n",
+            r#"["if x:","\treturn 1",""]"#,
+        ),
+        (
+            "Trix blocks",
+            "Hi team,\n\nFirst.  Second.\nBye",
+            r#"["Hi team,","","First.  Second.","Bye"]"#,
+        ),
+        ("Delayed selection", "Some **bold** text", "Some bold text"),
+        ("Delayed selection", "Some **bold** text", "Some bold text"),
+        ("Delayed selection", "", "cleared"),
+        ("Delayed selection", "", "cleared"),
+        ("Block", "New", "Title\nKeep\nNew"),
+        ("Block", "", "Title\nKeep\n"),
+        ("Spaces", spaces, spaces),
+        ("Spaces", "", ""),
+        ("Wrapped", spaces, spaces),
+        ("Paragraphs", indented, indented),
+    ] {
+        let target = find_role(&mut adapter, &tab, "textbox", name).await;
+        let (_, outcome) = adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                target: target.clone(),
+                text: value.into(),
+            })
+            .await;
+        assert_eq!(outcome, Ok(None), "{name}");
+        assert_received(&mut adapter, &tab, target, expected).await;
+    }
+    for (name, value) in [
+        ("Cancel", "New"),
+        ("Refuse", "New"),
+        ("Revert", "New"),
+        ("Refuse", ""),
+        ("Revert", ""),
+        ("Partial", ""),
+        ("Cancel", "Old"),
+    ] {
+        let target = find_role(&mut adapter, &tab, "textbox", name).await;
+        let (_, outcome) = adapter
+            .call(ops::Fill {
+                tab_id: tab.clone(),
+                target,
+                text: value.into(),
+            })
+            .await;
+        if value == "Old" {
+            assert_eq!(outcome, Ok(None));
+            continue;
+        }
+        assert!(
+            matches!(
+                outcome,
+                Err(AdapterError::Failed(PlainFailure {
+                    code: ErrorCode::InvalidTarget,
+                    ..
+                }))
+            ),
+            "{name}: {outcome:?}"
+        );
+    }
+    let (_, kept) = adapter
+        .call(ops::RunPageScript {
+            tab_id: tab,
+            script: "() => ['cancel', 'refuse', 'revert']
+            .map(id => document.getElementById(id).innerText)
+            .join(',')"
+                .into(),
+            argument: Json::Null,
+        })
+        .await;
+    assert_eq!(kept, Ok(Json::String("Old,Old,Old".into())));
+    let pid = adapter.pid;
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_multiline_fields_can_swap_on_click() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+    for append in [false, true] {
+        let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/editor")).await;
+        for (name, replacement) in [("To area", "Area"), ("To editor", "Editor")] {
+            let target = find_role(&mut adapter, &tab, "textbox", name).await;
+            let (_, result) = if append {
+                adapter
+                    .call(ops::TypeText {
+                        tab_id: tab.clone(),
+                        target,
+                        text: "!".into(),
+                    })
+                    .await
+            } else {
+                adapter
+                    .call(ops::Fill {
+                        tab_id: tab.clone(),
+                        target,
+                        text: "One\nTwo".into(),
+                    })
+                    .await
+            };
+            let actual = find_role(&mut adapter, &tab, "textbox", replacement).await;
+            assert_eq!(result, Ok(Some(actual.clone())), "{name}");
+            let expected = if append { "Start!" } else { "One\nTwo" };
+            assert_received(&mut adapter, &tab, actual, expected).await;
+        }
+        let pid = adapter.pid;
+        assert!(adapter.wait_exit().await.success());
+        assert_no_browser_running(pid).await;
     }
 }
 

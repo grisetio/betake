@@ -1,0 +1,231 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
+<title>Compose</title>
+<style>
+  #draft { position: fixed; top: 0; right: 0; width: 45vw; height: 10000px }
+  [contenteditable], textarea { box-sizing: border-box; width: 240px; min-height: 24px; border: 1px solid }
+  trix-editor { display: block }
+  #document { width: 260px }
+  #before, #wrapped { white-space: pre-wrap }
+  .swap { display: block; height: 44px }
+  #redirect input { width: 100%; box-sizing: border-box }
+</style>
+<div id="draft" role="textbox" aria-label="Draft" contenteditable><b>Replace</b> me</div>
+<div id="subject" role="textbox" aria-label="Subject" contenteditable>Old</div>
+<div role="textbox" aria-label="Plain" contenteditable="plaintext-only">Old</div>
+<div id="redirect" role="textbox" aria-label="Outer" contenteditable><span contenteditable="false"><input aria-label="Inner" value="Keep"></span></div>
+<input id="other" aria-label="Other">
+<div id="paste" role="textbox" aria-label="Paste model" contenteditable><p>Old</p><p>draft</p></div>
+<div id="before" role="textbox" aria-label="Input model" contenteditable><p>Old</p><p>draft</p></div>
+<div id="delayed" role="textbox" aria-label="Delayed selection" contenteditable>Old draft</div>
+<div id="cancel" role="textbox" aria-label="Cancel" contenteditable>Old</div>
+<div id="refuse" role="textbox" aria-label="Refuse" contenteditable>Old</div>
+<div id="revert" role="textbox" aria-label="Revert" contenteditable>Old</div>
+<div id="spaces" role="textbox" aria-label="Spaces" contenteditable>Old</div>
+<div id="wrapped" role="textbox" aria-label="Wrapped" contenteditable>Old</div>
+<div id="paragraphs" role="textbox" aria-label="Paragraphs" contenteditable><p>Old</p></div>
+<div id="collapsed" role="textbox" aria-label="Collapsed paste" contenteditable><p>Old</p></div>
+<div id="collapsed-list" role="textbox" aria-label="Collapsed list" contenteditable><ul><li>a</li><li>b</li></ul></div>
+<div id="collapsed-heading" role="textbox" aria-label="Collapsed heading" contenteditable><h2>Title</h2></div>
+<div id="draft-blocks" role="textbox" aria-label="Draft blocks" contenteditable><h2 data-block="true">Title</h2></div>
+<trix-editor id="trix-blocks" role="textbox" aria-label="Trix blocks" contenteditable><h1>Title</h1></trix-editor>
+<div id="placeholder" role="textbox" aria-label="Placeholder widget" contenteditable>Old</div>
+<div id="chips" role="textbox" aria-label="Chips" contenteditable><span contenteditable="false">bob@example.com</span><span contenteditable="false">amy@example.com</span></div>
+<div id="image" role="textbox" aria-label="Image" contenteditable><img alt="Photo" width="20" height="20"><p><br></p></div>
+<div id="partial" role="textbox" aria-label="Partial" contenteditable>Old<img alt="Photo" width="20" height="20"></div>
+<div id="document" role="group" contenteditable><h1>Title</h1><div contenteditable>Keep</div><div role="textbox" aria-label="Block" contenteditable>Old</div></div>
+<div class="swap" id="to-area" role="textbox" aria-label="To area" contenteditable>Click</div>
+<textarea class="swap" id="to-editor" aria-label="To editor">Click</textarea>
+<script>
+  const draft = document.querySelector("#draft");
+  const subject = document.querySelector("#subject");
+  const other = document.querySelector("#other");
+  const events = [];
+  for (const kind of ["mousedown", "keydown", "copy", "cut", "paste", "beforeinput", "input"]) {
+    document.addEventListener(kind, event => {
+      events.push(event.target.id + ":" + kind + ":" + event.isTrusted);
+      draft.dataset.events = events.join(",");
+      if (kind === "input" && event.target === draft) {
+        draft.dataset.received = draft.innerText;
+        other.focus();
+      }
+      if (kind === "input" && event.target === subject) {
+        subject.dataset.received = subject.textContent;
+      }
+    });
+  }
+  function model(id, kind) {
+    const field = document.querySelector(id);
+    field.addEventListener(kind, event => {
+      event.preventDefault();
+      const data = event.clipboardData || event.dataTransfer;
+      const html = data.getData("text/html");
+      const lines = Array.from(html.matchAll(/<p\b[^>]*>(.*?)<\/p>/g), ([, line]) =>
+        line.replace(/ +/g, " ").replace(/<[^>]+>/g, "").replaceAll("&nbsp;", " ")
+      );
+      if (!getSelection().toString().includes("draft") || lines.join("\n") !== data.getData("text/plain")) {
+        return;
+      }
+      requestAnimationFrame(() => {
+        field.dataset.received = JSON.stringify(lines);
+        const wrapper = document.createElement("div");
+        wrapper.append(...lines.map(line => {
+          const block = document.createElement("p");
+          block.textContent = line;
+          if (!line) block.append(document.createElement("br"));
+          return block;
+        }));
+        field.replaceChildren(kind === "paste" ? wrapper : wrapper.lastElementChild);
+      });
+    });
+  }
+  model("#paste", "paste");
+  model("#before", "beforeinput");
+  const delayed = document.querySelector("#delayed");
+  let selected;
+  document.addEventListener("selectionchange", () => {
+    if (document.activeElement !== delayed) return;
+    const text = getSelection().toString();
+    setTimeout(() => { selected = text; }, 75);
+  });
+  delayed.addEventListener("paste", event => {
+    event.preventDefault();
+    if (selected !== delayed.textContent) return;
+    const text = event.clipboardData.getData("text/plain").replaceAll("**", "");
+    if (delayed.textContent !== text) delayed.textContent = text;
+    getSelection().collapseToEnd();
+    delayed.dataset.received = text;
+  });
+  delayed.addEventListener("keydown", event => {
+    if (event.key !== "Backspace") return;
+    event.preventDefault();
+    if (!event.isTrusted || selected !== delayed.textContent) return;
+    const placeholder = document.createElement("span");
+    placeholder.contentEditable = "false";
+    placeholder.dataset.slatePlaceholder = "true";
+    placeholder.textContent = "Write a message";
+    delayed.replaceChildren(placeholder);
+    delayed.dataset.received = "cleared";
+  });
+  document.querySelector("#cancel").addEventListener("paste", event => {
+    event.preventDefault();
+    getSelection().collapseToEnd();
+  });
+  document.querySelector("#refuse").addEventListener("beforeinput", event => event.preventDefault());
+  document.querySelector("#revert").addEventListener("input", event => {
+    requestAnimationFrame(() => { event.target.textContent = "Old"; });
+  });
+  for (const field of document.querySelectorAll("#chips, #image")) {
+    field.addEventListener("input", () => {
+      if (!field.textContent && !field.querySelector("img, [contenteditable=false]")) {
+        field.dataset.received = "cleared";
+      }
+    });
+  }
+  document.querySelector("#image").addEventListener("keydown", event => {
+    const range = getSelection().getRangeAt(0);
+    if (range.endContainer !== event.currentTarget || range.endOffset !== 1) event.preventDefault();
+  });
+  document.querySelector("#partial").addEventListener("keydown", event => {
+    if (event.key !== "Backspace") return;
+    event.preventDefault();
+    event.currentTarget.firstChild.remove();
+  });
+  const placeholderWidget = document.querySelector("#placeholder");
+  placeholderWidget.addEventListener("keydown", event => {
+    if (event.key !== "Backspace") return;
+    event.preventDefault();
+    const widget = document.createElement("span");
+    widget.contentEditable = "false";
+    widget.setAttribute("aria-hidden", "true");
+    widget.textContent = "Add a comment";
+    placeholderWidget.replaceChildren(widget);
+    placeholderWidget.dataset.received = "cleared";
+  });
+  for (const collapsed of document.querySelectorAll("#collapsed, #collapsed-list, #collapsed-heading")) {
+    collapsed.addEventListener("paste", event => {
+      event.preventDefault();
+      const html = event.clipboardData.getData("text/html");
+      const lines = html
+        ? (/<p\b/i.test(html)
+            ? Array.from(html.matchAll(/<p\b[^>]*>(.*?)<\/p>/g), ([, line]) => line)
+            : [html]
+          ).map(line =>
+            line
+              .replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "")
+              .replace(/[ \t\r\n]+/g, " ")
+              .replace(/<[^>]+>/g, "")
+              .replaceAll("&nbsp;", " ")
+          )
+        : event.clipboardData
+            .getData("text/plain")
+            .split("\n")
+            .map(line => line.replaceAll("\t", "    "));
+      collapsed.dataset.received = JSON.stringify(lines);
+      collapsed.replaceChildren(
+        ...lines.map(line => {
+          const block = document.createElement("p");
+          block.textContent = line;
+          if (!line) block.append(document.createElement("br"));
+          return block;
+        })
+      );
+    });
+  }
+  for (const field of document.querySelectorAll("#draft-blocks, #trix-blocks")) {
+    field.addEventListener("paste", event => {
+      event.preventDefault();
+      const html = event.clipboardData.getData("text/html");
+      const lines = html
+        ? Array.from(html.matchAll(/<p\b[^>]*>(.*?)<\/p>/g), ([, line]) =>
+            line.replace(/<[^>]+>/g, "").replaceAll("&nbsp;", " ").trim()
+          ).filter(Boolean)
+        : event.clipboardData.getData("text/plain").split("\n");
+      field.dataset.received = JSON.stringify(lines);
+      field.replaceChildren(
+        ...lines.map(line => {
+          const block = document.createElement("div");
+          block.dataset.block = "true";
+          block.textContent = line;
+          if (!line) block.append(document.createElement("br"));
+          return block;
+        })
+      );
+    });
+  }
+  for (const field of document.querySelectorAll("#spaces, #wrapped, #paragraphs")) {
+    field.addEventListener("input", () => {
+      field.dataset.received = field.querySelector("p")
+        ? Array.from(field.children, p => p.textContent).join("\n")
+        : field.textContent && field.innerText;
+    });
+  }
+  const doc = document.querySelector("#document");
+  doc.addEventListener("input", () => {
+    doc.lastElementChild.dataset.received = Array.from(doc.children, block => block.textContent).join("\n");
+  });
+  function swap(id, tag, name) {
+    const original = document.querySelector(id);
+    original.addEventListener("mousedown", event => {
+      event.preventDefault();
+      const field = document.createElement(tag);
+      field.setAttribute("aria-label", name);
+      if (tag === "div") {
+        field.contentEditable = "true";
+        field.setAttribute("role", "textbox");
+      }
+      field.className = "swap";
+      field.textContent = "Start";
+      field.addEventListener("input", () => {
+        field.dataset.received = field.value ?? field.innerText;
+      });
+      original.replaceWith(field);
+      field.focus();
+    });
+  }
+  swap("#to-area", "textarea", "Area");
+  swap("#to-editor", "div", "Editor");
+  draft.focus();
+</script>
+<p>Editor ready</p>

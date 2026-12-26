@@ -5,6 +5,7 @@ mod action_changes;
 mod actions;
 mod capture;
 mod choices;
+mod contenteditable;
 mod date_input;
 mod dialogs_uploads;
 mod downloads;
@@ -101,6 +102,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &actions::SUITE,
     &capture::SUITE,
     &choices::SUITE,
+    &contenteditable::SUITE,
     &date_input::SUITE,
     &dialogs_uploads::SUITE,
     &downloads::SUITE,

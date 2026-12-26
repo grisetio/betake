@@ -343,7 +343,35 @@ impl Input {
         kind: Option<&str>,
         aim: Aim,
     ) -> Result<Option<Target>, Failure> {
+        if let Typing::Replace(text) = &typing
+            && kind == Some("editor")
+            && self
+                .read(target.frame(), "editorFocused", target_args(target))
+                .await?
+                == Json::Bool(true)
+        {
+            self.ready(
+                target,
+                &["visible", "enabled", "editable"],
+                None,
+                &mut self.grace(),
+            )
+            .await?;
+            let turn = self.turn().await?;
+            self.fill_editor(&turn, target, text).await?;
+            return Ok(None);
+        }
         let (turn, pressed, replacement) = self.click_editable(target, kind, aim).await?;
+        let effective = replacement.as_ref().unwrap_or(target);
+        if let Typing::Replace(text) = &typing {
+            let swapped_to_editor = kind == Some("lines")
+                && replacement.is_some()
+                && self.typable(effective).await? == "editor";
+            if kind == Some("editor") || swapped_to_editor {
+                self.fill_editor(&turn, effective, text).await?;
+                return Ok(replacement);
+            }
+        }
         let plan = self.draw(|draws| {
             let mut plan = Plan::new();
             let pause =
@@ -353,13 +381,40 @@ impl Input {
         })?;
         let run = Run {
             focus: Some(FocusHolder {
-                target: replacement.clone().unwrap_or_else(|| target.clone()),
+                target: effective.clone(),
                 exact: false,
             }),
             ..Run::on(&[target.frame()])
         };
         self.send(&turn, plan, run).await?;
         Ok(replacement)
+    }
+
+    async fn fill_editor(
+        &self,
+        turn: &InputTurn<'_>,
+        target: &Target,
+        text: &str,
+    ) -> Result<(), Failure> {
+        let mut plan = Plan::new();
+        plan.add(plan::Action::ReplaceEditor {
+            text: text.to_owned(),
+        });
+        let run = Run {
+            focus: Some(FocusHolder {
+                target: target.clone(),
+                exact: false,
+            }),
+            ..Run::on(&[target.frame()])
+        };
+        self.mark_visible();
+        let ran = self.send(turn, plan, run).await?;
+        if ran.as_object().and_then(|fields| fields.get("edited")) != Some(&Json::Bool(true)) {
+            return Err(invalid(
+                "the editor lost focus or refused the edit; run look again",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) async fn type_digit(

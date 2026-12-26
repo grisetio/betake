@@ -1,5 +1,13 @@
 # Interface
 
+## Rich-text replacement is one edit (2026-12-25)
+
+Editors can move focus as soon as the first change arrives. Clearing first risks losing the draft, and typing by character can send the rest to another field. The agent already distinguishes replacement from typing, so a separate paste command would add a choice without solving either problem. A clipboard shortcut would also put unrelated clipboard data at risk (#936).
+
+Editors can accept a paste by canceling the browser's default action and updating their own document. The event result alone cannot distinguish that from a refusal. Plain text alone can also lose empty paragraphs when an editor folds consecutive line breaks. A rich representation may describe paragraph boundaries and whitespace, but the supplied text must stay literal.
+
+Chrome's text insertion API produced separate edits at line breaks. Its HTML command bypassed the editor's input handlers and failed under Trusted Types. For a single clipboard-free edit we accept synthetic events on Chrome, which a page may reject, and no native undo entry when the page leaves insertion to the driver.
+
 ## Looks show the page unaltered (2026-10-28)
 
 Labels drawn on the image hid the small targets agents most needed to see and gave no benefit in the October 2026 benchmark ([look marks benchmark](../research/look-marks-benchmark-2026-10.md)), so refs are listed beside the image instead.

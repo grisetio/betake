@@ -1,5 +1,6 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  ExtensionProcessScript: "resource://gre/modules/ExtensionProcessScript.sys.mjs",
   LoginFormState: "resource://gre/modules/LoginManagerChild.sys.mjs",
   LoginManagerChild: "resource://gre/modules/LoginManagerChild.sys.mjs",
   Logic: "resource://gre/modules/LoginManager.shared.sys.mjs",
@@ -163,26 +164,35 @@ const panAlike = (document, window, points) => {
 const PASTE_COMMAND = "cmd_pasteTransferable";
 const PASTED_FLAVOR = "text/plain";
 
-const transferableOf = (text, loadContext) => {
-  const data = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
-  data.data = text;
+const transferableOf = (formats, loadContext) => {
   const transferable = Cc["@mozilla.org/widget/transferable;1"].createInstance(
     Ci.nsITransferable
   );
   transferable.init(loadContext);
-  transferable.addDataFlavor(PASTED_FLAVOR);
-  transferable.setTransferData(PASTED_FLAVOR, data);
+  for (const [flavor, value] of formats) {
+    const data = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
+    data.data = value;
+    transferable.addDataFlavor(flavor);
+    transferable.setTransferData(flavor, data);
+  }
   return transferable;
 };
 
-const paste = (docShell, text) => {
+const paste = (docShell, text, html = null, preferHtml = false) => {
   if (!docShell.isCommandEnabled(PASTE_COMMAND)) {
     return false;
+  }
+  const formats = [[PASTED_FLAVOR, text]];
+  if (html) {
+    formats.push(["text/html", html]);
+    if (preferHtml) {
+      formats.reverse();
+    }
   }
   const params = Cu.createCommandParams();
   params.setISupportsValue(
     "transferable",
-    transferableOf(text, docShell.QueryInterface(Ci.nsILoadContext))
+    transferableOf(formats, docShell.QueryInterface(Ci.nsILoadContext))
   );
   docShell.doCommandWithParams(PASTE_COMMAND, params);
   return true;
@@ -286,6 +296,17 @@ export class BetakeFieldChild extends JSWindowActorChild {
     if (name === "fill") {
       const element = focusedIn(this.document);
       return fill(element, this.loginOf(element), data);
+    }
+    if (name === "replaceEditor") {
+      const extension = lazy.ExtensionProcessScript.getExtensionChild(data.extensionId);
+      const sandbox = extension.getContext(this.contentWindow).sandbox;
+      const replace = Cu.evalInSandbox("betakeInputContent.replaceEditor", sandbox);
+      const insert = Cu.exportFunction((html, preferHtml) => {
+        if (Date.now() < data.deadline) {
+          paste(this.docShell, data.text, html, preferHtml);
+        }
+      }, sandbox);
+      return replace(Cu.cloneInto(data.target, sandbox), data.text, insert);
     }
     if (name === "paste") {
       return typeof data.text === "string"

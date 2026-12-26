@@ -72,7 +72,7 @@ Commands:
   betake uncheck @REF [--tab TAB_ID]
       Uncheck a checkbox.
   betake fill @REF TEXT [--tab TAB_ID]
-      Replace a field's value; give dates and times as 2026-11-02T14:30.
+      Replace a field's value. In rich-text editors, send all paragraphs at once. Give dates and times as 2026-11-02T14:30.
   betake fill @REF --secret KIND [--item ITEM] [--purpose TEXT] [--tab TAB_ID]
       Fill a field from the user's vault without seeing the value; --secret is username, password, totp or field:NAME.
   betake capture [@REF] [--label LABEL] [--via auto|clipboard|dom] [--tab TAB_ID]

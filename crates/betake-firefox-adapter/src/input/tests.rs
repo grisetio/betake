@@ -1267,6 +1267,76 @@ async fn fill_copies_selects_and_pastes_into_the_field_that_took_focus() {
 }
 
 #[tokio::test]
+async fn focused_editor_fill_is_one_targeted_edit_without_scrolling_keys_or_clipboard() {
+    local(async {
+        let mut harness = Harness::new(|method, params| match (method, params["name"].as_str()) {
+            ("input_read", Some("typable")) => Some(content(json!("editor"))),
+            ("input_read", Some("editorFocused")) => Some(content(json!(true))),
+            ("input_run", _) => Some(Reply::Done(json!({"edited": true}))),
+            _ => None,
+        })
+        .await;
+        let text = "One\n\nTwo 📝\n".repeat(200);
+        let (outcome, events) = harness
+            .call(ops::Fill {
+                tab_id: tab("tab-1"),
+                text: text.clone(),
+                target: token(),
+            })
+            .await;
+        assert_eq!(outcome, Ok(None));
+        assert_eq!(visible(&events), 1);
+        assert_eq!(harness.reads("revealRoute"), 0);
+        assert_eq!(harness.reads("actionable"), 1);
+        let runs = harness.sent("input_run");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["focus"]["target"]["$element"], "el-1");
+        assert_eq!(kinds(&runs[0]), ["replaceEditor"]);
+        assert_eq!(runs[0]["steps"][0]["text"], text);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_refused_editor_edit_is_not_retried_as_keys_or_reported_as_success() {
+    local(async {
+        let mut harness = Harness::new(|method, params| match (method, params["name"].as_str()) {
+            ("input_read", Some("typable")) => Some(content(json!("editor"))),
+            ("input_read", Some("editorFocused")) => Some(content(json!(false))),
+            ("input_run", _) if params["noteFocus"] == 0 => {
+                Some(Reply::Done(json!({"focusBefore": {"$element": "el-0"}})))
+            }
+            ("input_read", Some("typingFocus")) => Some(content(json!({
+                "focused": true,
+                "replacement": {"$element": "el-2", "$document": "doc-1"},
+            }))),
+            ("input_run", _) => Some(Reply::Done(json!({"edited": false}))),
+            _ => None,
+        })
+        .await;
+        let (outcome, events) = harness
+            .call(ops::Fill {
+                tab_id: tab("tab-1"),
+                text: "One\nTwo".into(),
+                target: token(),
+            })
+            .await;
+        assert_eq!(
+            outcome,
+            Err(invalid(
+                "the editor lost focus or refused the edit; run look again"
+            ))
+        );
+        assert_eq!(visible(&events), 1);
+        let runs = harness.sent("input_run");
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[1]["focus"]["target"]["$element"], "el-2");
+        assert_eq!(kinds(&runs[1]), ["replaceEditor"]);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn press_refuses_a_browser_chord_and_an_unknown_key_before_any_input() {
     local(async {
         let mut harness = Harness::new(|_, _| None).await;

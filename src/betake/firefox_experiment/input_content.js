@@ -53,6 +53,8 @@ if (typeof betakeInputContent === "undefined") {
     const frame = () =>
       new Promise(resolve => window.requestAnimationFrame(() => resolve()));
 
+    const editor = betakeEditor(deepActive, visible, enabled, frame);
+
     function screenOrigin() {
       return [window.mozInnerScreenX, window.mozInnerScreenY];
     }
@@ -163,7 +165,10 @@ if (typeof betakeInputContent === "undefined") {
     }
 
     function typableKind(found) {
-      if (found.isContentEditable || found.localName === "textarea") {
+      if (editor.isEditor(found)) {
+        return "editor";
+      }
+      if (found.localName === "textarea") {
         return "lines";
       }
       if (found.localName !== "input" || !typableInput(found)) {
@@ -217,14 +222,18 @@ if (typeof betakeInputContent === "undefined") {
 
     function holdsFocus({ target, exact = false }) {
       const found = resolve(target);
-      return Boolean(found && found.isConnected && betakeFocus.focused(found, Boolean(exact)));
+      return Boolean(
+        found &&
+          found.isConnected &&
+          (betakeFocus.focused(found, Boolean(exact)) || (!exact && editor.focused(found)))
+      );
     }
 
     function typingFocus({ target, point, standIn }) {
       const found = resolve(target);
       const connected = Boolean(found && found.isConnected);
       const active = deepActive();
-      if (connected && betakeFocus.focused(found)) {
+      if (connected && (betakeFocus.focused(found) || editor.focused(found))) {
         return { focused: true };
       }
       const missed = { focused: false, detached: !connected };
@@ -233,7 +242,7 @@ if (typeof betakeInputContent === "undefined") {
         !document.hasFocus() ||
         !active ||
         !editable(active) ||
-        typableKind(active) !== standIn.kind
+        !editor.compatible(typableKind(active), standIn.kind)
       ) {
         return missed;
       }
@@ -1320,6 +1329,8 @@ if (typeof betakeInputContent === "undefined") {
       tabDistance,
       takeFocus,
       typable,
+      editorFocused: ({ target }) => editor.focused(element(target)),
+      editorCleared: ({ target }) => editor.cleared(element(target)),
       typingFocus,
       focusedElement,
       holdsFocus,
@@ -1340,6 +1351,29 @@ if (typeof betakeInputContent === "undefined") {
       }
     }
 
-    return { run };
+    function replaceEditor(target, value, paste) {
+      return editor.replace(element(target), value, ({ found, text }) => {
+        if (found.localName === "textarea") {
+          return paste(null, false);
+        }
+        const collapseSpaces = getComputedStyle(found).whiteSpaceCollapse === "collapse";
+        const paragraphs = editor.paragraphs(
+          found,
+          collapseSpaces ? text.replaceAll("\t", "    ") : text
+        );
+        const trailingBreak = text.endsWith("\n");
+        const preserve = trailingBreak || /\t|  |^ | $/m.test(text);
+        const inlineBreak = trailingBreak && Array.from(found.children).every(child =>
+          getComputedStyle(child).display === "inline"
+        );
+        if (inlineBreak || (preserve && collapseSpaces)) {
+          const html = paragraphs ?? editor.preserved(found, text, collapseSpaces);
+          return paste(html, Boolean(html));
+        }
+        return paste(paragraphs, false);
+      });
+    }
+
+    return { run, replaceEditor };
   })();
 }

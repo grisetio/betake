@@ -1348,6 +1348,27 @@ impl PhoneBrowser {
         self.assert_back_returns_to_the_chat()
     }
 
+    pub fn mouse_move(&self, tab: TabId, point: Point) -> Result<(), PhoneError> {
+        self.send(
+            tab,
+            DispatchMouseEvent {
+                kind: MouseEventType::Moved,
+                at: MousePoint {
+                    x: point.0,
+                    y: point.1,
+                },
+                button: MouseButton::None,
+                buttons: Some(0),
+                click_count: 0,
+                modifiers: None,
+                force: None,
+                delta_x: None,
+                delta_y: None,
+            },
+        )?;
+        Ok(())
+    }
+
     pub fn mouse_click(&self, tab: TabId, point: Point) -> Result<(), PhoneError> {
         let at = MousePoint {
             x: point.0,

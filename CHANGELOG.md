@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `select`, `check`, `uncheck`, `click` on a hidden choice, and `press @REF` reach controls in shadow roots and frames, outside the Tab order, or far down it, instead of answering "click it first" for a click that fails the same way. A control that refuses the focus names the cause and a next step that works.
 - `select` chooses the named option when the page changes the list as the select takes focus, and steers again when the page redraws or closes the open dropdown.
 - `select` and `check` wait for a page that shows the new state late, and `select` says so when the page takes the choice and then resets it.
+- `fill` now replaces multiple paragraphs in a rich-text editor in one edit without using the clipboard. An already focused editor no longer needs to fit on screen for a click (#936).
 
 ## [0.2.0] - 2026-12-20
 

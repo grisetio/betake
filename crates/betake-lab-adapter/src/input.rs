@@ -1766,6 +1766,65 @@ pub(crate) async fn type_digit<B: Backend>(
     Ok((serial, replacement))
 }
 
+async fn editor_focused<B: Backend>(
+    runner: &Runner<'_, B>,
+    target: &Target,
+) -> Result<bool, Refusal> {
+    match runner
+        .run(
+            target.frame,
+            scripts::INPUT_EDITOR_FOCUSED,
+            Value::Null,
+            Some(target),
+        )
+        .await
+    {
+        Ok(value) => Ok(value == Value::Bool(true)),
+        Err(ran) => Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
+    }
+}
+
+async fn fill_editor<B: Backend>(
+    action: &Action<'_, B>,
+    serial: OwnedMutexGuard<()>,
+    target: &Target,
+    text: String,
+) -> Result<(), Refusal> {
+    let runner = action.runner;
+    let mut result = runner
+        .run(
+            target.frame,
+            scripts::INPUT_REPLACE_EDITOR,
+            Value::String(text),
+            Some(target),
+        )
+        .await;
+    if matches!(&result, Ok(Value::String(key)) if key == "backspace") {
+        let _serial = send_chord(
+            action.core,
+            action.tab_id,
+            serial,
+            &Chord::new(Vec::new(), Key::BACKSPACE),
+        )
+        .await?;
+        result = runner
+            .run(
+                target.frame,
+                scripts::INPUT_EDITOR_CLEARED,
+                Value::Null,
+                Some(target),
+            )
+            .await;
+    }
+    match result {
+        Ok(Value::Bool(true)) => Ok(()),
+        Ok(_) => Err(Refusal::InvalidTarget(
+            "the editor lost focus or refused the edit; run look again",
+        )),
+        Err(ran) => Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
+    }
+}
+
 pub(crate) async fn fill<B: Backend>(
     core: Arc<Shared<B>>,
     call: ops::Fill,
@@ -1785,7 +1844,35 @@ pub(crate) async fn fill<B: Backend>(
     if SegmentedKind::named(&kind).is_some() {
         return key_segments(&action, &target, serial, &call.text, &kind).await;
     }
-    let (serial, replacement) = focus_editable(&action, &target, serial, Some(&kind), None).await?;
+    let (serial, replacement) = if kind == "editor" && editor_focused(&runner, &target).await? {
+        ready(
+            &runner,
+            &target,
+            &["visible", "enabled", "editable"],
+            None,
+            action.grace,
+        )
+        .await?;
+        (serial, None)
+    } else {
+        focus_editable(&action, &target, serial, Some(&kind), None).await?
+    };
+    let effective = replacement.as_ref().map(scoped).transpose()?;
+    let editor = match (&effective, kind.as_str()) {
+        (Some(field), "lines" | "editor") => read_typable(&runner, field).await? == "editor",
+        _ => kind == "editor",
+    };
+    if editor {
+        visible.mark();
+        fill_editor(
+            &action,
+            serial,
+            effective.as_ref().unwrap_or(&target),
+            call.text,
+        )
+        .await?;
+        return Ok(replacement);
+    }
     let _serial = clear_field(&core, &call.tab_id, serial).await?;
     if !call.text.is_empty() {
         let page = core.page(&call.tab_id)?;

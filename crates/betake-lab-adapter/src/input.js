@@ -31,6 +31,35 @@ globalThis.betakeLabInput = (() => {
   const frame = () =>
     new Promise(resolve => window.requestAnimationFrame(() => resolve()));
 
+  const editor = betakeEditor(deepActive, visible, enabled, frame, paste);
+
+  function paste({ found, host, text, selected }) {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    const collapseSpaces = getComputedStyle(found).whiteSpaceCollapse === "collapse";
+    const html = editor.paragraphs(found, text, collapseSpaces);
+    if (html) {
+      data.setData("text/html", html);
+    }
+    const options = { bubbles: true, composed: true, cancelable: true };
+    const event = new ClipboardEvent("paste", { ...options, clipboardData: data });
+    if (!host.dispatchEvent(event) || !selected()) {
+      return;
+    }
+    const input = { ...options, inputType: "insertFromPaste", dataTransfer: data };
+    if (!host.dispatchEvent(new InputEvent("beforeinput", input)) || !selected()) {
+      return;
+    }
+    const trailingBreak = text.endsWith("\n");
+    const span = editor.preformatted(trailingBreak ? text.slice(0, -1) : text);
+    if (trailingBreak) {
+      span.append(document.createElement("br"));
+    }
+    found.replaceChildren(span);
+    window.getSelection().collapse(span, span.childNodes.length);
+    host.dispatchEvent(new InputEvent("input", { ...input, cancelable: false }));
+  }
+
   function viewportBox() {
     const quirks = document.compatMode === "BackCompat";
     const sized = quirks ? document.body : document.documentElement;
@@ -108,7 +137,10 @@ globalThis.betakeLabInput = (() => {
   }
 
   function typableKind(found) {
-    if (found.isContentEditable || found.localName === "textarea") {
+    if (editor.isEditor(found)) {
+      return "editor";
+    }
+    if (found.localName === "textarea") {
       return "lines";
     }
     if (found.localName !== "input" || !typableInput(found)) {
@@ -434,7 +466,7 @@ globalThis.betakeLabInput = (() => {
     const found = target instanceof Element ? target : null;
     const connected = Boolean(found && found.isConnected);
     const active = deepActive();
-    if (connected && betakeFocus.focused(found)) {
+    if (connected && (betakeFocus.focused(found) || editor.focused(found))) {
       return { focused: true };
     }
     const missed = { focused: false, detached: !connected };
@@ -443,7 +475,7 @@ globalThis.betakeLabInput = (() => {
       !document.hasFocus() ||
       !active ||
       !editable(active) ||
-      typableKind(active) !== standIn.kind
+      !editor.compatible(typableKind(active), standIn.kind)
     ) {
       return missed;
     }
@@ -932,6 +964,7 @@ globalThis.betakeLabInput = (() => {
     choiceTargets,
     control,
     typable,
+    editor,
     focusedElement,
     typingFocus,
     segments,

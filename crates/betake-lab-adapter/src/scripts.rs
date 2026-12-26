@@ -66,6 +66,10 @@ pub(crate) const INPUT_CHOICE: &str = "(element) => betakeLabInput.choice(elemen
 pub(crate) const INPUT_CHOICE_TARGETS: &str = "(element) => betakeLabInput.choiceTargets(element)";
 pub(crate) const INPUT_CONTROL: &str = "(element) => betakeLabInput.control(element)";
 pub(crate) const INPUT_TYPABLE: &str = "(element) => betakeLabInput.typable(element)";
+pub(crate) const INPUT_EDITOR_FOCUSED: &str = "(element) => betakeLabInput.editor.focused(element)";
+pub(crate) const INPUT_REPLACE_EDITOR: &str =
+    "(element, text) => betakeLabInput.editor.replace(element, text)";
+pub(crate) const INPUT_EDITOR_CLEARED: &str = "(element) => betakeLabInput.editor.cleared(element)";
 pub(crate) const INPUT_FOCUSED_ELEMENT: &str = "() => betakeLabInput.focusedElement()";
 pub(crate) const INPUT_TYPING_FOCUS: &str = "(arg) => betakeLabInput.typingFocus(arg)";
 pub(crate) const INPUT_SEGMENTS: &str = "(element) => betakeLabInput.segments(element)";
@@ -84,6 +88,7 @@ pub(crate) const INPUT_FORGET_SCROLLER: &str = "(arg) => betakeLabInput.forgetSc
 const ARIA: &str = include_str!("../../../src/betake/firefox_experiment/aria.js");
 const CLICKABLE: &str = include_str!("../../../src/betake/firefox_experiment/clickable.js");
 const FOCUS: &str = include_str!("../../../src/betake/firefox_experiment/focus.js");
+const EDITOR: &str = include_str!("../../../src/betake/firefox_experiment/editor.js");
 const PAGE: &str = include_str!("../../../src/betake/firefox_experiment/page.js");
 const LAB: &str = include_str!("lab.js");
 const INPUT: &str = include_str!("input.js");
@@ -96,7 +101,7 @@ pub(crate) fn install() -> &'static str {
     static INSTALL: OnceLock<String> = OnceLock::new();
     INSTALL.get_or_init(|| {
         format!(
-            "() => {{\n{INSTALLED}\n{ARIA}\n;\n{CLICKABLE}\n;\n{FOCUS}\n;\n{PAGE}\n;\n{LAB}\n;\n{INPUT}\n  return {{ installed: true }};\n}}"
+            "() => {{\n{INSTALLED}\n{ARIA}\n;\n{CLICKABLE}\n;\n{FOCUS}\n;\n{PAGE}\n;\n{LAB}\n;\n{EDITOR}\n;\n{INPUT}\n  return {{ installed: true }};\n}}"
         )
     })
 }

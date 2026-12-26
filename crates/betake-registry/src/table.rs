@@ -661,7 +661,8 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
         operation: Operation::PageFill,
         path: &["fill"],
-        summary: "Replace a field's value; give dates and times as 2026-11-02T14:30.",
+        summary: "Replace a field's value. In rich-text editors, send all paragraphs at \
+            once. Give dates and times as 2026-11-02T14:30.",
         kind: CommandKind::Action,
         audience: Audience::Model(typing()),
         arguments: &[REF, positional(ArgumentName::Text, "TEXT", ValueType::Text)],

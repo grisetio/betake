@@ -6,6 +6,7 @@ var betakeInput = (() => {
   const CONTENT_FILE = "input_content.js";
   const CLICKABLE_FILE = "clickable.js";
   const FOCUS_FILE = "focus.js";
+  const EDITOR_FILE = "editor.js";
   const NATIVE_MOUSE = { move: 3, down: 1, up: 2 };
   const SPIN_LEAD_MS = 3;
   const DISPATCH_WAIT_MS = 1000;
@@ -33,6 +34,7 @@ var betakeInput = (() => {
   const BARRIER_MS = 250;
   const PRESS_CHECK_LEAD_MS = 20;
   const ESCAPE = { key: "Escape", code: "Escape", keyCode: 27, location: 0 };
+  const BACKSPACE = { key: "Backspace", code: "Backspace", keyCode: 8, location: 0 };
   const KEY_STARTS = new Set(["keydown", "compose"]);
   const POINTER_STEPS = new Set(["move", "down", "up", "wheel", "pan"]);
   const PAN_PHASES = new Set(["begin", "update", "end"]);
@@ -43,6 +45,7 @@ var betakeInput = (() => {
     "keydown",
     "keyup",
     "compose",
+    "replaceEditor",
   ]);
 
   const sleep = ms => new Promise(resolve => inputSetTimeout(resolve, ms));
@@ -170,7 +173,8 @@ var betakeInput = (() => {
         step.at < previous ||
         (FRAME_STEPS.has(step.kind) &&
           !(Number.isInteger(step.frame) || step.frame === null)) ||
-        (step.kind === "copy" && typeof step.text !== "string") ||
+        ((step.kind === "copy" || step.kind === "replaceEditor") &&
+          typeof step.text !== "string") ||
         (step.kind === "pan" &&
           (!PAN_PHASES.has(step.phase) ||
             ![step.x, step.y, step.dx, step.dy].every(Number.isFinite)))
@@ -366,6 +370,7 @@ var betakeInput = (() => {
     const contentUrl = extension.baseURI.resolve(CONTENT_FILE);
     const clickableUrl = extension.baseURI.resolve(CLICKABLE_FILE);
     const focusUrl = extension.baseURI.resolve(FOCUS_FILE);
+    const editorUrl = extension.baseURI.resolve(EDITOR_FILE);
     let busy = Promise.resolve();
 
     const exclusive = run => {
@@ -380,6 +385,7 @@ var betakeInput = (() => {
         jsExecuteScriptSources: [
           { file: clickableUrl },
           { file: focusUrl },
+          { file: editorUrl },
           { file: contentUrl },
           { code },
         ],
@@ -743,6 +749,7 @@ var betakeInput = (() => {
       let stopped = false;
       let watched = 0;
       let pasted = null;
+      let edited = null;
       let focusBefore;
       let focusChecked = false;
       try {
@@ -871,6 +878,31 @@ var betakeInput = (() => {
                 { onCompleteDispatch: resolve }
               )
             );
+          } else if (step.kind === "replaceEditor") {
+            const context = Services.focus.focusedContentBrowsingContext;
+            const top = entry.tab.linkedBrowser.browsingContext;
+            if (!context || context.top !== top || focusedFrame(entry) !== focus.frame) {
+              throw new DriverError("focus_moved");
+            }
+            const actor = context.currentWindowGlobal.getActor("BetakeField");
+            edited = await bounded(
+              actor.sendQuery("replaceEditor", {
+                extensionId: extension.id,
+                target: focus.target,
+                text: step.text,
+                deadline,
+              }),
+              deadline
+            );
+            if (edited === "backspace") {
+              checkDeadline(deadline);
+              requireKeyTarget(entry, started);
+              keys.send(win, { ...BACKSPACE, kind: "keydown" });
+              keys.send(win, { ...BACKSPACE, kind: "keyup" });
+              edited = await contentValue(entry, focus.frame, "editorCleared", {
+                target: focus.target,
+              }, deadline);
+            }
           } else if (step.kind === "copy") {
             watched = step.frame ?? focusedFrame(entry);
             copy(win, step.text);
@@ -933,6 +965,9 @@ var betakeInput = (() => {
       };
       if (pasted !== null) {
         ran.pasted = pasted;
+      }
+      if (edited !== null) {
+        ran.edited = edited;
       }
       if (focusBefore !== undefined) {
         ran.focusBefore = focusBefore;
@@ -1158,6 +1193,8 @@ var betakeInput = (() => {
         const { steps, stop, noteFocus, focus, highlight } = plan;
         if (
           !validPlan(steps) ||
+          (steps.some(step => step.kind === "replaceEditor") &&
+            (focus == null || steps.length !== 1)) ||
           (stop != null && steps.some(step => step.kind !== "move")) ||
           !(noteFocus == null || Number.isInteger(noteFocus)) ||
           !(highlight == null || Number.isInteger(highlight)) ||
@@ -1184,7 +1221,7 @@ var betakeInput = (() => {
       }) {
         if (
           !validPlan(steps) ||
-          steps.some(step => FRAME_STEPS.has(step.kind)) ||
+          steps.some(step => FRAME_STEPS.has(step.kind) || step.kind === "replaceEditor") ||
           !Number.isFinite(waitMs)
         ) {
           throw new DriverError("invalid_plan");

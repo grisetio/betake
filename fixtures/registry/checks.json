@@ -88,7 +88,7 @@
     "role": "button",
     "with_url": true
    },
-   "refusal": "--with-url requires ROLE to be link"
+   "refusal": "--with-url requires ROLE to be link or img"
   },
   {
    "operation": "page.find_role",
@@ -133,6 +133,39 @@
     "full": true
    },
    "refusal": "arguments are mutually exclusive: full, limit"
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "img",
+    "with_url": true
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "img",
+    "name": "shoe",
+    "with_url": true
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "button",
+    "name": ""
+   },
+   "refusal": "--name is blank; give the whole name or part of it"
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "button",
+    "name": " \t"
+   },
+   "refusal": "--name is blank; give the whole name or part of it"
   },
   {
    "operation": "page.find_text",
@@ -241,7 +274,7 @@
   {
    "operation": "page.click",
    "arguments": {},
-   "refusal": "click needs a @REF or --at X,Y"
+   "refusal": "click needs a @REF, --at X,Y, or --role ROLE with --name NAME"
   },
   {
    "operation": "page.click",
@@ -259,6 +292,210 @@
     ]
    },
    "refusal": null
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "role": "button",
+    "name": "Save"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "role": "button"
+   },
+   "refusal": "--role needs --name NAME, the whole name or part of it"
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "name": "Save"
+   },
+   "refusal": "click needs a @REF, --at X,Y, or --role ROLE with --name NAME"
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "at": [
+     4,
+     2
+    ],
+    "name": "Save"
+   },
+   "refusal": "arguments are mutually exclusive: at, name"
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "role": "button",
+    "name": " "
+   },
+   "refusal": "--name is blank; give the whole name or part of it"
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "ref": "@e1",
+    "role": "button",
+    "name": "Save"
+   },
+   "refusal": "arguments are mutually exclusive: ref, role"
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "ref": "@e1",
+    "name": "Save"
+   },
+   "refusal": "arguments are mutually exclusive: ref, name"
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "at": [
+     4,
+     2
+    ],
+    "role": "button",
+    "name": "Save"
+   },
+   "refusal": "arguments are mutually exclusive: at, role"
+  },
+  {
+   "operation": "page.fill",
+   "arguments": {
+    "ref": "@e1",
+    "text": "@e2"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.fill",
+   "arguments": {
+    "role": "textbox",
+    "name": "Size",
+    "text": "L"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.fill",
+   "arguments": {
+    "text": "L"
+   },
+   "refusal": "fill needs a @REF, or --role ROLE with --name NAME"
+  },
+  {
+   "operation": "page.fill",
+   "arguments": {
+    "text": "@e1"
+   },
+   "refusal": "TEXT is missing after @REF"
+  },
+  {
+   "operation": "page.fill",
+   "arguments": {
+    "text": "@e1",
+    "role": "textbox",
+    "name": "Size"
+   },
+   "refusal": "TEXT is missing after @REF"
+  },
+  {
+   "operation": "page.fill",
+   "arguments": {
+    "role": "textbox",
+    "text": "L"
+   },
+   "refusal": "--role needs --name NAME, the whole name or part of it"
+  },
+  {
+   "operation": "page.fill",
+   "arguments": {
+    "role": "textbox",
+    "name": "",
+    "text": "L"
+   },
+   "refusal": "--name is blank; give the whole name or part of it"
+  },
+  {
+   "operation": "page.fill",
+   "arguments": {
+    "ref": "@e1",
+    "role": "textbox",
+    "name": "Size",
+    "text": "L"
+   },
+   "refusal": "arguments are mutually exclusive: ref, role"
+  },
+  {
+   "operation": "page.select",
+   "arguments": {
+    "ref": "@e1",
+    "value": "@e2"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.select",
+   "arguments": {
+    "role": "textbox",
+    "name": "Size",
+    "value": "L"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.select",
+   "arguments": {
+    "value": "L"
+   },
+   "refusal": "select needs a @REF, or --role ROLE with --name NAME"
+  },
+  {
+   "operation": "page.select",
+   "arguments": {
+    "value": "@e1"
+   },
+   "refusal": "VALUE is missing after @REF"
+  },
+  {
+   "operation": "page.select",
+   "arguments": {
+    "value": "@e1",
+    "role": "textbox",
+    "name": "Size"
+   },
+   "refusal": "VALUE is missing after @REF"
+  },
+  {
+   "operation": "page.select",
+   "arguments": {
+    "role": "textbox",
+    "value": "L"
+   },
+   "refusal": "--role needs --name NAME, the whole name or part of it"
+  },
+  {
+   "operation": "page.select",
+   "arguments": {
+    "role": "textbox",
+    "name": "",
+    "value": "L"
+   },
+   "refusal": "--name is blank; give the whole name or part of it"
+  },
+  {
+   "operation": "page.select",
+   "arguments": {
+    "ref": "@e1",
+    "role": "textbox",
+    "name": "Size",
+    "value": "L"
+   },
+   "refusal": "arguments are mutually exclusive: ref, role"
   },
   {
    "operation": "page.press",

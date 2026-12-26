@@ -305,6 +305,7 @@ version = "0.2.0"
 dependencies = [
  "betake-adapter-protocol",
  "betake-core",
+ "betake-observation",
  "betake-page",
  "betake-page-data",
  "betake-protocol",

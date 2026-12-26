@@ -16,11 +16,13 @@ pub const GUIDANCE: &str = "betake is a real browser in the background that keep
     can link the visit to them.\n\n\
     read shows the page as text with refs such as @e1 on its links, buttons, and form \
     controls, while find returns only matching elements, with refs; pass a ref to any \
-    element command. Element actions report what they changed, so read again only for \
-    content you have not seen. betake prints the saved path on the command that \
-    started a download or as a late download on a later command. Answer \
-    any open dialog first. If the path is missing, run wait --download instead \
-    of repeating the action.\n\n\
+    element command. When you know a control's role and name, give click, fill or select \
+    --role and --name instead of a ref: it acts on the one element that matches, and \
+    otherwise changes nothing and lists the refs to choose from. Element actions report \
+    what they changed, so read again only for content you have not seen. betake prints \
+    the saved path on the command that started a download or as a late download on a \
+    later command. Answer any open dialog first. If the path is missing, run wait \
+    --download instead of repeating the action.\n\n\
     When meaning is visual, such as canvases, charts, colours, layout, or controls \
     without names, run look first and view the image it saves. When an exact number \
     matters and the image does not show it, run data: charts and configurators often \

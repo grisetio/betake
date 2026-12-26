@@ -4,7 +4,7 @@ Usage:
 
 Commands:
   betake find role ROLE [--name NAME] [--limit N] [--with-url] [--full] [--tab TAB_ID]
-      Find elements by accessibility role; --name matches whole names, and --with-url adds link targets.
+      Find elements by accessibility role; --name matches whole names, or parts of names when no whole name does, and --with-url adds link or img URLs.
 
 Options:
   --timeout DURATION  Limit how long the command runs once started.

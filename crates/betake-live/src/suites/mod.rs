@@ -49,6 +49,7 @@ mod look;
 mod loopback_only;
 mod machine_identity;
 mod modals;
+mod named_targets;
 mod native_windows;
 mod navigating_settle;
 mod observations;
@@ -155,6 +156,7 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &loopback_only::SUITE,
     &machine_identity::SUITE,
     &modals::SUITE,
+    &named_targets::SUITE,
     &native_windows::SUITE,
     &navigating_settle::SUITE,
     &navigating_settle::CACHED_HISTORY_SUITE,

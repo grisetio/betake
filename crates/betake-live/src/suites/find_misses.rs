@@ -8,12 +8,12 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
     EngineScope::Neutral,
     Lane::Parallel,
     &[LiveCaseSpec::new(
-        "test_a_partial_name_misses_names_the_button_and_keeps_earlier_refs",
-        a_partial_name_misses_names_the_button_and_keeps_earlier_refs,
+        "test_a_misspelled_name_misses_names_the_button_and_keeps_earlier_refs",
+        a_misspelled_name_misses_names_the_button_and_keeps_earlier_refs,
     )],
 );
 
-fn a_partial_name_misses_names_the_button_and_keeps_earlier_refs(
+fn a_misspelled_name_misses_names_the_button_and_keeps_earlier_refs(
     ctx: &mut CaseContext<'_>,
 ) -> CaseOutcome {
     wrote(
@@ -28,8 +28,8 @@ fn a_partial_name_misses_names_the_button_and_keeps_earlier_refs(
         let snapshot = ctx.session_result(&session, &["snapshot", "-i"])?;
         let publish = snapshot_ref(&text_of(&snapshot["content"]), "button \"Publish\"")?;
 
-        let plain = ctx.cli(Some(&session), &["find", "role", "button", "--name", "Theme"])?;
-        let missed = ctx.session_error(&session, &["find", "role", "button", "--name", "Theme"])?;
+        let plain = ctx.cli(Some(&session), &["find", "role", "button", "--name", "Teme Custom"])?;
+        let missed = ctx.session_error(&session, &["find", "role", "button", "--name", "Teme Custom"])?;
         ctx.session_result(&session, &["click", &format!("@{publish}")])?;
         ctx.session_result(&session, &["wait", "--text", "published"])?;
         let found = ctx.session_result(
@@ -40,7 +40,7 @@ fn a_partial_name_misses_names_the_button_and_keeps_earlier_refs(
         ctx.assert_eq(1, plain.status)?;
         ctx.assert_eq("", &plain.stdout)?;
         ctx.assert_eq(
-            "not_found: no matches: --name must match the whole name, ignoring case; closest names: \"Theme Custom\"",
+            "not_found: no matches: --name matches a whole name or part of one, ignoring case; closest names: \"Theme Custom\"",
             plain.stderr.lines().next().unwrap_or_default(),
         )?;
         ctx.assert_eq("not_found", &missed["code"])?;

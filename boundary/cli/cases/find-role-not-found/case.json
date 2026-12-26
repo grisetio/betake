@@ -4,7 +4,7 @@
     "role",
     "button",
     "--name",
-    "Save",
+    "Saves",
     "--tab",
     "tab-9"
   ],
@@ -46,7 +46,7 @@
           "operation": "page.find_role",
           "arguments": {
             "role": "button",
-            "name": "Save",
+            "name": "Saves",
             "limit": 100,
             "with_url": false,
             "full": false,
@@ -65,7 +65,7 @@
             "status": "failed",
             "error": {
               "code": "not_found",
-              "detail": "no matches: --name must match the whole name, ignoring case; closest names: \"Save draft\", \"Saved\""
+              "detail": "no matches: --name matches a whole name or part of one, ignoring case; closest names: \"Save draft\", \"Saved\""
             }
           }
         ]

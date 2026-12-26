@@ -1,0 +1,14 @@
+{
+  "args": [
+    "fill",
+    "--secret",
+    "password",
+    "--role",
+    "textbox",
+    "--name",
+    "Password",
+    "--purpose",
+    "Sign in"
+  ],
+  "exit": 2
+}

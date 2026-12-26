@@ -1,3 +1,4 @@
+use betake_observation::Ref;
 use betake_protocol::{Integer, JsonString, Value};
 use betake_registry::{ArgumentName, Operation};
 use betake_values::WireUpload;
@@ -157,6 +158,77 @@ impl Input {
 
     pub const fn reports_value(&self) -> bool {
         matches!(self, Self::Fill { .. } | Self::Type { .. })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedElement {
+    pub role: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NamedAct {
+    Click,
+    Fill { text: String },
+    Select { value: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedInput {
+    pub element: NamedElement,
+    pub act: NamedAct,
+}
+
+impl NamedInput {
+    pub const fn operation(&self) -> Operation {
+        match self.act {
+            NamedAct::Click => Operation::PageClick,
+            NamedAct::Fill { .. } => Operation::PageFill,
+            NamedAct::Select { .. } => Operation::PageSelect,
+        }
+    }
+
+    pub fn on(&self, reference: Ref) -> Input {
+        let reference = JsonString::from(reference.to_string());
+        match &self.act {
+            NamedAct::Click => Input::Click {
+                reference: Some(reference),
+                at: None,
+            },
+            NamedAct::Fill { text } => Input::Fill {
+                reference,
+                text: text.clone(),
+            },
+            NamedAct::Select { value } => Input::Select {
+                reference,
+                value: value.clone(),
+            },
+        }
+    }
+
+    pub(crate) fn parse(operation: Operation, arguments: &CheckedArguments) -> Option<Self> {
+        arguments.text(ArgumentName::Role)?;
+        let act = if operation == Operation::PageClick {
+            NamedAct::Click
+        } else if operation == Operation::PageFill {
+            NamedAct::Fill {
+                text: text(arguments, ArgumentName::Text),
+            }
+        } else if operation == Operation::PageSelect {
+            NamedAct::Select {
+                value: text(arguments, ArgumentName::Value),
+            }
+        } else {
+            return None;
+        };
+        Some(Self {
+            element: NamedElement {
+                role: text(arguments, ArgumentName::Role),
+                name: text(arguments, ArgumentName::Name),
+            },
+            act,
+        })
     }
 }
 

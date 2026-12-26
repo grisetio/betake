@@ -18,6 +18,21 @@ const DRAG_ENDS: &[ArgumentName] = &[
     ArgumentName::ToRef,
 ];
 
+const ROLE_NEEDS_NAME: Check = Check::Needs {
+    argument: ArgumentName::Role,
+    needs: ArgumentName::Name,
+    refusal: "--role needs --name NAME, the whole name or part of it",
+};
+const NAME_NEEDS_ROLE: Check = Check::Needs {
+    argument: ArgumentName::Name,
+    needs: ArgumentName::Role,
+    refusal: "--name needs --role ROLE",
+};
+const NAME_NOT_BLANK: Check = Check::NotBlank {
+    argument: ArgumentName::Name,
+    refusal: "--name is blank; give the whole name or part of it",
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Check {
     Needs {
@@ -28,7 +43,7 @@ pub enum Check {
     OnlyWith {
         switch: ArgumentName,
         argument: ArgumentName,
-        text: &'static str,
+        texts: &'static [&'static str],
         refusal: &'static str,
     },
     AnyOf {
@@ -42,6 +57,14 @@ pub enum Check {
     },
     DataPath {
         argument: ArgumentName,
+    },
+    NotBlank {
+        argument: ArgumentName,
+        refusal: &'static str,
+    },
+    FollowsRef {
+        argument: ArgumentName,
+        refusal: &'static str,
     },
     HandoffReason,
     KeyIsNotRef,
@@ -87,12 +110,15 @@ impl Operation {
                     argument: ArgumentName::Path,
                 },
             ],
-            Self::PageFindRole => &[Check::OnlyWith {
-                switch: ArgumentName::WithUrl,
-                argument: ArgumentName::Role,
-                text: "link",
-                refusal: "--with-url requires ROLE to be link",
-            }],
+            Self::PageFindRole => &[
+                Check::OnlyWith {
+                    switch: ArgumentName::WithUrl,
+                    argument: ArgumentName::Role,
+                    texts: &["link", "img"],
+                    refusal: "--with-url requires ROLE to be link or img",
+                },
+                NAME_NOT_BLANK,
+            ],
             Self::TabHandoff => &[
                 Check::HandoffReason,
                 Check::AtMost {
@@ -101,10 +127,41 @@ impl Operation {
                     refusal: "--timeout must not exceed 60 minutes for a handoff",
                 },
             ],
-            Self::PageClick => &[Check::AnyOf {
-                arguments: &[ArgumentName::Ref, ArgumentName::At],
-                refusal: "click needs a @REF or --at X,Y",
-            }],
+            Self::PageClick => &[
+                Check::AnyOf {
+                    arguments: &[ArgumentName::Ref, ArgumentName::At, ArgumentName::Role],
+                    refusal: "click needs a @REF, --at X,Y, or --role ROLE with --name NAME",
+                },
+                ROLE_NEEDS_NAME,
+                NAME_NEEDS_ROLE,
+                NAME_NOT_BLANK,
+            ],
+            Self::PageFill => &[
+                Check::FollowsRef {
+                    argument: ArgumentName::Text,
+                    refusal: "TEXT is missing after @REF",
+                },
+                Check::AnyOf {
+                    arguments: &[ArgumentName::Ref, ArgumentName::Role],
+                    refusal: "fill needs a @REF, or --role ROLE with --name NAME",
+                },
+                ROLE_NEEDS_NAME,
+                NAME_NEEDS_ROLE,
+                NAME_NOT_BLANK,
+            ],
+            Self::PageSelect => &[
+                Check::FollowsRef {
+                    argument: ArgumentName::Value,
+                    refusal: "VALUE is missing after @REF",
+                },
+                Check::AnyOf {
+                    arguments: &[ArgumentName::Ref, ArgumentName::Role],
+                    refusal: "select needs a @REF, or --role ROLE with --name NAME",
+                },
+                ROLE_NEEDS_NAME,
+                NAME_NEEDS_ROLE,
+                NAME_NOT_BLANK,
+            ],
             Self::PagePress => &[Check::KeyIsNotRef],
             Self::PageDrag => &[Check::DragEnds],
             Self::PageFillSecret => &[Check::SecretKind],
@@ -127,9 +184,7 @@ impl Operation {
             | Self::PageHover
             | Self::PageCheck
             | Self::PageUncheck
-            | Self::PageFill
             | Self::PageType
-            | Self::PageSelect
             | Self::PageScroll
             | Self::PageUpload
             | Self::DialogAccept
@@ -298,11 +353,15 @@ impl Check {
             Self::OnlyWith {
                 switch,
                 argument,
-                text: required,
+                texts,
                 refusal,
             } => refuse_unless(
                 !is_true(arguments, switch)
-                    || text(arguments, argument) == Some(&JsonString::from(required)),
+                    || text(arguments, argument).is_some_and(|given| {
+                        texts
+                            .iter()
+                            .any(|accepted| *given == JsonString::from(*accepted))
+                    }),
                 refusal,
             ),
             Self::AnyOf {
@@ -327,6 +386,15 @@ impl Check {
             },
             Self::DataPath { argument } => text(arguments, argument)
                 .map_or(Ok(()), |path| paths.check(path).map_err(Refusal::DataPath)),
+            Self::NotBlank { argument, refusal } => refuse_unless(
+                text(arguments, argument).is_none_or(|text| !code_points(text).all(is_space)),
+                refusal,
+            ),
+            Self::FollowsRef { argument, refusal } => refuse_unless(
+                given(arguments, ArgumentName::Ref)
+                    || !text(arguments, argument).is_some_and(is_ref),
+                refusal,
+            ),
             Self::HandoffReason => handoff_reason(arguments),
             Self::KeyIsNotRef => match text(arguments, ArgumentName::Key) {
                 Some(key) if is_ref(key) => Err(Refusal::Rule("KEY is missing after @REF")),

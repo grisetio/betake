@@ -4,7 +4,8 @@
     ["role", "checkbox", null],
     ["label", "Email", null],
     ["text", "terms", null],
-    ["role", "button", "create"]
+    ["role", "button", "create"],
+    ["role", "button", "Creat account"]
   ]},
   {"page": "nested.html", "finds": [
     ["role", "button", null],

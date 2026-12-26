@@ -1,1 +1,1 @@
-betake: error: arguments do not match betake select @REF VALUE
+betake: error: VALUE is missing after @REF

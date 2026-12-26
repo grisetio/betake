@@ -323,6 +323,7 @@ pub async fn ask_as(
         Command::WebFetch { .. } => Operation::WebFetch,
         Command::ViewStatus => Operation::ViewStatus,
         Command::PageInput { input, .. } => input.operation(),
+        Command::PageNamedInput { named, .. } => named.operation(),
         Command::PageFillSecret { .. } => Operation::PageFillSecret,
         Command::PageCaptureSecret { .. } => Operation::PageCaptureSecret,
         Command::PageCaptureReveal { .. } => Operation::PageCaptureReveal,

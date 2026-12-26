@@ -9,6 +9,7 @@ use betake_adapter_protocol::types::{
     ElementMatch, LookupKind, ObservationFailure, PageSnapshot, SnapshotDocument, SnapshotEntries,
     SnapshotEntry, SnapshotNode,
 };
+use betake_page::{Wanted, WantedName};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
@@ -19,11 +20,8 @@ use crate::scripts;
 use crate::server::Shared;
 use crate::target::{TOP_FRAME, Target};
 use crate::text::squeezed;
-use crate::tree::{Entry, Tree};
-use crate::values::{
-    ARIA_ROLES, FRAME_READY, INTERACTIVE_ROLES, LABEL_CONTROL_ROLES, VALUE_CARRYING_ROLES,
-    WAIT_POLL,
-};
+use crate::tree::Tree;
+use crate::values::{ARIA_ROLES, FRAME_READY, INTERACTIVE_ROLES, VALUE_CARRYING_ROLES, WAIT_POLL};
 
 pub(crate) async fn all<F: Future>(futures: Vec<F>) -> Vec<F::Output> {
     let mut running: Vec<Pin<Box<F>>> = futures.into_iter().map(Box::pin).collect();
@@ -230,42 +228,36 @@ pub(crate) async fn find<B: Backend>(
         return Err(Refusal::Observation(ObservationFailure::MalformedCapture));
     }
     let wanted_role = squeezed(&call.query).to_lowercase();
-    let wanted_name = call
-        .name
-        .as_deref()
-        .map(|name| squeezed(name).to_lowercase());
-    let (lookup, by_role, by_label) = match call.kind {
+    let wanted_name = call.name.as_deref().map(WantedName::new);
+    let (kind, lookup) = match call.kind {
         LookupKind::Role if !ARIA_ROLES.contains(&wanted_role.as_str()) => return Ok(Vec::new()),
         LookupKind::Role => (
-            json!({"kind": "role", "query": wanted_role, "name": wanted_name}),
-            true,
-            false,
+            betake_observation::LookupKind::Role,
+            json!({
+                "kind": "role",
+                "query": wanted_role,
+                "name": wanted_name.as_ref().map(WantedName::as_str),
+            }),
         ),
         LookupKind::Label => (
+            betake_observation::LookupKind::Label,
             json!({"kind": "label", "query": call.query, "name": null}),
-            false,
-            true,
         ),
         LookupKind::Text => (
+            betake_observation::LookupKind::Text,
             json!({"kind": "text", "query": call.query, "name": null}),
-            false,
-            false,
         ),
     };
     let runner = Runner::open(&core, &call.tab_id).await?;
     let (mut tree, roots) = observe(&runner, lookup).await.map_err(failed)?;
-    let candidate = |entry: &Entry| {
-        (!by_role || entry.role == wanted_role)
-            && (!by_label || LABEL_CONTROL_ROLES.contains(&entry.role.as_str()))
+    let wanted = Wanted {
+        kind,
+        role: &wanted_role,
+        query: &call.query,
+        name: wanted_name.as_ref(),
+        limit: call.limit.and_then(|limit| usize::try_from(limit).ok()),
     };
-    Ok(tree.matches(
-        &roots,
-        call.kind,
-        &call.query,
-        wanted_name.as_deref(),
-        candidate,
-        call.limit,
-    ))
+    Ok(tree.matches(&roots, &wanted))
 }
 
 pub(crate) async fn resolve_url<B: Backend>(

@@ -3,8 +3,8 @@ Usage:
   betake help [COMMAND...]
 
 Commands:
-  betake select @REF VALUE [--tab TAB_ID]
-      Choose an option in a select control.
+  betake select [@REF] VALUE [--role ROLE] [--name NAME] [--tab TAB_ID]
+      Choose an option in a select control, by ref or by --role and --name.
 
 Options:
   --timeout DURATION  Limit how long the command runs once started.

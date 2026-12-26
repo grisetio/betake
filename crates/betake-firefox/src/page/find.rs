@@ -1,6 +1,6 @@
 use betake_adapter_protocol::types::{AdapterError, ElementMatch, LookupKind, ObservationFailure};
 use betake_observation::{AriaRole, split_join};
-use betake_page::{Candidate, Wanted, find_matches};
+use betake_page::{Candidate, Wanted, WantedName, find_matches};
 
 use super::fault::{Fault, Step, observation};
 use super::snapshot::{Entry, Lookup};
@@ -67,7 +67,7 @@ impl<H: Host> Page<'_, H> {
             return Err(observation(ObservationFailure::MalformedCapture));
         }
         let wanted_role = split_join(query).to_lowercase();
-        let wanted_name = name.map(|name| split_join(name).to_lowercase());
+        let wanted_name = name.map(WantedName::new);
         if kind == LookupKind::Role && AriaRole::parse(&wanted_role).is_none() {
             return Ok(Vec::new());
         }
@@ -75,7 +75,7 @@ impl<H: Host> Page<'_, H> {
             LookupKind::Role => Lookup::Matching {
                 kind: "role",
                 query: &wanted_role,
-                name: wanted_name.as_deref(),
+                name: wanted_name.as_ref().map(WantedName::as_str),
             },
             LookupKind::Label => Lookup::Matching {
                 kind: "label",
@@ -92,7 +92,7 @@ impl<H: Host> Page<'_, H> {
             kind: shared_kind(kind),
             role: &wanted_role,
             query,
-            name: wanted_name.as_deref(),
+            name: wanted_name.as_ref(),
             limit: limit.and_then(|limit| usize::try_from(limit).ok()),
         };
         self.found(&lookup, &wanted)

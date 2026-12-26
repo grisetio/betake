@@ -414,6 +414,7 @@ fn requested_tab_json(command: &Command) -> Option<&JsonString> {
         | Command::TabHandoff { tab, .. }
         | Command::TabTakeBack { tab }
         | Command::PageInput { tab, .. }
+        | Command::PageNamedInput { tab, .. }
         | Command::PageFillSecret { tab, .. }
         | Command::PageCaptureSecret { tab, .. }
         | Command::PageCaptureReveal { tab, .. }
@@ -509,6 +510,7 @@ fn requested_ref(command: &Command) -> Option<String> {
             ..
         } => reference.to_utf8(),
         Command::PageImage { .. }
+        | Command::PageNamedInput { .. }
         | Command::PageCaptureEnd { .. }
         | Command::DialogAnswer { .. }
         | Command::PageWaitDownload
@@ -554,7 +556,7 @@ enum BlindPolicy<'a> {
     Allow,
     Discover,
     Act(BlindAct<'a>),
-    Refuse,
+    Refuse(BlindRefusal),
 }
 
 fn blind_policy(command: &Command) -> BlindPolicy<'_> {
@@ -576,7 +578,8 @@ fn blind_policy(command: &Command) -> BlindPolicy<'_> {
         | Command::PageWaitRef { .. }
         | Command::PageImage { .. }
         | Command::TabHandoff { .. }
-        | Command::TabTakeBack { .. } => BlindPolicy::Refuse,
+        | Command::TabTakeBack { .. } => BlindPolicy::Refuse(BlindRefusal::BlindTab),
+        Command::PageNamedInput { .. } => BlindPolicy::Refuse(BlindRefusal::NamedElement),
         Command::PageFillSecret { .. }
         | Command::PageCaptureSecret { .. }
         | Command::PageCaptureReveal { .. }
@@ -1688,6 +1691,7 @@ impl Broker {
                 | Command::TabTakeBack { .. }
                 | Command::LabOpen { .. }
                 | Command::PageInput { .. }
+                | Command::PageNamedInput { .. }
                 | Command::PageFillSecret { .. }
                 | Command::PageCaptureSecret { .. }
                 | Command::PageCaptureReveal { .. }
@@ -1831,6 +1835,7 @@ impl Broker {
             Command::SecurityStatus => Ok(self.security.borrow_mut().status(now)),
             Command::PageWaitDownload => self.wait_download(session).await,
             Command::PageInput { .. }
+            | Command::PageNamedInput { .. }
             | Command::PageFillSecret { .. }
             | Command::PageCaptureSecret { .. }
             | Command::PageCaptureReveal { .. }
@@ -1930,7 +1935,7 @@ impl Broker {
         let policy = blind_policy(command);
         let blind = match policy {
             BlindPolicy::Allow => None,
-            BlindPolicy::Discover | BlindPolicy::Act(_) | BlindPolicy::Refuse => {
+            BlindPolicy::Discover | BlindPolicy::Act(_) | BlindPolicy::Refuse(_) => {
                 self.blind_tab(session, command)
             }
         };
@@ -1938,7 +1943,8 @@ impl Broker {
             return match policy {
                 BlindPolicy::Discover => self.blind_discovery(at, tab).await,
                 BlindPolicy::Act(act) => self.blind_action(at, tab, act).await,
-                BlindPolicy::Allow | BlindPolicy::Refuse => Err(BlindRefusal::BlindTab.into()),
+                BlindPolicy::Allow => Err(BlindRefusal::BlindTab.into()),
+                BlindPolicy::Refuse(refusal) => Err(refusal.into()),
             };
         }
         let result = match command {
@@ -2159,6 +2165,9 @@ impl Broker {
             }
             Command::PageInput { tab, input } => {
                 self.page_input(session, tab.as_ref(), input, &link).await
+            }
+            Command::PageNamedInput { tab, named } => {
+                self.page_named_input(at, tab.as_ref(), named).await
             }
             Command::PageFillSecret { tab, sign_in } => {
                 self.page_fill_secret(at, tab.as_ref(), sign_in).await

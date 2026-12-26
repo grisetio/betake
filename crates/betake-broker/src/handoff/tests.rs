@@ -208,6 +208,7 @@ async fn ask(
         Command::LogsList(_) => Operation::LogsList,
         Command::LogsExport(_) => Operation::LogsExport,
         Command::PageInput { input, .. } => input.operation(),
+        Command::PageNamedInput { named, .. } => named.operation(),
         Command::PageFillSecret { .. } => Operation::PageFillSecret,
         Command::PageCaptureSecret { .. } => Operation::PageCaptureSecret,
         Command::PageCaptureReveal { .. } => Operation::PageCaptureReveal,
@@ -1903,6 +1904,24 @@ fn returning_from_handoff_forgets_looks_and_only_a_whole_look_lifts_the_point_gu
 
             let blind = ask(&broker, agent, "point1", at_point()).await;
             assert_eq!("browser_state_changed", err_code(&blind).0);
+
+            let named = ask(
+                &broker,
+                agent,
+                "named1",
+                Command::PageNamedInput {
+                    tab: None,
+                    named: betake_core::actions::NamedInput {
+                        element: betake_core::actions::NamedElement {
+                            role: "button".to_owned(),
+                            name: "Continue".to_owned(),
+                        },
+                        act: betake_core::actions::NamedAct::Click,
+                    },
+                },
+            )
+            .await;
+            assert_eq!("browser_state_changed", err_code(&named).0);
 
             let matched = ask(
                 &broker,

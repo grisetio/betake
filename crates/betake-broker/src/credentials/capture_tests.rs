@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use betake_adapter_protocol::SecretText;
 use betake_adapter_protocol::types::{CaptureSecretResult, CaptureSecretStatus, CaptureSource};
-use betake_core::actions::{Imaging, Input};
+use betake_core::actions::{Imaging, Input, NamedAct, NamedElement, NamedInput};
 use betake_core::credentials::{CaptureReveal, CaptureSecret, CaptureStatus};
 use betake_core::{Command, TabId};
 use betake_protocol::{Integer, JsonString, Object, Value as Wire};
@@ -198,6 +198,19 @@ fn click(reference: &str) -> Command {
     }
 }
 
+fn click_named(role: &str, name: &str) -> Command {
+    Command::PageNamedInput {
+        tab: None,
+        named: NamedInput {
+            element: NamedElement {
+                role: role.to_owned(),
+                name: name.to_owned(),
+            },
+            act: NamedAct::Click,
+        },
+    }
+}
+
 async fn as_cli(broker: &Rc<Broker>, name: &str, command: Command) -> Rc<Recorded> {
     ask_as(broker, (session("agent"), Some(CLI)), name, command, None).await
 }
@@ -303,6 +316,12 @@ fn a_cloudflare_token_is_revealed_blind_captured_by_its_copy_button_and_scrubbed
             let content = text(succeeded(&blind_read), "content");
             assert!(content.contains("candidates:"), "{content}");
             assert!(content.contains("button"), "{content}");
+            let start: String = TOKEN.chars().take(4).collect();
+            let probed = ask(&broker, agent, "r2b", click_named("code", &start)).await;
+            let (code, detail) = failed(&probed);
+            assert_eq!("sensitive_input", code);
+            assert!(detail.contains("takes a @REF"), "{detail}");
+            assert_hidden(&frame_text(&probed), TOKEN);
             let captured = as_cli(&broker, "r3", capture(Some(&copy), Some("cf-dns"))).await;
             let result = succeeded(&captured);
             assert_eq!("captured", text(result, "status"));
@@ -363,6 +382,7 @@ fn a_cloudflare_token_is_revealed_blind_captured_by_its_copy_button_and_scrubbed
         vec![json!({"tab_id": "tab-1", "target": "create", "point": null})],
         asked_arguments(&script, "click")
     );
+    assert!(asked_arguments(&script, "find").is_empty());
     let read = asked_arguments(&script, "capture_secret");
     assert_eq!(1, read.len());
     assert_eq!("copy1", read[0]["target"]);

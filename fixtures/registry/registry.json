@@ -894,7 +894,7 @@
         "role"
       ],
       "operation": "page.find_role",
-      "summary": "Find elements by accessibility role; --name matches whole names, and --with-url adds link targets.",
+      "summary": "Find elements by accessibility role; --name matches whole names, or parts of names when no whole name does, and --with-url adds link or img URLs.",
       "audience": "model",
       "kind": "observation",
       "input_lane": "not_required",
@@ -1152,7 +1152,7 @@
         "click"
       ],
       "operation": "page.click",
-      "summary": "Click a ref, or --at X,Y in pixels of the latest look of that ref or else the page.",
+      "summary": "Click a ref, the one element --role and --name match, or --at X,Y in pixels of the latest look of that ref or else the page.",
       "audience": "model",
       "kind": "action",
       "input_lane": "required",
@@ -1165,6 +1165,34 @@
           "kind": "ref",
           "metavar": "@REF",
           "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "role",
+          "kind": "text",
+          "metavar": "ROLE",
+          "flags": [
+            "--role"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "metavar": "NAME",
+          "flags": [
+            "--name"
+          ],
           "required": false,
           "choices": [],
           "default": null,
@@ -1202,7 +1230,24 @@
       "timeout_ms_per_character": 0,
       "recovery_tags": [],
       "targets_existing_tab": true,
-      "mutually_exclusive_arguments": [],
+      "mutually_exclusive_arguments": [
+        [
+          "ref",
+          "role"
+        ],
+        [
+          "ref",
+          "name"
+        ],
+        [
+          "at",
+          "role"
+        ],
+        [
+          "at",
+          "name"
+        ]
+      ],
       "details": "--at X,Y counts pixels of the latest look of the ref, or without a ref of the page; after look --region it counts pixels of the region image. The pointer lands on whole page pixels, so an enlarged image picks finer spots than the plain look. When a click adds no control, the report says whether the page's pixels around the point changed.",
       "after_handoff": "needs_ref_or_view",
       "wait_timeout_detail": null,
@@ -1213,7 +1258,7 @@
         "json",
         "debug"
       ],
-      "syntax": "betake click [@REF] [--at X,Y]"
+      "syntax": "betake click [@REF] [--role ROLE] [--name NAME] [--at X,Y]"
     },
     {
       "path": [
@@ -1382,7 +1427,7 @@
         "fill"
       ],
       "operation": "page.fill",
-      "summary": "Replace a field's value. In rich-text editors, send all paragraphs at once. Give dates and times as 2026-11-02T14:30.",
+      "summary": "Replace a field's value, by ref or by --role and --name. In rich-text editors, send all paragraphs at once. Give dates and times as 2026-11-02T14:30.",
       "audience": "model",
       "kind": "action",
       "input_lane": "required",
@@ -1395,7 +1440,7 @@
           "kind": "ref",
           "metavar": "@REF",
           "flags": [],
-          "required": true,
+          "required": false,
           "choices": [],
           "default": null,
           "max_duration_ms": null,
@@ -1408,6 +1453,34 @@
           "metavar": "TEXT",
           "flags": [],
           "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "role",
+          "kind": "text",
+          "metavar": "ROLE",
+          "flags": [
+            "--role"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "metavar": "NAME",
+          "flags": [
+            "--name"
+          ],
+          "required": false,
           "choices": [],
           "default": null,
           "max_duration_ms": null,
@@ -1430,7 +1503,16 @@
       "timeout_ms_per_character": 0,
       "recovery_tags": [],
       "targets_existing_tab": true,
-      "mutually_exclusive_arguments": [],
+      "mutually_exclusive_arguments": [
+        [
+          "ref",
+          "role"
+        ],
+        [
+          "ref",
+          "name"
+        ]
+      ],
       "details": "",
       "after_handoff": "needs_ref_or_view",
       "wait_timeout_detail": null,
@@ -1441,7 +1523,7 @@
         "json",
         "debug"
       ],
-      "syntax": "betake fill @REF TEXT"
+      "syntax": "betake fill [@REF] TEXT [--role ROLE] [--name NAME]"
     },
     {
       "path": [
@@ -2009,7 +2091,7 @@
         "select"
       ],
       "operation": "page.select",
-      "summary": "Choose an option in a select control.",
+      "summary": "Choose an option in a select control, by ref or by --role and --name.",
       "audience": "model",
       "kind": "action",
       "input_lane": "required",
@@ -2022,7 +2104,7 @@
           "kind": "ref",
           "metavar": "@REF",
           "flags": [],
-          "required": true,
+          "required": false,
           "choices": [],
           "default": null,
           "max_duration_ms": null,
@@ -2035,6 +2117,34 @@
           "metavar": "VALUE",
           "flags": [],
           "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "role",
+          "kind": "text",
+          "metavar": "ROLE",
+          "flags": [
+            "--role"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "metavar": "NAME",
+          "flags": [
+            "--name"
+          ],
+          "required": false,
           "choices": [],
           "default": null,
           "max_duration_ms": null,
@@ -2057,7 +2167,16 @@
       "timeout_ms_per_character": 0,
       "recovery_tags": [],
       "targets_existing_tab": true,
-      "mutually_exclusive_arguments": [],
+      "mutually_exclusive_arguments": [
+        [
+          "ref",
+          "role"
+        ],
+        [
+          "ref",
+          "name"
+        ]
+      ],
       "details": "",
       "after_handoff": "needs_ref_or_view",
       "wait_timeout_detail": null,
@@ -2068,7 +2187,7 @@
         "json",
         "debug"
       ],
-      "syntax": "betake select @REF VALUE"
+      "syntax": "betake select [@REF] VALUE [--role ROLE] [--name NAME]"
     },
     {
       "path": [

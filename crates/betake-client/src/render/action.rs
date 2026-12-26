@@ -390,9 +390,34 @@ fn optional_flag(value: &Value) -> Result<Option<bool>, Invalid> {
     }
 }
 
+fn render_matched(result: &Object, streams: &mut Streams) -> Rendered {
+    let matched = get(result, "matched");
+    if is_none(matched) {
+        return Ok(());
+    }
+    let matched = mapping(matched).ok_or(Invalid::Action)?;
+    let (Some(public_ref), Some(role), Some(name)) = (
+        string(get(matched, "ref")),
+        string(get(matched, "role")),
+        optional_string(get(matched, "name")),
+    ) else {
+        return Err(Invalid::Action);
+    };
+    streams.out(&text!(
+        "matched ",
+        public_ref,
+        " ",
+        role,
+        quoted(name),
+        "\n"
+    ));
+    Ok(())
+}
+
 pub(super) fn render(result: &Object, streams: &mut Streams) -> Rendered {
     let changed = boolean(get(result, "changed")).ok_or(Invalid::Action)?;
     render_modals(result, To::Out, streams)?;
+    render_matched(result, streams)?;
     if let Some(value) = optional_text(get(result, "value"))? {
         streams.out(&text!("value: ", value, "\n"));
     }

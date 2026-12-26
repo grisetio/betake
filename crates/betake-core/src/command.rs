@@ -8,7 +8,7 @@ use betake_registry::{ArgumentName, Engine, Installed, Operation, is_capture_lab
 use betake_values::CanonicalUrl;
 use thiserror::Error;
 
-use crate::actions::{DialogAnswer, Imaging, Input};
+use crate::actions::{DialogAnswer, Imaging, Input, NamedInput};
 use crate::credentials::{CaptureReveal, CaptureSecret, SecretKind, SignIn};
 use crate::error_code::ErrorCode;
 use crate::navigation::Direction;
@@ -198,6 +198,10 @@ pub enum Command {
         tab: Option<JsonString>,
         input: Input,
     },
+    PageNamedInput {
+        tab: Option<JsonString>,
+        named: NamedInput,
+    },
     PageFillSecret {
         tab: Option<JsonString>,
         sign_in: SignIn,
@@ -259,6 +263,7 @@ impl Command {
             | Self::TabClose { .. }
             | Self::TabHandoff { .. }
             | Self::PageInput { .. }
+            | Self::PageNamedInput { .. }
             | Self::PageFillSecret { .. }
             | Self::PageCaptureSecret { .. }
             | Self::PageCaptureReveal { .. }
@@ -578,9 +583,12 @@ impl Command {
             | Operation::PageDrag
             | Operation::PageSelect
             | Operation::PageScroll
-            | Operation::PageUpload => Input::parse(operation, arguments)
-                .map(|input| Self::PageInput { tab: tab(), input })
-                .ok_or(NotBuilt(operation)),
+            | Operation::PageUpload => match NamedInput::parse(operation, arguments) {
+                Some(named) => Ok(Self::PageNamedInput { tab: tab(), named }),
+                None => Input::parse(operation, arguments)
+                    .map(|input| Self::PageInput { tab: tab(), input })
+                    .ok_or(NotBuilt(operation)),
+            },
             Operation::PageFillSecret => {
                 let secret = utf8(arguments, ArgumentName::Secret)
                     .and_then(|kind| SecretKind::parse(&kind).ok())

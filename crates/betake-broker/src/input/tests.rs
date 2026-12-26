@@ -1,5 +1,8 @@
 use betake_core::Command;
-use betake_core::actions::{DialogAnswer, Drag, ImageBox, ImageOffset, Imaging, Input, ScrollWay};
+use betake_core::actions::{
+    DialogAnswer, Drag, ImageBox, ImageOffset, Imaging, Input, NamedAct, NamedElement, NamedInput,
+    ScrollWay,
+};
 use betake_protocol::{JsonString, Object, Value as Wire};
 use betake_values::WireUpload;
 use serde_json::{Value, json};
@@ -153,6 +156,281 @@ fn a_click_on_a_ref_drives_its_target_and_reports_a_still_page() {
     );
     assert_eq!(1, asked_arguments(&script, "hold_dialogs").len());
     assert_eq!(1, asked_arguments(&script, "release_dialogs").len());
+}
+
+fn named(role: &str, name: &str, act: NamedAct) -> Command {
+    Command::PageNamedInput {
+        tab: None,
+        named: NamedInput {
+            element: NamedElement {
+                role: role.to_owned(),
+                name: name.to_owned(),
+            },
+            act,
+        },
+    }
+}
+
+fn matching(role: &str, name: &str, target: &str) -> Value {
+    json!({"role": role, "name": name, "target": target, "text": null, "name_mismatch": false})
+}
+
+#[test]
+fn an_action_by_role_and_name_drives_the_only_match_and_names_it() {
+    let agent = session("agent");
+    for (role, act, operation, extra) in [
+        ("button", NamedAct::Click, "click", json!({"point": null})),
+        (
+            "textbox",
+            NamedAct::Fill {
+                text: "hello".to_owned(),
+            },
+            "fill",
+            json!({"text": "hello"}),
+        ),
+        (
+            "combobox",
+            NamedAct::Select {
+                value: "L".to_owned(),
+            },
+            "select",
+            json!({"value": "L"}),
+        ),
+    ] {
+        let script = script(
+            &format!("named-{operation}"),
+            vec![
+                json!({"operation": "find", "result": [matching(role, "Size (3 left)", "s1")]}),
+                json!({"operation": "capture", "repeat": true,
+                       "result": {"url": "https://example.com/", "document": {"entries": [
+                           {"kind": "node", "depth": 0, "role": role, "name": "Size (3 left)",
+                            "states": [], "target": "s1", "interactive": true}]}}}),
+                json!({"operation": "same_elements", "result": [0], "repeat": true}),
+                json!({"operation": operation, "result": null, "repeat": true}),
+                json!({"operation": "inspect_element", "repeat": true,
+                       "result": {"kind": "value", "input_type": "text", "value": "hello"}}),
+            ],
+        );
+        scenario(&script, |broker| async move {
+            let acted = ask(&broker, agent, "r1", named(role, "size", act)).await;
+            let report = succeeded(&acted);
+            assert_eq!(Some("matched"), keys(report).first().map(String::as_str));
+            let matched = field(report, "matched");
+            assert_eq!("@e1", text(matched, "ref"));
+            assert_eq!(role, text(matched, "role"));
+            assert_eq!("Size (3 left)", text(matched, "name"));
+            assert_eq!(Some(&Wire::Bool(false)), report.get("changed"));
+            if operation == "click" {
+                succeeded(&*ask(&broker, agent, "r2", click(Some("@e1"))).await);
+            }
+        });
+        let mut expected = json!({"tab_id": "tab-1", "target": "s1"});
+        for (key, value) in extra.as_object().expect("arguments") {
+            expected[key] = value.clone();
+        }
+        assert_eq!(
+            Some(&expected),
+            asked_arguments(&script, operation).first(),
+            "{operation}"
+        );
+        assert_eq!(
+            vec![
+                json!({"tab_id": "tab-1", "kind": "role", "query": role, "name": "size",
+                        "limit": 21})
+            ],
+            asked_arguments(&script, "find")
+        );
+    }
+}
+
+#[test]
+fn a_named_action_targeting_a_dismissible_modal_does_not_dismiss_it_first() {
+    let agent = session("agent");
+    let full_page = json!({"url": "https://example.com/", "document": {"entries": [
+        {"kind": "node", "depth": 0, "role": "button", "name": "Close account",
+         "states": [], "target": "p-close", "interactive": true},
+        {"kind": "node", "depth": 0, "role": "dialog", "name": "Join our community",
+         "states": [], "target": "d1", "interactive": false},
+        {"kind": "node", "depth": 1, "role": "button", "name": "Close",
+         "states": [], "target": "m-close", "interactive": true}]}});
+    let inside_modal = json!({"url": "https://example.com/", "document": {"entries": [
+        {"kind": "node", "depth": 0, "role": "dialog", "name": "Join our community",
+         "states": [], "target": "d1", "interactive": false},
+        {"kind": "node", "depth": 1, "role": "button", "name": "Close",
+         "states": [], "target": "m-close", "interactive": true}]}});
+    let mut replies = vec![
+        json!({"operation": "inertness", "repeat": true,
+               "result": {"dialogs": [{"inert_controls": 1, "escapable": false}],
+                          "inert_controls": 1}}),
+        json!({"operation": "capture", "when": {"target": null}, "repeat": true,
+               "result": full_page}),
+        json!({"operation": "capture", "when": {"target": "d1"}, "repeat": true,
+               "result": inside_modal}),
+        json!({"operation": "find", "result": [matching("button", "Close", "m-close")]}),
+        json!({"operation": "same_elements", "result": [0], "repeat": true}),
+        json!({"operation": "behind_dialog", "result": [false], "repeat": true}),
+        json!({"operation": "click", "result": null}),
+    ];
+    let mut all = vec![created("tab-1")];
+    all.append(&mut replies);
+    let script = script_able("named-keeps-modal", &ABLE, all);
+    scenario(&script, |broker| async move {
+        let acted = ask(
+            &broker,
+            agent,
+            "r1",
+            named("button", "Close", NamedAct::Click),
+        )
+        .await;
+        let report = succeeded(&acted);
+        let matched = field(report, "matched");
+        assert_eq!("Close", text(matched, "name"));
+        assert!(report.get("modal_dismissed").is_none());
+    });
+    assert_eq!(
+        vec![json!({"tab_id": "tab-1", "target": "m-close", "point": null})],
+        asked_arguments(&script, "click")
+    );
+}
+
+#[test]
+fn an_action_by_a_name_that_matches_several_elements_touches_none_and_lists_their_refs() {
+    let agent = session("agent");
+    let script = script(
+        "named-several",
+        vec![
+            json!({"operation": "find", "result": [
+                matching("button", "Add to cart", "c1"),
+                matching("button", "Add to cart", "c2"),
+                matching("button", "Add to list", "c3")]}),
+            json!({"operation": "row_texts", "result": ["Blue shirt $20", "Red shirt $25"]}),
+            json!({"operation": "capture", "repeat": true,
+                   "result": {"url": "https://example.com/", "document": {"entries": []}}}),
+            json!({"operation": "same_elements", "result": [], "repeat": true}),
+            json!({"operation": "click", "result": null}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        let refused = ask(
+            &broker,
+            agent,
+            "r1",
+            named("button", "add to", NamedAct::Click),
+        )
+        .await;
+        assert_eq!(
+            (
+                "invalid_target".to_owned(),
+                "3 button elements match --name \"add to\"; act on one ref: \
+                 @e1 button \"Add to cart\" in \"Blue shirt $20\"; \
+                 @e2 button \"Add to cart\" in \"Red shirt $25\"; \
+                 @e3 button \"Add to list\""
+                    .to_owned()
+            ),
+            failed(&refused)
+        );
+        succeeded(&*ask(&broker, agent, "r2", click(Some("@e2"))).await);
+    });
+    assert_eq!(
+        vec![json!({"tab_id": "tab-1", "target": "c2", "point": null})],
+        asked_arguments(&script, "click")
+    );
+}
+
+#[test]
+fn a_name_that_matches_more_elements_than_are_listed_says_so() {
+    let agent = session("agent");
+    let found: Vec<Value> = (0..21)
+        .map(|index| matching("button", &format!("Row {index}"), &format!("t{index}")))
+        .collect();
+    let script = script(
+        "named-many",
+        vec![json!({"operation": "find", "result": found})],
+    );
+    scenario(&script, |broker| async move {
+        let refused = ask(
+            &broker,
+            agent,
+            "r1",
+            named("button", "row", NamedAct::Click),
+        )
+        .await;
+        let (code, detail) = failed(&refused);
+        assert_eq!("invalid_target", code);
+        assert!(
+            detail.starts_with("more than 20 button elements match --name \"row\""),
+            "{detail}"
+        );
+        assert!(detail.ends_with("@e20 button \"Row 19\""), "{detail}");
+    });
+}
+
+#[test]
+fn an_action_by_a_name_nothing_matches_touches_nothing_and_lists_the_closest_names() {
+    let agent = session("agent");
+    let script = script(
+        "named-none",
+        vec![json!({"operation": "find", "result": [
+            {"role": "button", "name": "Save draft", "target": null, "text": null,
+             "name_mismatch": true}]})],
+    );
+    scenario(&script, |broker| async move {
+        let refused = ask(
+            &broker,
+            agent,
+            "r1",
+            named("button", "Save drafts", NamedAct::Click),
+        )
+        .await;
+        assert_eq!(
+            (
+                "not_found".to_owned(),
+                "no matches: --name matches a whole name or part of one, ignoring case; \
+                 closest names: \"Save draft\""
+                    .to_owned()
+            ),
+            failed(&refused)
+        );
+    });
+    assert!(asked_arguments(&script, "click").is_empty());
+}
+
+#[test]
+fn an_action_by_name_watches_every_element_the_last_snapshot_showed() {
+    let agent = session("agent");
+    let node = |name: &str, target: &str| {
+        json!({"kind": "node", "depth": 0, "role": "button", "name": name, "states": [],
+               "target": target, "interactive": true})
+    };
+    let script = script(
+        "named-watched",
+        vec![
+            json!({"operation": "capture", "repeat": true,
+                   "result": {"url": "https://example.com/", "document": {"entries":
+                       [node("Open", "o1"), node("Below", "b1")]}}}),
+            json!({"operation": "find", "result": [matching("button", "Open", "o1")]}),
+            json!({"operation": "same_elements", "arguments": {"found": ["o1"]}, "result": [0],
+                   "repeat": true}),
+            json!({"operation": "click", "result": null}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
+        let acted = ask(
+            &broker,
+            agent,
+            "r2",
+            named("button", "open", NamedAct::Click),
+        )
+        .await;
+        assert_eq!("@e1", text(field(succeeded(&acted), "matched"), "ref"));
+    });
+    assert_eq!(
+        Some(&json!(["o1", "b1"])),
+        asked_arguments(&script, "geometry")
+            .first()
+            .map(|asked| &asked["targets"])
+    );
 }
 
 #[test]

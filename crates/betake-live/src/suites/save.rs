@@ -49,6 +49,20 @@ watch(XMLSerializer.prototype, 'serializeToString');
 watch(window, 'getComputedStyle');
 </script></body></html>
 "##;
+const TRAILER_PAGE: &str = r#"<!doctype html><html><head><title>Trailer</title></head><body>
+<h1>Harbor Atlas</h1>
+<video controls width="320" height="180" poster="/trailer/poster.png" preload="none"
+ aria-label="Harbor Atlas trailer"></video>
+<video controls width="320" height="180" preload="none" aria-label="Harbor Atlas teaser"></video>
+<div aria-label="Harbor Atlas notes">Filmed at dawn</div>
+<span aria-label="Harbor Atlas credits">Crew</span>
+</body></html>
+"#;
+const UNREFERENCED_NAMES: [&str; 3] = [
+    "Harbor Atlas teaser",
+    "Harbor Atlas notes",
+    "Harbor Atlas credits",
+];
 const STORED_TAG: &str = "\"v1\"";
 const COVER_DELAY: Duration = Duration::from_secs(1);
 const FRESH_FOR_AN_HOUR: &str = "max-age=3600";
@@ -125,6 +139,10 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
         LiveCaseSpec::new(
             "test_read_and_look_mark_each_kind_of_media_without_the_page_noticing",
             read_and_look_mark_each_kind_of_media_without_the_page_noticing,
+        ),
+        LiveCaseSpec::new(
+            "test_a_named_video_with_a_poster_has_a_ref_that_saves_its_poster",
+            a_named_video_with_a_poster_has_a_ref_that_saves_its_poster,
         ),
         LiveCaseSpec::new(
             "test_an_image_a_new_document_revalidated_is_saved_from_what_the_tab_received",
@@ -655,6 +673,58 @@ fn read_and_look_mark_each_kind_of_media_without_the_page_noticing(
         saved,
     )?;
     ctx.assert_eq("Media", &title)
+}
+
+fn a_named_video_with_a_poster_has_a_ref_that_saves_its_poster(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    fixture_page(ctx, "trailer/poster.png", &poster())?;
+    let url = fixture_page(ctx, "trailer.html", TRAILER_PAGE.as_bytes())?;
+    let (snapshot, videos, named, saved, found_saved) = browsing(ctx, |ctx, _server, session| {
+        ctx.session_result(session, &["tab", "new", &url])?;
+        let snapshot = text(&ctx.session_result(session, &["snapshot"])?["content"]);
+        let reference = format!(
+            "@{}",
+            snapshot_ref(&snapshot, "video \"Harbor Atlas trailer\"")?
+        );
+        let saved = ctx.session_result(session, &["save", &reference])?;
+        let videos = ctx.session_result(session, &["find", "role", "video"])?;
+        let named = ctx.session_result(
+            session,
+            &["find", "role", "video", "--name", "Harbor Atlas trailer"],
+        )?;
+        let found_saved =
+            ctx.session_result(session, &["save", &text(&named["matches"][0]["ref"])])?;
+        Ok((snapshot, videos, named, saved, found_saved))
+    })?;
+
+    for name in UNREFERENCED_NAMES {
+        let quoted = format!("\"{name}\"");
+        for line in snapshot.lines().filter(|line| line.contains(&quoted)) {
+            ctx.assert_false(line.contains("[ref="), line)?;
+        }
+    }
+    for found in [&videos, &named] {
+        ctx.assert_eq(
+            json!([["video", "Harbor Atlas trailer"]]),
+            json!(
+                found["matches"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|row| json!([row["role"], row["name"]]))
+                    .collect::<Vec<_>>()
+            ),
+        )?;
+    }
+    for result in [&saved, &found_saved] {
+        ctx.assert_eq(poster(), saved_bytes(result)?)?;
+        ctx.assert_eq(
+            json!(["poster", "image/png"]),
+            json!([result["kind"], result["type"]]),
+        )?;
+    }
+    Ok(())
 }
 
 fn open_portfolio_from_earlier(

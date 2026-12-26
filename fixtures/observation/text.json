@@ -690,7 +690,8 @@
       "tooltip",
       "tree",
       "treegrid",
-      "treeitem"
+      "treeitem",
+      "video"
     ],
     "interactive": [
       "button",
@@ -720,7 +721,8 @@
       "img",
       "listitem",
       "navigation",
-      "region"
+      "region",
+      "video"
     ],
     "dialog": [
       "alertdialog",
@@ -728,7 +730,8 @@
     ],
     "media": [
       "figure",
-      "img"
+      "img",
+      "video"
     ],
     "label_control": [
       "button",

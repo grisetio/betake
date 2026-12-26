@@ -365,7 +365,8 @@
   "tooltip",
   "tree",
   "treegrid",
-  "treeitem"
+  "treeitem",
+  "video"
  ],
  "fnmatch": {
   "names": [

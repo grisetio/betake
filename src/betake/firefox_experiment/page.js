@@ -212,13 +212,20 @@ var betakePage =
 
         const shownName = name => (name && name.length <= NAME_LIMIT ? name : null);
 
+        const shownRole = (element, role) =>
+          (role === null || role === "generic") &&
+          element?.localName === "video" &&
+          (element.getAttribute("poster") ?? "").trim() !== ""
+            ? "video"
+            : role;
+
         const entryOf = (node, valueRoles) => {
           if (typeof node === "string") {
             return { role: "text", name: null, states: [], value: node, ref: null, children: [] };
           }
           const element = aria.ariaNodeElement(node);
           const entry = {
-            role: node.role,
+            role: shownRole(element, node.role),
             name: shownName(node.name),
             states: statesOf(node),
             value: null,
@@ -278,7 +285,10 @@ var betakePage =
         };
 
         const roleMatcher = (role, name, exact) => element => {
-          if (aria.getAriaRole(element) !== role || aria.isElementHiddenForAria(element)) {
+          if (
+            shownRole(element, aria.getAriaRole(element)) !== role ||
+            aria.isElementHiddenForAria(element)
+          ) {
             return false;
           }
           if (name === null) {

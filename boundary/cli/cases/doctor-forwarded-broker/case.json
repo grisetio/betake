@@ -1,0 +1,128 @@
+{
+  "args": [
+    "doctor"
+  ],
+  "alone": true,
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "view.status",
+          "arguments": {}
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "mode": "loopback",
+              "warning": null,
+              "report": "mode: loopback"
+            }
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "security.status",
+          "arguments": {}
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "applies": true,
+              "line": "rapid",
+              "running_version": "145.0",
+              "newest_version": "145.0",
+              "behind_since": null,
+              "hours_behind": 0.0,
+              "tolerance_hours_left": 168.0,
+              "warning": false,
+              "warning_reason": null,
+              "exploited": [],
+              "unknown": [],
+              "checked_at": "2026-11-20T10:00:00Z"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

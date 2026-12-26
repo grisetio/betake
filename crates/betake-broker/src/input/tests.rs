@@ -514,35 +514,43 @@ fn a_late_download_lost_with_the_browser_wakes_wait_download_with_a_failed_downl
 fn an_upload_of_betakes_own_state_is_refused_before_the_page_sees_it() {
     let agent = session("agent");
     let script = script("upload", vec![page()]);
-    std::fs::create_dir_all(script.protected()).expect("protected");
-    let kept = script.protected().join("secret.txt");
-    std::fs::write(&kept, b"secret").expect("file");
+    let session_directory = script.protected().join(agent.to_string());
+    std::fs::create_dir_all(&session_directory).expect("protected");
+    let kept = [script.protected(), session_directory].map(|directory| {
+        let kept = directory.join("secret.txt");
+        std::fs::write(&kept, b"secret").expect("file");
+        kept
+    });
     scenario(&script, |broker| async move {
         succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
-        let mut upload = Object::new();
-        upload.insert("name", Wire::String(JsonString::from("secret.txt")));
-        upload.insert(
-            "path",
-            Wire::String(JsonString::from(kept.display().to_string())),
-        );
-        upload.insert("content", Wire::String(JsonString::from("c2VjcmV0")));
-        let uploaded = ask(
-            &broker,
-            agent,
-            "r2",
-            input(Input::Upload {
-                reference: reference("@e1"),
-                file: WireUpload::from_value(&Wire::Object(upload)).expect("upload"),
-            }),
-        )
-        .await;
-        assert_eq!(
-            (
-                "sensitive_input".to_owned(),
-                "files holding betake's own state cannot be uploaded".to_owned()
-            ),
-            failed(&uploaded)
-        );
+        for (id, kept) in ["r2", "r3"].into_iter().zip(kept) {
+            let mut upload = Object::new();
+            upload.insert("name", Wire::String(JsonString::from("secret.txt")));
+            upload.insert(
+                "path",
+                Wire::String(JsonString::from(kept.display().to_string())),
+            );
+            upload.insert("content", Wire::String(JsonString::from("c2VjcmV0")));
+            let uploaded = ask(
+                &broker,
+                agent,
+                id,
+                input(Input::Upload {
+                    reference: reference("@e1"),
+                    file: WireUpload::from_value(&Wire::Object(upload)).expect("upload"),
+                }),
+            )
+            .await;
+            assert_eq!(
+                (
+                    "sensitive_input".to_owned(),
+                    "files holding betake's own state cannot be uploaded".to_owned()
+                ),
+                failed(&uploaded),
+                "{}",
+                kept.display()
+            );
+        }
     });
     assert!(asked_arguments(&script, "upload").is_empty());
 }

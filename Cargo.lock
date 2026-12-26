@@ -49,6 +49,7 @@ dependencies = [
 name = "betake-artifacts"
 version = "0.2.0"
 dependencies = [
+ "betake-core",
  "rustix",
  "thiserror",
 ]

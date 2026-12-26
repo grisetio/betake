@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use betake_cli::{parse_command, render_skill};
+use betake_cli::{DOCTOR_COMMAND, parse_command, render_skill};
 use betake_protocol::{Object, Value, decode_payload};
 use betake_registry::{Component, Engine, Installed};
 
@@ -120,6 +120,12 @@ fn every_recorded_request_carries_what_the_parser_builds() {
         else {
             continue;
         };
+        let doctor_builds_the_request = arguments
+            .first()
+            .is_some_and(|command| command == DOCTOR_COMMAND);
+        if doctor_builds_the_request {
+            continue;
+        }
         let parsed = parse_command(&arguments, Installed::SIGNED_IN)
             .unwrap_or_else(|refusal| panic!("{name}: {arguments:?} is refused: {refusal}"));
         for component in [

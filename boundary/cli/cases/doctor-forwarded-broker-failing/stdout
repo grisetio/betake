@@ -1,0 +1,4 @@
+ok   config: client-only (BETAKE_SOCKET_PATH is set, and this host has no broker install)
+fail broker: view status failed (journal_failed): the broker could not read its view (fix: on the broker's host, check ~/Library/Logs/betake-broker.log and restart betake-broker)
+skip binaries, firefox, addons, security-watch: part of the broker install; run betake doctor on the broker's host to check them
+warn skill: not installed in ~/.claude or ~/.codex (fix: run betake skill --install)

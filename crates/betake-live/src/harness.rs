@@ -593,6 +593,31 @@ impl LiveHarness {
             .map_or(0, |event| event.generation))
     }
 
+    pub fn stored_files(&self, store: &str) -> CaseOutcome<Vec<PathBuf>> {
+        let mut directories = vec![self.data_dir.join(store)];
+        let mut found = Vec::new();
+        while let Some(directory) = directories.pop() {
+            let unread = |error: std::io::Error| {
+                CaseError::error("OSError", format!("{}: {error}", directory.display()))
+            };
+            let entries = match std::fs::read_dir(&directory) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(unread(error)),
+            };
+            for entry in entries {
+                let entry = entry.map_err(unread)?;
+                if entry.file_type().map_err(unread)?.is_dir() {
+                    directories.push(entry.path());
+                } else {
+                    found.push(entry.path());
+                }
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
+
     pub fn session_name(&mut self, label: &str) -> String {
         if self.shared {
             let name = format!("live-{}-{label}", self.shared_index);

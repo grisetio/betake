@@ -767,6 +767,7 @@ impl Broker {
 
     fn store_look(
         &self,
+        session: SessionId,
         image: &LookImage,
         reference: Option<&JsonString>,
         region_of: Option<&LookFrame>,
@@ -776,14 +777,14 @@ impl Broker {
         let Some(kept) = stores.looks.as_mut() else {
             return Err(InputRefusal::ImageStorage.into());
         };
-        let id = match kept.write(&image.png, crate::capture::random_ids(), (), now) {
+        let id = match kept.write(session, &image.png, crate::capture::random_ids(), (), now) {
             Ok(id) => id,
             Err(_) => {
                 stores.looks = None;
                 return Err(InputRefusal::ImageStorage.into());
             }
         };
-        let path = kept.path_of(&id, &()).display().to_string();
+        let path = kept.path_of(session, &id, &()).display().to_string();
         drop(stores);
         self.artifacts_stored();
         let mut result = Object::new();
@@ -907,7 +908,8 @@ impl Broker {
                 holding: None,
             };
         }
-        let mut result = self.store_look(&image, reference, region.from.as_deref())?;
+        let mut result =
+            self.store_look(spot.session, &image, reference, region.from.as_deref())?;
         for (key, value) in self.modal_notice(spot, &modals).await?.iter() {
             result.insert(key.clone(), value.clone());
         }

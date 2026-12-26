@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::slice1_helpers::{listed, mode_of, read_text, truthy};
+use super::slice1_helpers::{mode_of, read_text, truthy};
 use crate::registry::{
     CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
 };
@@ -42,7 +42,7 @@ fn failed_read_persists_real_accessibility_artifact(ctx: &mut CaseContext<'_>) -
         ctx.assert_contains("authenticated page data", &started.stdout)?;
         let error = ctx.session_error(&workspace, &["read", "@e999999"])?;
         ctx.assert_eq("not_found", &error["code"])?;
-        let artifacts = listed(&ctx.data_dir.join("capture"))?;
+        let artifacts = ctx.stored_files("capture")?;
         ctx.assert_eq(1, artifacts.len())?;
         for artifact in artifacts.iter().take(1) {
             ctx.assert_eq(0o600, mode_of(artifact)?)?;

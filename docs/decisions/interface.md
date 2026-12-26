@@ -30,6 +30,12 @@ An engine may ignore `site:`: 194 of 207 single-site queries that fell back to B
 
 Sessions keep agents from colliding, not from a hostile local process: every caller already runs as the same user and can read the profile on disk, so no command needs a credential. There is no operator role. The defence against an agent a page manipulates is the design: nothing dangerous to call, no page JavaScript, and refusal of betake's own state files. The browser runs only while sessions use it, so it costs nothing while unused.
 
+## Stored files are kept apart by session (2026-12-25)
+
+A sandboxed agent that reaches the broker through a forwarded socket reads its looks and downloads through a mount of the broker's data directory. One shared directory showed it every other session's files, so each session has its own, and a sandbox should mount only that one (#932). The directory goes away with its last file, because keeping it would leave one directory for every session that ever ran. Accepted risk: a mount made before the session's first file, or kept past the expiry of its last, has to be made again.
+
+This keeps sessions from seeing each other's files by accident. It is not a barrier to a process that runs as the same user, as above.
+
 ## Private is not anonymous (2026-10-29)
 
 The private browser presents the same device, add-ons, prefs and pacing as the signed-in one, because a second device seen from the same address is itself a detection signal. Sites still see the user's address and device and can link the visit to the user. Its fresh profile at every start is an accepted cost: cookie-banner rules and the content blocker load cold (#176).

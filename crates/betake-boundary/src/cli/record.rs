@@ -4,7 +4,7 @@ use std::path::Path;
 use super::cases::{
     CASE_FILE, Case, StreamMode, canonical, case_names, comparable, frame_text, load, read_case,
 };
-use super::run::{Outcome, recorded, run};
+use super::run::{Outcome, recorded, run, values_on};
 use crate::clock::Day;
 use crate::json::{self, Value};
 use crate::process::Status;
@@ -54,8 +54,8 @@ fn recorded_frame(
             "{at} is not compact ASCII JSON, so no receive object reproduces it: {text}"
         )));
     }
-    let replaced =
-        String::from_utf8_lossy(&recorded(text.as_bytes(), &outcome.values)).into_owned();
+    let replaced = String::from_utf8_lossy(&recorded(text.as_bytes(), &values_on(outcome, index)))
+        .into_owned();
     json::parse(&comparable(&replaced))
         .map_err(|_| CaseError::Recording(format!("{at} cannot be recorded: {replaced}")))
 }

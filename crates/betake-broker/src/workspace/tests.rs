@@ -85,6 +85,22 @@ impl Scripted {
         }
     }
 
+    pub fn stored_files(&self, store: &str) -> Vec<PathBuf> {
+        let mut directories = vec![self.directory.join(store)];
+        let mut found = Vec::new();
+        while let Some(directory) = directories.pop() {
+            for entry in std::fs::read_dir(&directory).expect("artifact directory") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    directories.push(path);
+                } else {
+                    found.push(path);
+                }
+            }
+        }
+        found
+    }
+
     pub fn asked(&self) -> Vec<Value> {
         std::fs::read_to_string(self.directory.join("asked-1.jsonl"))
             .expect("record")

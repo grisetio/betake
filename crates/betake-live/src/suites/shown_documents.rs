@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::slice1_helpers::{
     ATLAS, ATLAS_NAME, ATLAS_PATH, LANDING_PATH, NOTES_PATH, PAPER, PAPER_NAME, PAPER_PATH,
-    PaperSite, REDIRECT_PATH, REVISED_PATH, listed, mode_of, read_bytes, revision, rows, text_of,
+    PaperSite, REDIRECT_PATH, REVISED_PATH, mode_of, read_bytes, revision, rows, text_of,
 };
 use crate::registry::{
     CaseContext, CaseError, CaseOutcome, EngineScope, Lane, LiveCaseSpec, LiveSuiteSpec,
@@ -87,7 +87,9 @@ fn assert_paper_kept(ctx: &CaseContext<'_>, mut saved: Value, final_url: &str) -
     )?;
     ctx.assert_eq(
         ctx.data_dir.join("downloads").display().to_string(),
-        path.parent().map(|parent| parent.display().to_string()),
+        path.ancestors()
+            .nth(2)
+            .map(|store| store.display().to_string()),
     )?;
     ctx.assert_true(
         PAPER.as_slice() == read_bytes(&path)?.as_slice(),
@@ -159,7 +161,7 @@ fn without_a_ref_a_web_page_is_refused_with_what_save_keeps(
         ctx.assert_contains("save @REF keeps an image", &detail)?;
         ctx.assert_eq(
             Vec::<String>::new(),
-            listed(&ctx.data_dir.join("downloads"))?
+            ctx.stored_files("downloads")?
                 .iter()
                 .map(|path| path.display().to_string())
                 .collect::<Vec<_>>(),

@@ -4,6 +4,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use betake_core::SessionId;
 use rustix::fs::{self as fs, AtFlags, FileType, Mode, OFlags, Stat, Timespec, Timestamps};
 use rustix::io::Errno;
 
@@ -64,6 +65,7 @@ impl Wall {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Artifact<N> {
+    pub session: Option<SessionId>,
     pub id: ArtifactId,
     pub name: N,
 }
@@ -75,7 +77,69 @@ pub struct ArtifactStore<L: Layout> {
     layout: PhantomData<L>,
 }
 
-struct Checked<N> {
+#[derive(Debug)]
+struct SessionDirectory<'store> {
+    root: BorrowedFd<'store>,
+    session: SessionId,
+    directory: OwnedFd,
+}
+
+impl<'store> SessionDirectory<'store> {
+    fn open(root: BorrowedFd<'store>, session: SessionId) -> Result<Self, StoreError> {
+        Ok(Self {
+            root,
+            session,
+            directory: open_directory(root, Path::new(&session.to_string()))?,
+        })
+    }
+
+    fn create(root: BorrowedFd<'store>, session: SessionId) -> Result<Self, StoreError> {
+        match fs::mkdirat(root, session.to_string(), DIRECTORY_MODE) {
+            Ok(()) => fs::fsync(root)?,
+            Err(Errno::EXIST) => {}
+            Err(errno) => return Err(errno.into()),
+        }
+        Self::open(root, session)
+    }
+}
+
+impl AsFd for SessionDirectory<'_> {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.directory.as_fd()
+    }
+}
+
+impl Drop for SessionDirectory<'_> {
+    fn drop(&mut self) {
+        let _ = fs::unlinkat(self.root, self.session.to_string(), AtFlags::REMOVEDIR);
+    }
+}
+
+enum Shelf<'store> {
+    Unpartitioned(BorrowedFd<'store>),
+    Session(SessionDirectory<'store>),
+}
+
+impl Shelf<'_> {
+    const fn session(&self) -> Option<SessionId> {
+        match self {
+            Self::Unpartitioned(_) => None,
+            Self::Session(directory) => Some(directory.session),
+        }
+    }
+}
+
+impl AsFd for Shelf<'_> {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::Unpartitioned(directory) => *directory,
+            Self::Session(directory) => directory.as_fd(),
+        }
+    }
+}
+
+struct Checked<'store, N> {
+    shelf: Shelf<'store>,
     expired: Vec<Listed<N>>,
     live: Vec<Listed<N>>,
 }
@@ -117,8 +181,9 @@ fn secure_directory(directory: BorrowedFd<'_>) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn open_directory(path: &Path) -> Result<OwnedFd, StoreError> {
-    let directory = fs::open(
+fn open_directory(parent: BorrowedFd<'_>, path: &Path) -> Result<OwnedFd, StoreError> {
+    let directory = fs::openat(
+        parent,
         path,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
@@ -155,7 +220,7 @@ impl<L: Layout> ArtifactStore<L> {
         let path = path.into();
         create_directory(&path)?;
         let mut store = Self {
-            directory: open_directory(&path)?,
+            directory: open_directory(fs::CWD, &path)?,
             path,
             layout: PhantomData,
         };
@@ -169,15 +234,17 @@ impl<L: Layout> ArtifactStore<L> {
     }
 
     #[must_use]
-    pub fn path_of(&self, id: &ArtifactId, name: &L::Name) -> PathBuf {
-        self.path.join(layout::file_name::<L>(id, name))
+    pub fn path_of(&self, session: SessionId, id: &ArtifactId, name: &L::Name) -> PathBuf {
+        self.path
+            .join(session.to_string())
+            .join(layout::file_name::<L>(id, name))
     }
 
     fn directory(&mut self) -> Result<BorrowedFd<'_>, StoreError> {
         if same_object(&fs::lstat(&self.path)?, &fs::fstat(&self.directory)?) {
             secure_directory(self.directory.as_fd())?;
         } else {
-            self.directory = open_directory(&self.path)?;
+            self.directory = open_directory(fs::CWD, &self.path)?;
         }
         Ok(self.directory.as_fd())
     }
@@ -205,91 +272,123 @@ impl<L: Layout> ArtifactStore<L> {
         Ok(listed)
     }
 
-    fn checked_listing(
-        directory: BorrowedFd<'_>,
-        now: Wall,
-    ) -> Result<Checked<L::Name>, StoreError> {
+    fn sessions(root: BorrowedFd<'_>) -> Result<Vec<SessionId>, StoreError> {
+        let mut sessions = Vec::new();
+        for entry in fs::Dir::read_from(root)? {
+            let entry = entry?;
+            sessions.extend(entry.file_name().to_str().ok().and_then(SessionId::parse));
+        }
+        Ok(sessions)
+    }
+
+    fn each_shelf(
+        root: BorrowedFd<'_>,
+    ) -> Result<impl Iterator<Item = Result<Shelf<'_>, StoreError>>, StoreError> {
+        let sessions = Self::sessions(root)?.into_iter();
+        Ok(std::iter::once(Ok(Shelf::Unpartitioned(root))).chain(
+            sessions.map(move |session| SessionDirectory::open(root, session).map(Shelf::Session)),
+        ))
+    }
+
+    fn check(shelf: Shelf<'_>, now: Wall) -> Result<Checked<'_, L::Name>, StoreError> {
         let cutoff = now.nanos() - RETENTION_NANOS;
-        let (expired, live): (Vec<_>, Vec<_>) = Self::listing(directory)?
+        let (expired, live): (Vec<_>, Vec<_>) = Self::listing(shelf.as_fd())?
             .into_iter()
             .partition(|listed| modified_nanos(&listed.metadata) <= cutoff);
         if live
             .iter()
             .all(|listed| is_private_artifact(&listed.metadata))
         {
-            Ok(Checked { expired, live })
+            Ok(Checked {
+                shelf,
+                expired,
+                live,
+            })
         } else {
             Err(StoreError::UnsafeArtifact)
         }
     }
 
     pub fn expire(&mut self, now: Wall) -> Result<usize, StoreError> {
-        let directory = self.directory()?;
-        let Checked { expired, .. } = Self::checked_listing(directory, now)?;
-        for listed in &expired {
-            fs::unlinkat(directory, listed.file_name.as_str(), AtFlags::empty())?;
+        let mut removed = 0;
+        for shelf in Self::each_shelf(self.directory()?)? {
+            let Checked { shelf, expired, .. } = Self::check(shelf?, now)?;
+            for listed in &expired {
+                fs::unlinkat(&shelf, listed.file_name.as_str(), AtFlags::empty())?;
+            }
+            if !expired.is_empty() {
+                fs::fsync(&shelf)?;
+            }
+            removed += expired.len();
         }
-        if !expired.is_empty() {
-            fs::fsync(directory)?;
-        }
-        Ok(expired.len())
+        Ok(removed)
     }
 
     pub fn until_next_expiry(&mut self, now: Wall) -> Result<Option<Duration>, StoreError> {
-        let Checked { expired, live } = Self::checked_listing(self.directory()?, now)?;
-        Ok(expired
-            .iter()
-            .chain(&live)
-            .map(|listed| modified_nanos(&listed.metadata) + RETENTION_NANOS)
-            .min()
-            .map(|expiry| remaining(expiry, now)))
+        let mut earliest = None;
+        for shelf in Self::each_shelf(self.directory()?)? {
+            let Checked { expired, live, .. } = Self::check(shelf?, now)?;
+            earliest = expired
+                .iter()
+                .chain(&live)
+                .map(|listed| modified_nanos(&listed.metadata))
+                .chain(earliest)
+                .min();
+        }
+        Ok(earliest.map(|modified| remaining(modified + RETENTION_NANOS, now)))
     }
 
     pub fn artifacts(&mut self, now: Wall) -> Result<Vec<Artifact<L::Name>>, StoreError> {
-        let Checked { live, .. } = Self::checked_listing(self.directory()?, now)?;
-        let mut artifacts: Vec<_> = live
-            .into_iter()
-            .filter_map(|listed| match listed.owned {
-                Owned::Artifact(id, name) => Some(Artifact { id, name }),
+        let mut artifacts = Vec::new();
+        for shelf in Self::each_shelf(self.directory()?)? {
+            let Checked { shelf, live, .. } = Self::check(shelf?, now)?;
+            let session = shelf.session();
+            artifacts.extend(live.into_iter().filter_map(|listed| match listed.owned {
+                Owned::Artifact(id, name) => Some(Artifact { session, id, name }),
                 Owned::Temporary => None,
-            })
-            .collect();
+            }));
+        }
         artifacts.sort_by_key(|artifact| artifact.id);
         Ok(artifacts)
     }
 
     pub fn purge(&mut self) -> Result<usize, StoreError> {
-        let directory = self.directory()?;
-        let mut removed = 0;
-        for listed in Self::listing(directory)? {
-            match fs::unlinkat(directory, listed.file_name.as_str(), AtFlags::empty()) {
-                Ok(()) => {}
-                Err(Errno::NOENT) => continue,
-                Err(errno) => return Err(errno.into()),
+        let mut purged = 0;
+        for shelf in Self::each_shelf(self.directory()?)? {
+            let shelf = shelf?;
+            let mut removed = 0;
+            for listed in Self::listing(shelf.as_fd())? {
+                match fs::unlinkat(&shelf, listed.file_name.as_str(), AtFlags::empty()) {
+                    Ok(()) => {}
+                    Err(Errno::NOENT) => continue,
+                    Err(errno) => return Err(errno.into()),
+                }
+                match listed.owned {
+                    Owned::Artifact(..) => removed += 1,
+                    Owned::Temporary => {}
+                }
             }
-            match listed.owned {
-                Owned::Artifact(..) => removed += 1,
-                Owned::Temporary => {}
+            if removed > 0 {
+                fs::fsync(&shelf)?;
             }
+            purged += removed;
         }
-        if removed > 0 {
-            fs::fsync(directory)?;
-        }
-        Ok(removed)
+        Ok(purged)
     }
 
     pub fn begin(
         &mut self,
+        session: SessionId,
         ids: impl IntoIterator<Item = ArtifactId>,
         name: L::Name,
         now: Wall,
     ) -> Result<Entry<'_, L>, StoreError> {
-        let directory = self.directory()?;
+        let directory = SessionDirectory::create(self.directory()?, session)?;
         let mut ids = ids.into_iter().take(ID_ATTEMPTS);
         for id in ids.by_ref() {
             let temporary = layout::temporary_name(&id);
             let file = match fs::openat(
-                directory,
+                &directory,
                 temporary.as_str(),
                 OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                 FILE_MODE,
@@ -317,6 +416,7 @@ impl<L: Layout> ArtifactStore<L> {
 
     pub fn write(
         &mut self,
+        session: SessionId,
         candidate: &[u8],
         ids: impl IntoIterator<Item = ArtifactId>,
         name: L::Name,
@@ -325,7 +425,7 @@ impl<L: Layout> ArtifactStore<L> {
         if exceeds_limit(0, candidate.len()) {
             return Err(StoreError::TooLarge);
         }
-        let mut entry = self.begin(ids, name, now)?;
+        let mut entry = self.begin(session, ids, name, now)?;
         entry.write_all(candidate)?;
         entry.publish()
     }
@@ -340,7 +440,7 @@ fn exceeds_limit(written: u64, more: usize) -> bool {
 
 #[derive(Debug)]
 pub struct Entry<'store, L: Layout> {
-    directory: BorrowedFd<'store>,
+    directory: SessionDirectory<'store>,
     file: OwnedFd,
     temporary: Option<String>,
     spare_ids: Vec<ArtifactId>,
@@ -382,9 +482,9 @@ impl<L: Layout> Entry<'_, L> {
         let published = loop {
             let published = layout::file_name::<L>(&self.id, &self.name);
             match fs::linkat(
-                self.directory,
+                &self.directory,
                 temporary.as_str(),
-                self.directory,
+                &self.directory,
                 published.as_str(),
                 AtFlags::empty(),
             ) {
@@ -396,7 +496,7 @@ impl<L: Layout> Entry<'_, L> {
             }
         };
         if let Err(error) = self.settle(&temporary, &published) {
-            let _ = fs::unlinkat(self.directory, published.as_str(), AtFlags::empty());
+            let _ = fs::unlinkat(&self.directory, published.as_str(), AtFlags::empty());
             return Err(error);
         }
         Ok(self.id)
@@ -404,13 +504,13 @@ impl<L: Layout> Entry<'_, L> {
 
     fn settle(&mut self, temporary: &str, published: &str) -> Result<(), StoreError> {
         let held = fs::fstat(&self.file)?;
-        let linked = fs::statat(self.directory, published, AtFlags::SYMLINK_NOFOLLOW)?;
+        let linked = fs::statat(&self.directory, published, AtFlags::SYMLINK_NOFOLLOW)?;
         if !is_regular(&linked) || !same_object(&linked, &held) {
             return Err(StoreError::UnsafeArtifact);
         }
-        fs::unlinkat(self.directory, temporary, AtFlags::empty())?;
+        fs::unlinkat(&self.directory, temporary, AtFlags::empty())?;
         self.temporary = None;
-        fs::fsync(self.directory)?;
+        fs::fsync(&self.directory)?;
         Ok(())
     }
 }
@@ -418,7 +518,7 @@ impl<L: Layout> Entry<'_, L> {
 impl<L: Layout> Drop for Entry<'_, L> {
     fn drop(&mut self) {
         if let Some(temporary) = self.temporary.take() {
-            let _ = fs::unlinkat(self.directory, temporary.as_str(), AtFlags::empty());
+            let _ = fs::unlinkat(&self.directory, temporary.as_str(), AtFlags::empty());
         }
     }
 }

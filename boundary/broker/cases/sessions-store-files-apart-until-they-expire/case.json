@@ -1,0 +1,496 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "page_data",
+            "view"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-2",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "shown_document",
+            "result": {
+              "url": "https://bank.test/statement.pdf",
+              "state": "kept",
+              "body": {
+                "content": 0,
+                "declared_type": "application/pdf"
+              },
+              "file_name": ""
+            },
+            "attachments_hex": [
+              "255044462d312e370a73746174656d656e74"
+            ],
+            "repeat": true
+          },
+          {
+            "operation": "capture_view",
+            "result": {
+              "png": 0,
+              "width": 16,
+              "height": 16,
+              "marks": [
+                null
+              ],
+              "clickables": [],
+              "origin": {
+                "x": 0,
+                "y": 0
+              },
+              "scroll": {
+                "x": 0,
+                "y": 0
+              },
+              "media": [],
+              "redactions": []
+            },
+            "attachments_hex": [
+              "89504e470d0a1a0a0000000d4948445200000010000000100802000000909168360000001449444154789c63f84f226018d530aa61f86a0000afadfd1fbd3c47f10000000049454e44ae426082"
+            ],
+            "repeat": true
+          },
+          {
+            "operation": "capture",
+            "result": {
+              "url": "https://bank.test/",
+              "document": {
+                "entries": [
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "button",
+                    "name": "Save",
+                    "states": [],
+                    "target": "b1",
+                    "interactive": true
+                  }
+                ]
+              }
+            },
+            "repeat": true
+          },
+          {
+            "operation": "inertness",
+            "result": {
+              "dialogs": [],
+              "inert_controls": 0
+            },
+            "repeat": true
+          },
+          {
+            "operation": "hold_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "release_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "check_health",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "place": {
+    "data/looks/0123456789abcdef0123456789abcdef.png": "stored before sessions had directories"
+  },
+  "steps": [
+    {
+      "files": {
+        "data": "directory 0700",
+        "data/capture": "directory 0700",
+        "data/downloads": "directory 0700",
+        "data/journal": "directory 0700",
+        "data/journal/operational-journal.sqlite3": "file 0600",
+        "data/journal/operational-journal.sqlite3-shm": "file 0600",
+        "data/journal/operational-journal.sqlite3-wal": "file 0600",
+        "data/looks": "directory 0700",
+        "data/looks/0123456789abcdef0123456789abcdef.png": "file 0600 placed",
+        "home": "directory 0700",
+        "run": "directory 0700",
+        "run/broker.sock": "socket 0600"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": [
+            60000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "save",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent-a"
+      }
+    },
+    {
+      "send": "save",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.save",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "save",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-a51d7389ba2cb760d233154216317fce",
+        "session": {
+          "id": "session-a51d7389ba2cb760d233154216317fce"
+        }
+      }
+    },
+    {
+      "receive": "save",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "save",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "path": "<root>/data/downloads/session-a51d7389ba2cb760d233154216317fce/<hex:path>-statement.pdf",
+          "name": "statement.pdf",
+          "type": "application/pdf",
+          "size": 18,
+          "kind": "document",
+          "final_url": "https://bank.test/statement.pdf"
+        }
+      }
+    },
+    {
+      "closed": "save"
+    },
+    {
+      "send": "look",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent-b"
+      }
+    },
+    {
+      "send": "look",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "page.look",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "look",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-996a53b592e984530da9d00b1ccc0428",
+        "session": {
+          "id": "session-996a53b592e984530da9d00b1ccc0428"
+        }
+      }
+    },
+    {
+      "receive": "look",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "look",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "succeeded",
+        "result": {
+          "path": "<root>/data/looks/session-996a53b592e984530da9d00b1ccc0428/<hex:path-2>.png",
+          "width": 16,
+          "height": 16,
+          "zoom": 1.0,
+          "refs": []
+        }
+      }
+    },
+    {
+      "closed": "look"
+    },
+    {
+      "files": {
+        "data": "directory 0700",
+        "data/capture": "directory 0700",
+        "data/downloads": "directory 0700",
+        "data/downloads/session-a51d7389ba2cb760d233154216317fce": "directory 0700",
+        "data/downloads/session-a51d7389ba2cb760d233154216317fce/<hex:path>-statement.pdf": "file 0600",
+        "data/journal": "directory 0700",
+        "data/journal/operational-journal.sqlite3": "file 0600",
+        "data/journal/operational-journal.sqlite3-shm": "file 0600",
+        "data/journal/operational-journal.sqlite3-wal": "file 0600",
+        "data/looks": "directory 0700",
+        "data/looks/session-996a53b592e984530da9d00b1ccc0428": "directory 0700",
+        "data/looks/session-996a53b592e984530da9d00b1ccc0428/<hex:path-2>.png": "file 0600",
+        "home": "directory 0700",
+        "run": "directory 0700",
+        "run/broker.sock": "socket 0600",
+        "runtime": "directory 0700",
+        "runtime/adapter-firefox.json": "file 0600"
+      }
+    },
+    {
+      "send": "day",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "day",
+      "frame": {
+        "type": "request",
+        "request_id": "c2",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102531200000000
+        }
+      }
+    },
+    {
+      "receive": "day",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "day",
+      "frame": {
+        "type": "result",
+        "request_id": "c2",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102531200000000,
+          "waits_us": [
+            15000000,
+            60000000,
+            1800000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "day"
+    },
+    {
+      "send": "retention",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "retention",
+      "frame": {
+        "type": "request",
+        "request_id": "c3",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 60000000
+        }
+      }
+    },
+    {
+      "receive": "retention",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "retention",
+      "frame": {
+        "type": "result",
+        "request_id": "c3",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 60000000,
+          "wall_us": 4102531260000000,
+          "waits_us": [
+            75000000,
+            1800000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "retention"
+    },
+    {
+      "files": {
+        "data": "directory 0700",
+        "data/capture": "directory 0700",
+        "data/downloads": "directory 0700",
+        "data/journal": "directory 0700",
+        "data/journal/operational-journal.sqlite3": "file 0600",
+        "data/journal/operational-journal.sqlite3-shm": "file 0600",
+        "data/journal/operational-journal.sqlite3-wal": "file 0600",
+        "data/looks": "directory 0700",
+        "home": "directory 0700",
+        "run": "directory 0700",
+        "run/broker.sock": "socket 0600",
+        "runtime": "directory 0700",
+        "runtime/adapter-firefox.json": "file 0600"
+      }
+    }
+  ]
+}

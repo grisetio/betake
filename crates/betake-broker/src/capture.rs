@@ -6,7 +6,7 @@ use betake_artifacts::{
     ArtifactId, ArtifactName, ArtifactStore, Captures, Downloads, ID_ATTEMPTS, Looks, StoreError,
     Wall as StoreWall,
 };
-use betake_core::{ErrorCode, Monotonic, Span, Wall};
+use betake_core::{ErrorCode, Monotonic, SessionId, Span, Wall};
 use betake_installation::DataDir;
 use betake_journal::CapturePhase;
 use betake_protocol::{Integer, JsonString};
@@ -64,13 +64,18 @@ impl ArtifactStores {
         self.captures.is_some() || self.looks.is_some() || self.downloads.is_some()
     }
 
-    pub fn write_capture(&mut self, bytes: &[u8], now: Wall) -> Result<ArtifactId, StoreError> {
+    pub fn write_capture(
+        &mut self,
+        session: SessionId,
+        bytes: &[u8],
+        now: Wall,
+    ) -> Result<ArtifactId, StoreError> {
         let Some(store) = self.captures.as_mut() else {
             return Err(StoreError::Unavailable(io::Error::other(
                 "capture storage is unavailable",
             )));
         };
-        store.write(bytes, random_ids(), (), store_wall(now))
+        store.write(session, bytes, random_ids(), (), store_wall(now))
     }
 
     pub fn purge_captures(&mut self) -> Result<usize, CaptureRefusal> {
@@ -84,6 +89,7 @@ impl ArtifactStores {
 
     pub fn write_download(
         &mut self,
+        session: SessionId,
         bytes: &[u8],
         name: ArtifactName,
         now: Wall,
@@ -93,8 +99,8 @@ impl ArtifactStores {
                 "download storage is unavailable",
             )));
         };
-        match store.write(bytes, random_ids(), name.clone(), store_wall(now)) {
-            Ok(id) => Ok(store.path_of(&id, &name)),
+        match store.write(session, bytes, random_ids(), name.clone(), store_wall(now)) {
+            Ok(id) => Ok(store.path_of(session, &id, &name)),
             Err(error) => {
                 if !matches!(error, StoreError::TooLarge) {
                     self.downloads = None;
@@ -437,20 +443,23 @@ mod tests {
             let err2 = ask(&broker, s, "c4", Command::PageGetTitle { tab: None }).await;
             assert_eq!("browser_crashed", failed(&err2).0);
 
-            let entries: Vec<_> = std::fs::read_dir(&capture_dir)
+            let session_dir = capture_dir.join(s.to_string());
+            let entries: Vec<_> = std::fs::read_dir(&session_dir)
                 .expect("dir")
                 .map(|entry| entry.expect("entry").path())
                 .collect();
             assert_eq!(1, entries.len());
             let file = &entries[0];
-            assert_eq!(
-                0o700,
-                std::fs::metadata(&capture_dir)
-                    .expect("meta")
-                    .permissions()
-                    .mode()
-                    & 0o777
-            );
+            for directory in [&capture_dir, &session_dir] {
+                assert_eq!(
+                    0o700,
+                    std::fs::metadata(directory)
+                        .expect("meta")
+                        .permissions()
+                        .mode()
+                        & 0o777
+                );
+            }
             assert_eq!(
                 0o600,
                 std::fs::metadata(file).expect("meta").permissions().mode() & 0o777
@@ -585,11 +594,12 @@ mod tests {
             )
             .await;
             let _ = failed(&err);
-            assert_eq!(1, std::fs::read_dir(&capture_dir).expect("dir").count());
+            let session_dir = capture_dir.join(s.to_string());
+            assert_eq!(1, std::fs::read_dir(&session_dir).expect("dir").count());
             let minute = 60 * 1_000_000;
             move_wall(&broker, 24 * 60 * minute - 5 * minute / 2).await;
             advance(&broker, 5 * minute / 2 - 1).await;
-            assert_eq!(1, std::fs::read_dir(&capture_dir).expect("dir").count());
+            assert_eq!(1, std::fs::read_dir(&session_dir).expect("dir").count());
             advance(&broker, 1).await;
             for _ in 0..8 {
                 tokio::task::yield_now().await;

@@ -17,8 +17,8 @@ use crate::registry::{
 use crate::suites::downloads::{Flag, StreamServer};
 use crate::suites::recovery::profile_browser_tree;
 use crate::suites::slice3_helpers::{
-    assert_below, ends_after_token, items, non_space_token, os_error, path_text, picked, read_file,
-    text, truthy, wait_until,
+    assert_below, ends_after_token, items, non_space_token, path_text, picked, read_file, text,
+    truthy, wait_until,
 };
 
 const LOADING_KEY: &str = "loading";
@@ -155,22 +155,12 @@ fn current_url(ctx: &CaseContext<'_>, session: &str) -> CaseOutcome<String> {
 }
 
 fn stored(ctx: &CaseContext<'_>) -> CaseOutcome<Vec<PathBuf>> {
-    let directory = ctx.data_dir.join("downloads");
-    let entries = match std::fs::read_dir(&directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(os_error(&directory, &error)),
-    };
-    let mut found: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .map(|name| name.to_string_lossy())
-                .is_some_and(|name| !name.starts_with('.') && name.ends_with("-slow.csv"))
-        })
-        .collect();
-    found.sort();
+    let mut found = ctx.stored_files("downloads")?;
+    found.retain(|path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy())
+            .is_some_and(|name| !name.starts_with('.') && name.ends_with("-slow.csv"))
+    });
     Ok(found)
 }
 

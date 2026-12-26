@@ -11,7 +11,7 @@ use betake_protocol::{Object, Value};
 
 use crate::adapter_client::EngineLink;
 use crate::broker::Broker;
-use crate::capture::{random_ids, store_wall};
+use crate::capture::store_wall;
 use crate::convert::engine_tab;
 use crate::engine::{EngineFailure, call};
 use crate::json::{integer, text};
@@ -186,33 +186,26 @@ impl Broker {
         store_wall(self.clock.wall())
     }
 
-    pub fn write_artifact(&self, content: &[u8], name: &str) -> Result<String, StoreError> {
-        let now = self.store_wall();
-        let mut stores = self.stores.borrow_mut();
-        let Some(kept) = stores.downloads.as_mut() else {
-            return Err(StoreError::UnsafeDirectory);
-        };
+    pub fn write_artifact(
+        &self,
+        session: SessionId,
+        content: &[u8],
+        name: &str,
+    ) -> Result<String, StoreError> {
         let name = ArtifactName::from_str(name).map_err(|_| StoreError::UnsafeArtifact)?;
-        match kept.write(content, random_ids(), name.clone(), now) {
-            Ok(id) => {
-                let path = kept.path_of(&id, &name).display().to_string();
-                drop(stores);
-                self.artifacts_stored();
-                Ok(path)
-            }
-            Err(StoreError::TooLarge) => Err(StoreError::TooLarge),
-            Err(failure) => {
-                stores.downloads = None;
-                Err(failure)
-            }
-        }
+        let path =
+            self.stores
+                .borrow_mut()
+                .write_download(session, content, name, self.clock.wall())?;
+        self.artifacts_stored();
+        Ok(path.display().to_string())
     }
 
-    pub fn store_download(&self, download: types::DownloadedFile) -> Object {
+    pub fn store_download(&self, session: SessionId, download: types::DownloadedFile) -> Object {
         let mut entry = Object::new();
         if download.failure.is_none() && self.stores.borrow().downloads.is_some() {
             let size = download.content.len();
-            if let Ok(path) = self.write_artifact(&download.content, &download.name) {
+            if let Ok(path) = self.write_artifact(session, &download.content, &download.name) {
                 entry.insert("path", text(path));
                 entry.insert("name", text(download.name));
                 entry.insert("type", text(download.mime_type));
@@ -291,7 +284,7 @@ impl Broker {
             if !self.claims.borrow().has_room(session, unclaimed.tab) {
                 return;
             }
-            let mut entry = self.store_download(download);
+            let mut entry = self.store_download(session, download);
             entry.insert("tab_id", text(unclaimed.tab.to_string()));
             if let Some(after) = &unclaimed.after {
                 entry.insert("after", text(after.as_str()));
@@ -392,7 +385,7 @@ impl Broker {
         }
         let entries = downloads
             .into_iter()
-            .map(|download| Value::Object(self.store_download(download)))
+            .map(|download| Value::Object(self.store_download(session, download)))
             .collect();
         result.insert("downloads", Value::Array(entries));
         if action {

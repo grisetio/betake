@@ -1,0 +1,28 @@
+{
+  "type": "SkippedResponses",
+  "cases": [
+    {
+      "value": {
+        "count": 0,
+        "latest": []
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "count": 7,
+        "latest": [
+          {
+            "url": "text",
+            "size": null
+          },
+          {
+            "url": "é ✓",
+            "size": 7
+          }
+        ]
+      },
+      "attachments_hex": []
+    }
+  ]
+}

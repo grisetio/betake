@@ -5,7 +5,8 @@ use betake_page_data::driver::{EmbeddedDataKind, EmbeddedScript, JsonResponse, M
 use betake_page_data::page_data::{
     DataRequest, embedded_sources, meta_sources, render_data, response_sources,
 };
-use betake_protocol::{JsonString, Object};
+use betake_page_data::skipped::skipped_notes;
+use betake_protocol::{JsonString, Object, Value};
 use betake_registry::{ArgumentName, Operation};
 
 use crate::broker::Broker;
@@ -65,6 +66,11 @@ impl Broker {
         )
         .await?;
         let data = call(at.link, ops::PageData { tab_id }, deadline.as_ref()).await?;
+        let skipped = if ask.source.is_none() {
+            skipped_notes(&data.skipped)
+        } else {
+            Vec::new()
+        };
         let responses: Vec<JsonResponse> = data
             .responses
             .into_iter()
@@ -103,6 +109,7 @@ impl Broker {
                 path: ask.path,
                 full: ask.full,
                 loading: usize::try_from(data.loading).unwrap_or(0),
+                skipped: !skipped.is_empty(),
             },
         )
         .map_err(|error| RequestFailure::NotFound(error.to_string()))?;
@@ -116,12 +123,16 @@ impl Broker {
         if ask.path.is_some() {
             selected.push(ArgumentName::Path);
         }
+        let mut extra = Object::new();
+        if !skipped.is_empty() {
+            extra.insert("skipped", Value::Array(skipped));
+        }
         self.bounded_content(
             trace,
             Operation::PageData,
             &selected,
             &rendered.to_string_lossy(),
-            Object::new(),
+            extra,
             ask.full,
         )
     }
@@ -132,6 +143,8 @@ mod tests {
     use betake_core::Command;
     use serde_json::{Value, json};
 
+    use crate::json::compact;
+    use crate::requests::Recorded;
     use crate::workspace::tests::{
         Scripted, ask, created, failed, scenario, session, succeeded, text,
     };
@@ -144,6 +157,18 @@ mod tests {
         all.extend(replies);
         all.push(json!({"operation": "stop", "result": null}));
         Scripted::able(name, &["core", "page_data"], &Value::Array(all))
+    }
+
+    fn nothing_skipped() -> Value {
+        let none = json!({"count": 0, "latest": []});
+        json!({
+            "too_large": none, "evicted": none, "busy": none, "scripts": none, "sockets": none
+        })
+    }
+
+    fn noted(recorded: &Recorded) -> Value {
+        let result = compact(succeeded(recorded)).expect("a result");
+        serde_json::from_slice::<Value>(&result).expect("JSON")["skipped"].clone()
     }
 
     fn hex(bytes: &[u8]) -> String {
@@ -172,7 +197,8 @@ mod tests {
             "loading": 0,
             "meta": [
                 {"name": "description", "content": "Summary"}
-            ]
+            ],
+            "skipped": nothing_skipped()
         });
         let script = page_data_script(
             "page-data-secret",
@@ -251,6 +277,71 @@ mod tests {
             )
             .await;
             assert_eq!("not_found", failed(&missing).0);
+        });
+    }
+    #[test]
+    fn page_data_says_what_it_skipped_unless_one_source_is_asked_for() {
+        let responses = |count: u64, url: &str, size: Value| json!({"count": count, "latest": [{"url": url, "size": size}]});
+        let mut skipped = nothing_skipped();
+        skipped["too_large"] = responses(1, "https://a.example/large.json", json!(3_000_000));
+        skipped["busy"] = responses(2, "https://a.example/ninth.json", Value::Null);
+        let data = |embedded: Value| {
+            json!({
+                "responses": [], "embedded": embedded, "loading": 0, "meta": [], "skipped": skipped
+            })
+        };
+        let script = page_data_script(
+            "page-data-skipped",
+            vec![
+                json!({"operation": "settle", "result": null, "repeat": true}),
+                json!({"operation": "page_data", "result": data(json!([]))}),
+                json!({"operation": "page_data", "repeat": true, "result": data(json!([
+                    {"kind": "json", "name": "", "text": "{\"a\":1}"}
+                ]))}),
+            ],
+        );
+        scenario(&script, |broker| async move {
+            let s = session("data");
+            let command = |source: Option<&str>, find: Option<&str>| Command::PageData {
+                tab: None,
+                source: source.map(str::to_owned),
+                find: find.map(str::to_owned),
+                path: None,
+                full: false,
+            };
+            let expected = json!([
+                {
+                    "reason": "too_large",
+                    "count": 1,
+                    "detail": "JSON response over 2 MiB",
+                    "next": "if a GET returns it, tab new URL then save keeps the whole file",
+                    "latest": [{"url": "https://a.example/large.json", "size": 3_000_000}],
+                },
+                {
+                    "reason": "busy",
+                    "count": 2,
+                    "detail": "JSON responses that came while 8 others were being read",
+                    "next": "if a GET returns it, tab new URL then save keeps the whole file",
+                    "latest": [{"url": "https://a.example/ninth.json"}],
+                },
+            ]);
+
+            let empty = ask(&broker, s, "d1", command(None, None)).await;
+            assert_eq!(
+                "no data: data kept none of the JSON or messages the page has received or embeds\n",
+                text(succeeded(&empty), "content")
+            );
+            assert_eq!(expected, noted(&empty));
+
+            let listed = ask(&broker, s, "d2", command(None, None)).await;
+            assert!(text(succeeded(&listed), "content").starts_with("p1 "));
+            assert_eq!(expected, noted(&listed));
+
+            let searched = ask(&broker, s, "d3", command(None, Some("absent"))).await;
+            assert_eq!(expected, noted(&searched));
+
+            let read = ask(&broker, s, "d4", command(Some("p1"), None)).await;
+            assert_eq!(Value::Null, noted(&read));
         });
     }
 }

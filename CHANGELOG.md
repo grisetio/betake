@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Looks, downloads, saves, and diagnostic captures are stored under a directory of the session that made them, so a mount of one session's directory shows no other session's files. Files stored by an earlier version still expire after 24 hours.
 - Raised the per-file upload and download limit from 25 MiB to 45 MiB (#930).
 - `find role ROLE --name NAME` matches part of a name when no element has the whole name, and refuses a blank name.
-- The broker and browser adapters now require adapter protocol 5.0 for guarded secret fills. Upgrade them together.
+- The broker and browser adapters now require adapter protocol 5.0 for guarded secret fills and `page_data` skipped-source reporting. Upgrade them together.
 
 ### Fixed
 
@@ -41,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `fill` now replaces multiple paragraphs in a rich-text editor in one edit without using the clipboard. An already focused editor no longer needs to fit on screen for a click (#936).
 - `wait --download` now tells the agent to answer an open dialog first and can repeat the preceding browser action’s saved paths once without downloading the files again (#930).
 - `fill --secret` now works on same-origin scripted sign-in forms that omit the method. It blocks native form submissions in that document to keep credentials out of GET URLs. Explicit GET forms report `unsafe_form` instead of `origin_mismatch`.
+- Named the JSON responses, embedded scripts, and WebSockets `betake data` skips, with how many, why, and their addresses and sizes, instead of reporting that the page received no JSON.
+- Decoded compressed bodies in Firefox: `betake data` had dropped compressed JSON as unreadable, and `betake save` had written compressed images and documents undecoded.
 
 ## [0.2.0] - 2026-12-20
 

@@ -1,0 +1,25 @@
+{
+  "type": "SkippedScripts",
+  "cases": [
+    {
+      "value": {
+        "count": 0,
+        "latest": []
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "count": 1,
+        "latest": [
+          {
+            "kind": "state",
+            "name": "text",
+            "size": 7
+          }
+        ]
+      },
+      "attachments_hex": []
+    }
+  ]
+}

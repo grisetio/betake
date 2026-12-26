@@ -28,6 +28,12 @@ We chose 45 MiB per upload or download (#930). An upload expands to 60 MiB in ba
 
 Reading data from the responses a tab already received adds no load and nothing the page can observe (#106). A media source the page never loaded is loaded in the page at the page's own address, because a separate client would look unlike the browser and a page's service worker sees the address of every image its page loads (#169).
 
+## Data names what it could not keep (2026-12-25, #935)
+
+`data` keeps limits on what it holds, because they bound the memory a tab costs while no agent has asked about it, and some page passes any limit. It names what the limits dropped in the result the agent already gets, so an agent can tell a page that sent nothing from one that sent too much. The note carries counts, redacted addresses and sizes, never content.
+
+WebSocket messages are counted, not kept, because a feed never ends and its messages only mean something in order. The browser's own WebSocket reporting supplies the counts, so the page can notice nothing. Accepted limits: what a worker receives, a response that declares JSON but does not parse, an event stream and a meta tag past its limit are still left out without a note.
+
 ## A fetch fits in one tool result (2026-12-25, #924)
 
 An agent harness cuts a long tool result, and what goes missing is an error, a late download, or the command that continues a page. Claude Code keeps 30,000 characters of a command's output, so the pages of one call share a content budget that leaves room below that for each page's own lines. It leaves two long pages whole at their own limit.

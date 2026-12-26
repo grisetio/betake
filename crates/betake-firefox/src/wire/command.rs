@@ -4,6 +4,7 @@ use std::fmt;
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_core::page_media::{MEDIA_RESPONSES_PER_TAB, MEDIA_TAB_MAX_BYTES};
 use betake_core::shown_documents::DOCUMENT_PAGE_TYPES;
+use betake_page_data::skipped::SOCKETS_TRACKED;
 
 use crate::state::responses::{DATA_BODY_MAX_BYTES, DATA_MAX_READING};
 
@@ -36,6 +37,7 @@ named!(Method {
     DownloadDiscard => "download_discard",
     DocumentShown => "document_shown",
     DocumentDescribed => "document_described",
+    DataSockets => "data_sockets",
     MediaReceived => "media_received",
     MediaExpect => "media_expect",
     MediaArrived => "media_arrived",
@@ -128,6 +130,7 @@ pub struct DataWatch {
     pub json: JsonWatch,
     pub media: MediaWatch,
     pub document: DocumentWatch,
+    pub sockets: SocketWatch,
 }
 
 impl DataWatch {
@@ -156,6 +159,9 @@ impl DataWatch {
                     .collect(),
                 max_body_bytes: DOWNLOAD_MAX_BYTES as u64,
             },
+            sockets: SocketWatch {
+                max_entries: SOCKETS_TRACKED as u64,
+            },
         }
     }
 }
@@ -180,6 +186,11 @@ pub struct MediaWatch {
 pub struct DocumentWatch {
     pub page_types: Vec<String>,
     pub max_body_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SocketWatch {
+    pub max_entries: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -304,6 +315,9 @@ pub enum Command {
         wait_ms: u64,
     },
     DocumentDescribed {
+        tab: TabHandle,
+    },
+    DataSockets {
         tab: TabHandle,
     },
     MediaReceived {
@@ -536,10 +550,12 @@ impl From<&DataWatch> for Object {
         let document = Self::new()
             .with("pageTypes", watch.document.page_types.clone())
             .with("maxBodyBytes", watch.document.max_body_bytes);
+        let sockets = Self::new().with("maxEntries", watch.sockets.max_entries);
         Self::new()
             .with("json", json)
             .with("media", media)
             .with("document", document)
+            .with("sockets", sockets)
     }
 }
 
@@ -672,6 +688,7 @@ impl Command {
             Self::DownloadDiscard { .. } => Method::DownloadDiscard,
             Self::DocumentShown { .. } => Method::DocumentShown,
             Self::DocumentDescribed { .. } => Method::DocumentDescribed,
+            Self::DataSockets { .. } => Method::DataSockets,
             Self::MediaReceived { .. } => Method::MediaReceived,
             Self::MediaExpect { .. } => Method::MediaExpect,
             Self::MediaArrived { .. } => Method::MediaArrived,
@@ -729,6 +746,7 @@ impl Command {
             | Self::DescribeTab { tab }
             | Self::CloseTab { tab }
             | Self::DocumentDescribed { tab }
+            | Self::DataSockets { tab }
             | Self::PageFrames { tab }
             | Self::ViewerView { tab }
             | Self::InputPointer { tab }

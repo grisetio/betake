@@ -6,7 +6,8 @@ use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     BrowserMode, Capability, Dialog, DialogKind, DownloadWait, Frame, HistoryDirection,
     JsonResponse, LaunchConfiguration, LaunchFailed, LoadState, MediaBody, NavigationFailureReason,
-    ShownDocument, ShownDocumentState, ShownFile, UploadFile, WindowRoom, WindowSize,
+    ShownDocument, ShownDocumentState, ShownFile, SkippedData, SkippedResponse, SkippedResponses,
+    UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -423,6 +424,7 @@ impl FakeBackend {
             json!({
                 "scripts": [["json-ld", "", "{\"@type\":\"Thing\"}"], ["unknown", "", "x"]],
                 "meta": [["description", "A fake page"], ["broken"]],
+                "skipped": {"count": 3, "latest": [["state", "__STATE__", 9], ["unknown", "", 1]]},
             })
         } else if source == scripts::MEDIA {
             self.state().media.clone()
@@ -870,6 +872,16 @@ impl Backend for FakeBackend {
                 content: Bytes::from_static(b"{\"ok\":true}"),
             }],
             loading: 1,
+            skipped: SkippedData {
+                too_large: SkippedResponses {
+                    count: 1,
+                    latest: vec![SkippedResponse {
+                        url: "https://fake.test/large".to_owned(),
+                        size: Some(3_000_000),
+                    }],
+                },
+                ..SkippedData::default()
+            },
         })
     }
 

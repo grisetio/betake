@@ -1,10 +1,10 @@
 
-({ maxChars, maxTotal, maxScripts, maxMeta }) => {
-  const state = /^\s*(?:(?:window|self|globalThis)\s*\.\s*)?__[A-Za-z0-9_]+__\s*=/;
+({ maxChars, maxTotal, maxScripts, maxMeta, maxSkipped }) => {
+  const state = /^\s*(?:(?:window|self|globalThis)\s*\.\s*)?(__[A-Za-z0-9_]+__)\s*=/;
   const found = [];
+  const skipped = [];
   let total = 0;
   for (const script of document.querySelectorAll('script:not([src])')) {
-    if (found.length >= maxScripts) break;
     const type = (script.getAttribute('type') || '').trim().toLowerCase();
     let kind = null;
     if (type === 'application/ld+json') kind = 'json-ld';
@@ -14,8 +14,16 @@
     }
     if (kind === null) continue;
     const text = script.textContent || '';
-    if (kind === 'state' && !state.test(text.slice(0, 256))) continue;
-    if (text.length > maxChars || total + text.length > maxTotal) continue;
+    const assigned = kind === 'state' ? state.exec(text.slice(0, 256)) : null;
+    if (kind === 'state' && !assigned) continue;
+    if (
+      found.length >= maxScripts ||
+      text.length > maxChars ||
+      total + text.length > maxTotal
+    ) {
+      skipped.push([kind, assigned ? assigned[1] : script.id || '', new Blob([text]).size]);
+      continue;
+    }
     total += text.length;
     found.push([kind, script.id || '', text]);
   }
@@ -29,5 +37,9 @@
     total += size;
     meta.push([name, content]);
   }
-  return { scripts: found, meta };
+  return {
+    scripts: found,
+    meta,
+    skipped: { count: skipped.length, latest: skipped.slice(-maxSkipped) },
+  };
 }

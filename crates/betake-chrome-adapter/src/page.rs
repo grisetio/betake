@@ -27,13 +27,15 @@ use betake_lab_adapter::{
     FrameInfo, FrameKey, KeyEvent, KeyEventKind, MediaArrival, MediaExpectation, MouseButton,
     MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
+use betake_page_data::page_data::DATA_BODY_MAX_BYTES;
+use betake_page_data::response_bodies::BodyEnd;
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::capture::{BodyFetch, Capture};
 use crate::document::{self, Body, MainResponse, Shown};
-use crate::error::{is_context_gone, is_refusal, map_failure, navigation_reason};
+use crate::error::{is_body_evicted, is_context_gone, is_refusal, map_failure, navigation_reason};
 use crate::frames::{Listing, OwnerGroup, Sessions, World, Worlds, owner_objects};
 use crate::loads::{Loads, Waited};
 use crate::media::{Found, MediaResponse};
@@ -453,17 +455,30 @@ impl Owner {
         let mut children = lock(&self.children);
         while children.try_join_next().is_some() {}
         children.spawn(async move {
-            let body = match host {
+            let fetched = match host {
                 Some(host) => host
                     .call(network::GetResponseBody {
                         request_id: fetch.request,
                     })
                     .await
-                    .ok()
-                    .and_then(network::ResponseBody::bytes),
-                None => None,
+                    .map(network::ResponseBody::bytes),
+                None => Ok(None),
             };
-            lock(&state).capture.fetched(fetch.read, body.as_deref());
+            let end = match &fetched {
+                Ok(Some(body)) => BodyEnd::Read(body),
+                Err(error) if is_body_evicted(error) => {
+                    if fetch
+                        .encoded_bytes
+                        .is_some_and(|bytes| bytes > DATA_BODY_MAX_BYTES as u64)
+                    {
+                        BodyEnd::TooLarge
+                    } else {
+                        BodyEnd::Evicted
+                    }
+                }
+                Ok(None) | Err(_) => BodyEnd::Lost,
+            };
+            lock(&state).capture.fetched(fetch.read, end);
         });
     }
 }
@@ -1695,7 +1710,9 @@ async fn handle_child_event(
                 network::Event::ResponseReceived(received) => {
                     requests.insert(received.request_id.clone());
                 }
-                network::Event::RequestServedFromCache(_) => {}
+                network::Event::RequestServedFromCache(_)
+                | network::Event::WebSocketCreated(_)
+                | network::Event::WebSocketFrameReceived(_) => {}
             }
             handle_network_domain(owner, SessionRole::Frame, child.session(), network_event);
         }
@@ -2162,7 +2179,9 @@ fn handle_network_domain(
                     guard.document_body(&finished.request_id, Body::Finished);
                 }
                 guard.loads.finished(&finished.request_id);
-                let fetch = guard.capture.finished(&finished.request_id);
+                let fetch = guard
+                    .capture
+                    .finished(&finished.request_id, finished.encoded_data_length);
                 guard.pending_documents.remove(&finished.request_id);
                 (guard.in_flight.remove(&finished.request_id), fetch)
             };
@@ -2201,6 +2220,12 @@ fn handle_network_domain(
             lock(&owner.state)
                 .capture
                 .served_from_cache(&served.request_id);
+        }
+        network::Event::WebSocketCreated(created) => {
+            lock(&owner.state).capture.socket_created(&created);
+        }
+        network::Event::WebSocketFrameReceived(received) => {
+            lock(&owner.state).capture.socket_received(&received);
         }
     }
 }

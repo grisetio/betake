@@ -492,6 +492,7 @@ fn request_command(name: &str) -> Command {
             wait_ms: 15_000,
         },
         "document-described" => Command::DocumentDescribed { tab: tab() },
+        "data-sockets" => Command::DataSockets { tab: tab() },
         "media-received" => Command::MediaReceived {
             tab: tab(),
             url: media(),

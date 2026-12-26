@@ -1,0 +1,6 @@
+no data: data kept none of the JSON or messages the page has received or embeds
+skipped 1 JSON response over 2 MiB (if a GET returns it, tab new URL then save keeps the whole file): https://a.example/api/catalogue 3145728 bytes
+skipped 12 JSON responses dropped from the browser cache or past the newest 64 and 8 MiB (if a GET returns it, tab new URL then save keeps the whole file): latest https://a.example/api/tiles?x=1 2048 bytes, https://a.example/api/tiles?x=2 4096 bytes
+skipped 1 JSON response that came while 8 others were being read (if a GET returns it, tab new URL then save keeps the whole file): https://a.example/api/ninth
+skipped 1 embedded script past 2 MiB each, 8 MiB or 64 in all (read or look shows what the page drew): state __NEXT_DATA__ 2500000 bytes
+skipped 2 WebSockets with messages, which data does not keep (read or look shows what the page drew): wss://a.example/feed 1 message 64 bytes, wss://a.example/prices?token=[redacted] 40 messages 5120 bytes

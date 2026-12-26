@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use betake_adapter_protocol::types::{
-    EmbeddedDataKind, EmbeddedScript, Media, MediaBody, MediaKind, MetaTag, PageData,
+    EmbeddedDataKind, EmbeddedScript, Media, MediaBody, MediaKind, MetaTag, PageData, SkippedData,
+    SkippedScript, SkippedScripts,
 };
 use betake_adapter_protocol::{Bytes, ops};
 use betake_core::page_media::{data_url_body, largest_source};
 use betake_core::python::url::urljoin;
 use betake_page_data::page_data::{DATA_BODY_MAX_BYTES, DATA_TAB_MAX_BYTES};
+use betake_page_data::skipped::SKIPPED_LATEST;
 use betake_protocol::FiniteF64;
 use serde_json::{Map, Value, json};
 
@@ -64,6 +66,29 @@ fn embedded_scripts(found: &Value) -> Vec<EmbeddedScript> {
         .collect()
 }
 
+fn skipped_scripts(found: &Value) -> SkippedScripts {
+    let Some(skipped) = found.get("skipped") else {
+        return SkippedScripts::default();
+    };
+    SkippedScripts {
+        count: skipped
+            .get("count")
+            .and_then(Value::as_i64)
+            .unwrap_or_default(),
+        latest: listed(skipped, "latest")
+            .iter()
+            .filter_map(|item| match item.as_array()?.as_slice() {
+                [kind, name, size] => Some(SkippedScript {
+                    kind: embedded_kind(kind.as_str()?)?,
+                    name: name.as_str()?.to_owned(),
+                    size: size.as_i64()?,
+                }),
+                _ => None,
+            })
+            .collect(),
+    }
+}
+
 fn meta_tags(found: &Value) -> Vec<MetaTag> {
     listed(found, "meta")
         .iter()
@@ -89,6 +114,7 @@ pub(crate) async fn page_data<B: Backend>(
         "maxTotal": DATA_TAB_MAX_BYTES,
         "maxScripts": DATA_EMBEDDED_MAX_SCRIPTS,
         "maxMeta": DATA_META_MAX_TAGS,
+        "maxSkipped": SKIPPED_LATEST,
     });
     let found = match runner
         .run(TOP_FRAME, scripts::EMBEDDED_DATA, limits, None)
@@ -102,6 +128,10 @@ pub(crate) async fn page_data<B: Backend>(
         embedded: embedded_scripts(&found),
         loading: captured.loading,
         meta: meta_tags(&found),
+        skipped: SkippedData {
+            scripts: skipped_scripts(&found),
+            ..captured.skipped
+        },
     })
 }
 

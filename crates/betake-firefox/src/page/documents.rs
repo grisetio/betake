@@ -1,12 +1,15 @@
 use betake_adapter_protocol::types::{
     AdapterError, EmbeddedDataKind, EmbeddedScript, ErrorCode, Media, MediaBody, MediaKind,
-    MetaTag, ShownDocument, ShownDocumentState, ShownFile,
+    MetaTag, ShownDocument, ShownDocumentState, ShownFile, SkippedScript, SkippedScripts,
+    SkippedSocket, SkippedSockets,
 };
 use betake_adapter_protocol::{Bytes, ElementTarget};
 use betake_core::page_media::{data_url_body, largest_source};
 use betake_core::python::base64::{Alphabet, b64decode_strict};
 use betake_core::python::url::urljoin;
 use betake_core::shown_documents::is_page_type;
+use betake_page_data::page_data::DATA_EMBEDDED_MAX_SCRIPTS;
+use betake_page_data::skipped::{SKIPPED_LATEST, skipped_sockets};
 use betake_protocol::FiniteF64;
 
 use super::area::{intersect, viewport_box};
@@ -23,9 +26,15 @@ use crate::wire::json::{Json, Object};
 
 const MOST_PADDING: usize = 2;
 const NOT_MODIFIED: i64 = 304;
-pub const DATA_EMBEDDED_MAX_SCRIPTS: usize = 64;
 pub const DATA_META_MAX_TAGS: usize = 256;
 pub const PAGE_DATA_WAIT_MS: u64 = 1000;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmbeddedData {
+    pub scripts: Vec<EmbeddedScript>,
+    pub meta: Vec<MetaTag>,
+    pub skipped: SkippedScripts,
+}
 
 fn no_media() -> Fault {
     refused(
@@ -63,6 +72,15 @@ fn unloaded_media() -> AdapterError {
     failed(ErrorCode::NotFound, "the browser could not load the media")
 }
 
+fn embedded_kind(kind: &Json) -> Option<EmbeddedDataKind> {
+    match text(kind)? {
+        "json-ld" => Some(EmbeddedDataKind::JsonLd),
+        "json" => Some(EmbeddedDataKind::Json),
+        "state" => Some(EmbeddedDataKind::State),
+        _ => None,
+    }
+}
+
 pub fn embedded_scripts(found: &Json) -> Vec<EmbeddedScript> {
     let Some(items) = object(found).and_then(|fields| list(field(fields, "scripts"))) else {
         return Vec::new();
@@ -72,13 +90,9 @@ pub fn embedded_scripts(found: &Json) -> Vec<EmbeddedScript> {
         let Some([kind, name, content]) = list(item) else {
             continue;
         };
-        let kind = match text(kind) {
-            Some("json-ld") => EmbeddedDataKind::JsonLd,
-            Some("json") => EmbeddedDataKind::Json,
-            Some("state") => EmbeddedDataKind::State,
-            Some(_) | None => continue,
-        };
-        let (Some(name), Some(content)) = (text(name), text(content)) else {
+        let (Some(kind), Some(name), Some(content)) =
+            (embedded_kind(kind), text(name), text(content))
+        else {
             continue;
         };
         scripts.push(EmbeddedScript {
@@ -88,6 +102,40 @@ pub fn embedded_scripts(found: &Json) -> Vec<EmbeddedScript> {
         });
     }
     scripts
+}
+
+fn skipped_script(item: &Json) -> Option<SkippedScript> {
+    let [kind, name, size] = list(item)? else {
+        return None;
+    };
+    Some(SkippedScript {
+        kind: embedded_kind(kind)?,
+        name: text(name)?.to_owned(),
+        size: int(size)?,
+    })
+}
+
+pub fn skipped_scripts(found: &Json) -> SkippedScripts {
+    let Some(skipped) = object(found).and_then(|fields| object(field(fields, "skipped"))) else {
+        return SkippedScripts::default();
+    };
+    SkippedScripts {
+        count: int(field(skipped, "count")).unwrap_or_default(),
+        latest: list(field(skipped, "latest"))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(skipped_script)
+            .collect(),
+    }
+}
+
+fn socket_traffic(item: &Json) -> Option<SkippedSocket> {
+    let fields = object(item)?;
+    Some(SkippedSocket {
+        url: text(field(fields, "url"))?.to_owned(),
+        messages: int(field(fields, "messages"))?,
+        size: int(field(fields, "size"))?,
+    })
 }
 
 pub fn meta_tags(found: &Json) -> Vec<MetaTag> {
@@ -235,9 +283,26 @@ impl<H: Host> Page<'_, H> {
         Ok(media_reply_body(&reply))
     }
 
-    pub async fn embedded_data(
-        &mut self,
-    ) -> Result<(Vec<EmbeddedScript>, Vec<MetaTag>), AdapterError> {
+    pub async fn sockets(&mut self) -> Result<SkippedSockets, AdapterError> {
+        let reply = self
+            .call(Command::DataSockets {
+                tab: self.tab.clone(),
+            })
+            .await
+            .map_err(Fault::into_error)?;
+        let Some(fields) = object(&reply) else {
+            return Ok(SkippedSockets::default());
+        };
+        Ok(skipped_sockets(
+            int(field(fields, "count")).unwrap_or_default(),
+            list(field(fields, "sockets"))
+                .unwrap_or_default()
+                .iter()
+                .filter_map(socket_traffic),
+        ))
+    }
+
+    pub async fn embedded_data(&mut self) -> Result<EmbeddedData, AdapterError> {
         let arg: Json = Object::new()
             .with(
                 "maxChars",
@@ -255,6 +320,10 @@ impl<H: Host> Page<'_, H> {
                 "maxMeta",
                 u64::try_from(DATA_META_MAX_TAGS).unwrap_or(u64::MAX),
             )
+            .with(
+                "maxSkipped",
+                u64::try_from(SKIPPED_LATEST).unwrap_or(u64::MAX),
+            )
             .into();
         let found = match self.run(TOP_FRAME, EMBEDDED_DATA_SCRIPT, arg, None).await {
             Ok(found) => found,
@@ -265,7 +334,11 @@ impl<H: Host> Page<'_, H> {
                     .into_error());
             }
         };
-        Ok((embedded_scripts(&found), meta_tags(&found)))
+        Ok(EmbeddedData {
+            scripts: embedded_scripts(&found),
+            meta: meta_tags(&found),
+            skipped: skipped_scripts(&found),
+        })
     }
 
     pub async fn find_media(&mut self, target: &ElementTarget) -> Result<Media, AdapterError> {

@@ -1,3 +1,5 @@
+use betake_page_data::skipped::SkipReason;
+
 macro_rules! text_id {
     ($name:ident) => {
         #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -107,7 +109,15 @@ pub struct Response {
     pub declared: Option<String>,
     pub length: Option<i64>,
     pub body: bool,
+    pub skipped: Option<SkipReason>,
     pub navigation: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Arrived {
+    Body(String),
+    TooLarge,
+    Lost,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +140,7 @@ pub enum PageEvent {
     },
     DataBody {
         request: NetworkRequest,
-        body: Option<String>,
+        body: Arrived,
     },
     PageLoad {
         url: String,

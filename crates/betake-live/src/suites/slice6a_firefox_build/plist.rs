@@ -291,7 +291,7 @@ fn base64_decode(text: &str) -> Result<Vec<u8>, PlistError> {
     Ok(decoded)
 }
 
-fn base64_encode(bytes: &[u8]) -> String {
+pub(crate) fn base64_encode(bytes: &[u8]) -> String {
     let mut encoded = String::new();
     for chunk in bytes.chunks(3) {
         let first = u32::from(chunk.first().copied().unwrap_or_default());

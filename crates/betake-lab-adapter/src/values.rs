@@ -126,7 +126,7 @@ pub(crate) const VALUE_CARRYING_ROLES: &[&str] = &[
 ];
 
 pub(crate) const CLICKABLE_SCAN_BUDGET: u64 = 20000;
-pub(crate) const DATA_EMBEDDED_MAX_SCRIPTS: i64 = 64;
+pub(crate) use betake_page_data::page_data::DATA_EMBEDDED_MAX_SCRIPTS;
 pub(crate) const DATA_META_MAX_TAGS: i64 = 256;
 pub(crate) const FRAME_READY_MS: u64 = 1000;
 pub(crate) const MEDIA_WAIT_MS: u64 = 2000;

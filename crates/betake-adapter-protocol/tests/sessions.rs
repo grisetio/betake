@@ -2,7 +2,7 @@
 
 use betake_adapter_protocol::types::{
     AdapterError, Capabilities, Capability, EngineInfo, ErrorCode, Frame, JsonResponse, LoadState,
-    PageData, PlainFailure, StreamEndReason, Tab,
+    PageData, PlainFailure, SkippedData, StreamEndReason, Tab,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AdapterSession, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call,
@@ -750,6 +750,7 @@ fn a_result_whose_attachments_pass_the_message_limit_is_answered_as_too_large() 
         embedded: Vec::new(),
         loading: 0,
         meta: Vec::new(),
+        skipped: SkippedData::default(),
     };
     assert_eq!(
         adapter

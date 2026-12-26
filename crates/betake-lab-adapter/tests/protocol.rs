@@ -12,8 +12,9 @@ use betake_adapter_protocol::types::{
     DownloadWait, DownloadedFile, ElementMatch, EmbeddedDataKind, EmbeddedScript, ErrorCode, Frame,
     HistoryDirection, JsonResponse, LaunchConfiguration, LaunchFailed, LoadState, LookupKind,
     Media, MediaBody, MediaKind, MetaTag, ObservationFailed, ObservationFailure, PageData,
-    PageLoad, PageOpened, PlainFailure, Point, ShownDocument, ShownFile, SnapshotEntry,
-    SnapshotFrame, SnapshotNode, StreamEndReason, Tab, UploadFile, WindowRoom, WindowSize,
+    PageLoad, PageOpened, PlainFailure, Point, ShownDocument, ShownFile, SkippedData,
+    SkippedResponse, SkippedResponses, SkippedScript, SkippedScripts, SnapshotEntry, SnapshotFrame,
+    SnapshotNode, StreamEndReason, Tab, UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
@@ -2792,6 +2793,24 @@ async fn page_data_joins_the_engine_s_json_responses_to_the_page_s_embedded_data
                     name: "description".to_owned(),
                     content: "A fake page".to_owned(),
                 }],
+                skipped: SkippedData {
+                    too_large: SkippedResponses {
+                        count: 1,
+                        latest: vec![SkippedResponse {
+                            url: "https://fake.test/large".to_owned(),
+                            size: Some(3_000_000),
+                        }],
+                    },
+                    scripts: SkippedScripts {
+                        count: 3,
+                        latest: vec![SkippedScript {
+                            kind: EmbeddedDataKind::State,
+                            name: "__STATE__".to_owned(),
+                            size: 9,
+                        }],
+                    },
+                    ..SkippedData::default()
+                },
             })
         )
     );

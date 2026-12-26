@@ -17,7 +17,9 @@ mod python_vectors {
     };
     use betake_page_data::pyre::PatternError;
     use betake_page_data::redaction::{is_json_type, is_secret_name, redacted_json, safe_url};
-    use betake_page_data::response_bodies::{BodyLimits, BodyRead, Responded, ResponseBodies};
+    use betake_page_data::response_bodies::{
+        BodyEnd, BodyLimits, BodyRead, Responded, ResponseBodies,
+    };
     use betake_page_data::text::PyStr;
     use betake_protocol::{Object, Value, decode_payload};
 
@@ -322,6 +324,7 @@ mod python_vectors {
                     path: path.as_deref(),
                     full: boolean(field(request, "full")),
                     loading,
+                    skipped: false,
                 };
                 let python = recorded_outcome(request);
                 let rust = outcome(render_data(&sources, asked));
@@ -355,6 +358,7 @@ mod python_vectors {
                 path: None,
                 full: false,
                 loading: 0,
+                skipped: false,
             },
         )
         .expect("a listing")
@@ -655,7 +659,8 @@ mod python_vectors {
                             pending.drain(..).partition(|entry| !entry.held);
                         pending = held;
                         for entry in released {
-                            bodies.finish(entry.read, entry.body.as_deref());
+                            let end = entry.body.as_deref().map_or(BodyEnd::Lost, BodyEnd::Read);
+                            bodies.finish(entry.read, end);
                         }
                     }
                     "request_ended" => bodies.request_ended(&page, &request),

@@ -1,0 +1,136 @@
+{
+  "args": [
+    "data",
+    "--json"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.data",
+          "arguments": {
+            "full": false,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "content": "no data: data kept none of the JSON or messages the page has received or embeds\n",
+              "skipped": [
+                {
+                  "reason": "too_large",
+                  "count": 1,
+                  "detail": "JSON response over 2 MiB",
+                  "next": "if a GET returns it, tab new URL then save keeps the whole file",
+                  "latest": [
+                    {
+                      "url": "https://a.example/api/catalogue",
+                      "size": 3145728
+                    }
+                  ]
+                },
+                {
+                  "reason": "evicted",
+                  "count": 12,
+                  "detail": "JSON responses dropped from the browser cache or past the newest 64 and 8 MiB",
+                  "next": "if a GET returns it, tab new URL then save keeps the whole file",
+                  "latest": [
+                    {
+                      "url": "https://a.example/api/tiles?x=1",
+                      "size": 2048
+                    },
+                    {
+                      "url": "https://a.example/api/tiles?x=2",
+                      "size": 4096
+                    }
+                  ]
+                },
+                {
+                  "reason": "busy",
+                  "count": 1,
+                  "detail": "JSON response that came while 8 others were being read",
+                  "next": "if a GET returns it, tab new URL then save keeps the whole file",
+                  "latest": [
+                    {
+                      "url": "https://a.example/api/ninth"
+                    }
+                  ]
+                },
+                {
+                  "reason": "script",
+                  "count": 1,
+                  "detail": "embedded script past 2 MiB each, 8 MiB or 64 in all",
+                  "next": "read or look shows what the page drew",
+                  "latest": [
+                    {
+                      "script": "state __NEXT_DATA__",
+                      "size": 2500000
+                    }
+                  ]
+                },
+                {
+                  "reason": "web_socket",
+                  "count": 2,
+                  "detail": "WebSockets with messages, which data does not keep",
+                  "next": "read or look shows what the page drew",
+                  "latest": [
+                    {
+                      "url": "wss://a.example/feed",
+                      "messages": 1,
+                      "size": 64
+                    },
+                    {
+                      "url": "wss://a.example/prices?token=[redacted]",
+                      "messages": 40,
+                      "size": 5120
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

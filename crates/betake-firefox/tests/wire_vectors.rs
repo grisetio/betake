@@ -837,6 +837,9 @@ fn outcome(outcome: &Outcome) -> Value {
         }
         Outcome::DeadlineExpired => json!({"kind": "deadline_expired"}),
         Outcome::ViewerShown => json!({"kind": "viewer_shown"}),
+        Outcome::DocumentGone => {
+            json!({"kind": "observation_failed", "failure": "accessibility_capture"})
+        }
         Outcome::UnsupportedCodec => json!({"kind": "unsupported_codec"}),
         Outcome::Failed { code, detail } => {
             json!({"kind": "failed", "code": code.as_str(), "detail": detail})

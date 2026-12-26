@@ -1,5 +1,5 @@
 use betake_core::Command;
-use betake_core::actions::{DialogAnswer, Drag, ImageBox, ImageOffset, Imaging, Input};
+use betake_core::actions::{DialogAnswer, Drag, ImageBox, ImageOffset, Imaging, Input, ScrollWay};
 use betake_protocol::{JsonString, Object, Value as Wire};
 use betake_values::WireUpload;
 use serde_json::{Value, json};
@@ -364,6 +364,80 @@ fn an_expired_click_is_an_unknown_outcome_once_input_was_visible_and_a_timeout_b
             let (clicked, ()) = tokio::join!(clicking, alongside);
             assert_eq!(expected, failed(&clicked).0, "{:?}", failed(&clicked));
         });
+    }
+}
+
+#[test]
+fn a_page_failure_during_a_scroll_is_a_crash_only_when_the_browser_stopped_answering() {
+    let agent = session("agent");
+    let gone = json!({"kind": "failed", "code": "browser_crashed", "detail": "gone"});
+    let failures = [
+        json!({"kind": "unexpected", "detail": "RuntimeError"}),
+        json!({"kind": "observation_failed", "failure": "accessibility_capture"}),
+        json!({"kind": "driver_failure", "stage": "transport", "cause": "engine_page_failure",
+               "code": "browser_crashed", "detail": "the browser failed the request"}),
+    ];
+    for (at, failure) in failures.iter().enumerate() {
+        for (visible, healthy, expected) in [
+            (
+                false,
+                true,
+                (
+                    "observation_failed",
+                    "no input was sent because the page could not be read; try again, and reload if it fails again",
+                ),
+            ),
+            (
+                false,
+                false,
+                (
+                    "browser_crashed",
+                    "the browser stopped answering before any input was sent",
+                ),
+            ),
+            (
+                true,
+                true,
+                (
+                    "unknown_outcome",
+                    "action outcome is unknown; inspect page state before continuing",
+                ),
+            ),
+        ] {
+            let sent = if visible {
+                json!([{"event": "input_visible", "data": {"request_id": "$request_id"}}])
+            } else {
+                json!([])
+            };
+            let health = if healthy {
+                json!({"operation": "check_health", "result": null, "repeat": true})
+            } else {
+                json!({"operation": "check_health", "error": gone, "repeat": true})
+            };
+            let script = script(
+                &format!("scroll-{at}-{visible}-{healthy}"),
+                vec![
+                    page(),
+                    health,
+                    json!({"operation": "scroll", "error": failure, "send": sent}),
+                ],
+            );
+            scenario(&script, |broker| async move {
+                let scrolled = ask(
+                    &broker,
+                    agent,
+                    "r1",
+                    input(Input::Scroll {
+                        reference: None,
+                        direction: ScrollWay::Down,
+                        pixels: 300,
+                    }),
+                )
+                .await;
+                let (code, detail) = failed(&scrolled);
+                assert_eq!(expected, (code.as_str(), detail.as_str()), "{failure}");
+            });
+        }
     }
 }
 

@@ -14,6 +14,7 @@ named!(ErrorClass {
     DropdownClosed => "dropdown_closed",
     TargetCovered => "target_covered",
     ContentUnavailable => "content_unavailable",
+    DocumentGone => "document_gone",
     Viewer => "viewer",
     UnsupportedCodec => "unsupported_codec",
     Unsupported => "unsupported",
@@ -158,6 +159,8 @@ pub enum ExtensionError {
     TargetCovered { by: String },
     #[error("this is a browser page, such as New Tab, that betake cannot read or drive")]
     ContentUnavailable,
+    #[error("the page changed or closed before it could be read")]
+    DocumentGone,
     #[error("the tab shows a document in the browser's viewer")]
     Viewer,
     #[error("the browser cannot encode this stream")]
@@ -173,6 +176,7 @@ pub enum Outcome {
     NavigationFailed(NavigationFailureReason),
     DeadlineExpired,
     ViewerShown,
+    DocumentGone,
     UnsupportedCodec,
     Failed {
         code: ErrorCode,
@@ -233,6 +237,7 @@ impl ExtensionError {
                 by: covering(fields.get("by")),
             },
             ErrorClass::ContentUnavailable => Self::ContentUnavailable,
+            ErrorClass::DocumentGone => Self::DocumentGone,
             ErrorClass::Viewer => Self::Viewer,
             ErrorClass::UnsupportedCodec => Self::UnsupportedCodec,
             ErrorClass::Unsupported => Self::Unsupported,
@@ -245,6 +250,7 @@ impl ExtensionError {
             Self::NavigationFailed(reason) => Outcome::NavigationFailed(*reason),
             Self::Timeout => Outcome::DeadlineExpired,
             Self::Viewer => Outcome::ViewerShown,
+            Self::DocumentGone => Outcome::DocumentGone,
             Self::UnsupportedCodec => Outcome::UnsupportedCodec,
             Self::NoTab => failed(ErrorCode::NotFound, detail),
             Self::Stale | Self::TargetMoved | Self::FocusChanged { document: true } => {

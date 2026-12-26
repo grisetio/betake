@@ -4,7 +4,7 @@ use betake_adapter_protocol::Operation;
 use betake_adapter_protocol::types::{
     AdapterError, AddonRefused, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed,
     LaunchFailureCause, MachineSetupFailed, NavigationFailed, NavigationFailureReason,
-    PlainFailure, SanitizedCause, Unexpected,
+    ObservationFailed, ObservationFailure, PlainFailure, SanitizedCause, Unexpected,
 };
 use betake_firefox::launch::{
     LaunchError, LaunchFailureCause as FirefoxLaunchCause, Refusal, classify_launch_failure,
@@ -141,6 +141,10 @@ fn navigation_reason_name(reason: NavigationFailureReason) -> &'static str {
 }
 
 impl Failure {
+    pub fn is_document_gone(&self) -> bool {
+        matches!(self, Self::Extension(ExtensionError::DocumentGone))
+    }
+
     pub fn answered_by_the_browser(&self) -> bool {
         matches!(self, Self::Extension(_) | Self::TabNotFound)
     }
@@ -444,6 +448,9 @@ fn extension_error(outcome: Outcome) -> AdapterError {
         }),
         Outcome::DeadlineExpired => AdapterError::DeadlineExpired,
         Outcome::ViewerShown => AdapterError::ViewerShown,
+        Outcome::DocumentGone => AdapterError::ObservationFailed(ObservationFailed {
+            failure: ObservationFailure::AccessibilityCapture,
+        }),
         Outcome::UnsupportedCodec => AdapterError::UnsupportedCodec,
         Outcome::Failed { code, detail } => AdapterError::Failed(PlainFailure {
             code: error_code(code),

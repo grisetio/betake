@@ -362,6 +362,10 @@ impl Input {
         }
     }
 
+    fn is_visible(&self) -> bool {
+        self.request.is_visible()
+    }
+
     pub(crate) fn plan<T>(
         &self,
         build: impl FnOnce(&mut dyn Draws, Option<Point>) -> T,
@@ -457,6 +461,7 @@ impl Input {
     }
 
     pub(crate) async fn read(&self, frame: i64, name: &str, args: Object) -> Result<Json, Failure> {
+        let targeted = args.get("target").is_some();
         let reply = self
             .call(Command::InputRead {
                 tab: self.tab.clone(),
@@ -464,7 +469,14 @@ impl Input {
                 name: name.to_owned(),
                 args,
             })
-            .await?;
+            .await
+            .map_err(|failure| {
+                if targeted && failure.is_document_gone() {
+                    Failure::Detached
+                } else {
+                    failure
+                }
+            })?;
         content_value(reply)
     }
 
@@ -949,21 +961,14 @@ impl Input {
             .ok_or(Failure::Unexpected("KeyError"))?
             .ceil()
             .max(1.0) as i64;
-        let scroller = scroll::Scroller::Token {
+        let scroller = scroll::Scroller {
             frame: target.frame(),
             token: token.clone(),
+            document: false,
         };
-        self.wheel_scroll(
-            target.frame(),
-            &scroller,
-            spot,
-            horizontal,
-            sign,
-            distance,
-            None,
-        )
-        .await
-        .map(drop)
+        self.wheel_scroll(&scroller, spot, horizontal, sign, distance)
+            .await
+            .map(drop)
     }
 
     pub(crate) fn page_host(&self) -> AdapterPageHost {

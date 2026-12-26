@@ -91,6 +91,10 @@ impl Request {
     pub fn first_visible_input(&self) -> bool {
         !self.input_visible.replace(true)
     }
+
+    pub fn is_visible(&self) -> bool {
+        self.input_visible.get()
+    }
 }
 
 #[cfg(test)]

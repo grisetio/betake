@@ -240,6 +240,7 @@ pub fn failure(error: &ExtensionError) -> Failure {
         | ExtensionError::DropdownClosed
         | ExtensionError::TargetCovered { .. }
         | ExtensionError::ContentUnavailable
+        | ExtensionError::DocumentGone
         | ExtensionError::Viewer
         | ExtensionError::UnsupportedCodec
         | ExtensionError::Unsupported

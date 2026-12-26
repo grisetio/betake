@@ -132,31 +132,17 @@ const betakePageModule = (() => {
     );
   };
 
-  const execute = async (nativeTab, frame, code) => {
-    const extension = state.extension;
-    const wrapper = extension.tabManager.getWrapper(nativeTab);
+  const whileCurrent = async (nativeTab, frame, query) => {
     const global = frameContext(nativeTab, frame)?.currentWindowGlobal;
     const watch = global ? untilLeft(global) : null;
     try {
-      const query = wrapper.queryContent("Execute", {
-        jsExecuteScriptSources: [{ code }],
-        cssPaths: [],
-        removeCSS: false,
-        extensionId: extension.id,
-        hasActiveTabPermission: false,
-        matches: extension.allowedOrigins.patterns.map(host => host.pattern),
-        frameIds: [frame],
-        matchAboutBlank: true,
-        runAt: "document_start",
-        cssOrigin: "author",
-        wantReturnValue: true,
-      });
-      const outcome = watch ? await Promise.race([query, watch.left]) : await query;
-      if (outcome === LEFT) {
-        query.catch(() => {});
+      const running = query();
+      const results = watch ? await Promise.race([running, watch.left]) : await running;
+      if (results === LEFT) {
+        running.catch(() => {});
         return { left: true };
       }
-      return { result: outcome[0] };
+      return { results };
     } catch (error) {
       const message = String((error && error.message) || error);
       if (GONE_MESSAGES.some(pattern => pattern.test(message))) {
@@ -169,6 +155,27 @@ const betakePageModule = (() => {
     } finally {
       watch?.stop();
     }
+  };
+
+  const execute = async (nativeTab, frame, code) => {
+    const extension = state.extension;
+    const wrapper = extension.tabManager.getWrapper(nativeTab);
+    const outcome = await whileCurrent(nativeTab, frame, () =>
+      wrapper.queryContent("Execute", {
+        jsExecuteScriptSources: [{ code }],
+        cssPaths: [],
+        removeCSS: false,
+        extensionId: extension.id,
+        hasActiveTabPermission: false,
+        matches: extension.allowedOrigins.patterns.map(host => host.pattern),
+        frameIds: [frame],
+        matchAboutBlank: true,
+        runAt: "document_start",
+        cssOrigin: "author",
+        wantReturnValue: true,
+      })
+    );
+    return outcome.results ? { result: outcome.results[0] } : outcome;
   };
 
   const deadline = (promise, timeoutMs, DriverError) =>
@@ -290,8 +297,8 @@ const betakePageModule = (() => {
   return {
     commandsFor,
     documentTitle,
-    unreadable,
     viewing: browser => viewerIn(browser) !== null,
+    whileCurrent,
     api: class extends ExtensionAPI {
       onStartup() {
         state.extension = this.extension;
@@ -319,12 +326,12 @@ function betakeDocumentTitle(nativeTab, timeoutMs) {
   return betakePageModule.documentTitle(nativeTab, timeoutMs);
 }
 
-function betakeUnreadablePage(nativeTab, frame) {
-  return betakePageModule.unreadable(nativeTab, frame);
-}
-
 function betakeShowsViewer(browser) {
   return betakePageModule.viewing(browser);
+}
+
+function betakeWhileCurrent(nativeTab, frame, query) {
+  return betakePageModule.whileCurrent(nativeTab, frame, query);
 }
 
 this.betakePage = betakePageModule.api;

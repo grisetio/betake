@@ -942,38 +942,22 @@ globalThis.betakeLabInput = (() => {
   }
 
   function pageScrollPoint({ horizontal, sign, distance, pointer, aim }) {
-    const documentScroller = document.scrollingElement || document.documentElement;
-    if (!documentScroller) {
+    if (!document.documentElement) {
       return null;
     }
-    const toInner = found => {
+    const { root, scrolls } = scrolling(horizontal);
+    const routes = found => {
       for (let node = found; node; node = parentOf(node)) {
-        if (node === documentScroller) {
+        if (node === root) {
+          return true;
+        }
+        if (FRAME_NAMES.includes(node.localName) || scrolls(node)) {
           return false;
         }
-        if (FRAME_NAMES.includes(node.localName)) {
-          return true;
-        }
-        const style = getComputedStyle(node);
-        if (
-          horizontal &&
-          SCROLLABLE.has(style.overflowX) &&
-          node.scrollWidth > node.clientWidth
-        ) {
-          return true;
-        }
-        if (
-          !horizontal &&
-          SCROLLABLE.has(style.overflowY) &&
-          node.scrollHeight > node.clientHeight
-        ) {
-          return true;
-        }
       }
-      return true;
+      return false;
     };
-    const routes = found => !toInner(found);
-    return wheelPoint(documentScroller, viewArea(), routes, {
+    return wheelPoint(root, viewArea(), routes, {
       pointer,
       aim,
       sweep: sweepOf(horizontal, sign, distance),

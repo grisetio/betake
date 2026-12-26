@@ -25,6 +25,16 @@
       }
     },
     {
+      "name": "class-document-gone",
+      "payload": {
+        "class": "document_gone"
+      },
+      "error": {
+        "kind": "observation_failed",
+        "failure": "accessibility_capture"
+      }
+    },
+    {
       "name": "class-dropdown-closed",
       "payload": {
         "class": "dropdown_closed"

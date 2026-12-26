@@ -154,7 +154,7 @@ fn every_named_error_class_is_raised_and_the_rest_keep_their_text() {
     let extension = gathered(&sources, raised);
     let ours: BTreeSet<&str> = ErrorClass::ALL.iter().map(|class| class.as_str()).collect();
 
-    assert_eq!(14, ours.len());
+    assert_eq!(15, ours.len());
     assert!(ours.is_subset(&extension), "{ours:?} are not all raised");
     assert!(extension.len() > ours.len());
     for class in extension.difference(&ours) {

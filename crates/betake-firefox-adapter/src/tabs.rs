@@ -11,17 +11,18 @@ use betake_adapter_protocol::{Event, TabId, ops};
 use betake_firefox::state::Effect;
 use betake_firefox::state::responses::Redacted;
 use betake_firefox::state::standin::{
-    Dialog as StateDialog, DialogHandle as StateDialogHandle, DialogKind as StateDialogKind,
-    DownloadHandle as StateDownloadHandle, Event as StateEvent, Finished, NetworkRequest,
-    PageEvent, Response as StateResponse,
+    Arrived, Dialog as StateDialog, DialogHandle as StateDialogHandle,
+    DialogKind as StateDialogKind, DownloadHandle as StateDownloadHandle, Event as StateEvent,
+    Finished, NetworkRequest, PageEvent, Response as StateResponse,
 };
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::event::{
-    DialogKind as WireDialogKind, DownloadOutcome, Event as FirefoxEvent,
+    DataEnd, DataSkip, DialogKind as WireDialogKind, DownloadOutcome, Event as FirefoxEvent,
 };
 use betake_firefox::wire::ids::TabHandle;
 use betake_firefox::wire::json::{Json as WireJson, Object as WireObject};
 use betake_page_data::redaction::{redacted_json, safe_url};
+use betake_page_data::skipped::SkipReason;
 use betake_protocol::{Integer, Object, Value};
 use tokio::sync::watch;
 
@@ -1184,6 +1185,7 @@ impl Adapter {
                 declared,
                 length,
                 body,
+                skipped,
                 navigation,
             } => {
                 self.route_page_event(
@@ -1196,6 +1198,10 @@ impl Adapter {
                             declared,
                             length,
                             body,
+                            skipped: skipped.map(|skipped| match skipped {
+                                DataSkip::TooLarge => SkipReason::TooLarge,
+                                DataSkip::Busy => SkipReason::Busy,
+                            }),
                             navigation,
                         },
                     },
@@ -1207,7 +1213,11 @@ impl Adapter {
                     &tab,
                     PageEvent::DataBody {
                         request: NetworkRequest::new(request.as_str()),
-                        body,
+                        body: match body {
+                            DataEnd::Body(encoded) => Arrived::Body(encoded),
+                            DataEnd::TooLarge => Arrived::TooLarge,
+                            DataEnd::Lost => Arrived::Lost,
+                        },
                     },
                 );
             }

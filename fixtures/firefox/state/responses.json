@@ -613,7 +613,23 @@
       "length": 17,
       "body": true
      },
-     "expect": {}
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
     },
     {
      "op": "event",
@@ -623,7 +639,23 @@
       "request": "1",
       "body": "WzFd"
      },
-     "expect": {}
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
     },
     {
      "op": "event",
@@ -639,7 +671,18 @@
      "expect": {
       "tabs": {
        "tab-1": {
-        "loading": 1
+        "loading": 1,
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -663,7 +706,18 @@
         "kept": [
          2
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -686,7 +740,18 @@
         "kept": [
          2
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -705,7 +770,22 @@
         "kept": [
          2
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ],
+           [
+            "https://a.test/long",
+            19
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -728,7 +808,22 @@
         "kept": [
          2
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ],
+           [
+            "https://a.test/long",
+            19
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -753,7 +848,22 @@
          2,
          4
         ],
-        "kept_bytes": 19
+        "kept_bytes": 19,
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ],
+           [
+            "https://a.test/long",
+            19
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -777,7 +887,22 @@
          2,
          4
         ],
-        "kept_bytes": 19
+        "kept_bytes": 19,
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ],
+           [
+            "https://a.test/long",
+            19
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -802,7 +927,22 @@
          2,
          4
         ],
-        "kept_bytes": 19
+        "kept_bytes": 19,
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big",
+            17
+           ],
+           [
+            "https://a.test/long",
+            19
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -960,7 +1100,18 @@
          2,
          3
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "evicted": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/0",
+            3
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -984,7 +1135,18 @@
          2,
          3
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "evicted": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/0",
+            3
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -1009,7 +1171,22 @@
          3,
          4
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "evicted": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/0",
+            3
+           ],
+           [
+            "https://a.test/1",
+            3
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -1042,7 +1219,22 @@
          3,
          4
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "evicted": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/0",
+            3
+           ],
+           [
+            "https://a.test/1",
+            3
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -1150,7 +1342,18 @@
         "kept": [
          2
         ],
-        "kept_bytes": 8
+        "kept_bytes": 8,
+        "skipped": {
+         "evicted": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/",
+            8
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -1173,7 +1376,18 @@
         "kept": [
          2
         ],
-        "kept_bytes": 8
+        "kept_bytes": 8,
+        "skipped": {
+         "evicted": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/",
+            8
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -1198,7 +1412,18 @@
          2,
          3
         ],
-        "kept_bytes": 14
+        "kept_bytes": 14,
+        "skipped": {
+         "evicted": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/",
+            8
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -1222,7 +1447,18 @@
          2,
          3
         ],
-        "kept_bytes": 14
+        "kept_bytes": 14,
+        "skipped": {
+         "evicted": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/",
+            8
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -1247,7 +1483,22 @@
          2,
          3
         ],
-        "kept_bytes": 14
+        "kept_bytes": 14,
+        "skipped": {
+         "evicted": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/",
+            8
+           ],
+           [
+            "https://a.test/over",
+            17
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -1280,7 +1531,22 @@
          2,
          3
         ],
-        "kept_bytes": 14
+        "kept_bytes": 14,
+        "skipped": {
+         "evicted": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/",
+            8
+           ],
+           [
+            "https://a.test/over",
+            17
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -2520,7 +2786,18 @@
      "expect": {
       "tabs": {
        "tab-1": {
-        "loading": 2
+        "loading": 2,
+        "skipped": {
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -2539,7 +2816,22 @@
      "expect": {
       "tabs": {
        "tab-1": {
-        "loading": 2
+        "loading": 2,
+        "skipped": {
+         "busy": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ],
+           [
+            "https://a.test/3",
+            null
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -2558,7 +2850,22 @@
      "expect": {
       "tabs": {
        "tab-1": {
-        "loading": 2
+        "loading": 2,
+        "skipped": {
+         "busy": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ],
+           [
+            "https://a.test/3",
+            null
+           ]
+          ]
+         }
+        }
        },
        "tab-2": {
         "loading": 1
@@ -2586,7 +2893,22 @@
         "kept": [
          1
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "busy": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ],
+           [
+            "https://a.test/3",
+            null
+           ]
+          ]
+         }
+        }
        },
        "tab-2": {
         "loading": 1
@@ -2614,7 +2936,22 @@
          1,
          2
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "busy": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ],
+           [
+            "https://a.test/3",
+            null
+           ]
+          ]
+         }
+        }
        },
        "tab-2": {
         "loading": 1
@@ -2637,7 +2974,22 @@
          1,
          2
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "busy": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ],
+           [
+            "https://a.test/3",
+            null
+           ]
+          ]
+         }
+        }
        },
        "tab-2": {
         "loading": 1
@@ -2660,7 +3012,22 @@
          1,
          2
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "busy": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ],
+           [
+            "https://a.test/3",
+            null
+           ]
+          ]
+         }
+        }
        },
        "tab-2": {
         "loading": 1
@@ -2687,7 +3054,22 @@
          1,
          2
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "busy": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ],
+           [
+            "https://a.test/3",
+            null
+           ]
+          ]
+         }
+        }
        },
        "tab-2": {
         "loading": 1
@@ -2716,7 +3098,22 @@
          2,
          6
         ],
-        "kept_bytes": 9
+        "kept_bytes": 9,
+        "skipped": {
+         "busy": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/2",
+            null
+           ],
+           [
+            "https://a.test/3",
+            null
+           ]
+          ]
+         }
+        }
        },
        "tab-2": {
         "loading": 1
@@ -2906,7 +3303,18 @@
         "kept": [
          3
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/3-again",
+            null
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -2926,7 +3334,18 @@
         "kept": [
          3
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/3-again",
+            null
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -2948,7 +3367,18 @@
         "kept": [
          3
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/3-again",
+            null
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -2971,7 +3401,18 @@
         "kept": [
          3
         ],
-        "kept_bytes": 3
+        "kept_bytes": 3,
+        "skipped": {
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/3-again",
+            null
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -2996,7 +3437,18 @@
          3,
          8
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/3-again",
+            null
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -3029,7 +3481,18 @@
          3,
          8
         ],
-        "kept_bytes": 6
+        "kept_bytes": 6,
+        "skipped": {
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/3-again",
+            null
+           ]
+          ]
+         }
+        }
        }
       }
      }
@@ -4247,6 +4710,660 @@
     "max_reading": 8,
     "fresh_document_ms": 1000
    }
+  },
+  {
+   "name": "what the extension skips is noted with why and never listed",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/big?token=hidden&page=2",
+      "declared": "application/json",
+      "length": 3000000,
+      "body": false,
+      "skipped": "too_large"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/packed",
+      "declared": "application/json",
+      "length": null,
+      "body": false,
+      "skipped": "too_large"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/ninth",
+      "declared": "application/json",
+      "length": 120,
+      "body": false,
+      "skipped": "busy"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ]
+          ]
+         },
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/ninth",
+            120
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/page.html",
+      "declared": "text/html",
+      "length": 3000000,
+      "body": false,
+      "skipped": "too_large"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ]
+          ]
+         },
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/ninth",
+            120
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "5",
+      "url": "https://a.test/unreadable",
+      "declared": "application/json",
+      "length": 12,
+      "body": false
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ]
+          ]
+         },
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/ninth",
+            120
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "6",
+      "url": "https://a.test/overflows",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ]
+          ]
+         },
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/ninth",
+            120
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "6",
+      "body": null,
+      "tooLarge": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 3,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ],
+           [
+            "https://a.test/overflows",
+            null
+           ]
+          ]
+         },
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/ninth",
+            120
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "7",
+      "url": "https://a.test/broken",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "skipped": {
+         "too_large": {
+          "count": 3,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ],
+           [
+            "https://a.test/overflows",
+            null
+           ]
+          ]
+         },
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/ninth",
+            120
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "7",
+      "body": null,
+      "tooLarge": false
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 3,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ],
+           [
+            "https://a.test/overflows",
+            null
+           ]
+          ]
+         },
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/ninth",
+            120
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "8",
+      "body": null,
+      "tooLarge": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 3,
+          "latest": [
+           [
+            "https://a.test/big?token=[redacted]&page=2",
+            3000000
+           ],
+           [
+            "https://a.test/packed",
+            null
+           ],
+           [
+            "https://a.test/overflows",
+            null
+           ]
+          ]
+         },
+         "busy": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/ninth",
+            120
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a new document drops what the old one skipped",
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 0
+   },
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/old",
+      "declared": "application/json",
+      "length": 3000000,
+      "body": false,
+      "skipped": "too_large"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/old",
+            3000000
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/late",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/old",
+            3000000
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/next",
+      "declared": "application/json",
+      "length": 3000000,
+      "body": false,
+      "navigation": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/old",
+            3000000
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/new",
+      "declared": "application/json",
+      "length": 4000000,
+      "body": false,
+      "skipped": "too_large"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "skipped": {
+         "too_large": {
+          "count": 2,
+          "latest": [
+           [
+            "https://a.test/old",
+            3000000
+           ],
+           [
+            "https://a.test/new",
+            4000000
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/next"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/new",
+            4000000
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "2",
+      "body": null,
+      "tooLarge": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/new",
+            4000000
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_navigated",
+      "tab": "h1",
+      "url": "https://a.test/next#part"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "skipped": {
+         "too_large": {
+          "count": 1,
+          "latest": [
+           [
+            "https://a.test/new",
+            4000000
+           ]
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
   }
  ]
 }

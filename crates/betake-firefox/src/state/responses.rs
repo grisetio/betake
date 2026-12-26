@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use super::requests::RequestsInFlight;
-use super::standin::{Event, JsonResponse, NetworkRequest, Response, TabId};
+use betake_adapter_protocol::types::SkippedData;
+pub use betake_page_data::page_data::{
+    DATA_BODY_MAX_BYTES, DATA_MAX_READING, DATA_TAB_MAX_BYTES, DATA_TAB_MAX_ENTRIES,
+};
+use betake_page_data::skipped::{SkipReason, SkippedLog};
 
-pub const DATA_BODY_MAX_BYTES: usize = 2 * 1024 * 1024;
-pub const DATA_TAB_MAX_BYTES: usize = 8 * 1024 * 1024;
-pub const DATA_TAB_MAX_ENTRIES: usize = 64;
-pub const DATA_MAX_READING: usize = 8;
+use super::requests::RequestsInFlight;
+use super::standin::{Arrived, Event, JsonResponse, NetworkRequest, Response, TabId};
+
 pub const DATA_FRESH_DOCUMENT: Duration = Duration::from_secs(1);
 pub const DATA_LOADING_POLL: Duration = Duration::from_millis(50);
 
@@ -90,6 +92,7 @@ struct TabResponses {
     arriving: BTreeMap<NetworkRequest, Arrival>,
     kept: BTreeMap<u64, JsonResponse>,
     kept_bytes: usize,
+    skipped: SkippedLog,
     floor: u64,
     navigation: Option<u64>,
     committed: Option<Duration>,
@@ -149,13 +152,28 @@ impl ResponseTap {
             .length
             .and_then(|length| usize::try_from(length).ok())
             .is_some_and(|length| length > self.limits.max_body_bytes);
-        let wanted = is_json_type(response.declared.as_deref()) && !too_long;
+        let json = is_json_type(response.declared.as_deref());
         let state = self.tabs.entry(tab.clone()).or_default();
         state.requested.remove(&request);
         if response.navigation {
             state.navigation = Some(sequence);
+            state.skipped.navigating(sequence);
         }
-        let expected = response.body && wanted && state.reading.len() < self.limits.max_reading;
+        let full = state.reading.len() >= self.limits.max_reading;
+        let refusal = if too_long {
+            Some(SkipReason::TooLarge)
+        } else {
+            response
+                .skipped
+                .or((response.body && full).then_some(SkipReason::Busy))
+        };
+        if let Some(reason) = refusal.filter(|_| json && !response.navigation) {
+            let size = response
+                .length
+                .and_then(|length| u64::try_from(length).ok());
+            state.skipped.refused(sequence, reason, &response.url, size);
+        }
+        let expected = response.body && json && refusal.is_none();
         if let Some(superseded) = state.arriving.remove(&request)
             && superseded.expected
         {
@@ -176,14 +194,30 @@ impl ResponseTap {
         &mut self,
         tab: &TabId,
         request: &NetworkRequest,
-        body: Option<String>,
+        body: Arrived,
     ) -> Option<BodyRead> {
         let state = self.tabs.get_mut(tab)?;
         let arrival = state.arriving.remove(request)?;
         if !arrival.expected {
             return None;
         }
-        let Some(encoded) = body else {
+        let limit = self.limits.max_body_bytes;
+        let (encoded, too_large) = match body {
+            Arrived::Body(encoded) => {
+                let size = decoded_size(&encoded).filter(|size| *size > limit);
+                (Some(encoded), size.map(|size| Some(wire_size(size))))
+            }
+            Arrived::TooLarge => (None, Some(None)),
+            Arrived::Lost => (None, None),
+        };
+        if let Some(size) = too_large {
+            let url = state.reading.remove(&arrival.sequence)?;
+            state
+                .skipped
+                .refused(arrival.sequence, SkipReason::TooLarge, &url, size);
+            return None;
+        }
+        let Some(encoded) = encoded else {
             state.reading.remove(&arrival.sequence);
             return None;
         };
@@ -192,7 +226,7 @@ impl ResponseTap {
             sequence: arrival.sequence,
             url: state.reading.get(&arrival.sequence)?.clone(),
             encoded,
-            max_bytes: self.limits.max_body_bytes,
+            max_bytes: limit,
         })
     }
 
@@ -207,6 +241,9 @@ impl ResponseTap {
             return;
         };
         if redacted.content.len() > self.limits.max_bytes {
+            state
+                .skipped
+                .evicted(read.sequence, &redacted.url, Some(wire_size(redacted.size)));
             return;
         }
         state.kept_bytes += redacted.content.len();
@@ -225,6 +262,11 @@ impl ResponseTap {
                 break;
             };
             state.kept_bytes -= dropped.content.len();
+            state.skipped.evicted(
+                dropped.sequence,
+                &dropped.url,
+                Some(wire_size(dropped.size)),
+            );
         }
     }
 
@@ -236,6 +278,7 @@ impl ResponseTap {
             return;
         };
         state.floor = sequence;
+        state.skipped.navigated();
         state.committed = Some(now);
         state.kept = state.kept.split_off(&sequence);
         state.kept_bytes = state.kept.values().map(|kept| kept.content.len()).sum();
@@ -278,6 +321,13 @@ impl ResponseTap {
             .flat_map(|state| state.kept.values())
     }
 
+    pub fn skipped(&self, tab: &TabId) -> SkippedData {
+        self.tabs
+            .get(tab)
+            .map(|state| state.skipped.report())
+            .unwrap_or_default()
+    }
+
     pub fn kept_bytes(&self, tab: &TabId) -> usize {
         self.tabs.get(tab).map_or(0, |state| state.kept_bytes)
     }
@@ -310,6 +360,10 @@ impl ResponseTap {
     }
 }
 
+fn wire_size(size: usize) -> u64 {
+    u64::try_from(size).unwrap_or(u64::MAX)
+}
+
 fn is_json_type(declared: Option<&str>) -> bool {
     let Some(declared) = declared else {
         return false;
@@ -329,7 +383,7 @@ fn python_space(character: char) -> bool {
     character.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&character)
 }
 
-pub fn decoded_body(encoded: &str, limit: usize) -> Option<Vec<u8>> {
+fn digits(encoded: &str) -> Option<&[u8]> {
     let bytes = encoded.as_bytes();
     let padding = bytes
         .iter()
@@ -339,13 +393,18 @@ pub fn decoded_body(encoded: &str, limit: usize) -> Option<Vec<u8>> {
     if !bytes.len().is_multiple_of(QUANTUM) || padding > MAX_PADDING {
         return None;
     }
-    let digits = bytes.get(..bytes.len() - padding)?;
-    if digits.len() * 3 / QUANTUM > limit {
-        return None;
-    }
-    let mut decoded = Vec::with_capacity(digits.len() * 3 / QUANTUM);
+    bytes.get(..bytes.len() - padding)
+}
+
+fn decoded_size(encoded: &str) -> Option<usize> {
+    digits(encoded).map(|digits| digits.len() * 3 / QUANTUM)
+}
+
+pub fn decoded_body(encoded: &str, limit: usize) -> Option<Vec<u8>> {
+    let size = decoded_size(encoded).filter(|size| *size <= limit)?;
+    let mut decoded = Vec::with_capacity(size);
     let (mut held, mut bits) = (0u32, 0u32);
-    for digit in digits {
+    for digit in digits(encoded)? {
         held = (held << 6) | sextet(*digit)?;
         bits += 6;
         if bits >= 8 {

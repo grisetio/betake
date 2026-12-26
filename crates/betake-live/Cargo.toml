@@ -12,6 +12,7 @@ betake-cdp = { path = "../betake-cdp" }
 betake-image = { path = "../betake-image" }
 flate2 = "1.1"
 nix = { version = "0.30", default-features = false, features = ["user"] }
+ring = { version = "0.17", default-features = false }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 rustix = { workspace = true, features = ["process"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

@@ -27,7 +27,8 @@ use crate::wire::json::Json;
 
 pub use credentials::{CaptureRead, OtpBox, cookies};
 pub use documents::{
-    DATA_EMBEDDED_MAX_SCRIPTS, DATA_META_MAX_TAGS, PAGE_DATA_WAIT_MS, embedded_scripts, meta_tags,
+    DATA_META_MAX_TAGS, EmbeddedData, PAGE_DATA_WAIT_MS, embedded_scripts, meta_tags,
+    skipped_scripts,
 };
 pub use frames::{FRAME_DEPTH_LIMIT, FRAME_READ_LIMIT};
 pub use rendered::{PAGE_TEXT_FAILURE_DETAIL, VIEWER_LOADING_DETAIL};

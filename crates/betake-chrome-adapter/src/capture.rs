@@ -3,11 +3,12 @@ use std::collections::HashMap;
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::JsonResponse;
 use betake_cdp::protocol::network::{
-    RequestId, RequestWillBeSent, ResourceType, Response, ResponseReceived,
+    RequestId, RequestWillBeSent, ResourceType, Response, ResponseReceived, WebSocketCreated,
+    WebSocketFrameReceived,
 };
 use betake_cdp::protocol::target::SessionId;
 use betake_lab_adapter::CapturedJson;
-use betake_page_data::response_bodies::{BodyLimits, BodyRead, Responded, ResponseBodies};
+use betake_page_data::response_bodies::{BodyEnd, BodyLimits, BodyRead, Responded, ResponseBodies};
 use betake_protocol::Integer;
 use tokio::time::Instant;
 
@@ -17,6 +18,7 @@ pub(crate) struct BodyFetch {
     pub(crate) read: BodyRead<()>,
     pub(crate) session: SessionId,
     pub(crate) request: RequestId,
+    pub(crate) encoded_bytes: Option<u64>,
 }
 
 pub(crate) struct Capture {
@@ -108,7 +110,7 @@ impl Capture {
                     .reads
                     .insert(received.request_id.clone(), (read, session.clone()));
                 if let Some((replaced, _)) = replaced {
-                    self.bodies.finish(replaced, None);
+                    self.bodies.finish(replaced, BodyEnd::Lost);
                 }
             }
         } else if kind == ResourceType::Document && main_document && !handed_off(response) {
@@ -116,7 +118,7 @@ impl Capture {
                 .bodies
                 .responded(&(), &received.request_id, answered(true))
             {
-                self.bodies.finish(read, None);
+                self.bodies.finish(read, BodyEnd::Lost);
             }
         } else if kind == ResourceType::Image {
             self.media.responded(
@@ -133,13 +135,20 @@ impl Capture {
         self.media.served_from_cache(request);
     }
 
-    pub(crate) fn finished(&mut self, request: &RequestId) -> Option<BodyFetch> {
+    pub(crate) fn finished(
+        &mut self,
+        request: &RequestId,
+        encoded_data_length: f64,
+    ) -> Option<BodyFetch> {
         self.media.ended(request, Ended::Finished);
         self.bodies.request_ended(&(), request);
+        let encoded_bytes = (encoded_data_length.is_finite() && encoded_data_length > 0.0)
+            .then(|| encoded_data_length.round() as u64);
         self.reads.remove(request).map(|(read, session)| BodyFetch {
             read,
             session,
             request: request.clone(),
+            encoded_bytes,
         })
     }
 
@@ -147,7 +156,7 @@ impl Capture {
         self.media.ended(request, Ended::Failed);
         self.bodies.request_ended(&(), request);
         if let Some((read, _)) = self.reads.remove(request) {
-            self.bodies.finish(read, None);
+            self.bodies.finish(read, BodyEnd::Lost);
         }
     }
 
@@ -155,8 +164,18 @@ impl Capture {
         self.bodies.navigated(&(), self.epoch.elapsed());
     }
 
-    pub(crate) fn fetched(&mut self, read: BodyRead<()>, body: Option<&[u8]>) {
-        self.bodies.finish(read, body);
+    pub(crate) fn fetched(&mut self, read: BodyRead<()>, end: BodyEnd<'_>) {
+        self.bodies.finish(read, end);
+    }
+
+    pub(crate) fn socket_created(&mut self, created: &WebSocketCreated) {
+        self.bodies
+            .socket_opened((), created.request_id.clone(), &created.url);
+    }
+
+    pub(crate) fn socket_received(&mut self, received: &WebSocketFrameReceived) {
+        self.bodies
+            .socket_received(&(), &received.request_id, received.response.size());
     }
 
     pub(crate) fn settled(&self) -> bool {
@@ -177,6 +196,7 @@ impl Capture {
                 })
                 .collect(),
             loading: self.bodies.loading(&()) as i64,
+            skipped: self.bodies.skipped(&()),
         }
     }
 }
@@ -241,7 +261,7 @@ mod tests {
         let mut capture = Capture::default();
         capture.requested(&sent("R1", "Fetch"), &session());
         assert_eq!(capture.captured().loading, 1);
-        assert!(capture.finished(&request("R1")).is_none());
+        assert!(capture.finished(&request("R1"), 0.0).is_none());
         assert_eq!(capture.captured().loading, 0);
     }
 
@@ -250,10 +270,10 @@ mod tests {
         let mut capture = Capture::default();
         let large = json!({"Content-Length": " 99999999 "});
         capture.responded(&received("R1", "XHR", 200, large), &session(), false);
-        assert!(capture.finished(&request("R1")).is_none());
+        assert!(capture.finished(&request("R1"), 0.0).is_none());
         let encoded = json!({"Content-Length": "99999999", "Content-Encoding": "gzip"});
         capture.responded(&received("R2", "XHR", 200, encoded), &session(), false);
-        assert!(capture.finished(&request("R2")).is_some());
+        assert!(capture.finished(&request("R2"), 0.0).is_some());
     }
 
     #[test]

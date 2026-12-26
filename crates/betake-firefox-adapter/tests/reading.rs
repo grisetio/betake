@@ -12,7 +12,8 @@ use betake_adapter_protocol::types::{
     DriverFailure, ElementInspection, ElementInspectionKind, ElementWaitState, EmbeddedDataKind,
     EmbeddedScript, ErrorCode, LookupKind, MediaBody, MediaKind, MetaTag, ModalCover,
     ObservationFailed, ObservationFailure, PageLoad, PlainFailure, RenderedPart, SanitizedCause,
-    ShownDocumentState, ShownFile, SnapshotEntry, TextInspection, ValueInspection,
+    ShownDocumentState, ShownFile, SkippedData, SkippedResponse, SkippedResponses, SkippedScript,
+    SkippedScripts, SkippedSocket, SkippedSockets, SnapshotEntry, TextInspection, ValueInspection,
 };
 use betake_adapter_protocol::{
     BrokerSession, Bytes, Call, Completion, DeadlineMs, ElementTarget, Event, FiniteF64,
@@ -747,8 +748,15 @@ fn page_data_media_and_signals_cover_redaction_slots_and_cancel_cleanup() {
              "result": {"tab": "h1", "url": "https://a.test/page", "title": "Data"}},
             page_run_reply(json!({
                 "scripts": [["json-ld", "", "{\"@type\":\"Article\"}"]],
-                "meta": [["description", "Survey"]]
+                "meta": [["description", "Survey"]],
+                "skipped": {"count": 7, "latest": [["state", "__STATE__", 3_000_000], ["odd"]]}
             })),
+            {"method": "data_sockets", "result": {"count": 3, "sockets": [
+                {"url": "wss://a.test/feed?token=secret", "messages": 2, "size": 20},
+                {"url": 7, "messages": 2, "size": 20},
+                {"url": "wss://a.test/live", "messages": 1, "size": 9},
+                {"url": "wss://a.test/feed?token=renewed", "messages": 4, "size": 40}
+            ]}},
             page_run_reply(json!({"kind": "svg", "markup": "<svg/>"})),
             {"method": "media_received", "result": {"body": PNG_B64, "type": "image/png"}},
             {"method": "media_expect", "result": {}},
@@ -817,6 +825,35 @@ fn page_data_media_and_signals_cover_redaction_slots_and_cancel_cleanup() {
             name: "description".into(),
             content: "Survey".into(),
         }]
+    );
+    assert_eq!(
+        data.skipped,
+        SkippedData {
+            scripts: SkippedScripts {
+                count: 7,
+                latest: vec![SkippedScript {
+                    kind: EmbeddedDataKind::State,
+                    name: "__STATE__".into(),
+                    size: 3_000_000,
+                }],
+            },
+            sockets: SkippedSockets {
+                count: 3,
+                latest: vec![
+                    SkippedSocket {
+                        url: "wss://a.test/live".into(),
+                        messages: 1,
+                        size: 9,
+                    },
+                    SkippedSocket {
+                        url: "wss://a.test/feed?token=[redacted]".into(),
+                        messages: 6,
+                        size: 60,
+                    },
+                ],
+            },
+            ..SkippedData::default()
+        }
     );
 
     let media = adapter
@@ -1308,10 +1345,12 @@ fn page_data_skips_ninth_response_while_eight_reading_slots_are_held() {
              "send": events,
              "result": {"tab": "h1", "url": "https://a.test/cap", "title": "Cap"}},
             page_run_reply(json!({"scripts": [], "meta": []})),
+            {"method": "data_sockets", "result": {"count": 0, "sockets": []}},
             {"method": "describe_tab",
              "send": after_events,
              "result": {"tab": "h1", "url": "https://a.test/cap", "title": "Cap"}},
             page_run_reply(json!({"scripts": [], "meta": []})),
+            {"method": "data_sockets", "result": {"count": 0, "sockets": []}},
         ]
     });
     let mut adapter = Driven::start(&scene, &script);
@@ -1342,6 +1381,17 @@ fn page_data_skips_ninth_response_while_eight_reading_slots_are_held() {
         .collect();
     assert_eq!(urls.len(), 8);
     assert!(!urls.contains(&"https://a.test/slot/overflow"));
+    let busy = SkippedData {
+        busy: SkippedResponses {
+            count: 1,
+            latest: vec![SkippedResponse {
+                url: "https://a.test/slot/overflow".into(),
+                size: None,
+            }],
+        },
+        ..SkippedData::default()
+    };
+    assert_eq!(first.skipped, busy);
 
     adapter
         .call(ops::GetUrl {
@@ -1361,6 +1411,7 @@ fn page_data_skips_ninth_response_while_eight_reading_slots_are_held() {
     assert_eq!(second_urls.len(), 9);
     assert!(second_urls.contains(&"https://a.test/slot/after"));
     assert!(!second_urls.contains(&"https://a.test/slot/overflow"));
+    assert_eq!(second.skipped, busy);
 
     assert!(adapter.close().success());
 }

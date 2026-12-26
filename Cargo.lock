@@ -231,6 +231,7 @@ dependencies = [
  "betake-core",
  "betake-observation",
  "betake-page",
+ "betake-page-data",
  "betake-profile-guard",
  "betake-protocol",
  "rand",
@@ -347,6 +348,7 @@ dependencies = [
  "betake-image",
  "flate2",
  "nix 0.30.1",
+ "ring",
  "rusqlite",
  "rustix",
  "rustls",
@@ -389,6 +391,7 @@ dependencies = [
 name = "betake-page-data"
 version = "0.2.0"
 dependencies = [
+ "betake-adapter-protocol",
  "betake-protocol",
  "thiserror",
 ]

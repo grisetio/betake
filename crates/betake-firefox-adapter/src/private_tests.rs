@@ -25,7 +25,7 @@ use betake_firefox::launch::{
 use betake_firefox::page::Target as PageTarget;
 use betake_firefox::preparation::{Scratch, prepare};
 use betake_firefox::wire::event::{
-    DialogKind as WireDialogKind, DownloadOutcome, Event as FirefoxEvent,
+    DataEnd, DialogKind as WireDialogKind, DownloadOutcome, Event as FirefoxEvent,
 };
 use betake_firefox::wire::ids::{DataRequest, DialogHandle, DownloadHandle, JarId, TabHandle};
 use betake_machine::MachineSetupError;
@@ -2557,6 +2557,7 @@ async fn observation_and_page_data_route_to_private_browser_and_probe_on_crash()
                     declared: Some("application/json".into()),
                     length: None,
                     body: true,
+                    skipped: None,
                     navigation: false,
                 },
             );
@@ -2565,7 +2566,7 @@ async fn observation_and_page_data_route_to_private_browser_and_probe_on_crash()
                 FirefoxEvent::DataBody {
                     tab: TabHandle::new("1"),
                     request: DataRequest::new("r-main"),
-                    body: Some("eyJzb3VyY2UiOiJtYWluIn0=".into()),
+                    body: DataEnd::Body("eyJzb3VyY2UiOiJtYWluIn0=".into()),
                 },
             );
 
@@ -2585,6 +2586,7 @@ async fn observation_and_page_data_route_to_private_browser_and_probe_on_crash()
                     declared: Some("application/json".into()),
                     length: None,
                     body: true,
+                    skipped: None,
                     navigation: false,
                 },
             );
@@ -2593,7 +2595,7 @@ async fn observation_and_page_data_route_to_private_browser_and_probe_on_crash()
                 FirefoxEvent::DataBody {
                     tab: TabHandle::new("1"),
                     request: DataRequest::new("r-priv"),
-                    body: Some("eyJzb3VyY2UiOiJwcml2YXRlIn0=".into()),
+                    body: DataEnd::Body("eyJzb3VyY2UiOiJwcml2YXRlIn0=".into()),
                 },
             );
 

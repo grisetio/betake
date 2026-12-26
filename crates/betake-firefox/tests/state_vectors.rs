@@ -11,6 +11,7 @@ mod replayed {
         MAX_EXTERNAL_APP_SCHEMES_PER_TAB, MAX_PENDING_DIALOGS_PER_TAB, MAX_PENDING_LOADS_PER_TAB,
         Mirrors,
     };
+    use betake_adapter_protocol::types::SkippedData;
     use betake_firefox::state::choosers::Upload;
     use betake_firefox::state::dialogs::DialogWatch;
     use betake_firefox::state::downloads::{AwaitPlan, MAX_PENDING_DOWNLOADS_PER_TAB, Outcome};
@@ -19,10 +20,11 @@ mod replayed {
         CaptureWait, DATA_LOADING_POLL, Redacted, ResponseLimits, ResponseTap, decoded_body,
     };
     use betake_firefox::state::standin::{
-        Command, Dialog, DialogHandle, DialogKind, DownloadFailure, DownloadHandle, Event,
+        Arrived, Command, Dialog, DialogHandle, DialogKind, DownloadFailure, DownloadHandle, Event,
         Finished, HoldId, NetworkRequest, PageEvent, PageLoad, Response, TabId,
     };
     use betake_firefox::state::{Bookkeeping, Effect};
+    use betake_page_data::skipped::SkipReason;
     use serde_json::{Map, Value, json};
 
     const SEQUENCE_FILES: [&str; 4] = [
@@ -108,12 +110,21 @@ mod replayed {
                     declared: string("declared"),
                     length: message["length"].as_i64(),
                     body: flag("body"),
+                    skipped: string("skipped").and_then(|reason| match reason.as_str() {
+                        "too_large" => Some(SkipReason::TooLarge),
+                        "busy" => Some(SkipReason::Busy),
+                        _ => None,
+                    }),
                     navigation: flag("navigation"),
                 },
             },
             "data_body" => PageEvent::DataBody {
                 request: request()?,
-                body: string("body"),
+                body: match string("body") {
+                    Some(encoded) => Arrived::Body(encoded),
+                    None if flag("tooLarge") => Arrived::TooLarge,
+                    None => Arrived::Lost,
+                },
             },
             "page_load" => PageEvent::PageLoad {
                 url: string("url")?,
@@ -230,6 +241,26 @@ mod replayed {
                 json!(["download_discard", {"download": download.as_str()}])
             }
         }
+    }
+
+    fn skipped_responses(skipped: &SkippedData) -> Map<String, Value> {
+        [
+            ("too_large", &skipped.too_large),
+            ("evicted", &skipped.evicted),
+            ("busy", &skipped.busy),
+        ]
+        .into_iter()
+        .filter(|(_, responses)| responses.count > 0)
+        .map(|(reason, responses)| {
+            let latest: Vec<Value> = responses
+                .latest
+                .iter()
+                .map(|response| json!([response.url, response.size]))
+                .collect();
+            let noted = json!({"count": responses.count, "latest": latest});
+            (reason.to_owned(), noted)
+        })
+        .collect()
     }
 
     fn failure_name(failure: DownloadFailure) -> &'static str {
@@ -581,6 +612,10 @@ mod replayed {
                 if !kept.is_empty() {
                     state.insert("kept".to_owned(), json!(kept));
                 }
+                let skipped = skipped_responses(&responses.skipped(tab));
+                if !skipped.is_empty() {
+                    state.insert("skipped".to_owned(), Value::Object(skipped));
+                }
                 if !state.is_empty() {
                     probed.insert(tab.as_str().to_owned(), Value::Object(state));
                 }
@@ -731,6 +766,7 @@ mod replayed {
                     declared: entry["declared"].as_str().map(str::to_owned),
                     length: None,
                     body: true,
+                    skipped: None,
                     navigation: false,
                 },
             );
@@ -777,13 +813,18 @@ mod replayed {
                             declared: Some("application/json".to_owned()),
                             length: None,
                             body: true,
+                            skipped: None,
                             navigation: dice.below(50) == 0,
                         },
                     );
                 }
                 _ => {
                     if let Some((owner, request)) = announced.pop_front() {
-                        reads.extend(tap.arrived(&owner, &request, Some("WzFd".to_owned())));
+                        reads.extend(tap.arrived(
+                            &owner,
+                            &request,
+                            Arrived::Body("WzFd".to_owned()),
+                        ));
                     }
                 }
             }

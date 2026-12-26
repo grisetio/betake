@@ -1,0 +1,19 @@
+{
+  "type": "SkippedResponse",
+  "cases": [
+    {
+      "value": {
+        "url": "text",
+        "size": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "é ✓",
+        "size": 7
+      },
+      "attachments_hex": []
+    }
+  ]
+}

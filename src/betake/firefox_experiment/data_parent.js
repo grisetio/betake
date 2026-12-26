@@ -24,12 +24,15 @@ const betakeDataModule = (() => {
   const UNBOUNDED = 0xffffffff;
   const DOCUMENT = "document";
   const IMAGE = "image";
+  const SOCKET = "socket";
+  const SOCKET_OPENED_STATUSES = [101, 200];
   const KINDS = new Map([
     [Ci.nsIContentPolicy.TYPE_DOCUMENT, DOCUMENT],
     [Ci.nsIContentPolicy.TYPE_FETCH, "fetch"],
     [Ci.nsIContentPolicy.TYPE_XMLHTTPREQUEST, "xhr"],
     [Ci.nsIContentPolicy.TYPE_IMAGE, IMAGE],
     [Ci.nsIContentPolicy.TYPE_IMAGESET, IMAGE],
+    [Ci.nsIContentPolicy.TYPE_WEBSOCKET, SOCKET],
   ]);
 
   const { clearTimeout, setTimeout } = ChromeUtils.importESModule(
@@ -45,6 +48,8 @@ const betakeDataModule = (() => {
     reading: new Map(),
     media: new Map(),
     documents: new Map(),
+    sockets: new Map(),
+    socketUses: 0,
   };
 
   const keyOf = url => {
@@ -220,6 +225,9 @@ const betakeDataModule = (() => {
       .map(encoding => encoding.trim().toLowerCase())
       .filter(encoding => encoding && encoding !== PLAIN_ENCODING);
 
+  const compressed = channel =>
+    contentCodings(header(channel, "Content-Encoding")).length > 0;
+
   const encodingsOf = channel =>
     !(channel instanceof Ci.nsIEncodedChannel) ||
     channel.applyConversion ||
@@ -227,7 +235,7 @@ const betakeDataModule = (() => {
       ? []
       : contentCodings(header(channel, "Content-Encoding"));
 
-  const collector = (limit, chunks) => {
+  const collector = (limit, chunks, overflowed = () => {}) => {
     let size = 0;
     return {
       QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
@@ -235,6 +243,7 @@ const betakeDataModule = (() => {
       onDataAvailable(request, stream, offset, count) {
         size += count;
         if (size > limit) {
+          overflowed();
           throw Components.Exception("", Cr.NS_ERROR_FILE_TOO_BIG);
         }
         const reader = Cc["@mozilla.org/binaryinputstream;1"].createInstance(
@@ -265,12 +274,8 @@ const betakeDataModule = (() => {
     }
   };
 
-  const capture = (channel, limit, decode) => {
+  const capture = (channel, limit, decode, overflowed) => {
     const chunks = [];
-    const sink = decoder(decode ? encodingsOf(channel) : [], collector(limit, chunks));
-    if (sink === null) {
-      return null;
-    }
     const type = header(channel, "Content-Type");
     const pipe = Cc["@mozilla.org/pipe;1"].createInstance(Ci.nsIPipe);
     pipe.init(false, false, SEGMENT_BYTES, UNBOUNDED, null);
@@ -281,6 +286,19 @@ const betakeDataModule = (() => {
     return new Promise(resolve => {
       let offset = 0;
       let finished = false;
+      let sink = null;
+      const started = () => {
+        if (sink === null) {
+          const encodings = decode ? encodingsOf(channel) : [];
+          const opened = decoder(encodings, collector(limit, chunks, overflowed));
+          if (opened === null) {
+            throw Components.Exception("", Cr.NS_ERROR_INVALID_CONTENT_ENCODING);
+          }
+          opened.onStartRequest(channel);
+          sink = opened;
+        }
+        return sink;
+      };
       const finish = complete => {
         if (finished) {
           return;
@@ -289,7 +307,7 @@ const betakeDataModule = (() => {
         let kept = complete;
         if (kept) {
           try {
-            sink.onStopRequest(channel, Cr.NS_OK);
+            sink?.onStopRequest(channel, Cr.NS_OK);
           } catch (error) {
             kept = false;
           }
@@ -312,7 +330,7 @@ const betakeDataModule = (() => {
         }
         if (available > 0) {
           try {
-            sink.onDataAvailable(channel, input, offset, available);
+            started().onDataAvailable(channel, input, offset, available);
             offset += available;
           } catch (error) {
             finish(false);
@@ -334,7 +352,6 @@ const betakeDataModule = (() => {
         },
       };
       try {
-        sink.onStartRequest(channel);
         const original = channel.QueryInterface(Ci.nsITraceableChannel).setNewListener(tee);
         tee.init(original, pipe.outputStream, observer);
       } catch (error) {
@@ -505,10 +522,20 @@ const betakeDataModule = (() => {
     const { maxBodyBytes, maxReading } = state.limits.json;
     const { tab, request } = found;
     const reading = state.reading.get(tab) ?? 0;
-    const captured =
-      isJson(channel.contentType) && fits(channel, maxBodyBytes) && reading < maxReading
-        ? capture(channel, maxBodyBytes, topic !== SYNTHESIZED_TOPIC)
-        : null;
+    let skipped = null;
+    let captured = null;
+    let tooLarge = false;
+    if (isJson(channel.contentType)) {
+      if (!fits(channel, maxBodyBytes)) {
+        skipped = "too_large";
+      } else if (reading >= maxReading) {
+        skipped = "busy";
+      } else {
+        captured = capture(channel, maxBodyBytes, topic !== SYNTHESIZED_TOPIC, () => {
+          tooLarge = true;
+        });
+      }
+    }
     const length = channel.contentLength;
     state.emit({
       name: "data_response",
@@ -516,8 +543,9 @@ const betakeDataModule = (() => {
       request,
       url: channel.URI.spec,
       declared: header(channel, "Content-Type"),
-      length: length < 0 ? null : length,
+      length: length < 0 || compressed(channel) ? null : length,
       body: captured !== null,
+      skipped,
     });
     if (captured === null) {
       return;
@@ -525,7 +553,13 @@ const betakeDataModule = (() => {
     state.reading.set(tab, reading + 1);
     captured.then(body => {
       state.reading.set(tab, Math.max(0, (state.reading.get(tab) ?? 1) - 1));
-      state.emit({ name: "data_body", tab, request, body: body ? encoded(body.bytes) : null });
+      state.emit({
+        name: "data_body",
+        tab,
+        request,
+        body: body ? encoded(body.bytes) : null,
+        tooLarge,
+      });
     });
   };
 
@@ -551,7 +585,7 @@ const betakeDataModule = (() => {
       page,
       tooLarge,
       name: dispositionName(channel),
-      size: length >= 0 && encodingsOf(channel).length === 0 ? length : null,
+      size: length >= 0 && !compressed(channel) ? length : null,
       captured:
         page || tooLarge ? null : capture(channel, maxBodyBytes, topic !== SYNTHESIZED_TOPIC),
     };
@@ -563,6 +597,74 @@ const betakeDataModule = (() => {
     prune();
     state.documents.set(found.tab, shown);
   };
+
+  const socketEvents = () =>
+    Cc["@mozilla.org/websocketevent/service;1"].getService(Ci.nsIWebSocketEventService);
+
+  const socketListener = held => ({
+    QueryInterface: ChromeUtils.generateQI(["nsIWebSocketEventListener"]),
+    webSocketCreated() {},
+    webSocketOpened() {},
+    webSocketMessageAvailable() {},
+    webSocketClosed() {},
+    frameSent() {},
+    frameReceived(serial, channel, frame) {
+      const socket = held.sockets.get(String(channel));
+      if (!socket || !frame.finBit || frame.opCode > Ci.nsIWebSocketFrame.OPCODE_BINARY) {
+        return;
+      }
+      if (socket.messages === 0) {
+        held.delivered += 1;
+      }
+      state.socketUses += 1;
+      socket.used = state.socketUses;
+      socket.messages += 1;
+      socket.size += frame.payload.length;
+    },
+  });
+
+  const socketsIn = window => {
+    let held = state.sockets.get(window);
+    if (!held) {
+      held = { delivered: 0, sockets: new Map() };
+      held.listener = socketListener(held);
+      socketEvents().addListener(window, held.listener);
+      state.sockets.set(window, held);
+    }
+    return held;
+  };
+
+  const examineSocket = (channel, found, status) => {
+    if (!SOCKET_OPENED_STATUSES.includes(status)) {
+      return;
+    }
+    const { sockets } = socketsIn(channel.loadInfo.innerWindowID);
+    state.socketUses += 1;
+    sockets.set(found.request, {
+      url: channel.URI.spec.replace(/^http/, "ws"),
+      messages: 0,
+      size: 0,
+      used: state.socketUses,
+    });
+    if (sockets.size > state.limits.sockets.maxEntries) {
+      const [[stalest]] = [...sockets].sort(([, one], [, other]) => one.used - other.used);
+      sockets.delete(stalest);
+    }
+  };
+
+  const forgetSockets = window => {
+    const held = state.sockets.get(window);
+    if (held) {
+      state.sockets.delete(window);
+      socketEvents().removeListener(window, held.listener);
+    }
+  };
+
+  const socketsShownIn = browser =>
+    browser.browsingContext
+      .getAllBrowsingContextsInSubtree()
+      .map(context => state.sockets.get(context.currentWindowGlobal?.innerWindowId))
+      .filter(held => held !== undefined);
 
   const committed = global => {
     const context = global.browsingContext;
@@ -582,6 +684,7 @@ const betakeDataModule = (() => {
         state.documents.delete(tab);
       }
     }
+    forgetSockets(global.innerWindowId);
   };
 
   const examineMedia = (channel, topic, found, status) => {
@@ -673,6 +776,10 @@ const betakeDataModule = (() => {
       }
       return;
     }
+    if (found.kind === SOCKET) {
+      examineSocket(channel, found, status);
+      return;
+    }
     if (isData(found.kind)) {
       examineData(channel, topic, found, status);
     }
@@ -741,6 +848,9 @@ const betakeDataModule = (() => {
     for (const topic of topics()) {
       Services.obs.removeObserver(observer, topic);
     }
+    for (const window of [...state.sockets.keys()]) {
+      forgetSockets(window);
+    }
   };
 
   const showingIn = (browser, shown) =>
@@ -752,8 +862,8 @@ const betakeDataModule = (() => {
     state.tabs = tabs;
     state.emit = emit;
     return {
-      async data_watch({ json, media, document }) {
-        state.limits = { json, media, document };
+      async data_watch({ json, media, document, sockets }) {
+        state.limits = { json, media, document, sockets };
         watch();
         return {};
       },
@@ -798,6 +908,18 @@ const betakeDataModule = (() => {
       async media_cached({ tab, url, timeoutMs }) {
         const { tab: opened } = tabs.get(tab);
         return bodyReply(await within(cached(opened.linkedBrowser, keyOf(url)), timeoutMs));
+      },
+      async data_sockets({ tab }) {
+        const browser = tabs.get(tab).tab.linkedBrowser;
+        const shown = socketsShownIn(browser);
+        return {
+          count: shown.reduce((count, held) => count + held.delivered, 0),
+          sockets: shown
+            .flatMap(held => [...held.sockets.values()])
+            .filter(({ messages }) => messages > 0)
+            .sort((one, other) => one.used - other.used)
+            .map(({ url, messages, size }) => ({ url, messages, size })),
+        };
       },
       async document_described({ tab }) {
         const browser = tabs.get(tab).tab.linkedBrowser;

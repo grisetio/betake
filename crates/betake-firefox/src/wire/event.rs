@@ -25,6 +25,11 @@ named!(EventName {
     DownloadFinished => "download_finished",
 });
 
+named!(DataSkip {
+    TooLarge => "too_large",
+    Busy => "busy",
+});
+
 named!(DialogKind {
     Alert => "alert",
     Confirm => "confirm",
@@ -37,6 +42,13 @@ pub enum DownloadOutcome {
     NoPath,
     TooLarge,
     Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DataEnd {
+    Body(String),
+    TooLarge,
+    Lost,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -85,12 +97,13 @@ pub enum Event {
         declared: Option<String>,
         length: Option<i64>,
         body: bool,
+        skipped: Option<DataSkip>,
         navigation: bool,
     },
     DataBody {
         tab: TabHandle,
         request: DataRequest,
-        body: Option<String>,
+        body: DataEnd,
     },
     DialogOpened {
         tab: TabHandle,
@@ -205,12 +218,17 @@ impl Event {
                 declared: text("declared"),
                 length: message.get("length").and_then(Json::as_i64),
                 body: is_true("body"),
+                skipped: message.text("skipped").and_then(DataSkip::named),
                 navigation: is_true("navigation"),
             },
             EventName::DataBody => Self::DataBody {
                 tab,
                 request: DataRequest::new(needed("request")?),
-                body: text("body"),
+                body: match text("body") {
+                    Some(body) => DataEnd::Body(body),
+                    None if is_true("tooLarge") => DataEnd::TooLarge,
+                    None => DataEnd::Lost,
+                },
             },
             EventName::DialogOpened => Self::DialogOpened {
                 tab,
@@ -451,10 +469,11 @@ mod tests {
                 declared: None,
                 length: None,
                 body: false,
+                skipped: None,
                 navigation: false,
             }),
             decoded(
-                r#"{"name":"data_response","tab":"t1","request":"r1","url":5,"declared":null,"length":12.0,"body":1,"navigation":"true"}"#
+                r#"{"name":"data_response","tab":"t1","request":"r1","url":5,"declared":null,"length":12.0,"body":1,"skipped":"evicted","navigation":"true"}"#
             )
         );
         assert_eq!(
@@ -465,20 +484,48 @@ mod tests {
                 declared: Some("text/html".to_owned()),
                 length: Some(-1),
                 body: true,
+                skipped: None,
                 navigation: true,
             }),
             decoded(
                 r#"{"name":"data_response","tab":"t1","request":"r1","url":"u","declared":"text/html","length":-1,"body":true,"navigation":true}"#
             )
         );
-        assert_eq!(
-            Ok(Event::DataBody {
-                tab: tab(),
-                request,
-                body: None,
-            }),
-            decoded(r#"{"name":"data_body","tab":"t1","request":"r1","body":null}"#)
-        );
+        for (named, skipped) in [("too_large", DataSkip::TooLarge), ("busy", DataSkip::Busy)] {
+            assert_eq!(
+                Ok(Event::DataResponse {
+                    tab: tab(),
+                    request: request.clone(),
+                    url: "u".to_owned(),
+                    declared: Some("application/json".to_owned()),
+                    length: None,
+                    body: false,
+                    skipped: Some(skipped),
+                    navigation: false,
+                }),
+                decoded(&format!(
+                    r#"{{"name":"data_response","tab":"t1","request":"r1","url":"u","declared":"application/json","length":null,"body":false,"skipped":"{named}"}}"#
+                ))
+            );
+        }
+        for (rest, body) in [
+            (r#""body":null"#, DataEnd::Lost),
+            (r#""body":null,"tooLarge":false"#, DataEnd::Lost),
+            (r#""body":null,"tooLarge":true"#, DataEnd::TooLarge),
+            (r#""body":"e30=""#, DataEnd::Body("e30=".to_owned())),
+        ] {
+            assert_eq!(
+                Ok(Event::DataBody {
+                    tab: tab(),
+                    request: request.clone(),
+                    body,
+                }),
+                decoded(&format!(
+                    r#"{{"name":"data_body","tab":"t1","request":"r1",{rest}}}"#
+                )),
+                "{rest}"
+            );
+        }
     }
 
     #[test]

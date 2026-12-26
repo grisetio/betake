@@ -195,6 +195,12 @@ pub fn is_context_gone(error: &CdpError) -> bool {
     }
 }
 
+const EVICTED_BODY: &str = "evicted from inspector cache";
+
+pub fn is_body_evicted(error: &CdpError) -> bool {
+    matches!(error, CdpError::Refused { message, .. } if message.contains(EVICTED_BODY))
+}
+
 pub fn is_refusal(error: &CdpError) -> bool {
     match error {
         CdpError::Refused { message, .. } => !is_target_closed_message(message),

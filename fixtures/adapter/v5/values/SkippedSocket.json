@@ -1,0 +1,13 @@
+{
+  "type": "SkippedSocket",
+  "cases": [
+    {
+      "value": {
+        "url": "text",
+        "messages": 7,
+        "size": 0
+      },
+      "attachments_hex": []
+    }
+  ]
+}

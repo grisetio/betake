@@ -556,6 +556,59 @@ fn render_content(result: &Object, field: &str, streams: &mut Streams) -> Render
     if let Some(notice) = page_text_notice(result)? {
         streams.out(&text!(notice, "\n"));
     }
+    render_skipped_sources(result, streams)
+}
+
+fn skipped_source(source: &Object) -> Option<Text> {
+    let name = string(get(source, "url")).or_else(|| string(get(source, "script")))?;
+    let mut line = Text::from(name);
+    if has(source, "messages") {
+        let messages = integer(get(source, "messages"))?;
+        let messages = messages.to_string();
+        let unit = if messages == "1" {
+            " message"
+        } else {
+            " messages"
+        };
+        line.push(text!(" ", messages, unit));
+    }
+    if has(source, "size") {
+        let size = integer(get(source, "size"))?;
+        line.push(text!(" ", size.to_string(), " bytes"));
+    }
+    Some(line)
+}
+
+fn skipped_note(note: &Object) -> Option<Text> {
+    let (count, detail, next) = (
+        integer(get(note, "count"))?,
+        string(get(note, "detail"))?,
+        string(get(note, "next"))?,
+    );
+    let latest: Vec<Text> = list(get(note, "latest"))?
+        .iter()
+        .map(|source| mapping(source).and_then(skipped_source))
+        .collect::<Option<_>>()?;
+    let count = count.to_string();
+    let mut line = text!("skipped ", count.as_str(), " ", detail, " (", next, ")");
+    let more = latest.len().to_string() != count;
+    for (index, source) in latest.into_iter().enumerate() {
+        line.push(Text::from(match (index, more) {
+            (0, true) => ": latest ",
+            (0, false) => ": ",
+            _ => ", ",
+        }));
+        line.push(source);
+    }
+    line.push(Text::from("\n"));
+    Some(line)
+}
+
+fn render_skipped_sources(result: &Object, streams: &mut Streams) -> Rendered {
+    let notes = mappings(result, "skipped").map_err(|_| Invalid::BoundedContent)?;
+    for note in notes {
+        streams.out(&skipped_note(note).ok_or(Invalid::BoundedContent)?);
+    }
     Ok(())
 }
 

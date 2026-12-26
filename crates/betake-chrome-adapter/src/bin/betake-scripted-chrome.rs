@@ -110,6 +110,9 @@ const SCREEN_BOTTOM: i64 = 900;
 const NORMAL_WINDOW: (i64, i64) = (1280, 800);
 const SAVED: &[u8] = b"%PDF";
 const API_URL: &str = "https://lab.test/api";
+const PURGED_URL: &str = "https://lab.test/purged?token=hidden";
+const OVERSIZED_URL: &str = "https://lab.test/huge?token=hidden";
+const SOCKET_URL: &str = "wss://lab.test/feed";
 const PICTURE_URL: &str = "https://lab.test/pic.png";
 const STALLED_URL: &str = "https://lab.test/stalled.png";
 const PICTURE_BODY: &str = "iVBORw==";
@@ -199,6 +202,25 @@ impl Chrome {
         url: &str,
         mime_type: &str,
     ) {
+        self.loaded_with_size(session, frame, request, kind, url, mime_type, None, 8);
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "test double helper")]
+    fn loaded_with_size(
+        &mut self,
+        session: &str,
+        frame: &str,
+        request: &str,
+        kind: &str,
+        url: &str,
+        mime_type: &str,
+        declared_length: Option<u64>,
+        encoded_bytes: u64,
+    ) {
+        let mut headers = json!({"Content-Type": mime_type});
+        if let Some(length) = declared_length {
+            headers["Content-Length"] = json!(length.to_string());
+        }
         self.emit(
             "Network.requestWillBeSent",
             json!({"requestId": request, "loaderId": "L0", "request": {"url": url, "method": "GET"}, "type": kind, "frameId": frame, "timestamp": 1.0}),
@@ -206,12 +228,12 @@ impl Chrome {
         );
         self.emit(
             "Network.responseReceived",
-            json!({"requestId": request, "loaderId": "L0", "type": kind, "response": {"url": url, "status": 200, "mimeType": mime_type, "headers": {"Content-Type": mime_type}}, "frameId": frame, "timestamp": 1.0}),
+            json!({"requestId": request, "loaderId": "L0", "type": kind, "response": {"url": url, "status": 200, "mimeType": mime_type, "headers": headers}, "frameId": frame, "timestamp": 1.0}),
             Some(session),
         );
         self.emit(
             "Network.loadingFinished",
-            json!({"requestId": request, "encodedDataLength": 8, "timestamp": 1.0}),
+            json!({"requestId": request, "encodedDataLength": encoded_bytes, "timestamp": 1.0}),
             Some(session),
         );
     }
@@ -372,6 +394,40 @@ impl Chrome {
                         self.loaded(session, &frame, "J1", "Fetch", API_URL, "application/json");
                         self.loaded(session, &frame, "I1", "Image", PICTURE_URL, "image/png");
                     }
+                    "skipped" => {
+                        self.loaded_with_size(
+                            session,
+                            &frame,
+                            "J2",
+                            "Fetch",
+                            PURGED_URL,
+                            "application/json",
+                            Some(4096),
+                            4096,
+                        );
+                        self.loaded_with_size(
+                            session,
+                            &frame,
+                            "J3",
+                            "Fetch",
+                            OVERSIZED_URL,
+                            "application/json",
+                            None,
+                            3_145_728,
+                        );
+                        self.emit(
+                            "Network.webSocketCreated",
+                            json!({"requestId": "W1", "url": SOCKET_URL}),
+                            Some(session),
+                        );
+                        for (opcode, payload) in [(1, "h\u{e9}llo"), (2, "AAEC")] {
+                            self.emit(
+                                "Network.webSocketFrameReceived",
+                                json!({"requestId": "W1", "timestamp": 1.0, "response": {"opcode": opcode, "mask": false, "payloadData": payload}}),
+                                Some(session),
+                            );
+                        }
+                    }
                     "large" => {
                         self.emit(
                             "Browser.downloadWillBegin",
@@ -420,6 +476,9 @@ impl Chrome {
                     message,
                     json!({"body": "{\"ok\": true}", "base64Encoded": false}),
                 ),
+                Some("J2" | "J3") => {
+                    self.refuse(message, "Request content was evicted from inspector cache");
+                }
                 Some("I1" | "I2") => self.answer(
                     message,
                     json!({"body": PICTURE_BODY, "base64Encoded": true}),

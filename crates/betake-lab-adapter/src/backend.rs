@@ -7,7 +7,7 @@ use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
     Capability, Cookie, Dialog, DownloadWait, Frame, HistoryDirection, JsonResponse,
     LaunchConfiguration, LaunchFailed, LoadState, MediaBody, NavigationFailureReason,
-    ShownDocument, ShownFile, UploadFile, WindowRoom, WindowSize,
+    ShownDocument, ShownFile, SkippedData, UploadFile, WindowRoom, WindowSize,
 };
 use serde_json::Value;
 
@@ -147,6 +147,7 @@ pub enum DownloadEnd {
 pub struct CapturedJson {
     pub responses: Vec<JsonResponse>,
     pub loading: i64,
+    pub skipped: SkippedData,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

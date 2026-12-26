@@ -1,0 +1,25 @@
+{
+  "type": "SkippedSockets",
+  "cases": [
+    {
+      "value": {
+        "count": 0,
+        "latest": []
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "count": 1,
+        "latest": [
+          {
+            "url": "text",
+            "messages": 7,
+            "size": 0
+          }
+        ]
+      },
+      "attachments_hex": []
+    }
+  ]
+}

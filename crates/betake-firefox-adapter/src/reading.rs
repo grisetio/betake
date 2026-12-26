@@ -4,7 +4,7 @@ use std::time::Duration;
 use betake_adapter_protocol::types::{
     AdapterError, ElementInspection, ElementMatch, Geometry, Inertness,
     JsonResponse as ProtocolJsonResponse, Media, MediaBody, PageData as ProtocolPageData,
-    PageSignals, PageSnapshot, RenderedText, ShownDocument, ShownFile, View,
+    PageSignals, PageSnapshot, RenderedText, ShownDocument, ShownFile, SkippedData, View,
 };
 use betake_adapter_protocol::{Bytes, Json as PageJson, TabId, ops};
 use betake_firefox::page::{Host as PageHost, PAGE_DATA_WAIT_MS, Page, Target as PageTarget};
@@ -492,7 +492,7 @@ pub async fn page_data(
                     }
                 }
                 host.ensure_bound()?;
-                let (responses, loading) = {
+                let (responses, loading, skipped) = {
                     let bookkeeping = reader.bookkeeping_for(browser).borrow();
                     let responses = bookkeeping
                         .responses
@@ -506,17 +506,22 @@ pub async fn page_data(
                         .collect();
                     let loading =
                         i64::try_from(bookkeeping.responses.loading(&state_id)).unwrap_or(i64::MAX);
-                    (responses, loading)
+                    let skipped = bookkeeping.responses.skipped(&state_id);
+                    (responses, loading, skipped)
                 };
-                let (embedded, meta) = Page::new(&mut host, TabHandle::new(handle))
-                    .embedded_data()
-                    .await
-                    .map_err(Failure::Page)?;
+                let mut page = Page::new(&mut host, TabHandle::new(handle));
+                let embedded = page.embedded_data().await.map_err(Failure::Page)?;
+                let sockets = page.sockets().await.map_err(Failure::Page)?;
                 Ok(ProtocolPageData {
                     responses,
-                    embedded,
+                    embedded: embedded.scripts,
                     loading,
-                    meta,
+                    meta: embedded.meta,
+                    skipped: SkippedData {
+                        scripts: embedded.skipped,
+                        sockets,
+                        ..skipped
+                    },
                 })
             })
             .await

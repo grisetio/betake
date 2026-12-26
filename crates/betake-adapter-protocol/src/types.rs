@@ -590,6 +590,65 @@ wire_struct! {
         embedded: Vec<EmbeddedScript>,
         loading: i64,
         meta: Vec<MetaTag>,
+        skipped: SkippedData,
+    }
+}
+
+wire_struct! {
+    #[derive(Default)]
+    SkippedData {
+        too_large: SkippedResponses,
+        evicted: SkippedResponses,
+        busy: SkippedResponses,
+        scripts: SkippedScripts,
+        sockets: SkippedSockets,
+    }
+}
+
+wire_struct! {
+    #[derive(Default)]
+    SkippedResponses {
+        count: i64,
+        latest: Vec<SkippedResponse>,
+    }
+}
+
+wire_struct! {
+    SkippedResponse {
+        url: String,
+        size: Option<i64>,
+    }
+}
+
+wire_struct! {
+    #[derive(Default)]
+    SkippedScripts {
+        count: i64,
+        latest: Vec<SkippedScript>,
+    }
+}
+
+wire_struct! {
+    SkippedScript {
+        kind: EmbeddedDataKind,
+        name: String,
+        size: i64,
+    }
+}
+
+wire_struct! {
+    #[derive(Default)]
+    SkippedSockets {
+        count: i64,
+        latest: Vec<SkippedSocket>,
+    }
+}
+
+wire_struct! {
+    SkippedSocket {
+        url: String,
+        messages: i64,
+        size: i64,
     }
 }
 

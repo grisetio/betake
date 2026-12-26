@@ -13,6 +13,7 @@ pub const DATA_BODY_MAX_BYTES: usize = 2 * 1024 * 1024;
 pub const DATA_TAB_MAX_BYTES: usize = 8 * 1024 * 1024;
 pub const DATA_TAB_MAX_ENTRIES: usize = 64;
 pub const DATA_MAX_READING: usize = 8;
+pub const DATA_EMBEDDED_MAX_SCRIPTS: usize = 64;
 pub const DATA_FRESH_DOCUMENT_MS: u64 = 1000;
 pub const DATA_META_SOURCE: &str = "m1";
 pub const DATA_MATCH_LIMIT: usize = 40;
@@ -73,6 +74,7 @@ pub struct DataRequest<'a> {
     pub path: Option<&'a str>,
     pub full: bool,
     pub loading: usize,
+    pub skipped: bool,
 }
 
 pub fn response_sources(captured: &[JsonResponse]) -> Vec<DataSource> {
@@ -340,7 +342,19 @@ fn loading_notice(loading: usize, recovery: &str) -> String {
     format!("{}; {recovery} {them}\n", still_loading(loading))
 }
 
-pub fn render_listing(sources: &[DataSource], loading: usize) -> PyStr {
+pub fn render_listing(sources: &[DataSource], loading: usize, skipped: bool) -> PyStr {
+    if sources.is_empty() && skipped {
+        if loading > 0 {
+            return PyStr::from(format!(
+                "no data yet: data kept none of the JSON or messages the page has \
+                 received or embeds, but {}; run data again\n",
+                still_loading(loading)
+            ));
+        }
+        return PyStr::from(
+            "no data: data kept none of the JSON or messages the page has received or embeds\n",
+        );
+    }
     if sources.is_empty() {
         if loading > 0 {
             return PyStr::from(format!(
@@ -573,7 +587,7 @@ pub fn render_data(sources: &[DataSource], request: DataRequest<'_>) -> Result<P
         return Ok(matches);
     }
     let Some(source) = chosen.first().filter(|_| request.source.is_some()) else {
-        return Ok(render_listing(sources, request.loading));
+        return Ok(render_listing(sources, request.loading, request.skipped));
     };
     let steps = parse_path(request.path.unwrap_or("$"))?;
     render_value(source, &steps)

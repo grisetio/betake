@@ -10,13 +10,15 @@ use std::time::Duration;
 use betake_adapter_protocol::types::{
     AdapterError, Dialog, DialogKind, DownloadFailure, DownloadedFile, EmbeddedDataKind,
     EmbeddedScript, ErrorCode, Frame, LoadState, LookupKind, MediaBody, MediaKind, MetaTag,
-    PlainFailure, UploadFile, WindowRoom, WindowSize,
+    PlainFailure, SkippedData, SkippedResponse, SkippedResponses, SkippedScript, SkippedScripts,
+    SkippedSocket, SkippedSockets, UploadFile, WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     Bytes, ElementTarget, Event, FromAdapter, HoldId, Json, StreamId, TabId, ops,
 };
 use betake_cdp::{DIRECTORY_VARIABLE, Executable};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
+use betake_page_data::page_data::DATA_BODY_MAX_BYTES;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -72,6 +74,14 @@ fn pages(path: &str) -> Option<(String, Vec<u8>)> {
         "/api" => Some((
             "Content-Type: application/json".to_owned(),
             b"{\"items\": [1, 2]}".to_vec(),
+        )),
+        "/skipped" => html(&format!(
+            "<script type=\"application/json\" id=\"catalogue\">[\"{}\"]</script><script>fetch('/large?token=hidden');</script>",
+            "x".repeat(DATA_BODY_MAX_BYTES)
+        )),
+        "/large?token=hidden" => Some((
+            "Content-Type: application/json".to_owned(),
+            format!("[\"{}\"]", "y".repeat(DATA_BODY_MAX_BYTES)).into_bytes(),
         )),
         "/pic.png" | "/other.png" | "/bg.png" => Some(("Content-Type: image/png".to_owned(), png())),
         "/report" => Some((
@@ -1216,6 +1226,86 @@ async fn page_data_media_and_json_are_read_from_what_the_page_shows_and_received
             code: ErrorCode::NotFound,
             detail: "the browser could not load the media".to_owned(),
         }))
+    );
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn page_data_names_the_large_response_and_script_it_skipped() {
+    let Some(mut lab) = Lab::open(pages).await else {
+        return;
+    };
+    lab.visit("/skipped").await;
+    let (_, data) = lab
+        .adapter
+        .call(ops::PageData {
+            tab_id: lab.tab.clone(),
+        })
+        .await;
+    let data = data.unwrap();
+    let size = i64::try_from(DATA_BODY_MAX_BYTES + r#"[""]"#.len()).unwrap();
+    assert_eq!((data.responses.len(), data.embedded.len()), (0, 0));
+    assert_eq!(
+        data.skipped,
+        SkippedData {
+            too_large: SkippedResponses {
+                count: 1,
+                latest: vec![SkippedResponse {
+                    url: lab.site.url("/large?token=[redacted]"),
+                    size: Some(size),
+                }],
+            },
+            scripts: SkippedScripts {
+                count: 1,
+                latest: vec![SkippedScript {
+                    kind: EmbeddedDataKind::Json,
+                    name: "catalogue".to_owned(),
+                    size,
+                }],
+            },
+            ..SkippedData::default()
+        }
+    );
+    lab.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn scripted_bodies_chrome_evicts_and_sockets_are_named_as_skipped() {
+    let mut lab = ScriptedLab::open().await;
+    lab.visit("skipped").await;
+    let (_, data) = lab
+        .adapter
+        .call(ops::PageData {
+            tab_id: lab.tab.clone(),
+        })
+        .await;
+    assert_eq!(
+        data.unwrap().skipped,
+        SkippedData {
+            too_large: SkippedResponses {
+                count: 1,
+                latest: vec![SkippedResponse {
+                    url: "https://lab.test/huge?token=[redacted]".to_owned(),
+                    size: None,
+                }],
+            },
+            evicted: SkippedResponses {
+                count: 1,
+                latest: vec![SkippedResponse {
+                    url: "https://lab.test/purged?token=[redacted]".to_owned(),
+                    size: Some(4096),
+                }],
+            },
+            sockets: SkippedSockets {
+                count: 1,
+                latest: vec![SkippedSocket {
+                    url: "wss://lab.test/feed".to_owned(),
+                    messages: 2,
+                    size: 9,
+                }],
+            },
+            ..SkippedData::default()
+        }
     );
     lab.close().await;
 }

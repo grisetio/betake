@@ -68,6 +68,9 @@
               "text/html"
             ],
             "maxBodyBytes": 47185920
+          },
+          "sockets": {
+            "maxEntries": 64
           }
         }
       }
@@ -1275,6 +1278,19 @@
         "method": "cookies_read",
         "params": {
           "domain": "example.com",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "data-sockets",
+      "method": "data_sockets",
+      "request": {
+        "type": "request",
+        "id": 76,
+        "method": "data_sockets",
+        "params": {
+          "tab": "t1",
           "timeoutMs": 30000
         }
       }

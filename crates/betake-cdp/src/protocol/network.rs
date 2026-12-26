@@ -51,6 +51,8 @@ pub enum ResourceType {
     Other,
 }
 
+const TEXT_OPCODE: f64 = 1.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Enable {}
 
@@ -158,6 +160,37 @@ impl ResponseBody {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSocketCreated {
+    pub request_id: RequestId,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSocketFrame {
+    pub opcode: f64,
+    pub payload_data: String,
+}
+
+impl WebSocketFrame {
+    pub fn size(&self) -> usize {
+        if self.opcode == TEXT_OPCODE {
+            return self.payload_data.len();
+        }
+        let digits = self.payload_data.trim_end_matches('=');
+        digits.len() * 3 / 4
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSocketFrameReceived {
+    pub request_id: RequestId,
+    pub response: WebSocketFrame,
+}
+
 command!(GetResponseBody => "Network.getResponseBody", PageScope, ResponseBody);
 
 events! {
@@ -166,11 +199,35 @@ events! {
     "Network.loadingFinished" => LoadingFinished,
     "Network.loadingFailed" => LoadingFailed,
     "Network.requestServedFromCache" => RequestServedFromCache,
+    "Network.webSocketCreated" => WebSocketCreated,
+    "Network.webSocketFrameReceived" => WebSocketFrameReceived,
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Event, RequestServedFromCache, Response, ResponseBody};
+
+    #[test]
+    fn a_web_socket_frame_counts_the_bytes_it_carried() {
+        for (opcode, payload, size) in [
+            (1, "h\u{e9}", 3),
+            (2, "AAE=", 2),
+            (2, "AAEC", 3),
+            (2, "", 0),
+        ] {
+            let Some(Ok(Event::WebSocketFrameReceived(received))) = Event::decode(
+                "Network.webSocketFrameReceived",
+                serde_json::json!({
+                    "requestId": "S1",
+                    "timestamp": 1.0,
+                    "response": {"opcode": opcode, "mask": false, "payloadData": payload},
+                }),
+            ) else {
+                panic!("the frame did not decode");
+            };
+            assert_eq!(size, received.response.size(), "{opcode} {payload}");
+        }
+    }
 
     #[test]
     fn a_request_served_from_cache_names_its_request() {

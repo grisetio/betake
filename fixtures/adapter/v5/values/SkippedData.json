@@ -1,0 +1,81 @@
+{
+  "type": "SkippedData",
+  "cases": [
+    {
+      "value": {
+        "too_large": {
+          "count": 0,
+          "latest": []
+        },
+        "evicted": {
+          "count": 0,
+          "latest": []
+        },
+        "busy": {
+          "count": 0,
+          "latest": []
+        },
+        "scripts": {
+          "count": 0,
+          "latest": []
+        },
+        "sockets": {
+          "count": 0,
+          "latest": []
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "too_large": {
+          "count": 7,
+          "latest": [
+            {
+              "url": "text",
+              "size": null
+            },
+            {
+              "url": "é ✓",
+              "size": 7
+            }
+          ]
+        },
+        "evicted": {
+          "count": 1,
+          "latest": [
+            {
+              "url": "text",
+              "size": 0
+            }
+          ]
+        },
+        "busy": {
+          "count": 0,
+          "latest": []
+        },
+        "scripts": {
+          "count": 1,
+          "latest": [
+            {
+              "kind": "state",
+              "name": "text",
+              "size": 7
+            }
+          ]
+        },
+        "sockets": {
+          "count": 1,
+          "latest": [
+            {
+              "url": "text",
+              "messages": 7,
+              "size": 0
+            }
+          ]
+        }
+      },
+      "attachments_hex": []
+    }
+  ]
+}

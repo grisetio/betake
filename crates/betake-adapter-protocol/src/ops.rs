@@ -333,7 +333,7 @@ operations! {
     GetUrl = "get_url" [Core] { tab_id: TabId } -> String;
     GetTitle = "get_title" [Core] { tab_id: TabId } -> String;
     CloseTab = "close_tab" [Core] { tab_id: TabId } -> ();
-    Settle = "settle" [Core] { tab_id: TabId, quiet_ms: i64, timeout_ms: i64 } -> ();
+    Settle = "settle" [Core] { tab_id: TabId, include_frames: bool, quiet_ms: i64, timeout_ms: i64 } -> ();
     Capture = "capture" [Observe] { tab_id: TabId, target: Option<ElementTarget> } -> types::PageSnapshot;
     Find = "find" [Observe] { tab_id: TabId, kind: types::LookupKind, query: String, name: Option<String>, limit: Option<i64> } -> Vec<types::ElementMatch>;
     ResolveUrl = "resolve_url" [Observe] { tab_id: TabId, target: ElementTarget } -> Option<String>;
@@ -352,7 +352,7 @@ operations! {
     ShownDocument = "shown_document" [Observe] { tab_id: TabId } -> types::ShownDocument;
     ShownFile = "shown_file" [Observe] { tab_id: TabId } -> Option<types::ShownFile>;
     RunPageScript = "run_page_script" [PageScript] { tab_id: TabId, script: String, argument: Json } -> Json;
-    PageData = "page_data" [PageData] { tab_id: TabId } -> types::PageData;
+    PageData = "page_data" [PageData] { tab_id: TabId, quiet_ms: i64, hold_ms: i64, timeout_ms: i64 } -> types::PageData;
     FindMedia = "find_media" [PageData] { tab_id: TabId, target: ElementTarget } -> types::Media;
     ReceivedMedia = "received_media" [PageData] { tab_id: TabId, url: String } -> Option<types::MediaBody>;
     RequestMedia = "request_media" [PageData] { tab_id: TabId, url: String } -> types::MediaBody;

@@ -43,6 +43,22 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
             read_waits_for_a_request_that_outlasts_the_settle,
         ),
         LiveCaseSpec::new(
+            "test_fetch_waits_for_a_frame_that_outlasts_the_settle",
+            fetch_waits_for_a_frame_that_outlasts_the_settle,
+        ),
+        LiveCaseSpec::new(
+            "test_read_waits_for_a_frame_that_outlasts_the_settle",
+            read_waits_for_a_frame_that_outlasts_the_settle,
+        ),
+        LiveCaseSpec::new(
+            "test_read_waits_for_a_late_frame_below_the_page_chrome",
+            read_waits_for_a_late_frame_below_the_page_chrome,
+        ),
+        LiveCaseSpec::new(
+            "test_read_and_fetch_capture_a_late_frame_that_keeps_a_long_poll_open",
+            read_and_fetch_capture_a_late_frame_that_keeps_a_long_poll_open,
+        ),
+        LiveCaseSpec::new(
             "test_fetch_waits_while_the_page_keeps_changing",
             fetch_waits_while_the_page_keeps_changing,
         ),
@@ -102,14 +118,18 @@ fn late_route(closed: &Signal, request: &Request) -> Option<Response> {
     let path = request.path_and_query();
     let delay = match path.as_str() {
         "/late-data" => Some(LATE_SECONDS),
-        "/slow-data" => Some(SLOW_SECONDS),
+        "/slow-data" | "/slow-frame" | "/slow-frame-polling" => Some(SLOW_SECONDS),
+        "/long-poll" => Some(Duration::from_secs(30)),
         _ => None,
     };
-    if let Some(delay) = delay {
-        if closed.wait(delay) {
-            return None;
-        }
+    if delay.is_some_and(|delay| closed.wait(delay)) {
+        return None;
+    }
+    if path == "/late-data" || path == "/slow-data" {
         return reply("application/json", LATE_DATA.as_bytes());
+    }
+    if path == "/long-poll" {
+        return reply("application/json", b"{}");
     }
     if path == "/pixel.png" {
         return reply("image/png", PIXEL_PNG);
@@ -117,6 +137,11 @@ fn late_route(closed: &Signal, request: &Request) -> Option<Response> {
     let body = match path.as_str() {
         "/late" => LATE_PAGE,
         "/slow" => SLOW_XHR_PAGE,
+        "/framed" => FRAMED_PAGE,
+        "/framed-below-chrome" => FRAMED_BELOW_CHROME_PAGE,
+        "/framed-long-poll" => FRAMED_LONG_POLL_PAGE,
+        "/slow-frame" => FRAME_PAGE,
+        "/slow-frame-polling" => FRAME_LONG_POLL_PAGE,
         "/busy" => BUSY_PAGE,
         "/gate" => GATE_PAGE,
         "/listing" => LISTING_PAGE,
@@ -242,6 +267,43 @@ fn read_waits_for_a_request_that_outlasts_the_settle(ctx: &mut CaseContext<'_>) 
     })
 }
 
+fn fetch_waits_for_a_frame_that_outlasts_the_settle(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    late_case(ctx, |ctx, web| {
+        let page = fetched(ctx, web, "/framed")?;
+
+        shows_the_late_line(ctx, &page)
+    })
+}
+
+fn read_waits_for_a_frame_that_outlasts_the_settle(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    late_case(ctx, |ctx, web| {
+        let read = opened_and_read(ctx, web, "/framed")?;
+
+        shows_the_late_line(ctx, &read)
+    })
+}
+
+fn read_waits_for_a_late_frame_below_the_page_chrome(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    late_case(ctx, |ctx, web| {
+        let read = opened_and_read(ctx, web, "/framed-below-chrome")?;
+
+        ctx.assert_contains("About us", &text_of(&read["content"]))?;
+        shows_the_late_line(ctx, &read)
+    })
+}
+
+fn read_and_fetch_capture_a_late_frame_that_keeps_a_long_poll_open(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    late_case(ctx, |ctx, web| {
+        let read = opened_and_read(ctx, web, "/framed-long-poll")?;
+        shows_the_late_line(ctx, &read)?;
+
+        let page = fetched(ctx, web, "/framed-long-poll")?;
+        shows_the_late_line(ctx, &page)
+    })
+}
+
 fn fetch_waits_while_the_page_keeps_changing(ctx: &mut CaseContext<'_>) -> CaseOutcome {
     late_case(ctx, |ctx, web| {
         let page = fetched(ctx, web, "/busy")?;
@@ -358,6 +420,11 @@ const LATE_PAGE: &str = r#"<!doctype html><html><head><meta charset='utf-8'><tit
 const LATE_DATA: &str =
     r#"{"heading": "Late Section", "line": "Fees and reimbursement are listed here."}"#;
 const SLOW_XHR_PAGE: &str = r#"<!doctype html><html><head><meta charset='utf-8'><title>Late Listing</title></head><body><header><nav><a href='/'>Home</a> <a href='/about'>About us</a></nav></header><main id='main'></main><footer><p>Footer links and legal notice</p></footer><script>const request = new XMLHttpRequest();request.open('GET', '/slow-data');request.onload = () => { const section = document.createElement('section');section.innerHTML = '<h2>Late Section</h2><p>Fees and reimbursement are listed here.</p>';document.getElementById('main').append(section); };request.send();</script></body></html>"#;
+const FRAMED_PAGE: &str = r#"<!doctype html><html><head><title>Framed</title></head><body><iframe src='/slow-frame'></iframe></body></html>"#;
+const FRAMED_BELOW_CHROME_PAGE: &str = r#"<!doctype html><html><head><title>Framed</title></head><body><header><nav><a href='/'>Home</a> <a href='/about'>About us</a></nav></header><main><iframe src='/slow-frame'></iframe></main></body></html>"#;
+const FRAMED_LONG_POLL_PAGE: &str = r#"<!doctype html><html><head><title>Framed Long Poll</title></head><body><iframe src='/slow-frame-polling'></iframe></body></html>"#;
+const FRAME_PAGE: &str = r#"<!doctype html><html><head><title>Frame</title></head><body><div id='bar'></div><main id='main'></main><script>const ends = performance.now() + 500;const drawing = setInterval(() => { document.getElementById('bar').style.width = performance.now() + 'px';if (performance.now() < ends) return;clearInterval(drawing);document.getElementById('main').innerHTML = '<h2>Late Section</h2><p>Fees and reimbursement are listed here.</p>'; }, 50);</script></body></html>"#;
+const FRAME_LONG_POLL_PAGE: &str = r#"<!doctype html><html><head><title>Frame Long Poll</title></head><body><main id='main'><h2>Late Section</h2><p>Fees and reimbursement are listed here.</p></main><script>fetch('/long-poll');</script></body></html>"#;
 const BUSY_PAGE: &str = r#"<!doctype html><html><head><meta charset='utf-8'><title>Late Listing</title></head><body><header><nav><a href='/'>Home</a> <a href='/about'>About us</a></nav></header><main id='main'><div id='bar' style='height:4px;background:#888'></div></main><footer><p>Footer links and legal notice</p></footer><script>const bar = document.getElementById('bar');const ticking = setInterval(() => {  bar.style.width = (parseInt(bar.style.width || '0', 10) + 1) + 'px';}, 100);setTimeout(() => { clearInterval(ticking); const section = document.createElement('section');section.innerHTML = '<h2>Late Section</h2><p>Fees and reimbursement are listed here.</p>';document.getElementById('main').append(section); }, 2500);</script></body></html>"#;
 const TICKER_PAGE: &str = r#"<!doctype html><html><head><title>Ticker</title></head><body><header><span id='clock'>0</span></header><main></main><script>let tick = 0;setInterval(() => { document.getElementById('clock').textContent = ++tick; }, 100);</script></body></html>"#;
 const CANVAS_PAGE: &str = r#"<!doctype html><html><head><title>Canvas</title></head><body><canvas id='board' width='300' height='150'></canvas><script>const context = document.getElementById('board').getContext('2d');context.fillStyle = '#c33'; context.fillRect(10, 10, 120, 80);</script></body></html>"#;

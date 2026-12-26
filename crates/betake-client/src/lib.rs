@@ -75,7 +75,8 @@ fn exit_status(operation: Operation, result: &Object) -> u8 {
         | PlainResult::Saved
         | PlainResult::Handoff
         | PlainResult::HandoffStarted
-        | PlainResult::LateDownloads => return SUCCEEDED,
+        | PlainResult::LateDownloads
+        | PlainResult::Idle => return SUCCEEDED,
     };
     if let Some(Value::String(status)) = result.get("status")
         && status

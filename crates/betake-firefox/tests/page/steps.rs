@@ -42,7 +42,7 @@ fn page_runs(host: &Replay) -> usize {
 
 fn settled(host: &mut Replay, timeout_ms: i64) -> Result<(), AdapterError> {
     let mut page = betake_firefox::page::Page::new(host, TabHandle::new("tab"));
-    block_on(page.settle(50, timeout_ms))
+    block_on(page.settle(false, 50, timeout_ms))
 }
 
 fn refusal(error: AdapterError) -> (ErrorCode, String) {

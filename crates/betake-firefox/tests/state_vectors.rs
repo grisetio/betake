@@ -17,7 +17,8 @@ mod replayed {
     use betake_firefox::state::downloads::{AwaitPlan, MAX_PENDING_DOWNLOADS_PER_TAB, Outcome};
     use betake_firefox::state::requests::SETTLE_REQUEST_HOLD;
     use betake_firefox::state::responses::{
-        CaptureWait, DATA_LOADING_POLL, Redacted, ResponseLimits, ResponseTap, decoded_body,
+        CaptureWait, DATA_LOADING_POLL, Patience, Redacted, ResponseLimits, ResponseTap,
+        decoded_body,
     };
     use betake_firefox::state::standin::{
         Arrived, Command, Dialog, DialogHandle, DialogKind, DownloadFailure, DownloadHandle, Event,
@@ -61,6 +62,15 @@ mod replayed {
         Duration::from_millis(whole(value))
     }
 
+    fn patience(step: &Value) -> Patience {
+        let limit = |name: &str, unset| step.get(name).map_or(unset, millis);
+        Patience {
+            quiet: limit("quiet_ms", Duration::ZERO),
+            hold: limit("hold_ms", Duration::MAX),
+            timeout: millis(&step["timeout_ms"]),
+        }
+    }
+
     fn in_millis(duration: Duration) -> u64 {
         u64::try_from(duration.as_millis()).unwrap()
     }
@@ -97,6 +107,12 @@ mod replayed {
         let flag = |field: &str| message[field].as_bool() == Some(true);
         let request = || string("request").map(NetworkRequest::new);
         Some(match message["name"].as_str()? {
+            "page_request" => PageEvent::PageRequest {
+                request: request()?,
+            },
+            "page_request_ended" => PageEvent::PageRequestEnded {
+                request: request()?,
+            },
             "data_request" => PageEvent::DataRequest {
                 request: request()?,
             },
@@ -422,7 +438,7 @@ mod replayed {
                                         content: redaction["content"].as_str()?.into(),
                                     })
                                 });
-                                self.book.responses.finish(read, redacted);
+                                self.book.responses.finish(read, redacted, self.now);
                             }
                         }
                     }
@@ -551,10 +567,7 @@ mod replayed {
         fn captured(&mut self, step: &Value, seen: &mut Seen) {
             let tab = Self::tab(step);
             let began = self.now;
-            let capture = self
-                .book
-                .responses
-                .capture(&tab, began, millis(&step["timeout_ms"]));
+            let capture = self.book.responses.capture(&tab, began, patience(step));
             let during = step["during"].as_array().map_or(&[][..], Vec::as_slice);
             let mut due = during.iter().peekable();
             let mut pauses = Vec::new();
@@ -769,6 +782,7 @@ mod replayed {
                     skipped: None,
                     navigation: false,
                 },
+                Duration::ZERO,
             );
             let read = tap.loading(&tab) == 1;
             assert_eq!(entry["json"].as_bool(), Some(read), "{entry}");
@@ -816,6 +830,7 @@ mod replayed {
                             skipped: None,
                             navigation: dice.below(50) == 0,
                         },
+                        now,
                     );
                 }
                 _ => {
@@ -824,6 +839,7 @@ mod replayed {
                             &owner,
                             &request,
                             Arrived::Body("WzFd".to_owned()),
+                            now,
                         ));
                     }
                 }
@@ -842,7 +858,7 @@ mod replayed {
                     size,
                     content: vec![b' '; size],
                 };
-                tap.finish(read, Some(redacted));
+                tap.finish(read, Some(redacted), now);
             }
             for tab in &tabs {
                 let kept: Vec<usize> = tap.kept(tab).map(|kept| kept.content.len()).collect();

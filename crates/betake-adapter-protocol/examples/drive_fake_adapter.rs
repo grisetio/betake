@@ -144,6 +144,7 @@ fn main() -> Result<(), Failure> {
     let settle = pipe.session.send(
         ops::Settle {
             tab_id: tab,
+            include_frames: false,
             quiet_ms: 500,
             timeout_ms: 10_000,
         },

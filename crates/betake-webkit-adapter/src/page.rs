@@ -2029,6 +2029,17 @@ fn handle_page_domain(
     }
 }
 
+fn builds_page(kind: ResourceType) -> bool {
+    matches!(
+        kind,
+        ResourceType::Document
+            | ResourceType::StyleSheet
+            | ResourceType::Script
+            | ResourceType::Fetch
+            | ResourceType::Xhr
+    )
+}
+
 fn handle_network_domain(target_id: &TargetId, event: network::Event, owner: &Owner) {
     let page = owner.page_key;
     match event {
@@ -2051,16 +2062,18 @@ fn handle_network_domain(target_id: &TargetId, event: network::Event, owner: &Ow
                         Some(sent.frame_id),
                     );
                 }
+                let builds = sent.r#type.is_none_or(builds_page);
                 let inserted = !guard.in_flight.contains_key(&sent.request_id);
                 guard
                     .in_flight
                     .insert(sent.request_id.clone(), target_id.clone());
-                guard.ready_to_emit && inserted
+                (guard.ready_to_emit && inserted).then_some(builds)
             };
-            if emit {
+            if let Some(builds_page) = emit {
                 owner.events.send(BackendEvent::RequestStarted {
                     page,
                     request: sent.request_id.as_str().to_owned(),
+                    builds_page,
                 });
             }
         }

@@ -16,6 +16,7 @@ mod fake_adapter;
 mod handoff;
 mod harness;
 mod identity;
+mod idle;
 mod input;
 mod json;
 mod lab;

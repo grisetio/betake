@@ -448,10 +448,46 @@ var betakePage =
           }
         };
 
+        let changes = null;
+
+        const watchChanges = () => {
+          const watch = { at: performance.now(), lease: null };
+          const changed = () => {
+            watch.at = performance.now();
+          };
+          const observer = new MutationObserver(changed);
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true,
+          });
+          document.addEventListener("DOMContentLoaded", changed, { once: true });
+          watch.stop = () => {
+            observer.disconnect();
+            changes = null;
+          };
+          return watch;
+        };
+
+        const quiet = watchMs => {
+          changes ??= watchChanges();
+          clearTimeout(changes.lease);
+          changes.lease = setTimeout(changes.stop, watchMs);
+          return {
+            quietMs:
+              document.readyState === "loading" ? 0 : Math.floor(performance.now() - changes.at),
+            frames: frameElements()
+              .filter(holder => holder.checkVisibility({ visibilityProperty: true }))
+              .map(frameIdOf),
+          };
+        };
+
         return {
           run,
           live,
           observe,
+          quiet,
           frameIdOf,
           frameElements,
           frameOrigin,

@@ -5,10 +5,13 @@ use betake_adapter_protocol::{Json, JsonObject, ops};
 use betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS;
 use betake_core::{Deadline, Monotonic, Span, TabId};
 use betake_observation::{
-    ControlMark, DescribedElement, ElementTarget, Escape, Scope, casefold, is_alnum, json_quoted,
-    normalize_rendered_text, render_page_text, rendered_controls, split_join,
+    ControlMark, DescribedElement, ElementTarget, Escape, Scope, casefold, frames_show_text,
+    is_alnum, json_quoted, normalize_rendered_text, render_page_text, rendered_controls,
+    split_join,
 };
-use betake_page_data::page_content::{PageText, page_text, quiet_ms, shows_main_text};
+use betake_page_data::page_content::{
+    PageText, page_text, quiet_ms, shows_main_text, shows_only_frames,
+};
 use betake_protocol::{JsonString, Object, Value};
 use betake_registry::{ArgumentName, Operation};
 
@@ -68,6 +71,7 @@ async ({ limit, waitMs }) => {
     known.clear();
     let text = 0;
     let main = 0;
+    let frames = 0;
     let seen = 0;
     const roots = document.body ? [document.body] : [];
     while (roots.length && seen < limit) {
@@ -78,7 +82,7 @@ async ({ limit, waitMs }) => {
         seen += 1;
         if (node.nodeType === Node.ELEMENT_NODE) {
           if (node.shadowRoot) roots.push(node.shadowRoot);
-          if (node.localName === 'iframe' && shown(node) && !inChrome(node)) main += 1;
+          if (node.localName === 'iframe' && shown(node) && !inChrome(node)) frames += 1;
           continue;
         }
         const parent = node.parentElement;
@@ -88,7 +92,7 @@ async ({ limit, waitMs }) => {
         if (!inChrome(parent)) main += length;
       }
     }
-    return { text, main, complete: seen < limit };
+    return { text, main, frames, complete: seen < limit };
   };
   const target = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
   let changed = false;
@@ -121,6 +125,27 @@ async ({ limit, waitMs }) => {
   };
 }
 "#;
+
+#[derive(Debug)]
+pub(crate) struct PageContent {
+    pub text: String,
+    pub frames_show_text: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ShownText {
+    pub state: Option<PageText>,
+    pub may_arrive: bool,
+}
+
+impl ShownText {
+    pub fn of(state: Option<PageText>) -> Self {
+        Self {
+            state,
+            may_arrive: state.is_some(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct ReadAsk<'a> {
@@ -260,17 +285,33 @@ impl Broker {
         &self,
         link: &EngineLink,
         tab: TabId,
-        content: &str,
+        content: &PageContent,
         deadline: Option<&Deadline>,
-    ) -> Result<Option<PageText>, RequestFailure> {
-        if content.trim().is_empty() {
-            return Ok(Some(PageText::Empty));
+    ) -> Result<ShownText, RequestFailure> {
+        if content.text.trim().is_empty() {
+            return Ok(ShownText::of(Some(PageText::Empty)));
         }
         match self.measure_main_text(link, tab, 0, deadline).await {
-            Ok(measured) => Ok(page_text(content, &measured)),
+            Ok(measured) => {
+                let shown = ShownText::of(page_text(&content.text, &measured));
+                let awaits_frame = shows_only_frames(&measured)
+                    && !content.frames_show_text
+                    && self.loads_main_text(link, tab);
+                Ok(ShownText {
+                    may_arrive: shown.may_arrive || awaits_frame,
+                    ..shown
+                })
+            }
             Err(EngineFailure::DeadlineExpired) => Err(EngineFailure::DeadlineExpired.into()),
-            Err(_) => Ok(None),
+            Err(_) => Ok(ShownText::of(None)),
         }
+    }
+
+    fn loads_main_text(&self, link: &EngineLink, tab: TabId) -> bool {
+        let now = self.clock.monotonic();
+        link.with_mirrors(|mirrors| {
+            mirrors.requests_in_flight(&engine_tab(tab), Span::from_millis(MAIN_TEXT_WAIT_MS), now)
+        }) > 0
     }
 
     pub(crate) async fn main_text_arrived(
@@ -292,8 +333,8 @@ impl Broker {
             .monotonic()
             .saturating_add(Span::from_millis(budget_ms));
         let mut active_at: Option<Monotonic> = None;
+        let mut saw_frames = false;
         let mut wait_ms = MAIN_TEXT_PROBE_MS.min(budget_ms);
-        let tab_engine = engine_tab(tab);
         loop {
             let measured = match self.measure_main_text(link, tab, wait_ms, deadline).await {
                 Ok(measured) => Some(measured),
@@ -309,7 +350,13 @@ impl Broker {
                     None
                 }
             };
-            if measured.as_ref().is_some_and(shows_main_text) {
+            if measured.as_ref().is_some_and(shows_only_frames) {
+                saw_frames = true;
+            }
+            let loading = self.loads_main_text(link, tab);
+            if measured.as_ref().is_some_and(|measured| {
+                shows_main_text(measured) || (shows_only_frames(measured) && !loading)
+            }) {
                 return Ok(true);
             }
             let now = self.clock.monotonic();
@@ -324,21 +371,18 @@ impl Broker {
                 );
                 active_at = Some(active_at.map_or(candidate, |previous| previous.max(candidate)));
             }
-            if link.with_mirrors(|mirrors| {
-                mirrors.requests_in_flight(&tab_engine, Span::from_millis(MAIN_TEXT_WAIT_MS), now)
-            }) > 0
-            {
+            if loading {
                 active_at = Some(now);
             }
             let Some(active) = active_at else {
-                return Ok(false);
+                return Ok(saw_frames);
             };
             let idle_until = active.saturating_add(Span::from_millis(MAIN_TEXT_IDLE_MS));
             let limit = deadline_at.min(idle_until);
             let remain_us = limit.as_micros().saturating_sub(now.as_micros());
             let next_wait = (remain_us / 1_000).min(MAIN_TEXT_SLICE_MS);
             if next_wait == 0 {
-                return Ok(false);
+                return Ok(saw_frames);
             }
             wait_ms = next_wait;
         }
@@ -349,7 +393,7 @@ impl Broker {
         at: At<'_>,
         tab: TabId,
         target: Option<&ElementTarget>,
-    ) -> Result<String, RequestFailure> {
+    ) -> Result<PageContent, RequestFailure> {
         let surveyed = match self.capture(at, tab, target).await {
             Ok((document, page)) => {
                 let scope = if target.is_some() {
@@ -404,10 +448,10 @@ impl Broker {
             let mut plain = plain;
             self.secrets.borrow().mask_rendered(tab, &mut plain);
             let rendered = rendered(plain).ok_or(EngineFailure::Unexpected)?;
-            return Ok(normalize_rendered_text(&render_page_text(
-                &rendered,
-                |_, _, _| None,
-            )));
+            return Ok(PageContent {
+                text: normalize_rendered_text(&render_page_text(&rendered, |_, _, _| None)),
+                frames_show_text: frames_show_text(&rendered),
+            });
         };
         let control_targets: Vec<&ElementTarget> = controls
             .iter()
@@ -511,13 +555,16 @@ impl Broker {
                 invocation(Operation::PageSnapshot, &[])
             ));
         }
-        if notices.is_empty() {
-            Ok(text)
-        } else if text.is_empty() {
-            Ok(notices.join("\n"))
-        } else {
-            Ok(format!("{text}\n{}", notices.join("\n")))
-        }
+        Ok(PageContent {
+            text: if notices.is_empty() {
+                text
+            } else if text.is_empty() {
+                notices.join("\n")
+            } else {
+                format!("{text}\n{}", notices.join("\n"))
+            },
+            frames_show_text: frames_show_text(&rendered),
+        })
     }
 
     pub async fn page_read(
@@ -553,10 +600,11 @@ impl Broker {
         let mut page_text_state = None;
         if ask.scope.is_none() {
             let deadline = at.deadline();
-            page_text_state = self
+            let shown_text = self
                 .shown_page_text(at.link, shown.id, &content, deadline.as_ref())
                 .await?;
-            if page_text_state.is_some()
+            page_text_state = shown_text.state;
+            if shown_text.may_arrive
                 && self
                     .main_text_arrived(at.link, shown.id, deadline.as_ref())
                     .await?
@@ -568,6 +616,7 @@ impl Broker {
                     at.link,
                     ops::Settle {
                         tab_id: engine_tab(shown.id),
+                        include_frames: true,
                         quiet_ms: milliseconds(SETTLE_QUIET_MS),
                         timeout_ms: milliseconds(SETTLE_TIMEOUT_MS.min(remaining)),
                     },
@@ -577,7 +626,8 @@ impl Broker {
                 content = self.read_text(at, shown.id, None).await?;
                 page_text_state = self
                     .shown_page_text(at.link, shown.id, &content, at.deadline().as_ref())
-                    .await?;
+                    .await?
+                    .state;
             }
         }
         self.check_readable(shown.id, at.link, at.deadline().as_ref())
@@ -595,7 +645,7 @@ impl Broker {
             trace,
             Operation::PageRead,
             selected,
-            &content,
+            &content.text,
             extra,
             ask.full,
         )
@@ -736,5 +786,108 @@ mod tests {
             assert_eq!("", text(result, "content"));
             assert_eq!("empty", text(result, "page_text"));
         });
+    }
+
+    fn framed(shown: &str) -> Value {
+        let parts = if shown.is_empty() {
+            json!([])
+        } else {
+            json!([{"kind": "text", "text": shown}])
+        };
+        json!({"parts": [{"kind": "frame", "document": {"parts": parts}}]})
+    }
+
+    fn network(event: &str) -> Value {
+        json!([{"event": format!("network_request_{event}"),
+                "data": {"tab_id": "tab-1", "request": "frame"}}])
+    }
+
+    fn read_framed(name: &str, mut replies: Vec<Value>, expected: &'static str) -> Vec<String> {
+        let mut all = vec![
+            json!({"operation": "inertness", "result": {"dialogs": [], "inert_controls": 0}, "repeat": true}),
+            json!({"operation": "capture", "error": {"kind": "viewer_shown"}, "repeat": true}),
+        ];
+        all.append(&mut replies);
+        let script = read_script(name, all);
+        scenario(&script, move |broker| async move {
+            let command = Command::PageRead {
+                tab: None,
+                scope: None,
+                full: false,
+            };
+            let read = ask(&broker, session("framed"), "f1", command).await;
+            let result = succeeded(&read);
+            assert_eq!(expected, text(result, "content"));
+            assert_eq!(None, result.get("page_text"));
+        });
+        let waits = ["run_page_script", "settle"];
+        script
+            .asked()
+            .iter()
+            .filter_map(|call| call[0].as_str())
+            .filter(|operation| waits.contains(operation))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn frame_measured(loading: bool) -> Value {
+        json!({"text": 0, "main": 0, "frames": 1, "complete": true, "changed": false,
+               "loading": loading, "loadedMs": null})
+    }
+
+    #[test]
+    fn a_read_waits_for_a_frame_whose_request_is_still_in_flight() {
+        let waited = read_framed(
+            "page-read-frame-loading",
+            vec![
+                json!({"operation": "read_rendered_text", "result": framed(""), "send": network("started")}),
+                json!({"operation": "run_page_script", "result": frame_measured(true)}),
+                json!({"operation": "run_page_script", "result": frame_measured(true)}),
+                json!({"operation": "run_page_script", "result": frame_measured(false), "send": network("ended")}),
+                json!({"operation": "settle", "result": null,
+                       "arguments": {"tab_id": "tab-1", "include_frames": true, "quiet_ms": 150, "timeout_ms": 2_000}}),
+                json!({"operation": "read_rendered_text", "result": framed("Book a visit")}),
+                json!({"operation": "run_page_script", "result": frame_measured(false)}),
+            ],
+            "[frame 1]\nBook a visit\n[/frame 1]\n",
+        );
+        assert_eq!(
+            waited,
+            [
+                "run_page_script",
+                "run_page_script",
+                "run_page_script",
+                "settle",
+                "run_page_script"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_read_does_not_wait_for_a_frame_that_shows_text_or_has_nothing_to_load() {
+        for (name, shown, event, expected) in [
+            (
+                "page-read-frame-shown",
+                "Book a visit",
+                "started",
+                "[frame 1]\nBook a visit\n[/frame 1]\n",
+            ),
+            (
+                "page-read-frame-blank",
+                "",
+                "ended",
+                "[frame 1]\n[/frame 1]\n",
+            ),
+        ] {
+            let waited = read_framed(
+                name,
+                vec![
+                    json!({"operation": "read_rendered_text", "result": framed(shown), "send": network(event)}),
+                    json!({"operation": "run_page_script", "result": frame_measured(false)}),
+                ],
+                expected,
+            );
+            assert_eq!(waited, ["run_page_script"], "{name}");
+        }
     }
 }

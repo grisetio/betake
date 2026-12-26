@@ -15,8 +15,8 @@ use tokio::time::Instant;
 
 use crate::backend::{
     Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
-    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
-    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, JsonWait, KeyEvent,
+    MediaArrival, MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use crate::scripts;
 
@@ -69,6 +69,8 @@ struct State {
     expected: Vec<String>,
     dialogs: u64,
     follow_ups: HashSet<PageKey>,
+    watched: HashMap<FrameKey, Instant>,
+    child_drawn_at: Option<Instant>,
 }
 
 #[derive(Debug)]
@@ -179,10 +181,28 @@ impl FakeBackend {
                     events.send(BackendEvent::RequestStarted {
                         page: *page,
                         request: format!("flood-{index}"),
+                        builds_page: true,
                     });
                 }
             }
         }
+    }
+
+    pub fn load_picture(&self, request: &str, ended: bool) {
+        let state = self.state();
+        let (Some(events), Some(page)) = (&state.events, state.pages.keys().min()) else {
+            return;
+        };
+        let (page, request) = (*page, request.to_owned());
+        events.send(if ended {
+            BackendEvent::RequestEnded { page, request }
+        } else {
+            BackendEvent::RequestStarted {
+                page,
+                request,
+                builds_page: false,
+            }
+        });
     }
 
     pub fn change_documents(&self) {
@@ -243,6 +263,10 @@ impl FakeBackend {
         }
     }
 
+    pub fn draw_child_for(&self, duration: Duration) {
+        self.state().child_drawn_at = Some(Instant::now() + duration);
+    }
+
     pub fn show_media(&self, described: Value) {
         self.state().media = described;
     }
@@ -299,6 +323,7 @@ impl FakeBackend {
             BackendEvent::RequestStarted {
                 page,
                 request: request.clone(),
+                builds_page: true,
             },
             BackendEvent::Navigated {
                 page,
@@ -377,6 +402,18 @@ impl FakeBackend {
         json!({"ready": true, "document": document, "url": url, "entries": entries})
     }
 
+    fn quiet(&self, frame: &FrameKey, argument: &Value) -> Value {
+        let now = Instant::now();
+        let mut state = self.state();
+        let watched = *state.watched.entry(frame.clone()).or_insert(now);
+        let changed = state
+            .child_drawn_at
+            .filter(|_| frame.as_str() == CHILD)
+            .map_or(watched, |drawn| watched.max(now.min(drawn)));
+        let quiet = i64::try_from(now.duration_since(changed).as_millis()).unwrap_or(i64::MAX);
+        json!({"quietMs": quiet, "frames": argument.get("frames")})
+    }
+
     fn confirm(&self, events: &EventSink, page: PageKey, message: &str) {
         self.open_dialog(events, page, DialogKind::Confirm, message, "");
     }
@@ -442,6 +479,8 @@ impl FakeBackend {
             json!(argument.get("arg") != Some(&json!(NEVER_LOADS)))
         } else if source == scripts::LINK_URL {
             json!("https://fake.test/more")
+        } else if source == scripts::QUIET {
+            self.quiet(frame, argument)
         } else if source == scripts::LOOK_SETTLE {
             Value::Null
         } else if source == scripts::VIEWPORT {
@@ -707,6 +746,9 @@ impl Backend for FakeBackend {
         if source == SLOW_SCRIPT {
             self.pass("slow_script").await;
         }
+        if source == scripts::QUIET && frame.as_str() == CHILD {
+            self.pass("child_quiet").await;
+        }
         let document = if frame.as_str() == CHILD {
             "inner"
         } else {
@@ -865,8 +907,13 @@ impl Backend for FakeBackend {
         Ok(self.state().downloads.get(download).cloned())
     }
 
-    async fn json_responses(&self, page: PageKey, wait: Duration) -> Result<CapturedJson, Failure> {
-        self.started(&format!("json_responses {}", wait.as_millis()))?;
+    async fn json_responses(&self, page: PageKey, wait: JsonWait) -> Result<CapturedJson, Failure> {
+        self.started(&format!(
+            "json_responses {} {} {}",
+            wait.quiet.as_millis(),
+            wait.hold.as_millis(),
+            wait.timeout.as_millis()
+        ))?;
         let shown = self.state().pages.contains_key(&page);
         if !shown {
             return Err(Failure::Gone);

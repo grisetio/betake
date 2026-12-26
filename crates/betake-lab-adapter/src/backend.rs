@@ -143,6 +143,13 @@ pub enum DownloadEnd {
     TooLarge,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JsonWait {
+    pub quiet: Duration,
+    pub hold: Duration,
+    pub timeout: Duration,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CapturedJson {
     pub responses: Vec<JsonResponse>,
@@ -223,6 +230,7 @@ pub enum BackendEvent {
     RequestStarted {
         page: PageKey,
         request: String,
+        builds_page: bool,
     },
     RequestEnded {
         page: PageKey,
@@ -426,7 +434,7 @@ pub trait Backend: Send + Sync + 'static {
     fn json_responses(
         &self,
         page: PageKey,
-        wait: Duration,
+        wait: JsonWait,
     ) -> impl Future<Output = Result<CapturedJson, Failure>> + Send;
 
     fn received_media(

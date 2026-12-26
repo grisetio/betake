@@ -66,9 +66,18 @@ pub struct Redacted {
     pub content: Vec<u8>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Patience {
+    pub quiet: Duration,
+    pub hold: Duration,
+    pub timeout: Duration,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Capture {
     tab: TabId,
+    quiet: Duration,
+    hold: Duration,
     deadline: Duration,
     fresh_until: Option<Duration>,
 }
@@ -79,6 +88,18 @@ pub enum CaptureWait {
     Pause(Duration),
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Requested {
+    sequence: u64,
+    at: Duration,
+}
+
+#[derive(Debug)]
+struct Reading {
+    url: String,
+    at: Duration,
+}
+
 #[derive(Debug)]
 struct Arrival {
     sequence: u64,
@@ -87,8 +108,8 @@ struct Arrival {
 
 #[derive(Debug, Default)]
 struct TabResponses {
-    requested: BTreeMap<NetworkRequest, u64>,
-    reading: BTreeMap<u64, String>,
+    requested: BTreeMap<NetworkRequest, Requested>,
+    reading: BTreeMap<u64, Reading>,
     arriving: BTreeMap<NetworkRequest, Arrival>,
     kept: BTreeMap<u64, JsonResponse>,
     kept_bytes: usize,
@@ -96,6 +117,22 @@ struct TabResponses {
     floor: u64,
     navigation: Option<u64>,
     committed: Option<Duration>,
+    changed: Option<Duration>,
+}
+
+impl TabResponses {
+    fn loading(&self) -> impl Iterator<Item = Duration> {
+        let requested = self.requested.values().map(|requested| requested.at);
+        requested.chain(self.reading.values().map(|reading| reading.at))
+    }
+
+    fn is_quiet(&self, capture: &Capture, now: Duration) -> bool {
+        let passed = |since: Duration, span: Duration| now >= since.saturating_add(span);
+        self.loading().all(|at| passed(at, capture.hold))
+            && self
+                .changed
+                .is_none_or(|changed| passed(changed, capture.quiet))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -104,6 +141,7 @@ pub struct ResponseTap {
     sequences: u64,
     tabs: BTreeMap<TabId, TabResponses>,
     in_flight: RequestsInFlight,
+    page_in_flight: RequestsInFlight,
 }
 
 impl ResponseTap {
@@ -114,6 +152,23 @@ impl ResponseTap {
         }
     }
 
+    pub fn page_requested(
+        &mut self,
+        tab: &TabId,
+        request: NetworkRequest,
+        now: Duration,
+    ) -> Option<Event> {
+        self.page_in_flight
+            .started(tab, request.clone(), now)
+            .then(|| started(tab, request))
+    }
+
+    pub fn page_request_ended(&mut self, tab: &TabId, request: NetworkRequest) -> Option<Event> {
+        self.page_in_flight
+            .ended(tab, &request)
+            .then(|| ended(tab, request))
+    }
+
     pub fn requested(
         &mut self,
         tab: &TabId,
@@ -121,32 +176,34 @@ impl ResponseTap {
         now: Duration,
     ) -> Option<Event> {
         let sequence = self.allocate();
-        self.tabs
-            .entry(tab.clone())
-            .or_default()
+        let state = self.tabs.entry(tab.clone()).or_default();
+        state
             .requested
-            .insert(request.clone(), sequence);
+            .insert(request.clone(), Requested { sequence, at: now });
+        state.changed = Some(now);
         self.in_flight
             .started(tab, request.clone(), now)
-            .then(|| Event::NetworkRequestStarted {
-                tab_id: tab.clone(),
-                request,
-            })
+            .then(|| started(tab, request))
     }
 
-    pub fn ended(&mut self, tab: &TabId, request: NetworkRequest) -> Option<Event> {
-        if let Some(state) = self.tabs.get_mut(tab) {
-            state.requested.remove(&request);
+    pub fn ended(&mut self, tab: &TabId, request: NetworkRequest, now: Duration) -> Option<Event> {
+        if let Some(state) = self.tabs.get_mut(tab)
+            && state.requested.remove(&request).is_some()
+        {
+            state.changed = Some(now);
         }
         self.in_flight
             .ended(tab, &request)
-            .then(|| Event::NetworkRequestEnded {
-                tab_id: tab.clone(),
-                request,
-            })
+            .then(|| ended(tab, request))
     }
 
-    pub fn responded(&mut self, tab: &TabId, request: NetworkRequest, response: Response) {
+    pub fn responded(
+        &mut self,
+        tab: &TabId,
+        request: NetworkRequest,
+        response: Response,
+        now: Duration,
+    ) {
         let sequence = self.allocate();
         let too_long = response
             .length
@@ -154,7 +211,10 @@ impl ResponseTap {
             .is_some_and(|length| length > self.limits.max_body_bytes);
         let json = is_json_type(response.declared.as_deref());
         let state = self.tabs.entry(tab.clone()).or_default();
-        state.requested.remove(&request);
+        let requested = state.requested.remove(&request);
+        if requested.is_some() {
+            state.changed = Some(now);
+        }
         if response.navigation {
             state.navigation = Some(sequence);
             state.skipped.navigating(sequence);
@@ -183,7 +243,11 @@ impl ResponseTap {
             return;
         }
         if expected {
-            state.reading.insert(sequence, response.url);
+            let reading = Reading {
+                url: response.url,
+                at: requested.map_or(now, |requested| requested.at),
+            };
+            state.reading.insert(sequence, reading);
         }
         state
             .arriving
@@ -195,6 +259,7 @@ impl ResponseTap {
         tab: &TabId,
         request: &NetworkRequest,
         body: Arrived,
+        now: Duration,
     ) -> Option<BodyRead> {
         let state = self.tabs.get_mut(tab)?;
         let arrival = state.arriving.remove(request)?;
@@ -211,30 +276,36 @@ impl ResponseTap {
             Arrived::Lost => (None, None),
         };
         if let Some(size) = too_large {
-            let url = state.reading.remove(&arrival.sequence)?;
+            let reading = state.reading.remove(&arrival.sequence)?;
             state
                 .skipped
-                .refused(arrival.sequence, SkipReason::TooLarge, &url, size);
+                .refused(arrival.sequence, SkipReason::TooLarge, &reading.url, size);
+            state.changed = Some(now);
             return None;
         }
         let Some(encoded) = encoded else {
             state.reading.remove(&arrival.sequence);
+            state.changed = Some(now);
             return None;
         };
         Some(BodyRead {
             tab: tab.clone(),
             sequence: arrival.sequence,
-            url: state.reading.get(&arrival.sequence)?.clone(),
+            url: state.reading.get(&arrival.sequence)?.url.clone(),
             encoded,
             max_bytes: limit,
         })
     }
 
-    pub fn finish(&mut self, read: BodyRead, redacted: Option<Redacted>) {
+    pub fn finish(&mut self, read: BodyRead, redacted: Option<Redacted>, now: Duration) {
         let Some(state) = self.tabs.get_mut(&read.tab) else {
             return;
         };
-        if state.reading.remove(&read.sequence).is_none() || read.sequence < state.floor {
+        if state.reading.remove(&read.sequence).is_none() {
+            return;
+        }
+        state.changed = Some(now);
+        if read.sequence < state.floor {
             return;
         }
         let Some(redacted) = redacted else {
@@ -282,19 +353,23 @@ impl ResponseTap {
         state.committed = Some(now);
         state.kept = state.kept.split_off(&sequence);
         state.kept_bytes = state.kept.values().map(|kept| kept.content.len()).sum();
-        state.requested.retain(|_, started| *started >= sequence);
+        state
+            .requested
+            .retain(|_, requested| requested.sequence >= sequence);
     }
 
     pub fn loading(&self, tab: &TabId) -> usize {
         self.tabs
             .get(tab)
-            .map_or(0, |state| state.requested.len() + state.reading.len())
+            .map_or(0, |state| state.loading().count())
     }
 
-    pub fn capture(&self, tab: &TabId, now: Duration, timeout: Duration) -> Capture {
+    pub fn capture(&self, tab: &TabId, now: Duration, patience: Patience) -> Capture {
         Capture {
             tab: tab.clone(),
-            deadline: now.saturating_add(timeout),
+            quiet: patience.quiet,
+            hold: patience.hold,
+            deadline: now.saturating_add(patience.timeout),
             fresh_until: self
                 .tabs
                 .get(tab)
@@ -305,8 +380,11 @@ impl ResponseTap {
 
     pub fn capture_wait(&self, capture: &Capture, now: Duration) -> CaptureWait {
         let remaining = capture.deadline.saturating_sub(now);
-        let settled =
-            self.loading(&capture.tab) == 0 && capture.fresh_until.is_none_or(|until| now >= until);
+        let quiet = self
+            .tabs
+            .get(&capture.tab)
+            .is_none_or(|state| state.is_quiet(capture, now));
+        let settled = quiet && capture.fresh_until.is_none_or(|until| now >= until);
         if remaining.is_zero() || settled {
             CaptureWait::Ready
         } else {
@@ -337,7 +415,9 @@ impl ResponseTap {
     }
 
     pub fn requests(&self, tab: &TabId) -> impl Iterator<Item = &NetworkRequest> {
-        self.in_flight.requests(tab)
+        self.in_flight
+            .requests(tab)
+            .chain(self.page_in_flight.requests(tab))
     }
 
     pub fn in_flight(&self, tab: &TabId, now: Duration, within: Duration) -> usize {
@@ -347,11 +427,13 @@ impl ResponseTap {
     pub fn forget(&mut self, tab: &TabId) {
         self.tabs.remove(tab);
         self.in_flight.forget(tab);
+        self.page_in_flight.forget(tab);
     }
 
     pub fn reset(&mut self) {
         self.tabs.clear();
         self.in_flight.reset();
+        self.page_in_flight.reset();
     }
 
     fn allocate(&mut self) -> u64 {
@@ -362,6 +444,20 @@ impl ResponseTap {
 
 fn wire_size(size: usize) -> u64 {
     u64::try_from(size).unwrap_or(u64::MAX)
+}
+
+fn started(tab: &TabId, request: NetworkRequest) -> Event {
+    Event::NetworkRequestStarted {
+        tab_id: tab.clone(),
+        request,
+    }
+}
+
+fn ended(tab: &TabId, request: NetworkRequest) -> Event {
+    Event::NetworkRequestEnded {
+        tab_id: tab.clone(),
+        request,
+    }
 }
 
 fn is_json_type(declared: Option<&str>) -> bool {
@@ -425,4 +521,115 @@ fn sextet(digit: u8) -> Option<u32> {
         _ => return None,
     };
     Some(u32::from(value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Arrived, CaptureWait, Duration, Event, NetworkRequest, Patience, Redacted, Response,
+        ResponseLimits, ResponseTap, TabId,
+    };
+
+    const PATIENCE: Patience = Patience {
+        quiet: Duration::from_millis(150),
+        hold: Duration::from_secs(10),
+        timeout: Duration::from_secs(20),
+    };
+
+    fn at(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    fn tab() -> TabId {
+        TabId::new("tab-1")
+    }
+
+    fn request(name: &str) -> NetworkRequest {
+        NetworkRequest::new(name)
+    }
+
+    fn tap() -> ResponseTap {
+        ResponseTap::new(ResponseLimits {
+            fresh_document: Duration::ZERO,
+            ..ResponseLimits::default()
+        })
+    }
+
+    fn answer(tap: &mut ResponseTap, name: &str, now: Duration) {
+        tap.responded(
+            &tab(),
+            request(name),
+            Response {
+                url: "https://a.test/api".to_owned(),
+                declared: Some("application/json".to_owned()),
+                length: None,
+                body: true,
+                skipped: None,
+                navigation: false,
+            },
+            now,
+        );
+    }
+
+    fn ready_at(tap: &ResponseTap, now: Duration) -> bool {
+        let capture = tap.capture(&tab(), Duration::ZERO, PATIENCE);
+        tap.capture_wait(&capture, now) == CaptureWait::Ready
+    }
+
+    #[test]
+    fn a_body_being_read_holds_until_it_is_kept_and_the_tab_is_quiet() {
+        let mut tap = tap();
+        assert!(ready_at(&tap, at(0)));
+        tap.requested(&tab(), request("1"), at(0));
+        answer(&mut tap, "1", at(3_000));
+        assert!(!ready_at(&tap, at(3_900)));
+        let body = Arrived::Body("e30=".to_owned());
+        let read = tap.arrived(&tab(), &request("1"), body, at(3_900)).unwrap();
+        assert!(!ready_at(&tap, at(4_000)));
+        let redacted = Redacted {
+            url: "https://a.test/api".to_owned(),
+            size: 2,
+            content: b"{}".to_vec(),
+        };
+        tap.finish(read, Some(redacted), at(4_000));
+        assert!(!ready_at(&tap, at(4_149)));
+        assert!(ready_at(&tap, at(4_150)));
+        assert_eq!(tap.kept(&tab()).count(), 1);
+    }
+
+    #[test]
+    fn a_request_older_than_the_hold_is_counted_but_not_waited_for() {
+        let mut tap = tap();
+        tap.requested(&tab(), request("poll"), at(0));
+        tap.requested(&tab(), request("2"), at(5_000));
+        tap.ended(&tab(), request("2"), at(9_000));
+        assert!(!ready_at(&tap, at(9_999)));
+        assert!(ready_at(&tap, at(10_000)));
+        assert_eq!(tap.loading(&tab()), 1);
+    }
+
+    #[test]
+    fn a_page_request_is_reported_but_holds_neither_the_listing_nor_a_settle() {
+        let mut tap = tap();
+        let started = tap.page_requested(&tab(), request("chunk"), at(0));
+        assert!(matches!(started, Some(Event::NetworkRequestStarted { .. })));
+        assert_eq!(tap.page_requested(&tab(), request("chunk"), at(1)), None);
+        assert!(ready_at(&tap, at(1)));
+        assert_eq!((tap.loading(&tab()), tap.holding(&tab(), at(1))), (0, 0));
+        assert_eq!(tap.requests(&tab()).count(), 1);
+        let ended = tap.page_request_ended(&tab(), request("chunk"));
+        assert!(matches!(ended, Some(Event::NetworkRequestEnded { .. })));
+        assert_eq!(tap.page_request_ended(&tab(), request("chunk")), None);
+        assert_eq!(tap.requests(&tab()).count(), 0);
+    }
+
+    #[test]
+    fn requests_that_never_stop_starting_end_the_wait_at_its_timeout() {
+        let mut tap = tap();
+        for second in 0..20 {
+            tap.requested(&tab(), request(&second.to_string()), at(second * 1_000));
+            assert!(!ready_at(&tap, at(second * 1_000 + 999)));
+        }
+        assert!(ready_at(&tap, PATIENCE.timeout));
+    }
 }

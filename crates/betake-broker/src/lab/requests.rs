@@ -267,6 +267,7 @@ impl Lab {
                 | Command::PageInspect { .. }
                 | Command::PageWaitUrl { .. }
                 | Command::PageWaitText { .. }
+                | Command::PageWaitIdle { .. }
                 | Command::PageWaitRef { .. }
                 | Command::PageWaitDownload
                 | Command::TabList
@@ -380,6 +381,7 @@ impl Lab {
             | Aimed::PageWaitRef(_)
             | Aimed::PageWaitUrl(_)
             | Aimed::PageWaitText(_)
+            | Aimed::PageWaitIdle(_)
             | Aimed::PageWaitDownload(_)
             | Aimed::PageGetText(_)
             | Aimed::PageGetValue(_)

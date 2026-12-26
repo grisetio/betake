@@ -67,12 +67,18 @@ impl FrameTable {
 }
 
 #[derive(Debug)]
+pub(crate) struct Requested {
+    pub(crate) at: Instant,
+    pub(crate) reported: bool,
+}
+
+#[derive(Debug)]
 pub(crate) struct TabState {
     pub(crate) page: PageKey,
     pub(crate) url: String,
     pub(crate) title: String,
     pub(crate) frames: FrameTable,
-    pub(crate) requests: HashMap<String, Instant>,
+    pub(crate) requests: HashMap<String, Requested>,
     pub(crate) dialog: Option<(DialogKey, Dialog)>,
     pub(crate) holds: BTreeSet<HoldId>,
     pub(crate) streams: BTreeSet<StreamId>,
@@ -118,7 +124,7 @@ impl TabState {
     pub(crate) fn requests_holding(&self, now: Instant) -> usize {
         self.requests
             .values()
-            .filter(|started| now.saturating_duration_since(**started) < SETTLE_REQUEST_HOLD)
+            .filter(|requested| now.saturating_duration_since(requested.at) < SETTLE_REQUEST_HOLD)
             .count()
     }
 }

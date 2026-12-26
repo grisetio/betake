@@ -676,6 +676,7 @@ fn settle_returns_when_a_held_dialog_opens_or_is_open() {
     hold(&mut adapter);
     let settling = adapter.send(ops::Settle {
         tab_id: tab("tab-1"),
+        include_frames: false,
         quiet_ms: 40,
         timeout_ms: 5_000,
     });
@@ -686,6 +687,7 @@ fn settle_returns_when_a_held_dialog_opens_or_is_open() {
     assert_eq!(
         adapter.call(ops::Settle {
             tab_id: tab("tab-1"),
+            include_frames: false,
             quiet_ms: 40,
             timeout_ms: 5_000,
         }),

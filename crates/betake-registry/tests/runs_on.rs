@@ -78,6 +78,7 @@ const DECLARATIONS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("page.wait_ref", SHARED, &["observe"], None),
     ("page.wait_url", SHARED, &["observe"], None),
     ("page.wait_text", SHARED, &["observe"], None),
+    ("page.wait_idle", SHARED, &["observe"], None),
     ("page.wait_download", SHARED, &["downloads"], None),
     ("page.get_url", SHARED, &["core"], None),
     ("page.get_title", SHARED, &["core"], None),

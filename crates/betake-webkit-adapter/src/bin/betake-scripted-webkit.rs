@@ -570,6 +570,29 @@ impl FakeWebKit {
             "Network.loadingFinished",
             json!({"requestId": req_id, "timestamp": 1.0}),
         );
+        let picture = format!("{req_id}-picture");
+        self.emit_target(
+            proxy_id,
+            &active_target,
+            "Network.requestWillBeSent",
+            json!({
+                "requestId": picture,
+                "frameId": frame,
+                "loaderId": loader_id,
+                "documentURL": url,
+                "request": {"url": format!("{url}/picture.png"), "method": "GET", "headers": {}},
+                "timestamp": 1.0,
+                "walltime": 1.0,
+                "initiator": {"type": "other"},
+                "type": "Image",
+            }),
+        );
+        self.emit_target(
+            proxy_id,
+            &active_target,
+            "Network.loadingFinished",
+            json!({"requestId": picture, "timestamp": 1.0}),
+        );
         self.emit_target(
             proxy_id,
             &active_target,

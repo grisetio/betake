@@ -6,10 +6,12 @@ use betake_observation::{normalize_rendered_text, render_page_text};
 use betake_page::fnmatchcase;
 
 use super::fault::{Fault, Step, detached, refused};
+use super::frames::Frames;
 use super::rendered::PAGE_TEXT_FAILURE_DETAIL;
+use super::reply::{field, int, list, mapping};
 use super::target::{TOP_FRAME, Tokens, scoped};
 use super::{Host, Page};
-use crate::scripts::{SETTLE_SCRIPT, VISIBILITY_SCRIPT};
+use crate::scripts::{QUIET_SOURCE, SETTLE_SCRIPT, VISIBILITY_SCRIPT};
 use crate::wire::json::{Json, Object};
 
 pub const WAIT_POLL_MS: u64 = 100;
@@ -52,25 +54,46 @@ fn timed_out(description: &str) -> Fault {
 }
 
 impl<H: Host> Page<'_, H> {
-    pub async fn settle(&mut self, quiet_ms: i64, timeout_ms: i64) -> Result<(), AdapterError> {
+    pub async fn settle(
+        &mut self,
+        include_frames: bool,
+        quiet_ms: i64,
+        timeout_ms: i64,
+    ) -> Result<(), AdapterError> {
         let start = self.host.now_ms();
         let deadline = start.saturating_add(u64::try_from(timeout_ms).unwrap_or_default());
         let quiet_ms = u64::try_from(quiet_ms).unwrap_or_default();
+        let mut quiet_from = start;
         let mut replaced = false;
         loop {
-            let remaining_ms = deadline.saturating_sub(self.host.now_ms());
+            let now = self.host.now_ms();
+            let remaining_ms = deadline.saturating_sub(now);
             if remaining_ms == 0 {
                 return Ok(());
             }
             if self.host.requests_holding() > 0 {
                 self.host.pause(WAIT_POLL_MS.min(remaining_ms)).await;
+                quiet_from = self.host.now_ms();
                 continue;
             }
-            let arg: Json = Object::new()
-                .with("quietMs", quiet_ms.min(remaining_ms))
-                .with("maxMs", remaining_ms)
-                .into();
-            match self.run(TOP_FRAME, SETTLE_SCRIPT, arg, None).await {
+            let settled = if include_frames {
+                self.frames_quiet_ms(remaining_ms)
+                    .await
+                    .map(|quiet| quiet.min(now.saturating_sub(quiet_from)))
+            } else {
+                let arg: Json = Object::new()
+                    .with("quietMs", quiet_ms.min(remaining_ms))
+                    .with("maxMs", remaining_ms)
+                    .into();
+                self.run(TOP_FRAME, SETTLE_SCRIPT, arg, None)
+                    .await
+                    .map(|_| quiet_ms)
+            };
+            match settled {
+                Ok(quiet) if quiet < quiet_ms => {
+                    self.host.pause((quiet_ms - quiet).min(remaining_ms)).await;
+                    continue;
+                }
                 Ok(_) => {}
                 Err(Fault::Viewer) => return Ok(()),
                 Err(fault) if fault.passes() => return Err(fault.into_error()),
@@ -90,6 +113,36 @@ impl<H: Host> Page<'_, H> {
                 return Ok(());
             }
         }
+    }
+
+    async fn frames_quiet_ms(&mut self, watch_ms: u64) -> Step<u64> {
+        let mut frames = Frames::from(TOP_FRAME);
+        let mut quiet = u64::MAX;
+        let mut pending = vec![(TOP_FRAME, 0)];
+        while let Some((frame, entered)) = pending.pop() {
+            let found = match self
+                .run(frame, QUIET_SOURCE, Json::from(watch_ms), None)
+                .await
+            {
+                Ok(found) => found,
+                Err(fault) if frame != TOP_FRAME && fault.in_page() => continue,
+                Err(fault) => return Err(fault),
+            };
+            let payload = mapping(&found).ok_or(Fault::Malformed)?;
+            let (Some(found), Some(shown)) = (
+                int(field(payload, "quietMs")),
+                list(field(payload, "frames")),
+            ) else {
+                return Err(Fault::Malformed);
+            };
+            quiet = quiet.min(u64::try_from(found).unwrap_or_default());
+            for child in shown.iter().filter_map(int) {
+                if let Some(entered) = frames.enter(entered, child) {
+                    pending.push((child, entered));
+                }
+            }
+        }
+        Ok(quiet)
     }
 
     pub async fn wait_for_element(

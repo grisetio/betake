@@ -351,6 +351,7 @@ impl Browse for LiveAdapter {
         self.call(
             ops::Settle {
                 tab_id: tab_id.clone(),
+                include_frames: false,
                 quiet_ms,
                 timeout_ms,
             },
@@ -391,6 +392,9 @@ impl Browse for LiveAdapter {
         self.call(
             ops::PageData {
                 tab_id: tab_id.clone(),
+                quiet_ms: 150,
+                hold_ms: 1_000,
+                timeout_ms: 1_000,
             },
             None,
         )

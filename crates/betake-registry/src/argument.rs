@@ -20,6 +20,7 @@ named! {
         FromPoint = "from_point",
         Full = "full",
         Hold = "hold",
+        Idle = "idle",
         Interactive = "interactive",
         Item = "item",
         Json = "json",

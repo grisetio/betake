@@ -40,6 +40,7 @@ pub(crate) const OTP_BOX: &str =
     include_str!("../../../fixtures/firefox/scripts/OTP_BOX_SCRIPT.js");
 pub(crate) const OTP_GROUP: &str =
     include_str!("../../../fixtures/firefox/scripts/OTP_GROUP_SCRIPT.js");
+pub(crate) const QUIET: &str = script!("quiet");
 pub(crate) const RENDERED_BODY: &str = script!("rendered_body");
 pub(crate) const RENDERED_ELEMENT: &str = script!("rendered_element");
 pub(crate) const ROW_TEXT: &str = script!("row_text");

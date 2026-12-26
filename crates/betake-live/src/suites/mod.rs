@@ -93,6 +93,7 @@ mod swapped_input_refusals;
 mod tab_list;
 mod titles;
 mod unready_targets;
+mod wait_idle;
 mod wait_text;
 mod wheel_points;
 
@@ -193,6 +194,8 @@ pub const ALL: &[&LiveSuiteSpec] = &[
     &swapped_input_refusals::SUITE,
     &tab_list::SUITE,
     &unready_targets::SUITE,
+    &wait_idle::BLOCKER_SUITE,
+    &wait_idle::SUITE,
     &wait_text::SUITE,
     &wheel_points::SUITE,
 ];

@@ -195,6 +195,8 @@ pub struct LiveHarness {
     pub pages: FixturePages,
     pub firefox_prefs: Prefs,
     pub search_engines: Option<SearchEngineRecords>,
+    pub addon_paths: Vec<PathBuf>,
+    pub phishing_list: Option<PathBuf>,
     pub(crate) firefox_runs: u32,
     pub(crate) shared_driver: Option<SharedDriverSlot>,
     test_id: String,
@@ -248,6 +250,8 @@ impl LiveHarness {
             pages,
             firefox_prefs: Prefs::of(spec.harness.firefox_prefs),
             search_engines: spec.harness.search_engines.map(search_engine_records),
+            addon_paths: Vec::new(),
+            phishing_list: None,
             firefox_runs: 0,
             shared_driver: spec.shared_driver.then(|| suite.shared_driver.clone()),
             test_id: test_id.to_owned(),
@@ -444,6 +448,8 @@ impl LiveHarness {
             disable_addons: self.config.disable_addons,
             idle_stop_seconds: self.config.private_idle_seconds,
             firefox_prefs: self.firefox_prefs.clone(),
+            addon_paths: self.addon_paths.clone(),
+            phishing_list: self.phishing_list.clone(),
             outside_network: self.outside_network,
             browser_output: self
                 .kept_output_dir
@@ -516,6 +522,14 @@ impl LiveHarness {
                 "BETAKE_FIREFOX_APP_COPY_DIR",
                 app_copy.display().to_string(),
             );
+        }
+        if !settings.addon_paths.is_empty() {
+            let paths = std::env::join_paths(&settings.addon_paths)
+                .map_err(|error| CaseError::error("ValueError", error))?;
+            set("BETAKE_ADDON_PATHS", paths.to_string_lossy().into_owned());
+        }
+        if let Some(list) = &settings.phishing_list {
+            set("BETAKE_UBLOCK_PHISHING_LIST", list.display().to_string());
         }
         if let Some(output) = &settings.browser_output {
             set("BETAKE_BROWSER_OUTPUT", output.display().to_string());

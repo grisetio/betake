@@ -16,8 +16,8 @@ use betake_adapter_protocol::types::{
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_lab_adapter::{
     Backend, BackendEvent, CapturedJson, Chosen, DialogKey, DownloadEnd, DownloadKey,
-    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival,
-    MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
+    EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, JsonWait, KeyEvent,
+    MediaArrival, MediaExpectation, MouseEvent, NavigateFailure, PageKey, ScreenshotClip,
 };
 use betake_webkit::protocol::playwright::{
     self, CancelDownload, ClosePage, ContextId, CreateContext, CreatePage, DeleteContext, GetInfo,
@@ -1033,7 +1033,7 @@ impl Backend for WebKitBackend {
     async fn json_responses(
         &self,
         _page_key: PageKey,
-        _wait: Duration,
+        _wait: JsonWait,
     ) -> Result<CapturedJson, Failure> {
         Err(Failure::Engine(UNSUPPORTED.to_owned()))
     }

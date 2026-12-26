@@ -27,7 +27,6 @@ use crate::wire::json::{Json, Object};
 const MOST_PADDING: usize = 2;
 const NOT_MODIFIED: i64 = 304;
 pub const DATA_META_MAX_TAGS: usize = 256;
-pub const PAGE_DATA_WAIT_MS: u64 = 1000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmbeddedData {

@@ -73,6 +73,8 @@ pub enum Invalid {
     ShownFile,
     #[error("broker returned an invalid late download result")]
     LateDownload,
+    #[error("broker returned an invalid idle result")]
+    Idle,
     #[error("broker returned an invalid search result")]
     Search,
     #[error("broker returned an invalid page text notice")]
@@ -493,6 +495,35 @@ fn render_shown_file(result: &Object, streams: &mut Streams) -> Rendered {
     Ok(())
 }
 
+fn render_idle(result: &Object, streams: &mut Streams) -> Rendered {
+    match result.get("open_requests") {
+        None => {}
+        Some(Value::Integer(open)) if open.as_str() == "1" => {
+            streams.out(&Text::from(
+                "1 request is still open after 10 seconds; what it loads may be missing\n",
+            ));
+        }
+        Some(Value::Integer(open)) => {
+            streams.out(&text!(
+                Int::from_integer(open),
+                " requests are still open after 10 seconds; what they load may be missing\n"
+            ));
+        }
+        Some(
+            Value::Null
+            | Value::Bool(_)
+            | Value::Float(_)
+            | Value::String(_)
+            | Value::Array(_)
+            | Value::Object(_),
+        ) => return Err(Invalid::Idle),
+    }
+    if result.get("changing") == Some(&Value::Bool(true)) {
+        streams.out(&Text::from("the page keeps changing\n"));
+    }
+    Ok(())
+}
+
 fn render_late_downloads(result: &Object, to: To, streams: &mut Streams) -> Rendered {
     let default_after = Value::String(JsonString::from("command"));
     for download in mappings(result, LATE_DOWNLOADS_KEY)? {
@@ -675,6 +706,12 @@ fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams)
         PlainResult::Field(field) => {
             let value = string(get(result, field)).ok_or(Invalid::Field(field))?;
             streams.out(&text!(value, "\n"));
+            render_shown_file(result, streams)?;
+            lab::render(result, streams)?;
+            render_downloads(result, streams)
+        }
+        PlainResult::Idle => {
+            render_idle(result, streams)?;
             render_shown_file(result, streams)?;
             lab::render(result, streams)?;
             render_downloads(result, streams)

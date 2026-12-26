@@ -164,6 +164,9 @@ pub enum Command {
         text: String,
         timeout_ms: u64,
     },
+    PageWaitIdle {
+        tab: Option<JsonString>,
+    },
     PageWaitRef {
         tab: Option<JsonString>,
         reference: JsonString,
@@ -256,6 +259,7 @@ impl Command {
             | Self::PageInspect { .. }
             | Self::PageWaitUrl { .. }
             | Self::PageWaitText { .. }
+            | Self::PageWaitIdle { .. }
             | Self::PageWaitRef { .. }
             | Self::TabList
             | Self::TabNew { .. }
@@ -513,6 +517,7 @@ impl Command {
                 text: required_text(arguments, ArgumentName::Text),
                 timeout_ms: milliseconds(arguments, ArgumentName::TimeoutMs),
             }),
+            Operation::PageWaitIdle => Ok(Self::PageWaitIdle { tab: tab() }),
             Operation::PageWaitRef => Ok(Self::PageWaitRef {
                 tab: tab(),
                 reference: required_json(arguments, ArgumentName::Ref),
@@ -1304,6 +1309,15 @@ mod tests {
                 answer: DialogAnswer::Dismiss
             }),
             parsed(Operation::DialogDismiss, &[])
+        );
+        assert_eq!(
+            Ok(Command::PageWaitIdle {
+                tab: Some(JsonString::from("tab-2"))
+            }),
+            parsed(
+                Operation::PageWaitIdle,
+                &[("idle", Value::Bool(true)), ("tab_id", string("tab-2"))]
+            )
         );
         assert_eq!(
             Ok(Command::PageWaitDownload),

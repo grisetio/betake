@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::backend::{BackendEvent, DialogKey, DownloadKey, PageKey, PageKeys};
-use crate::tabs::{Download, Tabs};
+use crate::tabs::{Download, Requested, Tabs};
 
 pub(crate) const QUEUED_ITEMS: usize = 16_384;
 const QUEUED_FRAMES: usize = 64;
@@ -266,18 +266,30 @@ impl Mirror {
                     });
                 }
             }
-            BackendEvent::RequestStarted { page, request } => {
+            BackendEvent::RequestStarted {
+                page,
+                request,
+                builds_page,
+            } => {
                 if let Some((tab_id, state)) = tabs.on_page(page) {
-                    state.requests.insert(request.clone(), Instant::now());
+                    let requested = Requested {
+                        at: Instant::now(),
+                        reported: builds_page,
+                    };
+                    state.requests.insert(request.clone(), requested);
                     state.touch();
-                    self.emit(Event::NetworkRequestStarted { tab_id, request });
+                    if builds_page {
+                        self.emit(Event::NetworkRequestStarted { tab_id, request });
+                    }
                 }
             }
             BackendEvent::RequestEnded { page, request } => {
                 if let Some((tab_id, state)) = tabs.on_page(page) {
-                    state.requests.remove(&request);
+                    let ended = state.requests.remove(&request);
                     state.touch();
-                    self.emit(Event::NetworkRequestEnded { tab_id, request });
+                    if ended.is_some_and(|requested| requested.reported) {
+                        self.emit(Event::NetworkRequestEnded { tab_id, request });
+                    }
                 }
             }
             BackendEvent::DialogOpened { page, key, dialog } => {

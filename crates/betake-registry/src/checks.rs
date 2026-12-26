@@ -192,6 +192,7 @@ impl Operation {
             | Self::PageWaitRef
             | Self::PageWaitUrl
             | Self::PageWaitText
+            | Self::PageWaitIdle
             | Self::PageWaitDownload
             | Self::PageGetUrl
             | Self::PageGetTitle

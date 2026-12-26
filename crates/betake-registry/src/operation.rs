@@ -41,6 +41,7 @@ named! {
         PageWaitRef = "page.wait_ref",
         PageWaitUrl = "page.wait_url",
         PageWaitText = "page.wait_text",
+        PageWaitIdle = "page.wait_idle",
         PageWaitDownload = "page.wait_download",
         PageGetUrl = "page.get_url",
         PageGetTitle = "page.get_title",

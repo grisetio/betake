@@ -650,6 +650,7 @@ impl Broker {
                 spot,
                 ops::Settle {
                     tab_id: engine_tab(spot.tab),
+                    include_frames: false,
                     quiet_ms: i64::try_from(QUIET_MS).unwrap_or(i64::MAX),
                     timeout_ms: i64::try_from(budget).unwrap_or(i64::MAX),
                 },

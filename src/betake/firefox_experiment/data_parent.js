@@ -23,11 +23,18 @@ const betakeDataModule = (() => {
   const SEGMENT_BYTES = 0x8000;
   const UNBOUNDED = 0xffffffff;
   const DOCUMENT = "document";
+  const FRAME = "frame";
+  const SCRIPT = "script";
+  const STYLESHEET = "stylesheet";
   const IMAGE = "image";
   const SOCKET = "socket";
   const SOCKET_OPENED_STATUSES = [101, 200];
+  const RENDERING = [DOCUMENT, FRAME, SCRIPT, STYLESHEET];
   const KINDS = new Map([
     [Ci.nsIContentPolicy.TYPE_DOCUMENT, DOCUMENT],
+    [Ci.nsIContentPolicy.TYPE_SUBDOCUMENT, FRAME],
+    [Ci.nsIContentPolicy.TYPE_SCRIPT, SCRIPT],
+    [Ci.nsIContentPolicy.TYPE_STYLESHEET, STYLESHEET],
     [Ci.nsIContentPolicy.TYPE_FETCH, "fetch"],
     [Ci.nsIContentPolicy.TYPE_XMLHTTPREQUEST, "xhr"],
     [Ci.nsIContentPolicy.TYPE_IMAGE, IMAGE],
@@ -45,6 +52,7 @@ const betakeDataModule = (() => {
     limits: null,
     watching: false,
     requests: new Map(),
+    rendering: new Map(),
     reading: new Map(),
     media: new Map(),
     documents: new Map(),
@@ -101,7 +109,10 @@ const betakeDataModule = (() => {
     }
     const loadInfo = channel.loadInfo;
     const kind = KINDS.get(loadInfo?.externalContentPolicyType);
-    if (kind === undefined) {
+    if (
+      kind === undefined ||
+      loadInfo.internalContentPolicyType === Ci.nsIContentPolicy.TYPE_INTERNAL_EVENTSOURCE
+    ) {
       return null;
     }
     const context = loadInfo.targetBrowsingContext || loadInfo.browsingContext;
@@ -132,9 +143,11 @@ const betakeDataModule = (() => {
         }
       }
     }
-    for (const [request, tab] of state.requests) {
-      if (!state.tabs.entries.has(tab)) {
-        state.requests.delete(request);
+    for (const started of [state.requests, state.rendering]) {
+      for (const [request, tab] of started) {
+        if (!state.tabs.entries.has(tab)) {
+          started.delete(request);
+        }
       }
     }
   };
@@ -741,8 +754,20 @@ const betakeDataModule = (() => {
       state.requests.set(found.request, found.tab);
       state.emit({ name: "data_request", tab: found.tab, request: found.request });
     }
+    if (RENDERING.includes(found.kind) && !state.rendering.has(found.request)) {
+      state.rendering.set(found.request, found.tab);
+      state.emit({ name: "page_request", tab: found.tab, request: found.request });
+    }
     if (found.kind === IMAGE) {
       loadingStarted(mediaOf(found.tab), found.request, found.url);
+    }
+  };
+
+  const renderingEnded = request => {
+    const tab = state.rendering.get(request);
+    if (tab !== undefined) {
+      state.rendering.delete(request);
+      state.emit({ name: "page_request_ended", tab, request });
     }
   };
 
@@ -759,7 +784,9 @@ const betakeDataModule = (() => {
     }
     if (found.kind === DOCUMENT) {
       const handed = handedOff(channel, status);
-      if (!handed) {
+      if (handed) {
+        renderingEnded(found.request);
+      } else {
         examineDocument(channel, topic, found, status);
       }
       if (topic !== MERGED_TOPIC && !handed) {
@@ -778,6 +805,9 @@ const betakeDataModule = (() => {
     }
     if (found.kind === SOCKET) {
       examineSocket(channel, found, status);
+      return;
+    }
+    if (RENDERING.includes(found.kind)) {
       return;
     }
     if (isData(found.kind)) {
@@ -799,6 +829,7 @@ const betakeDataModule = (() => {
       state.requests.delete(request);
       state.emit({ name: "data_request_ended", tab, request });
     }
+    renderingEnded(request);
     for (const media of state.media.values()) {
       loadingEnded(media, request);
     }

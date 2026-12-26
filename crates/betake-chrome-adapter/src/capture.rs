@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::JsonResponse;
@@ -7,7 +8,7 @@ use betake_cdp::protocol::network::{
     WebSocketFrameReceived,
 };
 use betake_cdp::protocol::target::SessionId;
-use betake_lab_adapter::CapturedJson;
+use betake_lab_adapter::{CapturedJson, JsonWait};
 use betake_page_data::response_bodies::{BodyEnd, BodyLimits, BodyRead, Responded, ResponseBodies};
 use betake_protocol::Integer;
 use tokio::time::Instant;
@@ -70,10 +71,15 @@ fn handed_off(response: &Response) -> bool {
 }
 
 impl Capture {
+    fn now(&self) -> Duration {
+        self.epoch.elapsed()
+    }
+
     pub(crate) fn requested(&mut self, sent: &RequestWillBeSent, session: &SessionId) {
+        let now = self.now();
         match sent.kind {
             Some(kind) if carries_json(kind) => {
-                self.bodies.started((), sent.request_id.clone());
+                self.bodies.started((), sent.request_id.clone(), now);
             }
             Some(ResourceType::Image) => {
                 self.media
@@ -89,6 +95,7 @@ impl Capture {
         session: &SessionId,
         main_document: bool,
     ) {
+        let now = self.now();
         let response = &received.response;
         let declared = response
             .header("content-type")
@@ -102,23 +109,23 @@ impl Capture {
         };
         let kind = received.kind;
         if carries_json(kind) {
-            if let Some(read) = self
-                .bodies
-                .responded(&(), &received.request_id, answered(false))
+            if let Some(read) =
+                self.bodies
+                    .responded(&(), &received.request_id, answered(false), now)
             {
                 let replaced = self
                     .reads
                     .insert(received.request_id.clone(), (read, session.clone()));
                 if let Some((replaced, _)) = replaced {
-                    self.bodies.finish(replaced, BodyEnd::Lost);
+                    self.bodies.finish(replaced, BodyEnd::Lost, now);
                 }
             }
         } else if kind == ResourceType::Document && main_document && !handed_off(response) {
-            if let Some(read) = self
-                .bodies
-                .responded(&(), &received.request_id, answered(true))
+            if let Some(read) =
+                self.bodies
+                    .responded(&(), &received.request_id, answered(true), now)
             {
-                self.bodies.finish(read, BodyEnd::Lost);
+                self.bodies.finish(read, BodyEnd::Lost, now);
             }
         } else if kind == ResourceType::Image {
             self.media.responded(
@@ -141,7 +148,7 @@ impl Capture {
         encoded_data_length: f64,
     ) -> Option<BodyFetch> {
         self.media.ended(request, Ended::Finished);
-        self.bodies.request_ended(&(), request);
+        self.bodies.request_ended(&(), request, self.now());
         let encoded_bytes = (encoded_data_length.is_finite() && encoded_data_length > 0.0)
             .then(|| encoded_data_length.round() as u64);
         self.reads.remove(request).map(|(read, session)| BodyFetch {
@@ -153,19 +160,20 @@ impl Capture {
     }
 
     pub(crate) fn failed(&mut self, request: &RequestId) {
+        let now = self.now();
         self.media.ended(request, Ended::Failed);
-        self.bodies.request_ended(&(), request);
+        self.bodies.request_ended(&(), request, now);
         if let Some((read, _)) = self.reads.remove(request) {
-            self.bodies.finish(read, BodyEnd::Lost);
+            self.bodies.finish(read, BodyEnd::Lost, now);
         }
     }
 
     pub(crate) fn committed(&mut self) {
-        self.bodies.navigated(&(), self.epoch.elapsed());
+        self.bodies.navigated(&(), self.now());
     }
 
     pub(crate) fn fetched(&mut self, read: BodyRead<()>, end: BodyEnd<'_>) {
-        self.bodies.finish(read, end);
+        self.bodies.finish(read, end, self.now());
     }
 
     pub(crate) fn socket_created(&mut self, created: &WebSocketCreated) {
@@ -178,8 +186,8 @@ impl Capture {
             .socket_received(&(), &received.request_id, received.response.size());
     }
 
-    pub(crate) fn settled(&self) -> bool {
-        self.bodies.settled(&(), self.epoch.elapsed())
+    pub(crate) fn settled(&self, wait: &JsonWait) -> bool {
+        self.bodies.settled(&(), self.now(), wait.quiet, wait.hold)
     }
 
     pub(crate) fn captured(&self) -> CapturedJson {
@@ -207,7 +215,13 @@ mod tests {
     use betake_cdp::protocol::target::SessionId;
     use serde_json::{Value, json};
 
-    use super::Capture;
+    use super::{Capture, Duration, JsonWait};
+
+    const PATIENT: JsonWait = JsonWait {
+        quiet: Duration::ZERO,
+        hold: Duration::MAX,
+        timeout: Duration::MAX,
+    };
 
     fn session() -> SessionId {
         serde_json::from_value(json!("S1")).unwrap()
@@ -253,7 +267,7 @@ mod tests {
         assert_eq!(capture.captured().loading, 1);
         capture.failed(&request("R1"));
         assert_eq!(capture.captured().loading, 0);
-        assert!(capture.settled());
+        assert!(capture.settled(&PATIENT));
     }
 
     #[test]
@@ -263,6 +277,27 @@ mod tests {
         assert_eq!(capture.captured().loading, 1);
         assert!(capture.finished(&request("R1"), 0.0).is_none());
         assert_eq!(capture.captured().loading, 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_settles_once_quiet_and_an_old_request_stops_holding() {
+        let wait = JsonWait {
+            quiet: Duration::from_millis(150),
+            hold: Duration::from_secs(10),
+            timeout: Duration::MAX,
+        };
+        let mut capture = Capture::default();
+        assert!(capture.settled(&wait));
+        capture.requested(&sent("poll", "Fetch"), &session());
+        tokio::time::advance(Duration::from_secs(9)).await;
+        capture.requested(&sent("R1", "XHR"), &session());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(!capture.settled(&wait));
+        capture.failed(&request("R1"));
+        assert!(!capture.settled(&wait));
+        tokio::time::advance(wait.quiet).await;
+        assert!(capture.settled(&wait));
+        assert_eq!(capture.captured().loading, 1);
     }
 
     #[test]
@@ -292,7 +327,7 @@ mod tests {
                 true,
             );
             capture.committed();
-            assert!(capture.settled());
+            assert!(capture.settled(&PATIENT));
         }
         let mut capture = Capture::default();
         capture.responded(
@@ -301,6 +336,6 @@ mod tests {
             true,
         );
         capture.committed();
-        assert!(!capture.settled());
+        assert!(!capture.settled(&PATIENT));
     }
 }

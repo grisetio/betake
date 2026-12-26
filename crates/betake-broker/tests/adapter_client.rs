@@ -211,6 +211,7 @@ fn tab() -> TabId {
 fn settle() -> ops::Settle {
     ops::Settle {
         tab_id: tab(),
+        include_frames: false,
         quiet_ms: 500,
         timeout_ms: 10_000,
     }

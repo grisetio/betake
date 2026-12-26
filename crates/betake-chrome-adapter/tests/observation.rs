@@ -174,6 +174,7 @@ impl Lab {
             .adapter
             .call(ops::Settle {
                 tab_id: self.tab.clone(),
+                include_frames: false,
                 quiet_ms: SETTLE_QUIET_MS,
                 timeout_ms: SETTLE_TIMEOUT_MS,
             })

@@ -258,7 +258,7 @@
     "get_url": {"capabilities": ["core"], "arguments": [["tab_id", "string"]], "result": "string"},
     "get_title": {"capabilities": ["core"], "arguments": [["tab_id", "string"]], "result": "string"},
     "close_tab": {"capabilities": ["core"], "arguments": [["tab_id", "string"]], "result": "unit"},
-    "settle": {"capabilities": ["core"], "doc": "Returns when the page is quiet for quiet_ms, when timeout_ms passes, or when a held dialog opens.", "arguments": [["tab_id", "string"], ["quiet_ms", "int"], ["timeout_ms", "int"]], "result": "unit"},
+    "settle": {"capabilities": ["core"], "doc": "Returns when the page is quiet for quiet_ms, when timeout_ms passes, or when a held dialog opens. With include_frames, every frame the page shows must be quiet at the same time as the page.", "arguments": [["tab_id", "string"], ["include_frames", "bool"], ["quiet_ms", "int"], ["timeout_ms", "int"]], "result": "unit"},
 
     "capture": {"capabilities": ["observe"], "arguments": [["tab_id", "string"], ["target", {"option": "ElementTarget"}]], "result": "PageSnapshot"},
     "find": {"capabilities": ["observe"], "doc": "name matches a whole name, ignoring case and spacing, and only when no whole name matches, a part of one. When neither matches, the elements of the role come back with name_mismatch set.", "arguments": [["tab_id", "string"], ["kind", "LookupKind"], ["query", "string"], ["name", {"option": "string"}], ["limit", {"option": "int"}]], "result": {"list": "ElementMatch"}},
@@ -280,7 +280,7 @@
 
     "run_page_script": {"capabilities": ["page_script"], "arguments": [["tab_id", "string"], ["script", "string"], ["argument", "json"]], "result": "json"},
 
-    "page_data": {"capabilities": ["page_data"], "arguments": [["tab_id", "string"]], "result": "PageData"},
+    "page_data": {"capabilities": ["page_data"], "doc": "Returns once no request that may return JSON has started or ended for quiet_ms, or when timeout_ms passes. A request that has been open for hold_ms no longer delays the result, and loading still counts it.", "arguments": [["tab_id", "string"], ["quiet_ms", "int"], ["hold_ms", "int"], ["timeout_ms", "int"]], "result": "PageData"},
     "find_media": {"capabilities": ["page_data"], "arguments": [["tab_id", "string"], ["target", "ElementTarget"]], "result": "Media"},
     "received_media": {"capabilities": ["page_data"], "arguments": [["tab_id", "string"], ["url", "string"]], "result": {"option": "MediaBody"}},
     "request_media": {"capabilities": ["page_data"], "arguments": [["tab_id", "string"], ["url", "string"]], "result": "MediaBody"},
@@ -342,7 +342,7 @@
     "document_changed": {"capabilities": ["core"], "doc": "The tab's document changed, so element targets the broker holds for it may be stale. It follows the tab_navigated that caused it.", "fields": [["tab_id", "string"]]},
     "page_closed": {"capabilities": ["core"], "doc": "The tab went away without close_tab.", "fields": [["tab_id", "string"]]},
     "page_loaded": {"capabilities": ["core"], "fields": [["tab_id", "string"], ["load", "PageLoad"]]},
-    "network_request_started": {"capabilities": ["core"], "fields": [["tab_id", "string"], ["request", "string", "unique among the tab's requests in flight"]]},
+    "network_request_started": {"capabilities": ["core"], "doc": "The tab began to load something its content can depend on: a document, a frame, a script, a style sheet, or data a script asked for. Images, fonts, media and server-sent events are left out.", "fields": [["tab_id", "string"], ["request", "string", "unique among the tab's requests in flight"]]},
     "network_request_ended": {"capabilities": ["core"], "fields": [["tab_id", "string"], ["request", "string"]]},
     "input_visible": {"capabilities": ["input", "uploads"], "doc": "The request's input is about to reach the page, so its outcome is no longer certain to be nothing.", "fields": [["request_id", "int"]]},
     "pointer_held": {"capabilities": ["input"], "doc": "The tab's held pointer moved, or was released when point is null.", "fields": [["tab_id", "string"], ["point", {"option": "Point"}]]},
@@ -385,6 +385,8 @@
       "set_download_started_handler": {"shape": "handler", "event": "download_started", "passes": ["tab_id"]},
       "settle": {"shape": "call", "request": "settle"},
       "requests_in_flight": {"shape": "mirror", "events": ["network_request_started", "network_request_ended"], "parameters": [["tab_id", "string"], ["started_within_ms", "int"]], "returns": "int"},
+      "open_requests": {"shape": "mirror", "events": ["network_request_started", "network_request_ended"], "parameters": [["tab_id", "string"]], "returns": "int"},
+      "ms_since_request_change": {"shape": "mirror", "events": ["network_request_started", "network_request_ended", "page_closed"], "parameters": [["tab_id", "string"]], "returns": {"option": "int"}},
       "start": {"shape": "call", "request": "start"},
       "stop": {"shape": "call", "request": "stop"},
       "recover": {"shape": "call", "request": "recover"},

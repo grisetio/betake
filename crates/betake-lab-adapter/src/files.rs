@@ -44,7 +44,7 @@ pub(crate) async fn upload<B: Backend>(
     }
 }
 
-fn millis(value: i64) -> Duration {
+pub(crate) fn millis(value: i64) -> Duration {
     Duration::from_millis(value.max(0).unsigned_abs())
 }
 

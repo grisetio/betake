@@ -7,7 +7,7 @@ Why betake is built as it is, where code and tests cannot say: reasons, rejected
 - [Rewrite](decisions/rewrite.md): how the Rust rewrite is carried out: the order of the ports, which component owns what, what a port keeps, packaging, the switch and the way back.
 - [Lab](decisions/lab.md): lab targets, the proxy and what it can see, the sandbox on each platform, their accepted risks, and the lab engines' builds.
 - [Browser](decisions/browser.md): the engine and its release line, DRM, Safe Browsing, headless, unwatched tabs, WebGL on Linux, the presented device, recovery.
-- [Interface](decisions/interface.md): looks, dialogs, uploads, page data and media, search results, sessions, private tabs, matching names, acting by role and name, image addresses.
+- [Interface](decisions/interface.md): looks, dialogs, uploads, page data and media, waiting for a page, search results, sessions, private tabs, matching names, acting by role and name, image addresses.
 - [Pacing](decisions/pacing.md): site limits, how one fetch shares them, puzzle solvers, detection measurement, which challenges pause a site.
 - [Handoff](decisions/handoff.md): handing a tab to the person, and where the view is served.
 - [Records](decisions/records.md): what is recorded, and the terms for sending usage rollups.

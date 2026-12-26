@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 use std::time::Duration;
 
@@ -59,6 +59,12 @@ pub enum BodyEnd<'a> {
     Lost,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Requested {
+    sequence: u64,
+    at: Duration,
+}
+
 #[derive(Debug)]
 pub struct ResponseBodies<P, R> {
     limits: BodyLimits,
@@ -67,8 +73,9 @@ pub struct ResponseBodies<P, R> {
     kept_bytes: HashMap<P, usize>,
     floors: HashMap<P, u64>,
     navigations: HashMap<P, u64>,
-    reading: HashMap<P, BTreeSet<u64>>,
-    requested: HashMap<P, HashMap<R, u64>>,
+    reading: HashMap<P, BTreeMap<u64, Duration>>,
+    requested: HashMap<P, HashMap<R, Requested>>,
+    changed: HashMap<P, Duration>,
     committed: HashMap<P, Duration>,
     skipped: HashMap<P, SkippedLog>,
     sockets: HashMap<P, SocketLog<R>>,
@@ -85,6 +92,7 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
             navigations: HashMap::new(),
             reading: HashMap::new(),
             requested: HashMap::new(),
+            changed: HashMap::new(),
             committed: HashMap::new(),
             skipped: HashMap::new(),
             sockets: HashMap::new(),
@@ -97,23 +105,43 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
         sequence
     }
 
-    pub fn started(&mut self, page: P, request: R) {
+    pub fn started(&mut self, page: P, request: R, now: Duration) {
         let sequence = self.allocate();
+        self.changed.insert(page.clone(), now);
         self.requested
             .entry(page)
             .or_default()
-            .insert(request, sequence);
+            .insert(request, Requested { sequence, at: now });
     }
 
-    pub fn request_ended(&mut self, page: &P, request: &R) {
-        if let Some(requested) = self.requested.get_mut(page) {
-            requested.remove(request);
-        }
+    pub fn request_ended(&mut self, page: &P, request: &R, now: Duration) {
+        self.take_requested(page, request, now);
+    }
+
+    fn take_requested(&mut self, page: &P, request: &R, now: Duration) -> Option<Requested> {
+        let requested = self.requested.get_mut(page)?.remove(request)?;
+        self.changed.insert(page.clone(), now);
+        Some(requested)
+    }
+
+    fn started_at(&self, page: &P) -> impl Iterator<Item = Duration> {
+        let requested = self
+            .requested
+            .get(page)
+            .into_iter()
+            .flat_map(HashMap::values);
+        let reading = self
+            .reading
+            .get(page)
+            .into_iter()
+            .flat_map(BTreeMap::values);
+        requested
+            .map(|requested| requested.at)
+            .chain(reading.copied())
     }
 
     pub fn loading(&self, page: &P) -> usize {
-        self.requested.get(page).map_or(0, HashMap::len)
-            + self.reading.get(page).map_or(0, BTreeSet::len)
+        self.started_at(page).count()
     }
 
     pub fn responded(
@@ -121,9 +149,10 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
         page: &P,
         request: &R,
         response: Responded<'_>,
+        now: Duration,
     ) -> Option<BodyRead<P>> {
         let sequence = self.allocate();
-        self.request_ended(page, request);
+        let requested = self.take_requested(page, request, now);
         if response.navigation {
             self.navigations.insert(page.clone(), sequence);
             self.log(page).navigating(sequence);
@@ -150,7 +179,7 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
             }
             return None;
         }
-        reading.insert(sequence);
+        reading.insert(sequence, requested.map_or(now, |requested| requested.at));
         Some(BodyRead {
             page: page.clone(),
             sequence,
@@ -178,16 +207,18 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
             self.drop_kept(page, number);
         }
         if let Some(requested) = self.requested.get_mut(page) {
-            requested.retain(|_, started| *started >= sequence);
+            requested.retain(|_, requested| requested.sequence >= sequence);
         }
     }
 
-    pub fn settled(&self, page: &P, now: Duration) -> bool {
-        self.loading(page) == 0
-            && self.committed.get(page).is_none_or(|committed| {
-                now.checked_sub(*committed)
-                    .is_some_and(|elapsed| elapsed >= self.limits.fresh_document)
-            })
+    pub fn settled(&self, page: &P, now: Duration, quiet: Duration, hold: Duration) -> bool {
+        let passed = |since: Duration, span: Duration| now >= since.saturating_add(span);
+        let since = |times: &HashMap<P, Duration>, span: Duration| {
+            times.get(page).is_none_or(|at| passed(*at, span))
+        };
+        self.started_at(page).all(|at| passed(at, hold))
+            && since(&self.changed, quiet)
+            && since(&self.committed, self.limits.fresh_document)
     }
 
     pub fn captured(&self, page: &P) -> Vec<&JsonResponse> {
@@ -234,6 +265,7 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
     pub fn forget(&mut self, page: &P) {
         self.reading.remove(page);
         self.requested.remove(page);
+        self.changed.remove(page);
         self.committed.remove(page);
         self.kept.remove(page);
         self.kept_bytes.remove(page);
@@ -246,6 +278,7 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
     pub fn reset(&mut self) {
         self.reading.clear();
         self.requested.clear();
+        self.changed.clear();
         self.committed.clear();
         self.kept.clear();
         self.kept_bytes.clear();
@@ -255,7 +288,7 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
         self.sockets.clear();
     }
 
-    pub fn finish(&mut self, read: BodyRead<P>, end: BodyEnd<'_>) {
+    pub fn finish(&mut self, read: BodyRead<P>, end: BodyEnd<'_>, now: Duration) {
         let BodyRead {
             page,
             sequence,
@@ -265,10 +298,11 @@ impl<P: Clone + Eq + Hash, R: Clone + Eq + Hash> ResponseBodies<P, R> {
         let was_reading = self
             .reading
             .get_mut(&page)
-            .is_some_and(|reading| reading.remove(&sequence));
+            .is_some_and(|reading| reading.remove(&sequence).is_some());
         if !was_reading {
             return;
         }
+        self.changed.insert(page.clone(), now);
         let body = match end {
             BodyEnd::Read(body) if body.len() <= self.limits.max_body_bytes => body,
             BodyEnd::Read(body) => {
@@ -364,6 +398,27 @@ fn exceeds(length: &Integer, limit: usize) -> bool {
 mod tests {
     use super::*;
 
+    const QUIET: Duration = Duration::from_millis(150);
+    const HOLD: Duration = Duration::from_secs(10);
+
+    fn at(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    fn bodies() -> ResponseBodies<(), u32> {
+        ResponseBodies::new(BodyLimits {
+            fresh_document: Duration::ZERO,
+            ..BodyLimits::default()
+        })
+    }
+
+    const ANSWER: Responded<'static> = Responded {
+        url: "https://a.test/api",
+        declared: Some("application/json"),
+        length: None,
+        navigation: false,
+    };
+
     #[test]
     fn evicted_finish_keeps_declared_length_when_known() {
         let mut bodies: ResponseBodies<&str, &str> = ResponseBodies::new(BodyLimits::default());
@@ -378,6 +433,7 @@ mod tests {
                     length: Some(&known),
                     navigation: false,
                 },
+                Duration::ZERO,
             )
             .expect("accepted response");
         let second = bodies
@@ -390,11 +446,12 @@ mod tests {
                     length: None,
                     navigation: false,
                 },
+                Duration::ZERO,
             )
             .expect("accepted response");
 
-        bodies.finish(first, BodyEnd::Evicted);
-        bodies.finish(second, BodyEnd::Evicted);
+        bodies.finish(first, BodyEnd::Evicted, Duration::ZERO);
+        bodies.finish(second, BodyEnd::Evicted, Duration::ZERO);
 
         let skipped = bodies.skipped(&"p").evicted;
         assert_eq!(skipped.count, 2);
@@ -402,5 +459,38 @@ mod tests {
         assert_eq!(skipped.latest[0].size, Some(4096));
         assert_eq!(skipped.latest[1].url, "https://a.test/unknown");
         assert_eq!(skipped.latest[1].size, None);
+    }
+
+    #[test]
+    fn a_body_being_read_holds_until_it_is_kept_and_the_tab_is_quiet() {
+        let mut bodies = bodies();
+        bodies.started((), 1, at(0));
+        let read = bodies.responded(&(), &1, ANSWER, at(3_000)).unwrap();
+        assert!(!bodies.settled(&(), at(4_000), QUIET, HOLD));
+        bodies.finish(read, BodyEnd::Read(b"{}"), at(4_000));
+        assert!(!bodies.settled(&(), at(4_149), QUIET, HOLD));
+        assert!(bodies.settled(&(), at(4_150), QUIET, HOLD));
+        assert_eq!(bodies.captured(&()).len(), 1);
+    }
+
+    #[test]
+    fn a_request_older_than_the_hold_is_counted_but_not_waited_for() {
+        let mut bodies = bodies();
+        bodies.started((), 1, at(0));
+        bodies.started((), 2, at(5_000));
+        assert!(!bodies.settled(&(), at(9_999), QUIET, HOLD));
+        bodies.request_ended(&(), &2, at(9_000));
+        assert!(!bodies.settled(&(), at(9_999), QUIET, HOLD));
+        assert!(bodies.settled(&(), at(10_000), QUIET, HOLD));
+        assert_eq!(bodies.loading(&()), 1);
+    }
+
+    #[test]
+    fn a_slow_body_keeps_the_age_of_its_request() {
+        let mut bodies = bodies();
+        bodies.started((), 1, at(0));
+        assert!(bodies.responded(&(), &1, ANSWER, at(9_000)).is_some());
+        assert!(!bodies.settled(&(), at(9_999), QUIET, HOLD));
+        assert!(bodies.settled(&(), at(10_000), QUIET, HOLD));
     }
 }

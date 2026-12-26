@@ -78,22 +78,18 @@
                   "final_url": "https://example.com/",
                   "title": "T",
                   "extraction": "article",
-                  "content": "",
-                  "from": 9,
-                  "returned_bytes": 0,
                   "total_bytes": 9,
-                  "matches": 0
+                  "matches": 0,
+                  "continue": "betake fetch https://example.com/ --private"
                 },
                 {
                   "url": "http://a.example/x?y#z",
                   "final_url": "http://a.example/x?y#z",
                   "title": "T",
                   "extraction": "article",
-                  "content": "",
-                  "from": 9,
-                  "returned_bytes": 0,
                   "total_bytes": 9,
-                  "matches": 0
+                  "matches": 0,
+                  "continue": "betake fetch 'http://a.example/x?y#z' --private"
                 }
               ]
             }

@@ -16,6 +16,7 @@ use crate::suites::slice3_helpers::{
 
 const FETCH_CONCURRENCY: usize = 4;
 const FETCH_CONTENT_BYTES: usize = 12000;
+const FETCH_BATCH_CONTENT_BYTES: usize = 24000;
 const SEARCH_RENDER_WAIT_MS: u32 = 4000;
 const SLOW: Duration = Duration::from_secs(1);
 const EMPTY_RESULTS: &[u8] = b"<html><body><p>Nothing matched.</p></body></html>";
@@ -124,6 +125,14 @@ pub const SUITE: LiveSuiteSpec = LiveSuiteSpec::new(
             "test_long_pages_truncate_and_the_continuation_resumes_them",
             long_pages_truncate_and_the_continuation_resumes_them,
         ),
+        LiveCaseSpec::new(
+            "test_long_pages_fetched_together_share_one_budget",
+            long_pages_fetched_together_share_one_budget,
+        ),
+        LiveCaseSpec::new(
+            "test_a_find_without_a_match_names_the_headings_and_the_page",
+            a_find_without_a_match_names_the_headings_and_the_page,
+        ),
     ],
 )
 .weight(44.0)
@@ -165,6 +174,14 @@ fn hidden_text_article() -> Vec<u8> {
     format!(
         "<html><head><title>Hidden Text | Fixture Site</title><style>.nojs {{ display: none; }} .ghost {{ visibility: hidden; }}</style></head><body><article><h1>Hidden Text</h1><div class=\"nojs\"><p>{stylesheet}</p></div>{}<p class=\"ghost\">{visibility}</p><p hidden>{attribute}</p></article></body></html>",
         paragraphs(8)
+    )
+    .into_bytes()
+}
+
+fn sectioned_article() -> Vec<u8> {
+    let text = paragraphs(3);
+    format!(
+        "<html><head><title>Fixture Manual | Fixture Site</title><style>.nojs {{ display: none; }}</style></head><body><nav><h2>Site menu</h2><a href=\"/\">Home</a></nav><article>{text}<h2>Install <a href=\"/products/widget\">the widget</a></h2>{text}<pre># not a heading\nmake install</pre><h3>On Linux</h3>{text}<h2 class=\"nojs\">Hidden section</h2><h2>Upgrade</h2>{text}</article><aside class=\"sidebar\"><h3>Related</h3><ul><li>Sidebar link one</li></ul></aside></body></html>"
     )
     .into_bytes()
 }
@@ -236,6 +253,7 @@ fn respond(flight: &Mutex<Flight>, request: &Request) -> (u16, Vec<u8>) {
         "/long" => (200, article_page("Long Fixture Article", 160)),
         "/hidden-text" => (200, hidden_text_article()),
         "/landing" => (200, landing_page()),
+        "/manual" => (200, sectioned_article()),
         "/plain" => (200, b"<html><body><p>Tiny page.</p></body></html>".to_vec()),
         _ => (404, b"not found".to_vec()),
     }
@@ -609,6 +627,84 @@ fn long_pages_truncate_and_the_continuation_resumes_them(ctx: &mut CaseContext<'
             "Regex didn't match: truncation line not found in {}",
             shown(&last)
         ))
+    })
+}
+
+fn long_pages_fetched_together_share_one_budget(ctx: &mut CaseContext<'_>) -> CaseOutcome {
+    with_web(ctx, |ctx, web, session| {
+        let urls: Vec<String> = (0..3)
+            .map(|index| web.url(&format!("/long?copy={index}")))
+            .collect();
+        let mut arguments = vec!["fetch"];
+        arguments.extend(urls.iter().map(String::as_str));
+
+        let pages = fetched_pages(&ctx.session_result(session, &arguments)?);
+        let full = only_page(&ctx.session_result(session, &["fetch", &urls[0], "--full"])?)?;
+
+        let contents: Vec<String> = pages.iter().map(|page| text(&page["content"])).collect();
+        assert_at_most(
+            ctx,
+            count_f64(contents.iter().map(String::len).sum()),
+            count_f64(FETCH_BATCH_CONTENT_BYTES),
+            "",
+        )?;
+        ctx.assert_eq(urls.len(), pages.len())?;
+        for ((page, content), url) in pages.iter().zip(&contents).zip(&urls) {
+            assert_above(ctx, count_f64(content.len()), 0.0, url)?;
+            ctx.assert_eq(
+                format!("betake fetch '{url}' --from {}", content.len()),
+                &page["continue"],
+            )?;
+        }
+        let rest = shell_words(&text(&pages[0]["continue"]))?;
+        let arguments: Vec<&str> = rest.iter().skip(1).map(String::as_str).collect();
+        let next = only_page(&ctx.session_result(session, &arguments)?)?;
+        ctx.assert_true(
+            text(&full["content"]).starts_with(&format!(
+                "{}{}",
+                contents[0],
+                text(&next["content"])
+            )),
+            "the continuation does not resume the page",
+        )
+    })
+}
+
+fn a_find_without_a_match_names_the_headings_and_the_page(
+    ctx: &mut CaseContext<'_>,
+) -> CaseOutcome {
+    with_web(ctx, |ctx, web, session| {
+        for (path, extraction, headings) in [
+            (
+                "/manual",
+                "article",
+                json!(["## Install the widget", "### On Linux", "## Upgrade"]),
+            ),
+            (
+                "/landing",
+                "page",
+                json!([
+                    "# Download the latest release",
+                    "## How to verify your download"
+                ]),
+            ),
+        ] {
+            ctx.subtest(&format!("path={}", python_repr(path)), |ctx| {
+                let url = web.url(path);
+                let page = only_page(
+                    &ctx.session_result(session, &["fetch", &url, "--find", "zebra crossing"])?,
+                )?;
+                ctx.assert_eq(0, &page["matches"])?;
+                ctx.assert_eq(extraction, &page["extraction"])?;
+                ctx.assert_no_key("content", &page)?;
+                ctx.assert_eq(&headings, &page["headings"])?;
+                ctx.assert_eq(format!("betake fetch {url}"), &page["continue"])?;
+
+                let whole = only_page(&ctx.session_result(session, &["fetch", &url])?)?;
+                ctx.assert_eq(&whole["total_bytes"], &page["total_bytes"])
+            });
+        }
+        Ok(())
     })
 }
 

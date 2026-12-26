@@ -17,7 +17,8 @@ use betake_installation::SearchEnginePlace;
 use betake_journal::Context;
 use betake_observation::{normalize_rendered_text, render_page_text};
 use betake_page_data::page_content::{
-    PageText, compact_text, content_window, find_passages, parse_article,
+    Outline, PageText, compact_text, content_window, find_passages, parse_article, parse_outline,
+    shared_limit,
 };
 use betake_page_data::text::PyStr;
 use betake_protocol::{Integer, Object, Value};
@@ -40,7 +41,9 @@ const NO_RESULTS: &str = "no_results";
 const FETCH_CONCURRENCY: usize = 4;
 const FETCH_URL_TIMEOUT_MS: u64 = 30_000;
 const FETCH_CONTENT_BYTES: usize = 12_000;
+const FETCH_BATCH_CONTENT_BYTES: usize = 24_000;
 const FETCH_FULL_CONTENT_BYTES: usize = 262_144;
+const FETCH_OUTLINE_BYTES: usize = 1_000;
 const FETCH_QUIET_MS: u64 = 150;
 const FETCH_SETTLE_MS: u64 = 2_000;
 const FETCH_MIN_ARTICLE_CHARS: usize = 400;
@@ -110,15 +113,22 @@ if (document.body && source.body) {
   }
   for (const node of unseen) node.remove();
 }
+const outline = (root, shown) => Array.from(root.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+  .filter(shown)
+  .flatMap((heading) => {
+    const label = (heading.innerText || '').replace(/\s+/g, ' ').trim();
+    return label ? [`${'#'.repeat(Number(heading.localName[1]))} ${label}`] : [];
+  });
+const pageHeadings = outline(document, rendered);
 let parsed = null;
 try {
   parsed = new Readability(source, {
     serializer: (element) => element,
   }).parse();
 } catch (error) {
-  return null;
+  return { pageHeadings };
 }
-if (!parsed || !parsed.content) return null;
+if (!parsed || !parsed.content) return { pageHeadings };
 const solid = (text) => text.replace(/\s+/g, '').length;
 const visibleChars = solid(document.body ? document.body.innerText : '');
 const lines = [];
@@ -170,6 +180,8 @@ return {
   title: parsed.title || '',
   text: lines.join('\n'),
   coverage: visibleChars ? solid(parsed.textContent || '') / visibleChars : 0,
+  articleHeadings: outline(parsed.content, () => true),
+  pageHeadings,
 };
 "#;
 
@@ -246,6 +258,7 @@ pub struct LoadedPage {
     pub final_url: String,
     pub title: String,
     pub text: PyStr,
+    pub outline: Outline,
     pub extraction: &'static str,
     pub loaded_at: f64,
     pub page_text: Option<PageText>,
@@ -329,24 +342,6 @@ fn shlex_quote(value: &str) -> String {
         return value.to_owned();
     }
     format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
-
-fn fetch_continuation(url: &str, from_byte: usize, full: bool, find: Option<&str>) -> String {
-    let mut parts = vec![
-        "betake".to_owned(),
-        "fetch".to_owned(),
-        shlex_quote(url),
-        "--from".to_owned(),
-        from_byte.to_string(),
-    ];
-    if let Some(find) = find.filter(|find| !find.is_empty()) {
-        parts.push("--find".to_owned());
-        parts.push(shlex_quote(find));
-    }
-    if full {
-        parts.push("--full".to_owned());
-    }
-    parts.join(" ")
 }
 
 #[derive(Clone, Copy)]
@@ -460,6 +455,137 @@ struct FetchOne {
     full: bool,
     find: Option<String>,
     private: bool,
+}
+
+impl FetchOne {
+    fn command(&self, from_byte: Option<usize>, find: Option<&str>) -> String {
+        let mut words = vec![
+            "betake".to_owned(),
+            "fetch".to_owned(),
+            shlex_quote(&self.url),
+        ];
+        if let Some(from_byte) = from_byte {
+            words.push("--from".to_owned());
+            words.push(from_byte.to_string());
+        }
+        if self.private {
+            words.push("--private".to_owned());
+        }
+        if self.full {
+            words.push("--full".to_owned());
+        }
+        if let Some(find) = find {
+            words.push("--find".to_owned());
+            if find.starts_with('-') && find != "-" {
+                words.push("--".to_owned());
+            }
+            words.push(shlex_quote(find));
+        }
+        words.join(" ")
+    }
+
+    fn continuation(&self, from_byte: usize) -> String {
+        self.command(Some(from_byte), self.find.as_deref())
+    }
+
+    fn whole_page(&self) -> String {
+        self.command(None, None)
+    }
+}
+
+enum Reading {
+    Text {
+        body: String,
+        matches: Option<usize>,
+    },
+    Missed,
+}
+
+struct ReadPage {
+    ask: FetchOne,
+    loaded: Rc<LoadedPage>,
+    reading: Reading,
+    loaded_seconds_ago: Option<i64>,
+    downloads: Vec<Value>,
+}
+
+impl ReadPage {
+    fn into_object(self, limit: usize) -> Object {
+        let mut page = Object::new();
+        page.insert("url", text(self.ask.url.as_str()));
+        page.insert("final_url", text(self.loaded.final_url.as_str()));
+        page.insert("title", text(self.loaded.title.as_str()));
+        page.insert("extraction", text(self.loaded.extraction));
+        let (matches, truncated, next) = match &self.reading {
+            Reading::Text { body, matches } => {
+                let window = content_window(body, self.ask.from_byte, limit);
+                let truncated = window.truncated();
+                page.insert("content", text(window.content));
+                page.insert("from", integer(window.start));
+                page.insert(
+                    "returned_bytes",
+                    integer(window.end.saturating_sub(window.start)),
+                );
+                page.insert("total_bytes", integer(window.total_bytes));
+                let next = truncated.then(|| self.ask.continuation(window.end));
+                (*matches, truncated, next)
+            }
+            Reading::Missed => {
+                let total_bytes = self.loaded.text.to_string_lossy().len();
+                let outline = &self.loaded.outline;
+                page.insert("total_bytes", integer(total_bytes));
+                if !outline.headings.is_empty() {
+                    let headings = outline.headings.iter().map(String::as_str).map(text);
+                    page.insert("headings", Value::Array(headings.collect()));
+                    page.insert("total_headings", integer(outline.total));
+                }
+                let next = (total_bytes > 0).then(|| self.ask.whole_page());
+                (Some(0), false, next)
+            }
+        };
+        if let Some(state) = self.loaded.page_text {
+            page.insert("page_text", text(state.as_str()));
+        }
+        if let Some(count) = matches {
+            page.insert("matches", integer(count));
+        }
+        if let Some(seconds) = self.loaded_seconds_ago {
+            page.insert("loaded_seconds_ago", Value::Integer(Integer::from(seconds)));
+        }
+        if truncated {
+            page.insert("truncated", Value::Bool(true));
+        }
+        if let Some(command) = next {
+            page.insert("continue", text(command));
+        }
+        if !self.downloads.is_empty() {
+            page.insert("downloads", Value::Array(self.downloads));
+        }
+        page
+    }
+}
+
+enum Fetched {
+    Unread(Object),
+    Read(ReadPage),
+}
+
+fn batch_limit(fetched: &[Fetched]) -> usize {
+    let mut outlined = 0;
+    let mut demands = Vec::with_capacity(fetched.len());
+    for page in fetched {
+        let Fetched::Read(page) = page else { continue };
+        match &page.reading {
+            Reading::Text { body, .. } => demands.push(
+                body.len()
+                    .saturating_sub(page.ask.from_byte)
+                    .min(FETCH_CONTENT_BYTES),
+            ),
+            Reading::Missed => outlined += page.loaded.outline.bytes(),
+        }
+    }
+    shared_limit(demands, FETCH_BATCH_CONTENT_BYTES.saturating_sub(outlined))
+        .min(FETCH_CONTENT_BYTES)
 }
 
 impl Broker {
@@ -791,7 +917,7 @@ impl Broker {
         link: &EngineLink,
         deadline: Option<&Deadline>,
     ) -> Result<LoadedPage, RequestFailure> {
-        let article = match call(
+        let extracted = match call(
             link,
             ops::RunPageScript {
                 tab_id: engine_tab(tab),
@@ -802,8 +928,8 @@ impl Broker {
         )
         .await
         {
-            Ok(raw) => parse_article(&raw.to_value()),
-            Err(EngineFailure::ViewerShown) => None,
+            Ok(raw) => raw.to_value(),
+            Err(EngineFailure::ViewerShown) => Value::Null,
             Err(error) => return Err(error.into()),
         };
         let mut title = call(
@@ -822,7 +948,7 @@ impl Broker {
             deadline,
         )
         .await?;
-        let (content, extraction, shown) = match article {
+        let (content, extraction, headings, shown) = match parse_article(&extracted) {
             Some(article)
                 if article.text.code_points().count() >= FETCH_MIN_ARTICLE_CHARS
                     && article.coverage >= FETCH_MIN_ARTICLE_COVERAGE =>
@@ -830,7 +956,7 @@ impl Broker {
                 if title.is_empty() {
                     title = article.title.to_string_lossy();
                 }
-                (article.text, "article", None)
+                (article.text, "article", "articleHeadings", None)
             }
             Some(_) | None => {
                 let raw = call(
@@ -851,7 +977,7 @@ impl Broker {
                 let shown = self
                     .shown_page_text(link, tab, &compacted.to_string_lossy(), deadline)
                     .await?;
-                (compacted, "page", shown)
+                (compacted, "page", "pageHeadings", shown)
             }
         };
         let loaded_at = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
@@ -859,6 +985,7 @@ impl Broker {
             final_url,
             title,
             text: content,
+            outline: parse_outline(&extracted, headings, FETCH_OUTLINE_BYTES),
             extraction,
             loaded_at,
             page_text: shown,
@@ -916,8 +1043,8 @@ impl Broker {
     async fn read_fetch_url(
         self: &Rc<Self>,
         at: WebAt<'_>,
-        mut ask: FetchOne,
-    ) -> Result<Object, RequestFailure> {
+        ask: FetchOne,
+    ) -> Result<Fetched, RequestFailure> {
         let now = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
         let cached = self
             .web_reader
@@ -931,16 +1058,8 @@ impl Broker {
                 let Some(loaded) = loaded else {
                     let mut out = Object::new();
                     out.insert("url", text(ask.url.as_str()));
-                    out.insert(
-                        "downloads",
-                        Value::Array(
-                            downloads
-                                .into_iter()
-                                .map(|file| Value::Object(self.store_download(file)))
-                                .collect(),
-                        ),
-                    );
-                    return Ok(out);
+                    out.insert("downloads", Value::Array(self.store_downloads(downloads)));
+                    return Ok(Fetched::Unread(out));
                 };
                 let loaded = Rc::new(loaded);
                 self.web_reader
@@ -949,80 +1068,50 @@ impl Broker {
                 (loaded, downloads)
             }
         };
-        let mut body = loaded.text.clone();
-        let mut matches: Option<usize> = None;
-        if let Some(pattern) = ask.find.as_deref().filter(|pattern| !pattern.is_empty()) {
-            let search_body = body.clone();
-            let search_pattern = pattern.to_owned();
-            let passages = self
-                .clock
-                .off_reactor(move || {
-                    find_passages(&search_body, &search_pattern, FETCH_FIND_CONTEXT_LINES)
-                })
-                .await
-                .ok_or(RequestFailure::Engine(EngineFailure::Unexpected))?
-                .map_err(|error| RequestFailure::NotFound(error.to_string()))?;
-            matches = Some(passages.matches);
-            if passages.matches > 0 {
-                body = passages.text;
-            } else {
-                ask.find = None;
+        let reading = match &ask.find {
+            Some(pattern) => {
+                let search_body = loaded.text.clone();
+                let search_pattern = pattern.clone();
+                let passages = self
+                    .clock
+                    .off_reactor(move || {
+                        find_passages(&search_body, &search_pattern, FETCH_FIND_CONTEXT_LINES)
+                    })
+                    .await
+                    .ok_or(RequestFailure::Engine(EngineFailure::Unexpected))?
+                    .map_err(|error| RequestFailure::NotFound(error.to_string()))?;
+                if passages.matches > 0 {
+                    Reading::Text {
+                        body: passages.text.to_string_lossy(),
+                        matches: Some(passages.matches),
+                    }
+                } else {
+                    Reading::Missed
+                }
             }
-        }
-        let body_utf8 = body.to_string_lossy();
-        let limit = if ask.full {
-            FETCH_FULL_CONTENT_BYTES
-        } else {
-            FETCH_CONTENT_BYTES
+            None => Reading::Text {
+                body: loaded.text.to_string_lossy(),
+                matches: None,
+            },
         };
-        let window = content_window(&body_utf8, ask.from_byte, limit);
-        let mut page = Object::new();
-        page.insert("url", text(ask.url.as_str()));
-        page.insert("final_url", text(loaded.final_url.as_str()));
-        page.insert("title", text(loaded.title.as_str()));
-        page.insert("extraction", text(loaded.extraction));
-        page.insert("content", text(window.content.as_str()));
-        page.insert("from", integer(window.start));
-        page.insert(
-            "returned_bytes",
-            integer(window.end.saturating_sub(window.start)),
-        );
-        page.insert("total_bytes", integer(window.total_bytes));
-        if let Some(state) = loaded.page_text {
-            page.insert("page_text", text(state.as_str()));
-        }
-        if let Some(count) = matches {
-            page.insert("matches", integer(count));
-        }
-        if reused {
-            let now_secs = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
-            let ago = (now_secs - loaded.loaded_at).round_ties_even() as i64;
-            page.insert("loaded_seconds_ago", Value::Integer(Integer::from(ago)));
-        }
-        if window.truncated() {
-            page.insert("truncated", Value::Bool(true));
-            page.insert(
-                "continue",
-                text(fetch_continuation(
-                    &ask.url,
-                    window.end,
-                    ask.full,
-                    ask.find.as_deref(),
-                )),
-            );
-        }
-        if !downloads.is_empty() {
-            page.insert(
-                "downloads",
-                Value::Array(
-                    downloads
-                        .into_iter()
-                        .map(|file| Value::Object(self.store_download(file)))
-                        .collect(),
-                ),
-            );
-        }
-        Ok(page)
+        let loaded_seconds_ago = reused.then(|| {
+            let now = self.clock.monotonic().as_micros() as f64 / 1_000_000.0;
+            (now - loaded.loaded_at).round_ties_even() as i64
+        });
+        Ok(Fetched::Read(ReadPage {
+            ask,
+            loaded,
+            reading,
+            loaded_seconds_ago,
+            downloads: self.store_downloads(downloads),
+        }))
+    }
+
+    fn store_downloads(&self, downloads: Vec<DownloadedFile>) -> Vec<Value> {
+        downloads
+            .into_iter()
+            .map(|file| Value::Object(self.store_download(file)))
+            .collect()
     }
 
     async fn fetch_within_budget(
@@ -1032,7 +1121,7 @@ impl Broker {
         link: &EngineLink,
         outer_deadline: Option<&Deadline>,
         base: &Context,
-    ) -> Result<Object, RequestFailure> {
+    ) -> Result<Fetched, RequestFailure> {
         let url = ask.url.clone();
         let budget = self.sub_deadline(outer_deadline, FETCH_URL_TIMEOUT_MS);
         let at = WebAt {
@@ -1053,18 +1142,22 @@ impl Broker {
                 RequestFailure::Deadline | RequestFailure::Engine(EngineFailure::DeadlineExpired),
             )) => {
                 self.close_abandoned_temporary_tabs().await;
-                Ok(failed_page(
+                Ok(Fetched::Unread(failed_page(
                     &url,
                     ErrorCode::WaitTimeout,
                     "the page did not finish within the fetch limit".to_owned(),
-                ))
+                )))
             }
             Some(Ok(page)) => Ok(page),
             Some(Err(failure)) => {
                 if !is_page_failure(failure.code()) {
                     return Err(failure);
                 }
-                Ok(failed_page(&url, failure.code(), failure.to_string()))
+                Ok(Fetched::Unread(failed_page(
+                    &url,
+                    failure.code(),
+                    failure.to_string(),
+                )))
             }
         }
     }
@@ -1089,16 +1182,16 @@ impl Broker {
                         url: url.as_str().to_owned(),
                         from_byte: ask.from_byte,
                         full: ask.full,
-                        find: ask.find.clone(),
+                        find: ask.find.clone().filter(|find| !find.is_empty()),
                         private: ask.private,
                     },
                 )
             })
             .collect();
         type FetchFuture<'a> =
-            Pin<Box<dyn Future<Output = (usize, Result<Object, RequestFailure>)> + 'a>>;
+            Pin<Box<dyn Future<Output = (usize, Result<Fetched, RequestFailure>)> + 'a>>;
         let mut in_flight: Vec<FetchFuture<'_>> = Vec::with_capacity(FETCH_CONCURRENCY);
-        let mut pages: Vec<Option<Object>> = (0..count).map(|_| None).collect();
+        let mut pages: Vec<Option<Fetched>> = (0..count).map(|_| None).collect();
         while !pending.is_empty() || !in_flight.is_empty() {
             while in_flight.len() < FETCH_CONCURRENCY
                 && let Some((index, one)) = pending.pop_front()
@@ -1137,10 +1230,26 @@ impl Broker {
             }
         }
         self.close_abandoned_temporary_tabs().await;
+        let fetched: Vec<Fetched> = pages.into_iter().flatten().collect();
+        let limit = if ask.full {
+            FETCH_FULL_CONTENT_BYTES
+        } else {
+            batch_limit(&fetched)
+        };
         let mut out = Object::new();
         out.insert(
             "pages",
-            Value::Array(pages.into_iter().flatten().map(Value::Object).collect()),
+            Value::Array(
+                fetched
+                    .into_iter()
+                    .map(|page| {
+                        Value::Object(match page {
+                            Fetched::Unread(page) => page,
+                            Fetched::Read(page) => page.into_object(limit),
+                        })
+                    })
+                    .collect(),
+            ),
         );
         Ok(out)
     }
@@ -1153,7 +1262,7 @@ mod tests {
     use betake_values::CanonicalUrl;
     use serde_json::{Value, json};
 
-    use super::{fetch_continuation, shlex_quote};
+    use super::{FetchOne, shlex_quote};
     use crate::workspace::tests::{
         Scripted, advance, ask, ask_within, created, failed, scenario_with_stores, session, settle,
         succeeded, text,
@@ -1203,15 +1312,200 @@ mod tests {
             "https://example.com/a",
             shlex_quote("https://example.com/a")
         );
+        let ask = FetchOne {
+            url: "https://example.com/a?x=1&y=2".to_owned(),
+            from_byte: 0,
+            full: true,
+            find: Some("price|cost".to_owned()),
+            private: false,
+        };
         assert_eq!(
-            "betake fetch 'https://example.com/a?x=1&y=2' --from 12000 --find 'price|cost' --full",
-            fetch_continuation(
-                "https://example.com/a?x=1&y=2",
-                12_000,
-                true,
-                Some("price|cost")
-            )
+            "betake fetch 'https://example.com/a?x=1&y=2' --from 12000 --full --find 'price|cost'",
+            ask.continuation(12_000)
         );
+    }
+
+    #[test]
+    fn next_commands_keep_a_private_fetch_private() {
+        let mut ask = FetchOne {
+            url: "https://example.com/a".to_owned(),
+            from_byte: 0,
+            full: false,
+            find: Some("price".to_owned()),
+            private: true,
+        };
+
+        assert_eq!(
+            "betake fetch https://example.com/a --from 9 --private --find price",
+            ask.continuation(9)
+        );
+        assert_eq!(
+            "betake fetch https://example.com/a --private",
+            ask.whole_page()
+        );
+
+        ask.find = Some("--".to_owned());
+        assert_eq!(
+            "betake fetch https://example.com/a --from 8000 --private --find -- --",
+            ask.continuation(8_000)
+        );
+
+        ask.find = Some("--verbose".to_owned());
+        assert_eq!(
+            "betake fetch https://example.com/a --from 8000 --private --find -- --verbose",
+            ask.continuation(8_000)
+        );
+
+        ask.find = Some("-".to_owned());
+        assert_eq!(
+            "betake fetch https://example.com/a --from 8000 --private --find -",
+            ask.continuation(8_000)
+        );
+    }
+
+    fn article(tab: &str, url: &str, extracted: Value) -> Vec<Value> {
+        let on_tab = json!({"tab_id": tab});
+        let mut signals = ok_signals(url, "Article");
+        signals["arguments"] = on_tab.clone();
+        vec![
+            created(tab),
+            json!({"operation": "navigate", "arguments": on_tab, "result": {"tab_id": tab, "url": url, "title": "Article"}}),
+            signals,
+            json!({"operation": "take_downloads", "arguments": on_tab, "result": [], "repeat": true}),
+            json!({"operation": "settle", "arguments": on_tab, "result": null, "repeat": true}),
+            json!({"operation": "run_page_script", "arguments": on_tab, "result": extracted}),
+            json!({"operation": "get_title", "arguments": on_tab, "result": "Article"}),
+            json!({"operation": "get_url", "arguments": on_tab, "result": url}),
+            json!({"operation": "close_tab", "arguments": on_tab, "result": null}),
+        ]
+    }
+
+    fn lines(count: usize) -> String {
+        format!("{}\n", "x".repeat(99)).repeat(count)
+    }
+
+    fn fetching(urls: &[String], full: bool, find: Option<&str>) -> Command {
+        Command::WebFetch {
+            urls: urls
+                .iter()
+                .map(|url| CanonicalUrl::parse(url).expect("url"))
+                .collect(),
+            from_byte: 0,
+            full,
+            find: find.map(str::to_owned),
+            private: false,
+        }
+    }
+
+    fn pages(result: &betake_protocol::Object) -> Vec<&betake_protocol::Object> {
+        let Some(Wire::Array(pages)) = result.get("pages") else {
+            panic!("pages in {result:?}");
+        };
+        pages
+            .iter()
+            .map(|page| {
+                let Wire::Object(page) = page else {
+                    panic!("a page, not {page:?}");
+                };
+                page
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_miss_returns_the_articles_headings_and_the_command_that_reads_it() {
+        let url = "https://example.org/post".to_owned();
+        let script = web_script(
+            "web-fetch-miss",
+            article(
+                "tab-1",
+                &url,
+                json!({
+                    "title": "Article",
+                    "text": lines(150),
+                    "coverage": 0.8,
+                    "articleHeadings": ["## Install", "### Linux"],
+                    "pageHeadings": ["# Article", "## Install", "### Linux", "## Newsletter"]
+                }),
+            ),
+        );
+        scenario_with_stores(&script, |broker| async move {
+            let command = fetching(std::slice::from_ref(&url), false, Some("zebra"));
+            let reply = ask(&broker, session("miss"), "m1", command).await;
+            let result = succeeded(&reply);
+            let [page] = pages(result)[..] else {
+                panic!("one page");
+            };
+
+            assert_eq!(None, page.get("content"));
+            assert_eq!(Some(&Wire::Integer(0_i64.into())), page.get("matches"));
+            assert_eq!(
+                Some(&Wire::Integer(15_000_i64.into())),
+                page.get("total_bytes")
+            );
+            assert_eq!(
+                Some(&Wire::Array(vec![
+                    Wire::String("## Install".into()),
+                    Wire::String("### Linux".into()),
+                ])),
+                page.get("headings")
+            );
+            assert_eq!(
+                "betake fetch https://example.org/post",
+                text(page, "continue")
+            );
+        });
+    }
+
+    #[test]
+    fn a_batch_shares_one_content_budget_and_continues_each_page() {
+        let urls: Vec<String> = (1..=8)
+            .map(|index| format!("https://site{index}.example/"))
+            .collect();
+        let replies = urls
+            .iter()
+            .enumerate()
+            .flat_map(|(index, url)| {
+                let count = if index == 0 { 10 } else { 200 };
+                article(
+                    &format!("tab-{}", index + 1),
+                    url,
+                    json!({"title": "Article", "text": lines(count), "coverage": 0.8}),
+                )
+            })
+            .collect();
+        let script = web_script("web-fetch-batch", replies);
+        scenario_with_stores(&script, |broker| async move {
+            let s = session("batch");
+            let sizes = |result: &betake_protocol::Object| -> Vec<usize> {
+                pages(result)
+                    .iter()
+                    .map(|page| text(page, "content").len())
+                    .collect()
+            };
+
+            let eight = ask(&broker, s, "b1", fetching(&urls, false, None)).await;
+            let eight = succeeded(&eight);
+            assert_eq!(
+                vec![1_000, 3_200, 3_200, 3_200, 3_200, 3_200, 3_200, 3_200],
+                sizes(eight)
+            );
+            let fetched = pages(eight);
+            assert_eq!(None, fetched[0].get("continue"));
+            for (page, url) in fetched.iter().zip(&urls).skip(1) {
+                assert_eq!(Some(&Wire::Bool(true)), page.get("truncated"));
+                assert_eq!(
+                    format!("betake fetch {url} --from 3200"),
+                    text(page, "continue")
+                );
+            }
+
+            let two = ask(&broker, s, "b2", fetching(&urls[1..3], false, None)).await;
+            assert_eq!(vec![12_000, 12_000], sizes(succeeded(&two)));
+
+            let full = ask(&broker, s, "b3", fetching(&urls[1..4], true, None)).await;
+            assert_eq!(vec![20_000, 20_000, 20_000], sizes(succeeded(&full)));
+        });
     }
 
     #[test]

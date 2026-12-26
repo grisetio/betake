@@ -16,6 +16,12 @@ The agent's CLI reads the file, so an agent can upload only what it could alread
 
 Reading data from the responses a tab already received adds no load and nothing the page can observe (#106). A media source the page never loaded is loaded in the page at the page's own address, because a separate client would look unlike the browser and a page's service worker sees the address of every image its page loads (#169).
 
+## A fetch fits in one tool result (2026-12-25, #924)
+
+An agent harness cuts a long tool result, and what goes missing is an error, a late download, or the command that continues a page. Claude Code keeps 30,000 characters of a command's output, so the pages of one call share a content budget that leaves room below that for each page's own lines. It leaves two long pages whole at their own limit.
+
+A find that matched nothing used to return the page itself, to save the agent a second call. Over 2,000 recorded misses returned about 6 MB that way, so a miss now returns the page's headings, which help an agent choose the next pattern, and the command that reads the page, which reuses the load. The headings come from the page's own markup, because in the extracted text a comment in a code sample looks like a heading.
+
 ## Sessions separate agents, not users (2026-10-26, 2026-10-30)
 
 Sessions keep agents from colliding, not from a hostile local process: every caller already runs as the same user and can read the profile on disk, so no command needs a credential. There is no operator role. The defence against an agent a page manipulates is the design: nothing dangerous to call, no page JavaScript, and refusal of betake's own state files. The browser runs only while sessions use it, so it costs nothing while unused.

@@ -58,51 +58,21 @@ fn optional_integer(value: &Value) -> Result<Option<Int>, Invalid> {
     }
 }
 
-fn render_fetched_page(page: &Object, url: &JsonString, streams: &mut Streams) -> Rendered {
-    let (total_shown, start_shown) = (get(page, "total_bytes"), get(page, "from"));
-    let (Some(final_url), Some(title), Some(content), Some(total), Some(start), Some(returned)) = (
-        string(get(page, "final_url")),
-        string(get(page, "title")),
-        string(get(page, "content")),
-        integer_or_bool(total_shown),
-        integer_or_bool(start_shown),
-        integer_or_bool(get(page, "returned_bytes")),
-    ) else {
+fn render_page_line(
+    page: &Object,
+    url: &JsonString,
+    notes: Vec<Text>,
+    streams: &mut Streams,
+) -> Rendered {
+    let (Some(final_url), Some(title)) =
+        (string(get(page, "final_url")), string(get(page, "title")))
+    else {
         return Err(Invalid::Fetch);
     };
-    let matches = optional_integer(get(page, "matches"))?;
-    let loaded_seconds_ago = optional_integer(get(page, "loaded_seconds_ago"))?;
-    let end = start.plus(&returned);
-    let mut notes: Vec<Text> = Vec::new();
-    if let Some(seconds) = loaded_seconds_ago {
-        notes.push(text!("loaded ", seconds, " s ago"));
-    }
-    match matches {
-        None => {}
-        Some(count) if count.is_zero() => {
-            notes.push(Text::from("no line matches, so this is the page itself"));
-        }
-        Some(count) => notes.push(text!(
-            count,
-            if count.equals(1) {
-                " match"
-            } else {
-                " matches"
-            }
-        )),
-    }
-    if start.is_positive() || end < total {
-        notes.push(text!(
-            "bytes ",
-            str_of(start_shown),
-            "-",
-            end,
-            " of ",
-            str_of(total_shown)
-        ));
-    }
+    let age = optional_integer(get(page, "loaded_seconds_ago"))?
+        .map(|seconds| text!("loaded ", seconds, " s ago"));
     let mut summary = Text::new();
-    for (index, note) in notes.iter().enumerate() {
+    for (index, note) in age.into_iter().chain(notes).enumerate() {
         summary.push(if index == 0 { " (" } else { "; " });
         summary.push(note);
     }
@@ -122,6 +92,87 @@ fn render_fetched_page(page: &Object, url: &JsonString, streams: &mut Streams) -
         summary,
         "\n"
     ));
+    Ok(())
+}
+
+fn render_missed_page(page: &Object, url: &JsonString, streams: &mut Streams) -> Rendered {
+    let total_shown = get(page, "total_bytes");
+    if integer_or_bool(total_shown).is_none() {
+        return Err(Invalid::Fetch);
+    }
+    let notes = vec![
+        Text::from("no line matches"),
+        text!("the page has ", str_of(total_shown), " bytes"),
+    ];
+    render_page_line(page, url, notes, streams)?;
+    if has(page, "headings") {
+        let (Some(headings), Some(total)) = (
+            list(get(page, "headings")),
+            integer(get(page, "total_headings")),
+        ) else {
+            return Err(Invalid::Fetch);
+        };
+        let listed = headings.len();
+        let whole = i64::try_from(listed).is_ok_and(|listed| total.equals(listed));
+        streams.out(&if whole {
+            Text::from("headings:\n")
+        } else {
+            text!("top ", listed, " of ", total, " headings:\n")
+        });
+        for heading in headings {
+            let heading = string(heading).ok_or(Invalid::Fetch)?;
+            streams.out(&text!(heading, "\n"));
+        }
+    }
+    if let Some(notice) = page_text_notice(page)? {
+        streams.out(&text!(notice, "\n"));
+    }
+    if has(page, "continue") {
+        let whole_page = string(get(page, "continue")).ok_or(Invalid::Fetch)?;
+        streams.out(&text!(
+            "try broader terms, or read the page: ",
+            whole_page,
+            "\n"
+        ));
+    }
+    render_downloads(page, streams)
+}
+
+fn render_fetched_page(page: &Object, url: &JsonString, streams: &mut Streams) -> Rendered {
+    let matches = optional_integer(get(page, "matches"))?;
+    if matches.as_ref().is_some_and(Int::is_zero) {
+        return render_missed_page(page, url, streams);
+    }
+    let (total_shown, start_shown) = (get(page, "total_bytes"), get(page, "from"));
+    let (Some(content), Some(total), Some(start), Some(returned)) = (
+        string(get(page, "content")),
+        integer_or_bool(total_shown),
+        integer_or_bool(start_shown),
+        integer_or_bool(get(page, "returned_bytes")),
+    ) else {
+        return Err(Invalid::Fetch);
+    };
+    let end = start.plus(&returned);
+    let mut notes: Vec<Text> = Vec::new();
+    if let Some(count) = matches {
+        let noun = if count.equals(1) {
+            " match"
+        } else {
+            " matches"
+        };
+        notes.push(text!(count, noun));
+    }
+    if start.is_positive() || end < total {
+        notes.push(text!(
+            "bytes ",
+            str_of(start_shown),
+            "-",
+            end,
+            " of ",
+            str_of(total_shown)
+        ));
+    }
+    render_page_line(page, url, notes, streams)?;
     streams.out(&line_terminated(content));
     if let Some(notice) = page_text_notice(page)? {
         streams.out(&text!(notice, "\n"));
@@ -164,7 +215,7 @@ pub(super) fn render_fetch_pages(result: &Object, streams: &mut Streams) -> Rend
                 str_of(get(error, "detail")),
                 "\n"
             ));
-        } else if !has(page, "content") && has(page, "downloads") {
+        } else if !has(page, "final_url") && has(page, "downloads") {
             streams.out(&text!("== ", url, "\n"));
             render_downloads(page, streams)?;
         } else {

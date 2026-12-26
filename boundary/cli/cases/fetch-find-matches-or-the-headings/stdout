@@ -1,0 +1,19 @@
+== https://a.example/ "T" (loaded 14 s ago; 1 match)
+Population 9
+== https://b.example/ "T" (loaded 14 s ago; no line matches; the page has 48213 bytes)
+headings:
+# T
+## Economy
+### Trade
+try broader terms, or read the page: betake fetch https://b.example/
+== https://c.example/ "T" (2 matches)
+Population 9
+--
+population 10
+== https://d.example/ "T" (no line matches; the page has 240100 bytes)
+top 2 of 61 headings:
+# T
+## Economy
+try broader terms, or read the page: betake fetch https://d.example/
+== https://e.example/ (no line matches; the page has 0 bytes)
+no text: the page shows no text

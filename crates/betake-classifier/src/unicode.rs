@@ -299,6 +299,10 @@ impl UnicodeData {
         self.nameprep_map.get(&character).map(Vec::as_slice)
     }
 
+    pub fn lower_char(&self, character: char) -> Option<&[char]> {
+        self.lower.get(&character).map(Vec::as_slice)
+    }
+
     pub fn combining_class(&self, character: char) -> u8 {
         let code = u32::from(character);
         let index = self

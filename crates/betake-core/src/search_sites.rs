@@ -23,7 +23,7 @@ fn normalize_host(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let ascii = betake_classifier::encode_host(trimmed).ok()?;
+    let ascii = betake_classifier::encode_host_uts46(trimmed).ok()?;
     let lowered = ascii.to_ascii_lowercase();
     let valid = lowered.split('.').all(|label| {
         !label.is_empty()
@@ -326,6 +326,26 @@ mod tests {
         assert!(idna_punycode.admits("mu\u{0308}nchen.de"));
         assert!(idna_punycode.admits("xn--mnchen-3ya.de"));
         assert!(!idna_punycode.admits("unrelated.de"));
+
+        let sharp_s = SearchSites::of_query("site:straße.de tourism");
+        assert!(sharp_s.admits("xn--strae-oqa.de"));
+        assert!(sharp_s.admits("straße.de"));
+        assert!(sharp_s.admits("STRAẞE.de"));
+        assert!(!sharp_s.admits("strasse.de"));
+
+        let sharp_s_excluded = SearchSites::of_query("tourism -site:straße.de");
+        assert!(!sharp_s_excluded.admits("xn--strae-oqa.de"));
+        assert!(!sharp_s_excluded.admits("straße.de"));
+        assert!(sharp_s_excluded.admits("strasse.de"));
+
+        let ascii_ss = SearchSites::of_query("site:strasse.de tourism");
+        assert!(ascii_ss.admits("strasse.de"));
+        assert!(!ascii_ss.admits("xn--strae-oqa.de"));
+        assert!(!ascii_ss.admits("straße.de"));
+
+        let final_sigma = SearchSites::of_query("site:βόλος.com travel");
+        assert!(final_sigma.admits("xn--nxasmm1c.com"));
+        assert!(!final_sigma.admits("xn--nxasmq6b.com"));
 
         assert!(!sites.admits("notexample.com"));
         assert!(!sites.admits("example.com.evil.example"));

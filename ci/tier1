@@ -86,7 +86,7 @@ go-fmt|go-lint|go)
     exit 1
   fi
   if [ "$step" != go-fmt ]; then
-    go -C tailnet vet ./...
+    go -C tailnet vet -race ./...
   fi
   if [ "$step" = go ]; then
     (umask 022 && go -C tailnet test -count=1 -race "$@" ./...)

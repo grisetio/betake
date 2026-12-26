@@ -347,6 +347,26 @@ mod tests {
         assert!(final_sigma.admits("xn--nxasmm1c.com"));
         assert!(!final_sigma.admits("xn--nxasmq6b.com"));
 
+        let persian_zwnj = SearchSites::of_query("site:خانه‌ها.ir news");
+        assert!(persian_zwnj.admits("xn--mgbat1hfa2927b.ir"));
+        assert!(persian_zwnj.admits("خانه‌ها.ir"));
+        assert!(!persian_zwnj.admits("unrelated.ir"));
+
+        let persian_excluded = SearchSites::of_query("news -site:خانه‌ها.ir");
+        assert!(!persian_excluded.admits("xn--mgbat1hfa2927b.ir"));
+        assert!(!persian_excluded.admits("خانه‌ها.ir"));
+        assert!(persian_excluded.admits("unrelated.ir"));
+
+        let arabic_digits = SearchSites::of_query("site:أخبار24.com news");
+        assert!(arabic_digits.admits("xn--24-ysdqe9ax.com"));
+        assert!(arabic_digits.admits("أخبار24.com"));
+        assert!(!arabic_digits.admits("unrelated.com"));
+
+        let arabic_excluded = SearchSites::of_query("news -site:أخبار24.com");
+        assert!(!arabic_excluded.admits("xn--24-ysdqe9ax.com"));
+        assert!(!arabic_excluded.admits("أخبار24.com"));
+        assert!(arabic_excluded.admits("unrelated.com"));
+
         assert!(!sites.admits("notexample.com"));
         assert!(!sites.admits("example.com.evil.example"));
         assert!(!sites.admits("com"));

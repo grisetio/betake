@@ -13,6 +13,7 @@ use betake_firefox::lifecycle::LifecycleError;
 use betake_firefox::wire::error::{
     self as engine, ExtensionError, FailureCause, FailureStage, Outcome,
 };
+use betake_page::Obstacle;
 use betake_protocol::StableErrorCode;
 
 use crate::channel::CallError;
@@ -94,6 +95,8 @@ pub enum Failure {
     Page(AdapterError),
     #[error("{0}")]
     InvalidTarget(String),
+    #[error(transparent)]
+    Obstructed(Obstacle),
     #[error("element is detached")]
     Detached,
     #[error("{0}")]
@@ -106,6 +109,7 @@ fn display_adapter_error(error: &AdapterError) -> String {
     match error {
         AdapterError::Failed(failure) => failure.detail.clone(),
         AdapterError::DriverFailure(failure) => failure.detail.clone(),
+        AdapterError::Covered(cover) => Obstacle::Cover(cover.clone()).to_string(),
         AdapterError::NavigationFailed(failure) => {
             format!(
                 "navigation failed: {}",
@@ -155,7 +159,8 @@ impl Failure {
             | AdapterError::DriverFailure(DriverFailure { code, .. }) => {
                 code == ErrorCode::BrowserCrashed
             }
-            AdapterError::NavigationFailed(_)
+            AdapterError::Covered(_)
+            | AdapterError::NavigationFailed(_)
             | AdapterError::LaunchFailed(_)
             | AdapterError::AddonRefused(_)
             | AdapterError::MachineSetupFailed(_) => false,
@@ -223,6 +228,7 @@ impl Failure {
             | Self::AlreadyStarted
             | Self::Unsupported(_)
             | Self::InvalidTarget(_)
+            | Self::Obstructed(_)
             | Self::Detached
             | Self::UnsupportedCodec
             | Self::BitrateTooLow
@@ -387,6 +393,7 @@ impl From<Failure> for AdapterError {
                 return driver_failure(SanitizedCause::EngineTransportFailure, detail);
             }
             Failure::Extension(error) => return extension_error(error.outcome()),
+            Failure::Obstructed(Obstacle::Cover(cover)) => return Self::Covered(cover),
             Failure::Launch { cause, .. } => {
                 return Self::LaunchFailed(LaunchFailed { cause, detail });
             }
@@ -405,7 +412,10 @@ impl From<Failure> for AdapterError {
                 return Self::Unexpected(Unexpected { detail });
             }
             Failure::Page(error) => return error,
-            Failure::InvalidTarget(_) => {
+            Failure::InvalidTarget(_)
+            | Failure::Obstructed(
+                Obstacle::Outside | Obstacle::Through | Obstacle::Beside | Obstacle::Undescribed,
+            ) => {
                 return Self::DriverFailure(DriverFailure {
                     stage: DiagnosticStage::TargetValidation,
                     cause: SanitizedCause::InvalidTarget,
@@ -452,6 +462,7 @@ fn extension_error(outcome: Outcome) -> AdapterError {
             failure: ObservationFailure::AccessibilityCapture,
         }),
         Outcome::UnsupportedCodec => AdapterError::UnsupportedCodec,
+        Outcome::Covered(cover) => AdapterError::Covered(cover),
         Outcome::Failed { code, detail } => AdapterError::Failed(PlainFailure {
             code: error_code(code),
             detail,

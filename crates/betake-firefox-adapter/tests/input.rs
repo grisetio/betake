@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, DiagnosticStage, DriverFailure, ErrorCode, PlainFailure, Point, SanitizedCause,
+    AdapterError, Cover, CoverScroll, DiagnosticStage, DriverFailure, ErrorCode, PlainFailure,
+    Point, SanitizedCause, ScrollDirection,
 };
 use betake_adapter_protocol::{
     BrokerSession, Call, DeadlineMs, ElementTarget, Event, FiniteF64, FromAdapter, MINORS, Outcome,
@@ -20,7 +21,6 @@ use tokio::time::Instant;
 const ADAPTER: &str = env!("CARGO_BIN_EXE_betake-firefox-adapter");
 const FAKE_BROWSER: &str = env!("CARGO_BIN_EXE_betake-fake-browser");
 const READ_BYTES: usize = 1 << 16;
-const GUIDANCE: &str = "it may still become ready: wait for the page to change, for example with betake wait --text TEXT, or with betake wait @REF while it is hidden, then try again";
 
 struct Scene {
     directory: PathBuf,
@@ -397,8 +397,12 @@ fn a_click_waits_until_ready_reveals_checks_the_point_and_presses() {
 #[test]
 fn a_covered_target_is_refused_with_what_covers_it() {
     let scene = Scene::new("covered");
+    let bar = json!({"$element": "9", "$document": "doc"});
     let script = page(vec![
-        json!({"method": "input_covered", "repeat": true, "result": "div#overlay"}),
+        json!({"method": "input_covered", "repeat": true, "result": {"by": "cover", "frame": 0,
+            "cover": {"role": "banner", "name": "Acme", "target": bar, "controls": [],
+                "opener": null, "escapable": false, "passing": false,
+                "scroll": {"direction": "up", "pixels": 84, "nested": false}}}}),
     ]);
     let mut adapter = Driven::start(&scene, &script);
     opened(&mut adapter, 1);
@@ -408,9 +412,20 @@ fn a_covered_target_is_refused_with_what_covers_it() {
             target: token(),
             point: None,
         }),
-        Err(invalid(&format!(
-            "the ref is covered by another element: div#overlay; {GUIDANCE}"
-        )))
+        Err(AdapterError::Covered(Box::new(Cover {
+            role: "banner".to_owned(),
+            name: Some("Acme".to_owned()),
+            target: ElementTarget::new("[0, \"doc\", \"9\"]").unwrap(),
+            controls: Vec::new(),
+            opener: None,
+            escapable: false,
+            passing: false,
+            scroll: Some(CoverScroll {
+                direction: ScrollDirection::Up,
+                pixels: 84,
+                nested: false,
+            }),
+        })))
     );
     assert!(adapter.events.is_empty());
     assert!(runs(&scene).is_empty());

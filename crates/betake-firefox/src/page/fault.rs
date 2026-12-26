@@ -31,6 +31,7 @@ impl From<AdapterError> for Fault {
             AdapterError::ViewerShown => Self::Viewer,
             other @ (AdapterError::Failed(_)
             | AdapterError::DriverFailure(_)
+            | AdapterError::Covered(_)
             | AdapterError::NavigationFailed(_)
             | AdapterError::LaunchFailed(_)
             | AdapterError::AddonRefused(_)

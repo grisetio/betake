@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat panel</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  #chat { position: fixed; inset: 0 auto auto 0; width: 300px; height: 200px; background: #eee; }
+  #checkout { display: block; width: 160px; height: 40px; margin-top: 80px; }
+</style>
+</head>
+<body>
+<div id="chat">
+  <div role="dialog" aria-label="Ask us">
+    <p>How can we help?</p>
+    <a href="#agent">Talk to an agent</a>
+    <button type="button" aria-label="Close chat">×</button>
+  </div>
+</div>
+<button type="button" id="checkout">Checkout</button>
+<p id="status">ready</p>
+<script>
+  document.querySelector("[aria-label='Close chat']").addEventListener("click", () => {
+    document.getElementById("chat").remove();
+  });
+  document.getElementById("checkout").addEventListener("click", () => {
+    document.getElementById("status").textContent = "checked out";
+  });
+</script>
+</body>
+</html>

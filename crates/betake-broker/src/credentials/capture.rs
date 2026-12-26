@@ -24,7 +24,7 @@ use crate::broker::Broker;
 use crate::convert::{engine_tab, engine_target, observed_target};
 use crate::engine::{EngineFailure, call};
 use crate::failure::RequestFailure;
-use crate::input::{InputRefusal, Marked};
+use crate::input::{InputRefusal, Marked, without_page_text};
 use crate::json::text;
 use crate::modals::Spot;
 use crate::observation::At;
@@ -580,7 +580,8 @@ impl Broker {
             },
             Marked::Visible,
         )
-        .await?;
+        .await
+        .map_err(|failure| without_page_text(reference, failure.into()))?;
         self.settle_blind(at, tab).await?;
         let discovered = self.blind_candidates(at, tab).await?;
         Ok(discovered.revealed(Some(&origins.top_origin)).result())

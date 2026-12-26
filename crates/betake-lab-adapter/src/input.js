@@ -1,11 +1,19 @@
 globalThis.betakeLabInput = (() => {
-  const { parentOf, holds, deepActive, labelledControl } = betakeFocus;
+  const { deepActive, labelledControl, rendered } = betakeFocus;
+  const {
+    FRAME_NAMES,
+    SCROLLABLE,
+    deepestAt,
+    enabled,
+    holds,
+    parentOf,
+    pressedInstead,
+    scrolling,
+    viewportBox,
+    viewportFixed,
+    visible,
+  } = betakeCover;
   const SCROLLER_SCAN_LIMIT = 5000;
-  const SCROLLABLE = new Set(["auto", "scroll", "overlay"]);
-  const LOCKED = new Set(["hidden", "clip"]);
-  const FRAME_NAMES = ["iframe", "frame", "object", "embed"];
-  const FIXED_CONTAINMENT = /\b(layout|paint|strict|content)\b/;
-  const FIXED_WILL_CHANGE = /\b(transform|perspective|filter|translate|rotate|scale)\b/;
   const WHEEL_SEARCH_STEP_PX = 24;
   const WHEEL_AIM_MARGIN = 0.15;
   const WHEEL_AIM_DEPTH_PX = [6, 40];
@@ -60,14 +68,6 @@ globalThis.betakeLabInput = (() => {
     host.dispatchEvent(new InputEvent("input", { ...input, cancelable: false }));
   }
 
-  function viewportBox() {
-    const quirks = document.compatMode === "BackCompat";
-    const sized = quirks ? document.body : document.documentElement;
-    return sized
-      ? [sized.clientWidth, sized.clientHeight]
-      : [window.innerWidth, window.innerHeight];
-  }
-
   function viewport() {
     const [clientWidth, clientHeight] = viewportBox();
     return {
@@ -80,42 +80,9 @@ globalThis.betakeLabInput = (() => {
     };
   }
 
-  function deepestAt(x, y) {
-    let found = document.elementFromPoint(x, y);
-    while (found && found.shadowRoot) {
-      const inner = found.shadowRoot.elementFromPoint(x, y);
-      if (!inner || inner === found) {
-        break;
-      }
-      found = inner;
-    }
-    return found;
-  }
-
   function box(found) {
     const rect = found.getBoundingClientRect();
     return [rect.left, rect.top, rect.width, rect.height];
-  }
-
-  function visible(found) {
-    if (found.getClientRects().length === 0) {
-      return false;
-    }
-    const rect = found.getBoundingClientRect();
-    return (
-      rect.width > 0 &&
-      rect.height > 0 &&
-      getComputedStyle(found).visibility === "visible"
-    );
-  }
-
-  function enabled(found) {
-    for (let node = found; node; node = parentOf(node)) {
-      if (node.getAttribute && node.getAttribute("aria-disabled") === "true") {
-        return false;
-      }
-    }
-    return !found.matches(":disabled");
   }
 
   function typableInput(found) {
@@ -149,17 +116,11 @@ globalThis.betakeLabInput = (() => {
     return LINE_TYPES.has(found.type) ? "line" : found.type;
   }
 
-  function clickable(found) {
-    return found.matches(betakeClickable.controls) || betakeClickable.handles(found);
-  }
-
-  function pressedInstead(label, control, node) {
-    for (let up = node; up && up !== label; up = parentOf(up)) {
-      if (up !== control && clickable(up)) {
-        return up;
-      }
+  function covering(found, point) {
+    if (!found.isConnected) {
+      throw new Error("detached");
     }
-    return null;
+    return betakeCover.covering(found, point);
   }
 
   function pressedInsteadBoxes(label, control) {
@@ -173,50 +134,6 @@ globalThis.betakeLabInput = (() => {
       }
     }
     return boxes;
-  }
-
-  function covering(found, point) {
-    if (!found.isConnected) {
-      throw new Error("detached");
-    }
-    const [x, y] = point;
-    const hit = deepestAt(x, y);
-    if (hit === null) {
-      return "nothing";
-    }
-    const control = found.localName === "label" ? found.control : found;
-    if (control && holds(control, hit)) {
-      return null;
-    }
-    const labels = found.localName === "label" ? [found] : found.labels || [];
-    for (const label of labels) {
-      if (holds(label, hit)) {
-        const instead = control ? pressedInstead(label, control, hit) : null;
-        return instead ? instead.localName : null;
-      }
-    }
-    return holds(found, hit) ? null : hit.localName;
-  }
-
-  function frameCovering({ point, frame: frameRect }) {
-    const [x, y] = point;
-    const hit = deepestAt(x, y);
-    if (hit === null) {
-      return "nothing";
-    }
-    if (FRAME_NAMES.includes(hit.localName)) {
-      const [bx, by, bw, bh] = box(hit);
-      const [left, top, frameWidth, frameHeight] = frameRect;
-      if (
-        bx <= left + 1 &&
-        by <= top + 1 &&
-        bx + bw >= left + frameWidth - 1 &&
-        by + bh >= top + frameHeight - 1
-      ) {
-        return null;
-      }
-    }
-    return hit.localName;
   }
 
   async function actionable(found, { states }) {
@@ -247,39 +164,6 @@ globalThis.betakeLabInput = (() => {
       measured = again;
     }
     return { ready: true, box: measured, view: viewport() };
-  }
-
-  function holdsFixed(style) {
-    return (
-      style.transform !== "none" ||
-      style.translate !== "none" ||
-      style.rotate !== "none" ||
-      style.scale !== "none" ||
-      style.perspective !== "none" ||
-      style.filter !== "none" ||
-      style.backdropFilter !== "none" ||
-      style.containerType !== "normal" ||
-      FIXED_CONTAINMENT.test(style.contain) ||
-      FIXED_WILL_CHANGE.test(style.willChange)
-    );
-  }
-
-  function viewportFixed(node) {
-    let fixed = null;
-    for (
-      let up = node;
-      up && up !== document.documentElement;
-      up = parentOf(up)
-    ) {
-      const style = getComputedStyle(up);
-      if (fixed && holdsFixed(style)) {
-        fixed = null;
-      }
-      if (!fixed && style.position === "fixed") {
-        fixed = up;
-      }
-    }
-    return fixed;
   }
 
   function visibleArea(node) {
@@ -632,40 +516,6 @@ globalThis.betakeLabInput = (() => {
     return taken;
   }
 
-  function overflowOf(node, horizontal) {
-    const style = getComputedStyle(node);
-    return horizontal ? style.overflowX : style.overflowY;
-  }
-
-  function scrolling(horizontal) {
-    const root = document.scrollingElement || document.documentElement;
-    const room = node =>
-      horizontal
-        ? node.scrollWidth - node.clientWidth
-        : node.scrollHeight - node.clientHeight;
-    const position = node => (horizontal ? node.scrollLeft : node.scrollTop);
-    const htmlOverflow = overflowOf(document.documentElement, horizontal);
-    const bodyPropagates = htmlOverflow === "visible";
-    const viewportOverflow =
-      bodyPropagates && document.body
-        ? overflowOf(document.body, horizontal)
-        : htmlOverflow;
-    const rootScrolls = room(root) >= 1 && !LOCKED.has(viewportOverflow);
-    const scrolls = node => {
-      if (node === root) {
-        return rootScrolls;
-      }
-      if (node === document.documentElement) {
-        return false;
-      }
-      if (node === document.body && bodyPropagates) {
-        return false;
-      }
-      return SCROLLABLE.has(overflowOf(node, horizontal)) && room(node) >= 1;
-    };
-    return { root, room, position, rootScrolls, scrolls };
-  }
-
   function scrollState(scroller, horizontal) {
     if (!scroller || !scroller.isConnected) {
       throw new Error("the scroller is gone");
@@ -957,7 +807,7 @@ globalThis.betakeLabInput = (() => {
     viewport,
     actionable,
     covering,
-    frameCovering,
+    frameCovering: betakeCover.frameCovering,
     reveal,
     revealFrame,
     choice,

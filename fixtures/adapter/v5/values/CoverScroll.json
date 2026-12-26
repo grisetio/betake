@@ -1,0 +1,37 @@
+{
+  "type": "CoverScroll",
+  "cases": [
+    {
+      "value": {
+        "direction": "up",
+        "pixels": 84,
+        "nested": false
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "direction": "down",
+        "pixels": 1,
+        "nested": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "direction": "left",
+        "pixels": 0,
+        "nested": false
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "direction": "right",
+        "pixels": 1200,
+        "nested": true
+      },
+      "attachments_hex": []
+    }
+  ]
+}

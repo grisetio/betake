@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pay form</title>
+<style>
+  body { margin: 0; }
+  button { width: 160px; height: 40px; }
+</style>
+</head>
+<body>
+<button type="button">Pay now</button>
+<p id="status">waiting</p>
+<script>
+  document.querySelector("button").addEventListener("click", () => {
+    document.getElementById("status").textContent = "paid";
+  });
+</script>
+</body>
+</html>

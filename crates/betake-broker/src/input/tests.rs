@@ -1,8 +1,8 @@
-use betake_core::Command;
 use betake_core::actions::{
     DialogAnswer, Drag, ImageBox, ImageOffset, Imaging, Input, NamedAct, NamedElement, NamedInput,
     ScrollWay,
 };
+use betake_core::{Command, LogSelection};
 use betake_protocol::{JsonString, Object, Value as Wire};
 use betake_values::WireUpload;
 use serde_json::{Value, json};
@@ -433,6 +433,101 @@ fn an_action_by_name_watches_every_element_the_last_snapshot_showed() {
     );
 }
 
+fn shop() -> Value {
+    json!({"operation": "capture", "repeat": true,
+           "result": {"url": "https://example.com/", "document": {"entries": [
+               {"kind": "node", "depth": 0, "role": "button", "name": "Buy", "states": [],
+                "target": "b1", "interactive": true},
+               {"kind": "node", "depth": 0, "role": "button", "name": "Reject all", "states": [],
+                "target": "b2", "interactive": true}]}}})
+}
+
+fn covered_click() -> Value {
+    json!({"operation": "click", "error": {
+        "kind": "covered", "role": "region", "name": "We use cookies", "target": "bar",
+        "controls": [{"role": "button", "name": "Accept all", "target": "b9"},
+                     {"role": "button", "name": "Reject all", "target": "fresh"}],
+        "opener": null, "escapable": false, "passing": false,
+        "scroll": {"direction": "down", "pixels": 48, "nested": false}}})
+}
+
+#[test]
+fn a_covered_ref_is_refused_with_the_ref_of_the_control_that_uncovers_it() {
+    let agent = session("agent");
+    let script = script(
+        "covered",
+        vec![
+            shop(),
+            covered_click(),
+            json!({"operation": "same_elements", "result": [null]}),
+            json!({"operation": "same_elements", "result": [null]}),
+            json!({"operation": "same_elements", "result": [1]}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
+        let refused = ask(&broker, agent, "r2", click(Some("@e1"))).await;
+        assert_eq!(
+            (
+                "invalid_target".to_owned(),
+                r#"@e1 is covered by region "We use cookies"; scroll @e1 clear with: betake scroll down 48, or refuse consent with "Reject all": betake click @e2"#
+                    .to_owned()
+            ),
+            failed(&refused)
+        );
+        let logs = ask(
+            &broker,
+            agent,
+            "r3",
+            Command::LogsList(LogSelection {
+                failed: true,
+                since_ms: None,
+                operation: None,
+                before_sequence: None,
+                full: true,
+            }),
+        )
+        .await;
+        let logs = String::from_utf8_lossy(&logs.frame).into_owned();
+        assert!(logs.contains("target_validation"), "{logs}");
+        assert!(!logs.contains("We use cookies"), "{logs}");
+    });
+    assert_eq!(1, asked_arguments(&script, "click").len());
+    let looked_up: Vec<Value> = asked_arguments(&script, "same_elements")
+        .iter()
+        .map(|arguments| arguments["found"].clone())
+        .collect();
+    assert_eq!(
+        vec![json!(["bar"]), json!(["bar"]), json!(["fresh"])],
+        looked_up
+    );
+}
+
+#[test]
+fn a_covered_ref_is_still_described_when_no_ref_can_be_looked_up() {
+    let agent = session("agent");
+    let script = script(
+        "covered-unmatched",
+        vec![
+            shop(),
+            covered_click(),
+            json!({"operation": "same_elements", "repeat": true,
+                   "error": {"kind": "failed", "code": "observation_failed", "detail": "gone"}}),
+        ],
+    );
+    scenario(&script, |broker| async move {
+        succeeded(&*ask(&broker, agent, "r1", snapshot()).await);
+        let refused = ask(&broker, agent, "r2", click(Some("@e1"))).await;
+        assert_eq!(
+            (
+                "invalid_target".to_owned(),
+                r#"@e1 is covered by region "We use cookies"; scroll @e1 clear with: betake scroll down 48, or refuse consent with "Reject all""#
+                    .to_owned()
+            ),
+            failed(&refused)
+        );
+    });
+}
 #[test]
 fn typing_into_the_field_the_page_focused_instead_is_reported_under_its_own_key() {
     let agent = session("agent");

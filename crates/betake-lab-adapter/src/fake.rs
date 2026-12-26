@@ -65,6 +65,7 @@ struct State {
     downloads: HashMap<DownloadKey, Bytes>,
     media: Value,
     canvas: Option<Value>,
+    covering: Value,
     expected: Vec<String>,
     dialogs: u64,
     follow_ups: HashSet<PageKey>,
@@ -248,6 +249,10 @@ impl FakeBackend {
 
     pub fn draw_canvas(&self, drawn: Value) {
         self.state().canvas = Some(drawn);
+    }
+
+    pub fn cover_refs(&self, found: Value) {
+        self.state().covering = found;
     }
 
     pub fn crash(&self) {
@@ -487,7 +492,9 @@ impl FakeBackend {
                     "scrollY": 0,
                 }
             })
-        } else if source == scripts::INPUT_COVERING || source == scripts::INPUT_FRAME_COVERING {
+        } else if source == scripts::INPUT_COVERING {
+            self.state().covering.clone()
+        } else if source == scripts::INPUT_FRAME_COVERING {
             Value::Null
         } else if source == scripts::INPUT_REVEAL {
             json!({ "stranded": false })

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sticky bar</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  header { position: sticky; top: 0; height: 64px; background: #eee; }
+  #early { height: 700px; }
+  #late { height: 2400px; }
+  #subscribe { display: block; width: 160px; height: 40px; }
+</style>
+</head>
+<body>
+<header>Acme Docs <a href="#pricing">Pricing</a></header>
+<main>
+  <div id="early"></div>
+  <button type="button" id="subscribe">Subscribe</button>
+  <p id="status">ready</p>
+  <div id="late"></div>
+</main>
+<script>
+  const subscribe = document.getElementById("subscribe");
+  subscribe.addEventListener("click", () => {
+    document.getElementById("status").textContent = "subscribed";
+  });
+  scrollTo(0, subscribe.offsetTop - 10);
+</script>
+</body>
+</html>

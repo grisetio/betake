@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Bounds, ElementInspection, ElementInspectionKind, ErrorCode, FieldOrigins,
+    AdapterError, Bounds, Cover, ElementInspection, ElementInspectionKind, ErrorCode, FieldOrigins,
     FormMethod, LookupKind, PlainFailure, Point, ScrollDirection, SecretFillKind, SecretFillResult,
     SecretFillStatus,
 };
@@ -687,6 +687,21 @@ form.addEventListener('input', () => {
 const EDITABLE_HTML: &str = r#"<!doctype html><title>Login</title>
 <form><div contenteditable role="textbox" aria-label="Account"></div></form>"#;
 
+fn cover_page(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "chat-panel.html" => include_str!("../../../fixtures/covers/chat-panel.html"),
+        "consent-bar.html" => include_str!("../../../fixtures/covers/consent-bar.html"),
+        "framed-form.html" => include_str!("../../../fixtures/covers/framed-form.html"),
+        "loading-mask.html" => include_str!("../../../fixtures/covers/loading-mask.html"),
+        "misses.html" => include_str!("../../../fixtures/covers/misses.html"),
+        "open-menu.html" => include_str!("../../../fixtures/covers/open-menu.html"),
+        "pay-form.html" => include_str!("../../../fixtures/covers/pay-form.html"),
+        "sticky-bar.html" => include_str!("../../../fixtures/covers/sticky-bar.html"),
+        "sticky-cells.html" => include_str!("../../../fixtures/covers/sticky-cells.html"),
+        _ => return None,
+    })
+}
+
 struct LiveSite {
     origin: String,
 }
@@ -728,7 +743,10 @@ impl LiveSite {
                         "/guards" => ("200 OK", GUARDS_HTML),
                         "/clip-child" => ("200 OK", CLIP_CHILD_HTML),
                         "/body-hides-sideways-overflow" => ("200 OK", BODY_HIDES_SIDEWAYS_HTML),
-                        _ => ("404 Not Found", "not found"),
+                        other => other
+                            .strip_prefix("/covers/")
+                            .and_then(cover_page)
+                            .map_or(("404 Not Found", "not found"), |page| ("200 OK", page)),
                     };
                     let response = format!(
                         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -2067,10 +2085,8 @@ async fn live_hover_overlay_blocks_click_and_iframe_clip_blocks_outside_point() 
     assert!(
         matches!(
             &covered,
-            Err(AdapterError::Failed(PlainFailure {
-                code: ErrorCode::InvalidTarget,
-                detail,
-            })) if detail.contains("the ref is covered by another element")
+            Err(AdapterError::Covered(cover))
+                if cover.role == "div" && cover.name.as_deref() == Some("Overlay")
         ),
         "expected covered refusal, got {covered:?}"
     );
@@ -2305,4 +2321,280 @@ fn refused_for(outcome: &Result<(), AdapterError>, cause: &str) -> bool {
             detail,
         })) if detail.contains(cause) && !detail.contains("click it first")
     )
+}
+
+async fn click(
+    adapter: &mut AdapterProcess,
+    tab: &TabId,
+    target: ElementTarget,
+) -> Result<(), AdapterError> {
+    adapter
+        .call(ops::Click {
+            tab_id: tab.clone(),
+            target,
+            point: None,
+        })
+        .await
+        .1
+}
+
+async fn cover_over(adapter: &mut AdapterProcess, tab: &TabId, target: &ElementTarget) -> Cover {
+    match click(adapter, tab, target.clone()).await {
+        Err(AdapterError::Covered(cover)) => *cover,
+        clicked => panic!("expected a cover, got {clicked:?}"),
+    }
+}
+
+async fn follow_scroll(
+    adapter: &mut AdapterProcess,
+    tab: &TabId,
+    target: &ElementTarget,
+    cover: &Cover,
+) {
+    let scroll = cover.scroll.clone().unwrap();
+    adapter
+        .call(ops::Scroll {
+            tab_id: tab.clone(),
+            direction: scroll.direction,
+            pixels: scroll.pixels,
+            target: scroll.nested.then(|| target.clone()),
+        })
+        .await
+        .1
+        .unwrap();
+}
+
+async fn run_script(adapter: &mut AdapterProcess, tab: &TabId, script: &str) -> Json {
+    adapter
+        .call(ops::RunPageScript {
+            tab_id: tab.clone(),
+            script: script.to_owned(),
+            argument: Json::Null,
+        })
+        .await
+        .1
+        .unwrap()
+}
+
+async fn status(adapter: &mut AdapterProcess, tab: &TabId) -> Json {
+    run_script(
+        adapter,
+        tab,
+        "() => document.getElementById('status').textContent",
+    )
+    .await
+}
+
+fn control_names(cover: &Cover) -> Vec<&str> {
+    cover
+        .controls
+        .iter()
+        .map(|control| control.name.as_str())
+        .collect()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_a_bar_that_stays_put_says_how_far_to_scroll_clear_of_it() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/covers/sticky-bar.html")).await;
+    let pid = adapter.pid;
+    let subscribe = find_role(&mut adapter, &tab, "button", "Subscribe").await;
+    let bar = cover_over(&mut adapter, &tab, &subscribe).await;
+    assert_eq!(
+        (bar.role.as_str(), bar.name.as_deref()),
+        ("banner", Some("Acme Docs Pricing"))
+    );
+    assert_eq!(
+        (bar.escapable, bar.passing, &bar.opener),
+        (false, false, &None)
+    );
+    let scroll = bar.scroll.clone().unwrap();
+    assert_eq!(
+        (scroll.direction, scroll.pixels, scroll.nested),
+        (ScrollDirection::Up, 62, false)
+    );
+    follow_scroll(&mut adapter, &tab, &subscribe, &bar).await;
+    assert_eq!(click(&mut adapter, &tab, subscribe).await, Ok(()));
+    assert_eq!(
+        status(&mut adapter, &tab).await,
+        Json::String("subscribed".to_owned())
+    );
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+
+    let (mut adapter, tab) =
+        open_live_tab(&chrome_dir, &site.url("/covers/sticky-cells.html")).await;
+    let pid = adapter.pid;
+    let pay = find_role(&mut adapter, &tab, "button", "Pay 10").await;
+    let head = cover_over(&mut adapter, &tab, &pay).await;
+    assert_eq!(
+        (head.role.as_str(), head.name.as_deref()),
+        ("columnheader", Some("Amount"))
+    );
+    assert!(head.scroll.as_ref().unwrap().nested, "{head:?}");
+    follow_scroll(&mut adapter, &tab, &pay, &head).await;
+    assert_eq!(click(&mut adapter, &tab, pay).await, Ok(()));
+    assert_eq!(
+        status(&mut adapter, &tab).await,
+        Json::String("paid 10".to_owned())
+    );
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+
+    let (mut adapter, tab) =
+        open_live_tab(&chrome_dir, &site.url("/covers/framed-form.html")).await;
+    let pid = adapter.pid;
+    run_script(
+        &mut adapter,
+        &tab,
+        "() => { document.getElementById('late').remove(); document.querySelector('iframe').style.marginTop = 0; }",
+    )
+    .await;
+    let pay = find_role(&mut adapter, &tab, "button", "Pay now").await;
+    let bar = cover_over(&mut adapter, &tab, &pay).await;
+    assert_eq!(
+        (bar.role.as_str(), bar.name.as_deref(), &bar.scroll),
+        ("banner", Some("Acme Checkout"), &None)
+    );
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_a_popup_names_itself_and_the_controls_that_close_it() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/covers/open-menu.html")).await;
+    let pid = adapter.pid;
+    let checkout = find_role(&mut adapter, &tab, "button", "Checkout").await;
+    let menu = cover_over(&mut adapter, &tab, &checkout).await;
+    assert_eq!(
+        (menu.role.as_str(), menu.name.as_deref(), menu.escapable),
+        ("menu", Some("Product menu"), true)
+    );
+    assert_eq!(menu.scroll, None);
+    let opener = menu.opener.unwrap();
+    assert_eq!(opener.name, "Products");
+    assert_eq!(click(&mut adapter, &tab, opener.target).await, Ok(()));
+    assert_eq!(click(&mut adapter, &tab, checkout).await, Ok(()));
+    assert_eq!(
+        status(&mut adapter, &tab).await,
+        Json::String("checked out".to_owned())
+    );
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+
+    for (page, role, name, controls, closes) in [
+        (
+            "chat-panel",
+            "dialog",
+            "Ask us",
+            vec!["Talk to an agent", "Close chat"],
+            1,
+        ),
+        (
+            "consent-bar",
+            "div",
+            "We use cookies to improve this shop. Accept all Reject all",
+            vec!["Accept all", "Reject all"],
+            1,
+        ),
+    ] {
+        let (mut adapter, tab) =
+            open_live_tab(&chrome_dir, &site.url(&format!("/covers/{page}.html"))).await;
+        let pid = adapter.pid;
+        let checkout = find_role(&mut adapter, &tab, "button", "Checkout").await;
+        let panel = cover_over(&mut adapter, &tab, &checkout).await;
+        assert_eq!(
+            (panel.role.as_str(), panel.name.as_deref()),
+            (role, Some(name))
+        );
+        assert_eq!(control_names(&panel), controls);
+        assert_eq!((panel.passing, &panel.scroll), (false, &None));
+        let close = panel.controls[closes].target.clone();
+        assert_eq!(click(&mut adapter, &tab, close).await, Ok(()));
+        assert_eq!(click(&mut adapter, &tab, checkout).await, Ok(()));
+        assert!(adapter.wait_exit().await.success());
+        assert_no_browser_running(pid).await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn live_a_click_that_cannot_land_says_why_without_naming_nothing() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = LiveSite::start().await;
+
+    let (mut adapter, tab) =
+        open_live_tab(&chrome_dir, &site.url("/covers/loading-mask.html")).await;
+    let pid = adapter.pid;
+    let checkout = find_role(&mut adapter, &tab, "button", "Checkout").await;
+    let mask = cover_over(&mut adapter, &tab, &checkout).await;
+    assert_eq!(
+        (mask.role.as_str(), &mask.name, mask.passing, &mask.scroll),
+        ("div", &None, true, &None)
+    );
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
+
+    let (mut adapter, tab) = open_live_tab(&chrome_dir, &site.url("/covers/misses.html")).await;
+    let pid = adapter.pid;
+    for (role, name, said) in [
+        ("button", "Locked", "ignores the pointer"),
+        ("button", "Whole reel", "outside the viewport"),
+        (
+            "button",
+            "Next slides",
+            "misses the part of the ref that shows",
+        ),
+        ("link", "I am", "misses the part of the ref that shows"),
+    ] {
+        let target = find_role(&mut adapter, &tab, role, name).await;
+        run_script(
+            &mut adapter,
+            &tab,
+            "() => { document.getElementById('locked').style.pointerEvents = 'none'; }",
+        )
+        .await;
+        let refused = click(&mut adapter, &tab, target).await;
+        assert!(
+            matches!(
+                &refused,
+                Err(AdapterError::Failed(PlainFailure {
+                    code: ErrorCode::InvalidTarget,
+                    detail,
+                })) if detail.contains(said)
+            ),
+            "{refused:?}"
+        );
+    }
+    let refresh = find_role(&mut adapter, &tab, "button", "Refresh quote").await;
+    let busy = cover_over(&mut adapter, &tab, &refresh).await;
+    assert_eq!(
+        (busy.role.as_str(), &busy.name, busy.passing),
+        ("div", &None, true)
+    );
+    let save = find_role(&mut adapter, &tab, "button", "Save for later").await;
+    let story = cover_over(&mut adapter, &tab, &save).await;
+    assert_eq!(
+        (story.role.as_str(), story.name.as_deref()),
+        ("link", Some("Read the story"))
+    );
+    assert!(
+        story.controls.is_empty() && story.scroll.is_none(),
+        "{story:?}"
+    );
+    assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(pid).await;
 }

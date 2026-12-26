@@ -369,7 +369,7 @@ fn dialog_identity(modal: &Modal) -> Object {
 }
 
 impl Broker {
-    async fn bounded<T>(
+    pub(crate) async fn bounded<T>(
         &self,
         session: SessionId,
         share: u64,

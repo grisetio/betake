@@ -6,7 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+betake-adapter-protocol = { path = "../betake-adapter-protocol" }
 betake-observation = { path = "../betake-observation" }
+betake-protocol = { path = "../betake-protocol" }
 thiserror.workspace = true
 
 [lints]

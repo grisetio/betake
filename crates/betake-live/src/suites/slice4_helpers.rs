@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use betake_adapter_protocol::types::{self, AdapterError};
+use betake_adapter_protocol::types::{self, AdapterError, ErrorCode};
 use betake_adapter_protocol::{DeadlineMs, ElementTarget, FiniteF64, Json, TabId, ops};
 use serde_json::{Map, Value, json};
 
@@ -240,6 +240,7 @@ pub fn code_of(error: &AdapterError) -> Option<&'static str> {
     match error {
         AdapterError::Failed(failure) => Some(failure.code.as_str()),
         AdapterError::DriverFailure(failure) => Some(failure.code.as_str()),
+        AdapterError::Covered(_) => Some(ErrorCode::InvalidTarget.as_str()),
         AdapterError::NavigationFailed(_)
         | AdapterError::LaunchFailed(_)
         | AdapterError::AddonRefused(_)

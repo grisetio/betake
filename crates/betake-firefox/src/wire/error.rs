@@ -1,6 +1,9 @@
+use betake_adapter_protocol::types::Cover;
+use betake_page::Obstacle;
 use thiserror::Error;
 
 use super::json::Json;
+use super::obstacle;
 
 named!(ErrorClass {
     NavigationFailed => "navigation_failed",
@@ -158,8 +161,8 @@ pub enum ExtensionError {
     DropdownClosed,
     #[error("the select's dropdown highlighted another option before Enter, so it was not sent")]
     HighlightMoved,
-    #[error("the input point is covered by another element: {by}")]
-    TargetCovered { by: String },
+    #[error(transparent)]
+    TargetCovered(Obstacle),
     #[error("this is a browser page, such as New Tab, that betake cannot read or drive")]
     ContentUnavailable,
     #[error("the page changed or closed before it could be read")]
@@ -181,6 +184,7 @@ pub enum Outcome {
     ViewerShown,
     DocumentGone,
     UnsupportedCodec,
+    Covered(Box<Cover>),
     Failed {
         code: ErrorCode,
         detail: String,
@@ -198,16 +202,6 @@ fn focus_changed_detail(document: bool) -> &'static str {
         "the page changed during the keys, so the rest were not sent; run look again"
     } else {
         "focus left the page or frame during the keys, so the rest were not sent"
-    }
-}
-
-fn covering(by: Option<&Json>) -> String {
-    match by {
-        None | Some(Json::Null) => "None".to_owned(),
-        Some(Json::Bool(true)) => "True".to_owned(),
-        Some(Json::Bool(false)) => "False".to_owned(),
-        Some(Json::String(text)) => text.clone(),
-        Some(other @ (Json::Number(_) | Json::Array(_) | Json::Object(_))) => other.to_text(),
     }
 }
 
@@ -237,9 +231,11 @@ impl ExtensionError {
             ErrorClass::FocusMoved => Self::FocusMoved,
             ErrorClass::DropdownClosed => Self::DropdownClosed,
             ErrorClass::HighlightMoved => Self::HighlightMoved,
-            ErrorClass::TargetCovered => Self::TargetCovered {
-                by: covering(fields.get("by")),
-            },
+            ErrorClass::TargetCovered => Self::TargetCovered(
+                fields
+                    .get("by")
+                    .map_or(Obstacle::Undescribed, obstacle::decode),
+            ),
             ErrorClass::ContentUnavailable => Self::ContentUnavailable,
             ErrorClass::DocumentGone => Self::DocumentGone,
             ErrorClass::Viewer => Self::Viewer,
@@ -256,6 +252,7 @@ impl ExtensionError {
             Self::Viewer => Outcome::ViewerShown,
             Self::DocumentGone => Outcome::DocumentGone,
             Self::UnsupportedCodec => Outcome::UnsupportedCodec,
+            Self::TargetCovered(Obstacle::Cover(cover)) => Outcome::Covered(cover.clone()),
             Self::NoTab => failed(ErrorCode::NotFound, detail),
             Self::Stale | Self::TargetMoved | Self::FocusChanged { document: true } => {
                 failed(ErrorCode::StaleRef, detail)
@@ -267,7 +264,9 @@ impl ExtensionError {
             | Self::FocusMoved
             | Self::DropdownClosed
             | Self::HighlightMoved
-            | Self::TargetCovered { .. } => Outcome::DriverFailure {
+            | Self::TargetCovered(
+                Obstacle::Outside | Obstacle::Through | Obstacle::Beside | Obstacle::Undescribed,
+            ) => Outcome::DriverFailure {
                 stage: FailureStage::TargetValidation,
                 cause: FailureCause::InvalidTarget,
                 code: ErrorCode::InvalidTarget,

@@ -4,6 +4,7 @@ use betake_adapter_protocol::types::{
     NavigationFailureReason, ObservationFailed, ObservationFailure, PlainFailure, SanitizedCause,
     Unexpected,
 };
+use betake_page::Obstacle;
 
 use crate::backend::{Failure, NavigateFailure};
 
@@ -27,6 +28,8 @@ pub(crate) enum Refusal {
     InvalidTarget(&'static str),
     #[error("{0}")]
     InvalidTargetDetail(String),
+    #[error(transparent)]
+    Obstructed(Obstacle),
     #[error("{0} wait timed out")]
     WaitTimedOut(&'static str),
     #[error("the navigation failed: {0}")]
@@ -75,9 +78,13 @@ impl From<Refusal> for AdapterError {
         let detail = refusal.to_string();
         match refusal {
             Refusal::TabNotFound | Refusal::NotFound(_) => failed(ErrorCode::NotFound, detail),
+            Refusal::Obstructed(Obstacle::Cover(cover)) => Self::Covered(cover),
             Refusal::TabIdTaken(_)
             | Refusal::InvalidTarget(_)
-            | Refusal::InvalidTargetDetail(_) => failed(ErrorCode::InvalidTarget, detail),
+            | Refusal::InvalidTargetDetail(_)
+            | Refusal::Obstructed(
+                Obstacle::Outside | Obstacle::Through | Obstacle::Beside | Obstacle::Undescribed,
+            ) => failed(ErrorCode::InvalidTarget, detail),
             Refusal::Detached => failed(ErrorCode::StaleRef, detail),
             Refusal::Observation(failure) => Self::ObservationFailed(ObservationFailed { failure }),
             Refusal::Page(_) => Self::DriverFailure(DriverFailure {

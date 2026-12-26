@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use betake_adapter_protocol::types::CoverControl;
 use betake_firefox::wire::command::{
     AbckCookie, Codec, Command, Crop, CropChange, DataWatch, Direction, FrameSource, FrameTarget,
     InputRun, Method, Point, Profile, Rect, Request, Size, StreamChange, StreamStart, StreamTuning,
@@ -845,6 +846,30 @@ fn outcome(outcome: &Outcome) -> Value {
             json!({"kind": "observation_failed", "failure": "accessibility_capture"})
         }
         Outcome::UnsupportedCodec => json!({"kind": "unsupported_codec"}),
+        Outcome::Covered(cover) => {
+            let control = |control: &CoverControl| {
+                json!({
+                    "role": control.role,
+                    "name": control.name,
+                    "target": control.target.as_str(),
+                })
+            };
+            json!({
+                "kind": "covered",
+                "role": cover.role,
+                "name": cover.name,
+                "target": cover.target.as_str(),
+                "controls": cover.controls.iter().map(control).collect::<Vec<_>>(),
+                "opener": cover.opener.as_ref().map(control),
+                "escapable": cover.escapable,
+                "passing": cover.passing,
+                "scroll": cover.scroll.as_ref().map(|scroll| json!({
+                    "direction": scroll.direction.as_str(),
+                    "pixels": scroll.pixels,
+                    "nested": scroll.nested,
+                })),
+            })
+        }
         Outcome::Failed { code, detail } => {
             json!({"kind": "failed", "code": code.as_str(), "detail": detail})
         }

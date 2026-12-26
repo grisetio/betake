@@ -1,0 +1,45 @@
+{
+  "type": "Cover",
+  "cases": [
+    {
+      "value": {
+        "role": "dialog",
+        "name": "Cookies",
+        "target": "0:doc:3",
+        "controls": [
+          {
+            "role": "button",
+            "name": "Close",
+            "target": "0:doc:4"
+          }
+        ],
+        "opener": {
+          "role": "button",
+          "name": "é ✓",
+          "target": "0:doc:5"
+        },
+        "escapable": true,
+        "passing": false,
+        "scroll": {
+          "direction": "up",
+          "pixels": 84,
+          "nested": false
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "role": "div",
+        "name": null,
+        "target": "[7, \"doc\", \"9\"]",
+        "controls": [],
+        "opener": null,
+        "escapable": false,
+        "passing": true,
+        "scroll": null
+      },
+      "attachments_hex": []
+    }
+  ]
+}

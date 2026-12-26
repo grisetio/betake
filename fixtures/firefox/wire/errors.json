@@ -271,7 +271,7 @@
         "stage": "target_validation",
         "cause": "invalid_target",
         "code": "invalid_target",
-        "detail": "the input point is covered by another element: None"
+        "detail": "the ref is covered; run look to see what is in the way"
       }
     },
     {
@@ -520,27 +520,119 @@
       "name": "covered",
       "payload": {
         "class": "target_covered",
-        "by": "button \"Accept all\" é"
+        "by": {
+          "by": "cover",
+          "frame": 4294967301,
+          "cover": {
+            "role": "menu",
+            "name": "Products é",
+            "target": {
+              "$element": "3",
+              "$document": "document-7"
+            },
+            "controls": [
+              {
+                "role": "button",
+                "name": "Close",
+                "target": {
+                  "$element": "4",
+                  "$document": "document-7"
+                }
+              }
+            ],
+            "opener": {
+              "role": "button",
+              "name": "Shop",
+              "target": {
+                "$element": "5",
+                "$document": "document-7"
+              }
+            },
+            "escapable": true,
+            "passing": false,
+            "scroll": {
+              "direction": "up",
+              "pixels": 84,
+              "nested": false
+            }
+          }
+        }
       },
       "error": {
-        "kind": "driver_failure",
-        "stage": "target_validation",
-        "cause": "invalid_target",
-        "code": "invalid_target",
-        "detail": "the input point is covered by another element: button \"Accept all\" é"
+        "kind": "covered",
+        "role": "menu",
+        "name": "Products é",
+        "target": "[4294967301, \"document-7\", \"3\"]",
+        "controls": [
+          {
+            "role": "button",
+            "name": "Close",
+            "target": "[4294967301, \"document-7\", \"4\"]"
+          }
+        ],
+        "opener": {
+          "role": "button",
+          "name": "Shop",
+          "target": "[4294967301, \"document-7\", \"5\"]"
+        },
+        "escapable": true,
+        "passing": false,
+        "scroll": {
+          "direction": "up",
+          "pixels": 84,
+          "nested": false
+        }
       }
     },
     {
-      "name": "covered-by-nothing-named",
+      "name": "covered-by-no-element",
       "payload": {
-        "class": "target_covered"
+        "class": "target_covered",
+        "by": {
+          "by": "outside",
+          "frame": 0
+        }
       },
       "error": {
         "kind": "driver_failure",
         "stage": "target_validation",
         "cause": "invalid_target",
         "code": "invalid_target",
-        "detail": "the input point is covered by another element: None"
+        "detail": "the click point is outside the viewport even with the ref scrolled into view; choose a point in the part of the ref that fits on screen"
+      }
+    },
+    {
+      "name": "covered-while-ignoring-the-pointer",
+      "payload": {
+        "class": "target_covered",
+        "by": {
+          "by": "through",
+          "frame": 0
+        }
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the ref ignores the pointer, as a disabled control does, so a click would reach what is behind it; wait for the page to enable it, or act on another ref"
+      }
+    },
+    {
+      "name": "covered-where-the-ref-does-not-show",
+      "payload": {
+        "class": "target_covered",
+        "by": {
+          "by": "beside",
+          "frame": 0
+        }
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the click point misses the part of the ref that shows, as beside wrapped text or past the edge of a scroll area; run look on the ref, then click it with --at X,Y on a part that shows"
       }
     },
     {
@@ -554,63 +646,21 @@
         "stage": "target_validation",
         "cause": "invalid_target",
         "code": "invalid_target",
-        "detail": "the input point is covered by another element: None"
+        "detail": "the ref is covered; run look to see what is in the way"
       }
     },
     {
-      "name": "covered-by-true",
+      "name": "covered-by-text",
       "payload": {
         "class": "target_covered",
-        "by": true
+        "by": "nothing"
       },
       "error": {
         "kind": "driver_failure",
         "stage": "target_validation",
         "cause": "invalid_target",
         "code": "invalid_target",
-        "detail": "the input point is covered by another element: True"
-      }
-    },
-    {
-      "name": "covered-by-false",
-      "payload": {
-        "class": "target_covered",
-        "by": false
-      },
-      "error": {
-        "kind": "driver_failure",
-        "stage": "target_validation",
-        "cause": "invalid_target",
-        "code": "invalid_target",
-        "detail": "the input point is covered by another element: False"
-      }
-    },
-    {
-      "name": "covered-by-a-number",
-      "payload": {
-        "class": "target_covered",
-        "by": -12
-      },
-      "error": {
-        "kind": "driver_failure",
-        "stage": "target_validation",
-        "cause": "invalid_target",
-        "code": "invalid_target",
-        "detail": "the input point is covered by another element: -12"
-      }
-    },
-    {
-      "name": "covered-by-braces",
-      "payload": {
-        "class": "target_covered",
-        "by": "{by} {0}"
-      },
-      "error": {
-        "kind": "driver_failure",
-        "stage": "target_validation",
-        "cause": "invalid_target",
-        "code": "invalid_target",
-        "detail": "the input point is covered by another element: {by} {0}"
+        "detail": "the ref is covered; run look to see what is in the way"
       }
     },
     {
@@ -626,16 +676,77 @@
         "stage": "target_validation",
         "cause": "invalid_target",
         "code": "invalid_target",
-        "detail": "the input point is covered by another element: {\"a\":1}"
+        "detail": "the ref is covered; run look to see what is in the way"
+      }
+    },
+    {
+      "name": "covered-by-a-cover-without-a-frame",
+      "payload": {
+        "class": "target_covered",
+        "by": {
+          "by": "cover",
+          "cover": {
+            "role": "menu",
+            "name": "Products é",
+            "target": {
+              "$element": "3",
+              "$document": "document-7"
+            },
+            "controls": [
+              {
+                "role": "button",
+                "name": "Close",
+                "target": {
+                  "$element": "4",
+                  "$document": "document-7"
+                }
+              }
+            ],
+            "opener": {
+              "role": "button",
+              "name": "Shop",
+              "target": {
+                "$element": "5",
+                "$document": "document-7"
+              }
+            },
+            "escapable": true,
+            "passing": false,
+            "scroll": {
+              "direction": "up",
+              "pixels": 84,
+              "nested": false
+            }
+          }
+        }
       },
-      "python": {
+      "error": {
         "kind": "driver_failure",
         "stage": "target_validation",
         "cause": "invalid_target",
         "code": "invalid_target",
-        "detail": "the input point is covered by another element: {'a': 1}"
+        "detail": "the ref is covered; run look to see what is in the way"
+      }
+    },
+    {
+      "name": "covered-by-a-cover-without-its-fields",
+      "payload": {
+        "class": "target_covered",
+        "by": {
+          "by": "cover",
+          "frame": 0,
+          "cover": {
+            "role": "div"
+          }
+        }
       },
-      "divergence": "Python prints a covering value that is not text with repr; the extension sends text, and Rust prints any other value as JSON"
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the ref is covered; run look to see what is in the way"
+      }
     },
     {
       "name": "content-unavailable-with-a-detail",

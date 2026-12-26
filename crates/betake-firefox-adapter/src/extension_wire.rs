@@ -239,7 +239,7 @@ pub fn failure(error: &ExtensionError) -> Failure {
         | ExtensionError::FocusMoved
         | ExtensionError::DropdownClosed
         | ExtensionError::HighlightMoved
-        | ExtensionError::TargetCovered { .. }
+        | ExtensionError::TargetCovered(_)
         | ExtensionError::ContentUnavailable
         | ExtensionError::DocumentGone
         | ExtensionError::Viewer

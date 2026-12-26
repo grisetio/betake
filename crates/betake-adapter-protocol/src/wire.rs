@@ -40,7 +40,7 @@ impl AttachmentsOut {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct AttachmentsIn(Vec<Option<Bytes>>);
 
 impl AttachmentsIn {
@@ -302,6 +302,46 @@ impl<T: Wire> Wire for Option<T> {
             | Value::Array(_)
             | Value::Object(_) => T::from_wire(value, input).map(Some),
         }
+    }
+}
+
+impl<T: Wire> Wire for Box<T> {
+    fn shape() -> Shape {
+        T::shape()
+    }
+
+    fn to_wire(&self, out: &mut AttachmentsOut) -> Value {
+        T::to_wire(self, out)
+    }
+
+    fn from_wire(value: &Value, input: &mut AttachmentsIn) -> Result<Self, Violation> {
+        T::from_wire(value, input).map(Self::new)
+    }
+}
+
+impl<T: Named> Named for Box<T> {
+    const NAME: &'static str = T::NAME;
+
+    fn definition() -> Definition {
+        T::definition()
+    }
+}
+
+impl<T: Fields> Fields for Box<T> {
+    fn field_shapes() -> Vec<(&'static str, Shape)> {
+        T::field_shapes()
+    }
+
+    fn write_fields(&self, object: &mut Object, out: &mut AttachmentsOut) {
+        T::write_fields(self, object, out);
+    }
+
+    fn read_fields(
+        object: &Object,
+        input: &mut AttachmentsIn,
+        extra: &[&str],
+    ) -> Result<Self, Violation> {
+        T::read_fields(object, input, extra).map(Self::new)
     }
 }
 

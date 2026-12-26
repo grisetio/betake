@@ -336,8 +336,8 @@ pub async fn ask_as(
         Command::CaptureStop => Operation::DiagnosticsCaptureStop,
         Command::CaptureStatus => Operation::DiagnosticsCaptureStatus,
         Command::CapturePurge => Operation::DiagnosticsCapturePurge,
+        Command::LogsList(_) => Operation::LogsList,
         Command::RequestStatus { .. }
-        | Command::LogsList(_)
         | Command::LogsExport(_)
         | Command::UsageReport(_)
         | Command::DetectionReport { .. }

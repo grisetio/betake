@@ -25,10 +25,12 @@ use betake_firefox::plan::{
 use betake_firefox::wire::command::{Command, FrameTarget, InputRun, Point as WirePoint};
 use betake_firefox::wire::ids::{FrameId, TabHandle};
 use betake_firefox::wire::json::{Finite, Json, Number, Object};
+use betake_firefox::wire::obstacle;
+use betake_page::{OUTSIDE_VIEW_DETAIL, Obstacle};
 use betake_protocol::FiniteF64;
 use tokio::sync::{Mutex, MutexGuard};
 
-use self::details::{COVERED_REF_DETAIL, FIXED_OUT_OF_VIEW_DETAIL, UNREVEALABLE_DETAIL};
+use self::details::{FIXED_OUT_OF_VIEW_DETAIL, UNREVEALABLE_DETAIL};
 use self::reply::{content_value, python_text, rect, view, wheel_spot};
 pub(crate) use self::reply::{number, whole};
 use crate::adapter::{Adapter, admitted};
@@ -249,10 +251,13 @@ fn truthy(fields: &Object, name: &str) -> bool {
     fields.get(name).is_some_and(Json::is_truthy)
 }
 
-fn grace_failure(failure: GraceFailure) -> Failure {
-    match failure {
-        GraceFailure::DeadlineExpired => Failure::DeadlineExpired,
-        GraceFailure::Unready(reason) => Failure::InvalidTarget(details::unready_target(&reason)),
+fn grace_failure(failure: GraceFailure, obstacle: Option<Obstacle>) -> Failure {
+    match (failure, obstacle) {
+        (GraceFailure::DeadlineExpired, _) => Failure::DeadlineExpired,
+        (GraceFailure::Unready(_), Some(obstacle)) => Failure::Obstructed(obstacle),
+        (GraceFailure::Unready(reason), None) => {
+            Failure::InvalidTarget(details::unready_target(&reason))
+        }
     }
 }
 
@@ -774,14 +779,16 @@ impl Input {
         })
     }
 
-    async fn covering(&self, target: &Target, point: Point) -> Result<Json, Failure> {
-        self.call(Command::InputCovered {
-            tab: self.tab.clone(),
-            frame: frame_id(target.frame())?,
-            target: target.marker(),
-            point: wire_point(point)?,
-        })
-        .await
+    async fn covering(&self, target: &Target, point: Point) -> Result<Option<Obstacle>, Failure> {
+        let found = self
+            .call(Command::InputCovered {
+                tab: self.tab.clone(),
+                frame: frame_id(target.frame())?,
+                target: target.marker(),
+                point: wire_point(point)?,
+            })
+            .await?;
+        Ok((!found.is_null()).then(|| obstacle::decode(&found)))
     }
 
     async fn ready(
@@ -809,6 +816,7 @@ impl Input {
                 .as_deref()
                 .and_then(details::unready_detail)
                 .map(str::to_owned);
+            let mut obstacle = None;
             if let Some(fields) = fields.filter(|fields| truthy(fields, "ready")) {
                 let found = rect(fields.get("box"))?;
                 let shown = view(fields.get("view"))?;
@@ -816,15 +824,12 @@ impl Input {
                     return Ok((found, shown, None));
                 };
                 let point = self.aim(aim, &found)?;
-                let covering = self.covering(target, point).await?;
-                if covering.is_null() {
+                obstacle = self.covering(target, point).await?;
+                let Some(obstacle) = &obstacle else {
                     return Ok((found, shown, Some(point)));
-                }
+                };
                 kind = Some(COVERED_KIND.to_owned());
-                unready = Some(format!(
-                    "{COVERED_REF_DETAIL}: {}",
-                    python_text(Some(&covering))
-                ));
+                unready = Some(obstacle.to_string());
             }
             let clock = self.clock();
             let noted = unready.as_ref().and(kind.as_deref());
@@ -835,7 +840,7 @@ impl Input {
                 self.remaining_ms() as f64,
             );
             if grace.expired(&clock) {
-                return Err(grace_failure(grace.failure()));
+                return Err(grace_failure(grace.failure(), obstacle));
             }
             self.sleep(WAIT_POLL).await?;
         }
@@ -882,9 +887,7 @@ impl Input {
         };
         let top = self.view().await?;
         if !top.rect().contains(spot) || !shown.rect().contains(spot) {
-            return Err(Failure::InvalidTarget(
-                details::OUTSIDE_VIEW_DETAIL.to_owned(),
-            ));
+            return Err(Failure::InvalidTarget(OUTSIDE_VIEW_DETAIL.to_owned()));
         }
         Ok(Pointed {
             rect: found,

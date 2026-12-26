@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Misses</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  #wrapped { width: 300px; }
+  #lead { display: inline-block; width: 280px; }
+  #locked { width: 160px; height: 40px; }
+  .strip { width: 300px; overflow: clip; }
+  #wide { width: 6000px; }
+  #cut { width: 1200px; }
+  article { position: relative; width: 300px; height: 80px; }
+  article a::after { content: ""; position: absolute; inset: 0; }
+  .busy { position: relative; width: 300px; }
+  .busy::after { content: ""; position: absolute; inset: 0; background: rgb(255 255 255 / 60%); }
+</style>
+</head>
+<body>
+<p id="wrapped"><span id="lead"></span><a href="#terms">I
+<br><br><br><br>am</a></p>
+<button type="button" id="locked">Locked</button>
+<article>
+  <button type="button">Save for later</button>
+  <a href="#story">Read the story</a>
+</article>
+<p id="status">ready</p>
+<div class="strip"><button type="button" id="wide">Whole reel</button></div>
+<div class="strip"><button type="button" id="cut">Next slides</button></div>
+<div class="busy"><button type="button">Refresh quote</button></div>
+</body>
+</html>

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{Point, Scroll, ScrollDirection, ScrollStop};
 use betake_adapter_protocol::{Bytes, ElementTarget, Event, FiniteF64, RequestId, TabId, ops};
-use betake_page::{FocusBlock, FocusReach};
+use betake_page::{FocusBlock, FocusReach, OUTSIDE_VIEW_DETAIL, Obstacle};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, OwnedMutexGuard};
 use tokio::time::{Instant, sleep};
@@ -47,7 +47,6 @@ const EDITABLE_STATES: &[&str] = &["visible", "enabled", "editable", "stable"];
 const INPUT_FAILURE: &str = "the page refused the input";
 const FIXED_OUT_OF_VIEW_DETAIL: &str =
     "the ref is fixed outside the viewport, so no scroll can bring it into view";
-const COVERED_REF_DETAIL: &str = "the ref is covered by another element";
 const UNREADY_GUIDANCE: &str =
     "it may still become ready: wait for the page to change, then try again";
 const INVALID_CHECK_DETAIL: &str = "check and uncheck require a checkbox or radio button";
@@ -62,7 +61,6 @@ const UNTYPABLE_TARGET_DETAIL: &str =
 const FOCUS_MISSED_DETAIL: &str = "the click did not focus the field, so no keys were sent; run look again and click the field itself";
 const FOCUS_KEPT_DETAIL: &str = "the click left focus on a field that already had it, so no keys were sent; run look again and act on the focused field";
 const POINT_OUTSIDE_DETAIL: &str = "the point is outside the ref";
-const OUTSIDE_VIEW_DETAIL: &str = "the click point is outside the viewport even with the ref scrolled into view; choose a point in the part of the ref that fits on screen";
 const SCROLLED_SINCE_LOOK_DETAIL: &str = "the page scrolled since look; run look again";
 const OUTSIDE_LOOK_DETAIL: &str = "the point is outside the look image";
 const NOTHING_HELD_DETAIL: &str = "no drag holds the button; drag --hold starts one";
@@ -532,11 +530,18 @@ pub(crate) async fn reveal<B: Backend>(
     Ok(())
 }
 
+fn obstacle(found: &Value, frame: u32) -> Obstacle {
+    Obstacle::decode(&found.to_string(), |document, handle| {
+        Target::new(frame, document, handle)?.token()
+    })
+}
+
 async fn covering<B: Backend>(
     runner: &Runner<'_, B>,
     target: &Target,
+    rect: Rect,
     top_point: (f64, f64),
-) -> Result<Option<String>, Refusal> {
+) -> Result<Option<Obstacle>, Refusal> {
     let offset = frame_offset(runner, target.frame).await?;
     let local = (top_point.0 - offset.0, top_point.1 - offset.1);
     let hit = match runner
@@ -551,8 +556,8 @@ async fn covering<B: Backend>(
         Ok(value) => value,
         Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
     };
-    if let Some(blocker) = hit.as_str() {
-        return Ok(Some(blocker.to_owned()));
+    if !hit.is_null() {
+        return Ok(Some(obstacle(&hit, target.frame)));
     }
     let mut current = target.frame;
     while let Some(parent) = runner.parent(current) {
@@ -570,7 +575,17 @@ async fn covering<B: Backend>(
             .run(
                 parent,
                 scripts::INPUT_FRAME_COVERING,
-                json!({ "point": [rel_point.0, rel_point.1], "frame": rel_frame }),
+                json!({
+                    "point": [rel_point.0, rel_point.1],
+                    "frame": rel_frame,
+                    "box": [
+                        rect.x - parent_offset.0,
+                        rect.y - parent_offset.1,
+                        rect.width,
+                        rect.height,
+                    ],
+                    "child": current,
+                }),
                 None,
             )
             .await
@@ -578,8 +593,8 @@ async fn covering<B: Backend>(
             Ok(value) => value,
             Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
         };
-        if let Some(blocker) = parent_hit.as_str() {
-            return Ok(Some(blocker.to_owned()));
+        if !parent_hit.is_null() {
+            return Ok(Some(obstacle(&parent_hit, parent)));
         }
         current = parent;
     }
@@ -593,7 +608,7 @@ async fn ready<B: Backend>(
     aim: Option<&(dyn Fn(Rect) -> (f64, f64) + Sync)>,
     grace: ReadyGrace,
 ) -> Result<(Rect, ViewportInfo, Option<(f64, f64)>), Refusal> {
-    let mut last_reason: Option<String> = None;
+    let mut unready = Refusal::InvalidTarget("the ref is not ready");
     loop {
         let reply = match runner
             .run(
@@ -622,22 +637,17 @@ async fn ready<B: Backend>(
                 return Ok((rect, view, None));
             };
             let spot = aim(rect);
-            match covering(runner, target, spot).await? {
+            match covering(runner, target, rect, spot).await? {
                 None => return Ok((rect, view, Some(spot))),
-                Some(blocker) => {
-                    last_reason = Some(format!("{COVERED_REF_DETAIL}: {blocker}"));
-                }
+                Some(obstacle) => unready = Refusal::Obstructed(obstacle),
             }
         } else if let Some(state) = reply.get("state").and_then(Value::as_str)
             && let Some(detail) = unready_detail(state)
         {
-            last_reason = Some(detail.to_owned());
+            unready = unready_refusal(detail);
         }
         if grace.expired() {
-            return Err(match last_reason {
-                Some(reason) => unready_refusal(&reason),
-                None => Refusal::InvalidTarget("the ref is not ready"),
-            });
+            return Err(unready);
         }
         sleep(READY_POLL).await;
     }
@@ -729,18 +739,16 @@ async fn press_target_at<B: Backend>(
     core: &Arc<Shared<B>>,
     tab_id: &TabId,
     runner: &Runner<'_, B>,
-    target: Option<&Target>,
+    check: Option<(&Target, Rect)>,
     serial: OwnedMutexGuard<()>,
     spot: (f64, f64),
 ) -> Result<OwnedMutexGuard<()>, Refusal> {
     let start = pointer_start(core, tab_id, spot);
     send_mouse(core, tab_id, glide_moves(start, spot, 0)).await?;
-    if let Some(target) = target
-        && let Some(blocker) = covering(runner, target, spot).await?
+    if let Some((target, rect)) = check
+        && let Some(obstacle) = covering(runner, target, rect, spot).await?
     {
-        return Err(Refusal::InvalidTargetDetail(format!(
-            "{COVERED_REF_DETAIL}: {blocker}"
-        )));
+        return Err(Refusal::Obstructed(obstacle));
     }
     press_and_release(core, tab_id, serial, spot).await
 }
@@ -872,11 +880,12 @@ async fn press_choice_point<B: Backend>(
             continue;
         };
         let spot = best.center();
-        if covering(runner, target, spot).await?.is_some() {
+        if covering(runner, target, rect, spot).await?.is_some() {
             continue;
         }
         visible.mark();
-        let serial = press_target_at(core, tab_id, runner, Some(target), serial, spot).await?;
+        let check = Some((target, rect));
+        let serial = press_target_at(core, tab_id, runner, check, serial, spot).await?;
         return Ok((serial, true));
     }
     if !items.is_empty() && crowded == items.len() {
@@ -984,7 +993,7 @@ pub(crate) async fn click<B: Backend>(
             return Ok(());
         }
     }
-    let (_, _, spot) = pointer_target(
+    let (rect, _, spot) = pointer_target(
         &runner,
         &target,
         POINTER_STATES,
@@ -994,8 +1003,8 @@ pub(crate) async fn click<B: Backend>(
     )
     .await?;
     visible.mark();
-    let check_target = call.point.is_none().then_some(&target);
-    let _serial = press_target_at(&core, &call.tab_id, &runner, check_target, serial, spot).await?;
+    let check = call.point.is_none().then_some((&target, rect));
+    let _serial = press_target_at(&core, &call.tab_id, &runner, check, serial, spot).await?;
     Ok(())
 }
 
@@ -1377,10 +1386,11 @@ async fn choose<B: Backend>(
         return Err(Refusal::InvalidTarget(INVALID_CHECK_DETAIL));
     }
     let _serial = if hidden.is_none() {
-        let (_, _, spot) =
+        let (rect, _, spot) =
             pointer_target(&runner, &target, POINTER_STATES, None, None, grace).await?;
         visible.mark();
-        press_target_at(&core, &tab_id, &runner, Some(&target), serial, spot).await?
+        let check = Some((&target, rect));
+        press_target_at(&core, &tab_id, &runner, check, serial, spot).await?
     } else {
         let (serial, pressed) =
             press_choice_point(&core, &tab_id, &runner, &target, serial, &visible).await?;
@@ -1431,7 +1441,7 @@ async fn focus_editable<B: Backend>(
     kind: Option<&str>,
     aim: Option<&(dyn Fn(Rect) -> (f64, f64) + Sync)>,
 ) -> Result<(OwnedMutexGuard<()>, Option<ElementTarget>), Refusal> {
-    let (_, _, spot) = pointer_target(
+    let (rect, _, spot) = pointer_target(
         action.runner,
         target,
         EDITABLE_STATES,
@@ -1460,7 +1470,7 @@ async fn focus_editable<B: Backend>(
         action.core,
         action.tab_id,
         action.runner,
-        Some(target),
+        Some((target, rect)),
         serial,
         spot,
     )

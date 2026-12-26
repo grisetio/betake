@@ -20,7 +20,7 @@ pub const FIELD_ROLES: [&str; 9] = [
     "switch",
     "textbox",
 ];
-const CLOSE_ROLES: [&str; 2] = ["button", "link"];
+pub const CLOSE_ROLES: [&str; 2] = ["button", "link"];
 const CONSENT_TOGGLE_ROLES: [&str; 3] = ["checkbox", "switch", "menuitemcheckbox"];
 const CONSENT_CONTROL_ROLES: [&str; 5] =
     ["button", "radio", "checkbox", "switch", "menuitemcheckbox"];
@@ -29,6 +29,7 @@ const CONSENT_CONTROLS_NEEDED: usize = 2;
 const REFUSED: &str = "refused";
 
 const CLOSE_NAME: &str = r"(?:close|dismiss)(?: (?:this )?(?:dialog|modal|popup|pop-up|banner|window|message|notification|overlay))?|no,? thanks|not now|maybe later|fermer(?: (?:la (?:fenêtre|boîte de dialogue|bannière|notification)|le message|la fenêtre modale)| et revenir .+)?|non,? merci|plus tard|pas maintenant|(?:(?:dialog|fenster|hinweis|banner|meldung) )?schlie(?:ß|ss)en|nein,? danke|(?:vielleicht )?später|jetzt nicht|nicht jetzt|cerrar(?: (?:la )?(?:ventana|diálogo|mensaje|aviso|banner))?|no,? gracias|ahora no|(?:quizás )?más tarde|chiudi(?: (?:la )?(?:finestra|finestra di dialogo|messaggio|avviso|banner))?|no,? grazie|non ora|(?:forse )?più tardi|[×✕✖✗xX]";
+const CLOSE_WHAT: &str = r"(?:close|dismiss|hide)(?:(?: .+)? (?:ad|alert|announcement|assistant|banner|bar|calendar|chat|dialog|drawer|dropdown|filters|help|menu|message|modal|nav|navigation|notice|notification|overlay|panel|picker|player|popover|popup|pop-up|preview|prompt|search|sheet|sidebar|submenu|suggestions|toast|toolbar|tooltip|tour|video|widget|window))?|(?:fermer|masquer)(?: (?:le |la |les |l['’])(?:aide|alerte|annonce|bandeau|bannière|barre|calendrier|chat|menu|navigation|notification|panneau|publicité|recherche|volet)(?: .+)?)?|(?:cerrar|ocultar)(?: (?:el |la |los |las )?(?:aviso|ayuda|banner|barra|búsqueda|calendario|chat|menú|navegación|notificación|panel)(?: .+)?)?|(?:chiudi|nascondi)(?: (?:il |la |lo |l['’])?(?:avviso|banner|barra|calendario|chat|menu|navigazione|notifica|pannello|ricerca)(?: .+)?)?|(?:.*(?:banner|chat|dialog|fenster|hilfe|hinweis|kalender|leiste|menü|navigation|suche) )?(?:schlie(?:ß|ss)en|ausblenden)";
 const CONSENT_WORDS: &str = r"cookie|consent|privacy|gdpr";
 const CONSENT_TOPIC: &str = r"cookie|consent|consenso|einwilligung|tracking|tracker|traceur|gdpr|rgpd|dsgvo|privacy|vie privée|datenschutz|privatsphäre|privacidad";
 const CONSENT_CONTROL_WORDS: &str =
@@ -48,6 +49,7 @@ const SAVE_NAME: &str = r"save(?: (?:my |your )?(?:choices|preferences|settings|
 
 struct Patterns {
     close: Regex,
+    close_cover: Regex,
     consent_words: Regex,
     consent_topic: Regex,
     consent_control_words: Regex,
@@ -88,6 +90,7 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| {
     let purpose = format!("(?P<verb>{REFUSE_WORD}|{ACCEPT_VERB}) (?P<purpose>.+)");
     Patterns {
         close: whole(CLOSE_NAME),
+        close_cover: whole(&format!("{CLOSE_NAME}|{CLOSE_WHAT}")),
         consent_words: anywhere(CONSENT_WORDS),
         consent_topic: anywhere(CONSENT_TOPIC),
         consent_control_words: anywhere(CONSENT_CONTROL_WORDS),
@@ -454,6 +457,31 @@ pub fn refusal(layers: &[(&DescribedElement, &[DescribedElement])]) -> Option<Re
     })
 }
 
+fn close_control<'a>(
+    controls: impl Iterator<Item = &'a DescribedElement>,
+    named: &Regex,
+) -> Option<&'a DescribedElement> {
+    controls
+        .filter(|element| {
+            element.target.is_some()
+                && role_in(element, &CLOSE_ROLES)
+                && element
+                    .descriptor
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| named.is_match(strip(name)))
+        })
+        .min_by_key(|element| {
+            CLOSE_ROLES
+                .iter()
+                .position(|role| *role == element.descriptor.role.as_str())
+        })
+}
+
+pub fn cover_close(controls: &[DescribedElement]) -> Option<&DescribedElement> {
+    close_control(controls.iter(), &PATTERNS.close_cover)
+}
+
 pub struct Inside<'a> {
     pub elements: &'a [DescribedElement],
     pub frame_urls: &'a [String],
@@ -489,23 +517,7 @@ pub fn classify(
         .clone()
         .filter(|name| !name.is_empty())
         .or(heading);
-    let close = controls
-        .iter()
-        .filter(|element| {
-            element.target.is_some()
-                && role_in(element, &CLOSE_ROLES)
-                && element
-                    .descriptor
-                    .name
-                    .as_deref()
-                    .is_some_and(|name| patterns.close.is_match(strip(name)))
-        })
-        .min_by_key(|element| {
-            CLOSE_ROLES
-                .iter()
-                .position(|role| *role == element.descriptor.role.as_str())
-        })
-        .map(|element| (*element).clone());
+    let close = close_control(controls.iter().copied(), &patterns.close).cloned();
     let consent = std::iter::once(name.as_deref())
         .chain(
             controls
@@ -569,6 +581,41 @@ mod tests {
         assert!(patterns.accept_all.is_match("Accept all"));
         assert!(patterns.save.is_match("Save my choices and close"));
         assert!(super::searches_purpose("reject analytics"));
+    }
+
+    #[test]
+    fn a_name_closes_a_cover_only_when_it_ends_in_what_covers() {
+        let closes =
+            |name: &str| super::cover_close(&[element("button", name, Some("c"))]).is_some();
+        for name in [
+            "Close",
+            "Hide",
+            "Close menu",
+            "Close account menu",
+            "Hide support chat",
+            "Dismiss cookie banner",
+            "Fermer le menu principal",
+            "Masquer l'aide",
+            "Ocultar la barra lateral",
+            "Chiudi il pannello",
+            "Navigationsmenü schließen",
+            "Cookie-Banner ausblenden",
+        ] {
+            assert!(closes(name), "{name}");
+        }
+        for name in [
+            "Close account",
+            "Close the deal",
+            "Close position",
+            "Hide my profile",
+            "Fermer le compte",
+            "Cerrar sesión",
+            "Chiudi il conto",
+            "Konto schließen",
+            "Enclose menu",
+        ] {
+            assert!(!closes(name), "{name}");
+        }
     }
 
     #[test]

@@ -21,6 +21,34 @@
     },
     {
       "value": {
+        "kind": "covered",
+        "role": "dialog",
+        "name": "Cookies",
+        "target": "0:doc:3",
+        "controls": [
+          {
+            "role": "button",
+            "name": "Close",
+            "target": "0:doc:4"
+          }
+        ],
+        "opener": {
+          "role": "button",
+          "name": "é ✓",
+          "target": "0:doc:5"
+        },
+        "escapable": true,
+        "passing": false,
+        "scroll": {
+          "direction": "up",
+          "pixels": 84,
+          "nested": false
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
         "kind": "navigation_failed",
         "reason": "name_not_resolved"
       },

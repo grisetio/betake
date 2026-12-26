@@ -219,6 +219,7 @@
     "AdapterError": {"kind": "union", "tag": "kind", "doc": "Why a request failed. The detail strings are the agent-facing text the driver chose.", "variants": [
       ["failed", "PlainFailure"],
       ["driver_failure", "DriverFailure"],
+      ["covered", "Cover"],
       ["navigation_failed", "NavigationFailed"],
       ["launch_failed", "LaunchFailed"],
       ["addon_refused", "AddonRefused"],
@@ -232,6 +233,9 @@
     ]},
     "PlainFailure": {"kind": "struct", "fields": [["code", "ErrorCode"], ["detail", "string"]]},
     "DriverFailure": {"kind": "struct", "fields": [["stage", "DiagnosticStage"], ["cause", "SanitizedCause"], ["code", "ErrorCode"], ["detail", "string"]]},
+    "Cover": {"kind": "struct", "doc": "What lies over the point the input would have landed on, so nothing was pressed. Its code is invalid_target. The broker finds the refs and writes the agent-facing text.", "fields": [["role", "string", "the accessible role, or the tag name when it has none"], ["name", {"option": "string"}, "the accessible name, or the start of the text it shows"], ["target", "ElementTarget"], ["controls", {"list": "CoverControl"}, "the buttons and links it shows, empty when it lies in the page's flow"], ["opener", {"option": "CoverControl"}, "the expanded control outside it that opened it"], ["escapable", "bool", "it is a popup that Escape usually closes"], ["passing", "bool", "it shows progress or a notice without controls, so it may leave by itself"], ["scroll", {"option": "CoverScroll"}, "the shortest scroll that brings the whole target clear of it"]]},
+    "CoverControl": {"kind": "struct", "fields": [["role", "string"], ["name", "string"], ["target", "ElementTarget"]]},
+    "CoverScroll": {"kind": "struct", "fields": [["direction", "ScrollDirection"], ["pixels", "int"], ["nested", "bool", "the target's own scroll area moves it, not the page"]]},
     "NavigationFailed": {"kind": "struct", "fields": [["reason", "NavigationFailureReason"]]},
     "LaunchFailed": {"kind": "struct", "fields": [["cause", "LaunchFailureCause"], ["detail", "string"]]},
     "AddonRefused": {"kind": "struct", "doc": "An add-on the configuration names is missing or invalid, so the browser was not started. Its code is browser_cannot_start: retrying cannot help until the user fixes the add-on.", "fields": [["cause", "LaunchFailureCause"], ["detail", "string"]]},

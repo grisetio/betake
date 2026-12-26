@@ -185,6 +185,7 @@ pub fn error_code(error: &LiveAdapterError) -> Option<ErrorCode> {
         LiveAdapterError::Failed { error, .. } => match error {
             AdapterError::Failed(failure) => Some(failure.code),
             AdapterError::DriverFailure(failure) => Some(failure.code),
+            AdapterError::Covered(_) => Some(ErrorCode::InvalidTarget),
             AdapterError::NavigationFailed(_)
             | AdapterError::LaunchFailed(_)
             | AdapterError::AddonRefused(_)

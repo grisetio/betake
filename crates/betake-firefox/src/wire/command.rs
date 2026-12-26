@@ -421,7 +421,7 @@ pub enum Command {
         tab: TabHandle,
         frame: FrameId,
         name: String,
-        content: Vec<u8>,
+        content: betake_adapter_protocol::Bytes,
     },
     UploadAnswered {
         tab: TabHandle,

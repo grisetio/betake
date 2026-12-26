@@ -1253,6 +1253,33 @@ fn request_bytes(engine: &Engine, id: i64, call: impl Call) -> usize {
 }
 
 #[test]
+fn the_queue_accepts_one_maximum_upload_but_not_two() -> Result<(), Box<dyn std::error::Error>> {
+    let fake = Fake::new(
+        "upload-bound",
+        &json!({"welcome": {"capabilities": ["core", "uploads"]}, "replies": []}),
+    );
+    run(async {
+        let (engine, driver) = Engine::unstarted(&fake.command()).await?;
+        let upload = ops::Upload {
+            tab_id: tab(),
+            target: ElementTarget::new("e1").ok_or("invalid target")?,
+            file: betake_adapter_protocol::types::UploadFile {
+                name: "full.bin".to_owned(),
+                content: Bytes::from(vec![0; betake_protocol::MAX_FILE_BYTES]),
+            },
+        };
+        let first = engine.link.send(upload.clone(), &deadline())?;
+        assert_eq!(
+            engine.link.send(upload, &deadline()).err(),
+            Some(EngineError::Backpressure)
+        );
+        drop(driver);
+        assert_eq!(first.await, Err(EngineError::Lost));
+        Ok(())
+    })
+}
+
+#[test]
 fn a_request_whose_frame_would_pass_the_queued_bytes_bound_is_refused_while_cancels_go_out() {
     let fake = Fake::new(
         "bytes-bound",

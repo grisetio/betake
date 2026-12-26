@@ -1,0 +1,681 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "welcome": {
+          "capabilities": [
+            "core",
+            "observe",
+            "input",
+            "dialogs",
+            "downloads"
+          ]
+        },
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "capture",
+            "result": {
+              "url": "https://example.com/",
+              "document": {
+                "entries": [
+                  {
+                    "kind": "node",
+                    "depth": 0,
+                    "role": "button",
+                    "name": "Export",
+                    "states": [],
+                    "target": "b1",
+                    "interactive": true
+                  }
+                ]
+              }
+            },
+            "repeat": true
+          },
+          {
+            "operation": "inertness",
+            "result": {
+              "dialogs": [],
+              "inert_controls": 0
+            },
+            "repeat": true
+          },
+          {
+            "operation": "hold_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "release_dialogs",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "settle",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          },
+          {
+            "operation": "click",
+            "result": null,
+            "send": [
+              {
+                "event": "dialog_opened",
+                "data": {
+                  "tab_id": "tab-1",
+                  "dialog": {
+                    "kind": "confirm",
+                    "message": "Export?",
+                    "default_value": ""
+                  },
+                  "held": true
+                }
+              }
+            ]
+          },
+          {
+            "operation": "answer_dialog",
+            "result": null,
+            "send": [
+              {
+                "event": "dialog_closed",
+                "data": {
+                  "tab_id": "tab-1"
+                }
+              }
+            ]
+          },
+          {
+            "operation": "await_download",
+            "result": {
+              "started": false,
+              "loading": null
+            },
+            "repeat": true
+          },
+          {
+            "operation": "take_downloads",
+            "result": [],
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.snapshot",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "content": "[tab=tab-1 url=\"https://example.com/\"]\n- button \"Export\" [ref=e1]"
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "page.click",
+        "arguments": {
+          "ref": "@e1"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "succeeded",
+        "result": {
+          "changed": true,
+          "dialog": {
+            "kind": "confirm",
+            "message": "Export?"
+          }
+        }
+      }
+    },
+    {
+      "closed": "b"
+    },
+    {
+      "send": "c",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "c",
+      "frame": {
+        "type": "request",
+        "request_id": "r3",
+        "operation": "page.wait_download",
+        "arguments": {
+          "download": true
+        }
+      }
+    },
+    {
+      "receive": "c",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "c",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r3"
+      }
+    },
+    {
+      "receive": "c",
+      "frame": {
+        "type": "result",
+        "request_id": "r3",
+        "status": "failed",
+        "error": {
+          "code": "covered_by_modal",
+          "detail": "answer the open dialog first: betake dialog accept --tab tab-1 or betake dialog dismiss --tab tab-1"
+        }
+      }
+    },
+    {
+      "closed": "c"
+    },
+    {
+      "send": "d",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "d",
+      "frame": {
+        "type": "request",
+        "request_id": "r4",
+        "operation": "dialog.accept",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "d",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "d",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r4"
+      }
+    },
+    {
+      "receive": "d",
+      "frame": {
+        "type": "result",
+        "request_id": "r4",
+        "status": "succeeded",
+        "result": {
+          "changed": false
+        }
+      }
+    },
+    {
+      "closed": "d"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 4,
+              "minors": [
+                0,
+                1
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "create_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "inertness",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 4,
+            "operation": "capture",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 5,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 6,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 7,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "b1"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 8,
+            "operation": "hold_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 9,
+            "operation": "geometry",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "targets": [
+                "b1"
+              ],
+              "shown": false
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 10,
+            "operation": "click",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": "b1",
+              "point": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 11,
+            "operation": "await_download",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "since_ms": 0,
+              "timeout_ms": 3333
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 12,
+            "operation": "settle",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "quiet_ms": 150,
+              "timeout_ms": 2000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 13,
+            "operation": "release_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "hold": 8
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 14,
+            "operation": "take_downloads",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "timeout_ms": 5000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 15,
+            "operation": "hold_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 16,
+            "operation": "answer_dialog",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "accept": true,
+              "text": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 17,
+            "operation": "await_download",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "since_ms": 0,
+              "timeout_ms": 3333
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 18,
+            "operation": "settle",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "quiet_ms": 150,
+              "timeout_ms": 2000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 19,
+            "operation": "inertness",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "dialogs": []
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 20,
+            "operation": "capture",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "target": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 21,
+            "operation": "release_dialogs",
+            "deadline_ms": null,
+            "arguments": {
+              "hold": 15
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 22,
+            "operation": "take_downloads",
+            "deadline_ms": 10000,
+            "arguments": {
+              "tab_id": "tab-1",
+              "timeout_ms": 5000
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 23,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

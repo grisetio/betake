@@ -259,6 +259,34 @@ fn purge_removes_artifacts_and_temporaries_and_counts_the_artifacts() {
 }
 
 #[test]
+fn a_full_download_survives_reopening_and_one_extra_byte_is_never_published()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("download-limit")?;
+    let path = scratch.join("downloads");
+    let mut store = ArtifactStore::<Downloads>::open(&path, at(NOW))?;
+    let name = "full.bin".parse::<ArtifactName>()?;
+    let limit = 45 * 1024 * 1024;
+    let bytes = vec![b'x'; limit];
+    let saved = store.write(SESSION, &bytes, ids(1), name.clone(), at(NOW))?;
+    let mut entry = store.begin(SESSION, ids(2), name.clone(), at(NOW))?;
+    entry.write_all(&bytes)?;
+    assert!(matches!(
+        entry.write_all(b"x"),
+        Err(StoreError::TooLarge { .. })
+    ));
+    drop(entry);
+    drop(store);
+    let mut reopened = ArtifactStore::<Downloads>::open(&path, at(NOW))?;
+    assert_eq!(
+        limit as u64,
+        fs::metadata(reopened.path_of(SESSION, &saved, &name))?.len()
+    );
+    assert_eq!(1, reopened.artifacts(at(NOW))?.len());
+    assert_eq!(1, names(&path.join(SESSION_NAME))?.len());
+    Ok(())
+}
+
+#[test]
 fn a_write_takes_25_mib_and_refuses_more_leaving_nothing_behind() {
     let scratch = Scratch::new("limit").unwrap();
     let path = scratch.join("captures");
@@ -274,9 +302,15 @@ fn a_write_takes_25_mib_and_refuses_more_leaving_nothing_behind() {
     let streamed = entry.write_all(b"x");
     drop(entry);
 
-    assert!(matches!(refused, Err(StoreError::TooLarge)));
-    assert!(matches!(streamed, Err(StoreError::TooLarge)));
-    assert!(StoreError::TooLarge.to_string().contains("25 MiB"));
+    assert!(matches!(refused, Err(StoreError::TooLarge { .. })));
+    assert!(matches!(streamed, Err(StoreError::TooLarge { .. })));
+    assert!(
+        StoreError::TooLarge {
+            limit: MAX_ARTIFACT_BYTES
+        }
+        .to_string()
+        .contains("25 MiB")
+    );
     let shelf = path.join(SESSION_NAME);
     assert_eq!(
         MAX_ARTIFACT_BYTES,

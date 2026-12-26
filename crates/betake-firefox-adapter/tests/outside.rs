@@ -756,13 +756,23 @@ fn a_finished_download_is_read_from_the_download_folder_and_discarded() {
                 b"",
                 Some(DownloadFailure::Failed)
             ),
-            file(
-                "broken",
-                "application/octet-stream",
-                b"",
-                Some(DownloadFailure::Failed)
-            ),
         ])
+    );
+    assert_eq!(
+        sent(&scene, "download_discard"),
+        ["a", "b", "c", "d"].map(|handle| json!({"download": handle}))
+    );
+    assert_eq!(
+        adapter.call(ops::TakeDownloads {
+            tab_id: tab("tab-1"),
+            timeout_ms: 1_000,
+        }),
+        Ok(vec![file(
+            "broken",
+            "application/octet-stream",
+            b"",
+            Some(DownloadFailure::Failed)
+        ),])
     );
     assert_eq!(
         sent(&scene, "download_discard"),
@@ -987,6 +997,26 @@ fn upload_file() -> UploadFile {
         name: "notes.txt".into(),
         content: Bytes::from_static(b"hi"),
     }
+}
+
+#[test]
+fn an_oversized_upload_never_arms_the_chooser() {
+    let scene = Scene::new("upload-limit");
+    let mut adapter = Driven::start(&scene, &script(Vec::new()));
+    opened(&mut adapter);
+    assert_eq!(
+        adapter.call(ops::Upload {
+            tab_id: tab("tab-1"),
+            target: token(),
+            file: UploadFile {
+                name: "large.bin".to_owned(),
+                content: Bytes::from(vec![7; betake_protocol::MAX_FILE_BYTES + 1]),
+            },
+        }),
+        Err(invalid("FILE must not exceed 45 MiB"))
+    );
+    assert!(sent(&scene, "upload_arm").is_empty());
+    assert!(adapter.close().success());
 }
 
 #[test]

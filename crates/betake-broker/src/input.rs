@@ -46,6 +46,10 @@ pub enum InputRefusal {
     HeldByDismissed(String),
     #[error("no dialog is open")]
     NoDialog,
+    #[error(
+        "answer the open dialog first: betake dialog accept --tab {0} or betake dialog dismiss --tab {0}"
+    )]
+    OpenDialog(TabId),
     #[error("only a prompt dialog takes text")]
     PromptOnly,
     #[error(
@@ -70,7 +74,7 @@ impl InputRefusal {
             Self::HeldButton | Self::NoDragHeld | Self::PromptOnly | Self::Look(_) => {
                 ErrorCode::InvalidTarget
             }
-            Self::Covered { .. } => ErrorCode::CoveredByModal,
+            Self::Covered { .. } | Self::OpenDialog(_) => ErrorCode::CoveredByModal,
             Self::HeldByDismissed(_) => ErrorCode::StaleRef,
             Self::NoDialog => ErrorCode::NotFound,
             Self::BeforeVisibleInput => ErrorCode::ObservationFailed,
@@ -93,6 +97,7 @@ impl InputRefusal {
             | Self::Covered { .. }
             | Self::HeldByDismissed(_)
             | Self::NoDialog
+            | Self::OpenDialog(_)
             | Self::PromptOnly
             | Self::CrashedBeforeVisibleInput
             | Self::UnknownOutcome

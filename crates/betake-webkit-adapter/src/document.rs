@@ -1,10 +1,10 @@
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{MediaBody, ShownDocument, ShownDocumentState, ShownFile};
+use betake_core::downloads::DOWNLOAD_MAX_BYTES as BODY_LIMIT;
 use betake_webkit::protocol::network::{RequestId, Response};
 use serde_json::Value;
 
 pub(crate) const PAGE_TYPES: [&str; 2] = ["application/xhtml+xml", "text/html"];
-pub(crate) const BODY_LIMIT: usize = 25 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Body {
@@ -219,9 +219,7 @@ mod tests {
     use betake_webkit::protocol::network::{RequestId, Response};
     use serde_json::json;
 
-    use super::{
-        BODY_LIMIT, Body, MainResponse, PAGE_TYPES, Shown, disposition_name, file, read, shown,
-    };
+    use super::{Body, MainResponse, PAGE_TYPES, Shown, disposition_name, file, read, shown};
 
     fn response(mime_type: &str, headers: serde_json::Value) -> MainResponse {
         let response: Response = serde_json::from_value(json!({
@@ -237,12 +235,11 @@ mod tests {
     }
 
     #[test]
-    fn the_page_types_and_body_limit_match_betake_core() {
+    fn the_page_types_match_betake_core() {
         assert_eq!(
             betake_core::shown_documents::DOCUMENT_PAGE_TYPES,
             PAGE_TYPES
         );
-        assert_eq!(betake_core::downloads::DOWNLOAD_MAX_BYTES, BODY_LIMIT);
     }
 
     #[test]

@@ -173,6 +173,7 @@ async fn converse<Stream: AsyncRead + AsyncWrite + Unpin>(
     let request = Request::parse(&peer.receive().await?)?;
     let _presence = broker.begin(session);
     let admitted = admitted(broker, &request, &minor)?;
+    drop(request.arguments);
     let client = ClientUsage {
         skill_hash: hello
             .skill_hash

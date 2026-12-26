@@ -291,9 +291,14 @@ impl EngineLink {
             if state.slots.len() >= MAX_WAITING_REQUESTS {
                 return Err(EngineError::Backpressure);
             }
+            let queue_limit = if C::OPERATION == Operation::Upload {
+                MAX_QUEUED_BYTES + betake_protocol::MAX_FILE_BYTES
+            } else {
+                MAX_QUEUED_BYTES
+            };
             let ticket = state
                 .session
-                .send_within(call, deadline, MAX_QUEUED_BYTES)
+                .send_within(call, deadline, queue_limit)
                 .map_err(|error| match error {
                     SendError::Unsupported(operation) => EngineError::Unsupported(operation),
                     SendError::NotReady | SendError::Closed => EngineError::Lost,

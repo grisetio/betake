@@ -15,7 +15,7 @@ const CHOOSE_CALL: &str = "element.click();";
 const COLLECT_OWNERS_MARKER: &str = "querySelectorAll('iframe, frame')";
 const CHILD_FRAME: &str = "child-frame";
 const SAVED_DOWNLOAD: &[u8] = b"%PDF-webkit";
-const LARGE_BYTES: usize = 25 * 1024 * 1024 + 1;
+const LARGE_BYTES: usize = betake_core::downloads::DOWNLOAD_MAX_BYTES + 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scenario {

@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `betake fetch` waits for a busy site's turn until the request's own deadline, before it opens a tab, and the wait no longer counts against the time a page has to load.
 - `betake fetch` help says it loads its eight pages four at a time, as it does.
 - Looks, downloads, saves, and diagnostic captures are stored under a directory of the session that made them, so a mount of one session's directory shows no other session's files. Files stored by an earlier version still expire after 24 hours.
+- Raised the per-file upload and download limit from 25 MiB to 45 MiB (#930).
 
 ### Fixed
 
@@ -31,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `select` chooses the named option when the page changes the list as the select takes focus, and steers again when the page redraws or closes the open dropdown.
 - `select` and `check` wait for a page that shows the new state late, and `select` says so when the page takes the choice and then resets it.
 - `fill` now replaces multiple paragraphs in a rich-text editor in one edit without using the clipboard. An already focused editor no longer needs to fit on screen for a click (#936).
+- `wait --download` now tells the agent to answer an open dialog first and can repeat the preceding browser action’s saved paths once without downloading the files again (#930).
 
 ## [0.2.0] - 2026-12-20
 

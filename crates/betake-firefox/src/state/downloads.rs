@@ -4,7 +4,8 @@ use super::standin::{
     Command, DownloadFailure, DownloadHandle, DownloadWait, Event, Finished, TabId,
 };
 
-pub const MAX_PENDING_DOWNLOADS_PER_TAB: usize = 8;
+pub use betake_core::downloads::MAX_PENDING_DOWNLOADS_PER_TAB;
+use betake_core::downloads::{DOWNLOADS_PER_TAKE, take_download_batch};
 const REPORTED_TOO_LARGE: &str = "too_large";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,6 +144,15 @@ impl Downloads {
         self.pending.remove(tab).unwrap_or_default()
     }
 
+    pub fn take_batch(&mut self, tab: &TabId) -> Vec<Pending> {
+        if let Some(pending) = self.pending.get_mut(tab)
+            && pending.len() > DOWNLOADS_PER_TAKE
+        {
+            return take_download_batch(pending);
+        }
+        self.take(tab)
+    }
+
     pub fn all_finished(&self, taken: &[Pending]) -> bool {
         taken
             .iter()
@@ -221,6 +231,25 @@ mod tests {
             "text/csv".to_owned(),
         );
         assert!(matches!(announced, Started::Announced(_)));
+    }
+
+    #[test]
+    fn a_full_tab_hands_over_every_pending_file_in_two_batches() {
+        let tab = TabId::new("tab-1");
+        let mut downloads = Downloads::default();
+        for index in 0..8 {
+            started(&mut downloads, &tab, &index.to_string());
+        }
+        for start in [0, 4] {
+            let batch = downloads.take_batch(&tab);
+            assert_eq!(4, batch.len());
+            for (offset, item) in batch.into_iter().enumerate() {
+                assert_eq!((start + offset).to_string(), item.handle().as_str());
+                downloads.collect(item);
+            }
+        }
+        assert!(!downloads.pending(&tab));
+        assert!(downloads.finished.is_empty());
     }
 
     #[test]

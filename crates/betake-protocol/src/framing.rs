@@ -3,6 +3,8 @@ use crate::encode::{self, EncodeError};
 use crate::value::Object;
 
 pub const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_FILE_BYTES: usize = 45 * 1024 * 1024;
+const _: () = assert!(4 * MAX_FILE_BYTES.div_ceil(3) < MAX_FRAME_BYTES);
 const PREFIX_BYTES: usize = 4;
 
 pub fn encode_frame(message: &Object) -> Result<Vec<u8>, EncodeError> {
@@ -126,7 +128,11 @@ impl FrameDecoder {
             if self.buffer.len() < length {
                 return Ok(messages);
             }
-            let payload: Vec<u8> = self.buffer.drain(..length).collect();
+            let payload = if self.buffer.len() == length {
+                std::mem::take(&mut self.buffer)
+            } else {
+                self.buffer.drain(..length).collect()
+            };
             self.payload_length = None;
             let message = decode_payload(&payload).inspect_err(|violation| {
                 self.violation = Some(violation.clone());

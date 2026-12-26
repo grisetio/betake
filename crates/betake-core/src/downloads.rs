@@ -1,6 +1,18 @@
 use crate::python::{mimetypes, text};
 
-pub const DOWNLOAD_MAX_BYTES: usize = 25 * 1024 * 1024;
+pub use betake_protocol::MAX_FILE_BYTES as DOWNLOAD_MAX_BYTES;
+pub const MAX_PENDING_DOWNLOADS_PER_TAB: usize = 8;
+pub const DOWNLOADS_PER_TAKE: usize = (betake_adapter_protocol::MAX_MESSAGE_BYTES
+    - betake_adapter_protocol::MAX_FRAME_BYTES)
+    / DOWNLOAD_MAX_BYTES;
+const _: () = assert!(MAX_PENDING_DOWNLOADS_PER_TAB.is_multiple_of(DOWNLOADS_PER_TAKE));
+
+pub fn take_download_batch<T>(pending: &mut Vec<T>) -> Vec<T> {
+    pending
+        .drain(..pending.len().min(DOWNLOADS_PER_TAKE))
+        .collect()
+}
+
 pub const DOWNLOAD_NAME_MAX_CHARS: usize = 100;
 pub const DOWNLOAD_FALLBACK_NAME: &str = "download";
 pub const DOWNLOAD_FALLBACK_TYPE: &str = "application/octet-stream";

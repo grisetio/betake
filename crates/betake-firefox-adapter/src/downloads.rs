@@ -58,10 +58,17 @@ pub fn read_download(
         Mode::empty(),
     )?;
     let file = File::from(opened);
-    if !file.metadata()?.is_file() {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
         return Err(refused());
     }
-    let mut content = Vec::new();
+    let Ok(size) = usize::try_from(metadata.len()) else {
+        return Ok(None);
+    };
+    if size > max_bytes {
+        return Ok(None);
+    }
+    let mut content = Vec::with_capacity(size.saturating_add(1));
     file.take(
         u64::try_from(max_bytes)
             .unwrap_or(u64::MAX)
@@ -201,7 +208,7 @@ pub async fn take_downloads(
     call: ops::TakeDownloads,
 ) -> Result<Vec<DownloadedFile>, Failure> {
     let tab = state_tab_id(&call.tab_id);
-    let main_taken = adapter.bookkeeping.borrow_mut().downloads.take(&tab);
+    let main_taken = adapter.bookkeeping.borrow_mut().downloads.take_batch(&tab);
     let (browser, taken) = if !main_taken.is_empty() {
         (BrowserKind::Main, main_taken)
     } else {
@@ -209,7 +216,7 @@ pub async fn take_downloads(
             .private_bookkeeping
             .borrow_mut()
             .downloads
-            .take(&tab);
+            .take_batch(&tab);
         if private_taken.is_empty() {
             return Ok(Vec::new());
         }

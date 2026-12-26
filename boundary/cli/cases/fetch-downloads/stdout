@@ -2,4 +2,4 @@
 downloaded: /data/downloads/0123-report.csv "report.csv" text/csv 198 bytes
 == https://b.example/ "T"
 Body
-download failed: "big.bin" application/octet-stream: larger than 25 MiB; cancelled
+download failed: "big.bin" application/octet-stream: larger than 45 MiB; cancelled

@@ -17,10 +17,10 @@ pub const GUIDANCE: &str = "betake is a real browser in the background that keep
     read shows the page as text with refs such as @e1 on its links, buttons, and form \
     controls, while find returns only matching elements, with refs; pass a ref to any \
     element command. Element actions report what they changed, so read again only for \
-    content you have not seen. betake reports each download with the path of the saved \
-    file, on the command that started it or as a late download on a later command. If an \
-    action's download is not reported, run wait --download, not a folder listing, a wait \
-    for text, or the action again.\n\n\
+    content you have not seen. betake prints the saved path on the command that \
+    started a download or as a late download on a later command. Answer \
+    any open dialog first. If the path is missing, run wait --download instead \
+    of repeating the action.\n\n\
     When meaning is visual, such as canvases, charts, colours, layout, or controls \
     without names, run look first and view the image it saves. When an exact number \
     matters and the image does not show it, run data: charts and configurators often \

@@ -517,8 +517,9 @@ mod tests {
         };
         let invalid = Some("file has an invalid file value".to_owned());
         assert_eq!(invalid, upload("not base64!".to_owned()));
-        assert_eq!(invalid, upload("A".repeat(34_952_536)));
-        assert_eq!(None, upload("A".repeat(34_952_532) + "AA=="));
+        let at_limit = "A".repeat(62_914_560);
+        assert_eq!(invalid, upload(at_limit.clone() + "AA=="));
+        assert_eq!(None, upload(at_limit));
     }
 
     #[test]

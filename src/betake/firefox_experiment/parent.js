@@ -79,20 +79,15 @@ function service(contract, iface) {
   return factory ? factory.getService(iface) : null;
 }
 
-function concatBytes(left, right) {
-  const joined = new Uint8Array(left.byteLength + right.byteLength);
-  joined.set(left, 0);
-  joined.set(right, left.byteLength);
-  return joined;
-}
-
 class Channel {
   constructor(path, onRequest, onClosed) {
     this.onRequest = onRequest;
     this.onClosed = onClosed;
     this.version = null;
     this.closed = false;
-    this.pending = new Uint8Array(0);
+    this.header = new Uint8Array(HEADER_BYTES);
+    this.pending = this.header;
+    this.filled = 0;
     this.queue = [];
     this.writing = false;
     this.encoder = new TextEncoder();
@@ -140,9 +135,8 @@ class Channel {
     if (available > 0) {
       const chunk = new ArrayBuffer(available);
       const read = this.reader.readArrayBuffer(available, chunk);
-      this.pending = concatBytes(this.pending, new Uint8Array(chunk, 0, read));
       try {
-        this.takeFrames();
+        this.takeFrames(new Uint8Array(chunk, 0, read));
       } catch (error) {
         this.close();
         return;
@@ -151,27 +145,31 @@ class Channel {
     this.awaitInput();
   }
 
-  takeFrames() {
-    while (this.pending.byteLength >= HEADER_BYTES) {
-      const view = new DataView(
-        this.pending.buffer,
-        this.pending.byteOffset,
-        this.pending.byteLength
-      );
-      const length = view.getUint32(0);
-      const kind = view.getUint8(4);
-      if (length > MAX_FRAME_BYTES) {
-        throw new Error("frame too large");
-      }
-      if (this.pending.byteLength < HEADER_BYTES + length) {
+  takeFrames(chunk) {
+    while (chunk.byteLength) {
+      const count = Math.min(chunk.byteLength, this.pending.byteLength - this.filled);
+      this.pending.set(chunk.subarray(0, count), this.filled);
+      this.filled += count;
+      chunk = chunk.subarray(count);
+      if (this.filled < this.pending.byteLength) {
         return;
       }
-      const body = this.pending.slice(HEADER_BYTES, HEADER_BYTES + length);
-      this.pending = this.pending.slice(HEADER_BYTES + length);
-      if (kind !== MESSAGE_FRAME) {
-        throw new Error("unexpected frame kind");
+      this.filled = 0;
+      if (this.pending === this.header) {
+        const view = new DataView(this.header.buffer);
+        const length = view.getUint32(0);
+        if (!length || length > MAX_FRAME_BYTES) {
+          throw new Error("invalid frame length");
+        }
+        if (view.getUint8(4) !== MESSAGE_FRAME) {
+          throw new Error("unexpected frame kind");
+        }
+        this.pending = new Uint8Array(length);
+      } else {
+        const body = this.pending;
+        this.pending = this.header;
+        this.receive(JSON.parse(this.decoder.decode(body)));
       }
-      this.receive(JSON.parse(this.decoder.decode(body)));
     }
   }
 

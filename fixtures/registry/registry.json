@@ -2158,7 +2158,7 @@
         "upload"
       ],
       "operation": "page.upload",
-      "summary": "Give a file input, or the control that opens its file chooser, the file at FILE.",
+      "summary": "Give FILE (up to 45 MiB) to a file input or the control that opens its chooser.",
       "audience": "model",
       "kind": "action",
       "input_lane": "required",
@@ -2504,7 +2504,7 @@
         "wait"
       ],
       "operation": "page.wait_download",
-      "summary": "Wait for a download an earlier action started and print where it was saved.",
+      "summary": "Print the last action's saved path once, or wait for a late download. Answer any open dialog first.",
       "audience": "model",
       "kind": "observation",
       "input_lane": "not_required",

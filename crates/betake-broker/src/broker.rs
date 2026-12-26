@@ -164,7 +164,6 @@ pub struct Broker {
     pub input_locks: InputLocks,
     pub dialog_baselines: RefCell<DialogBaselines>,
     pub claims: RefCell<DownloadClaims>,
-    pub downloads_arrived: Notify,
     pub late_downloads: Tasks,
     pub retention_changed: Notify,
     pub(crate) stores: RefCell<ArtifactStores>,
@@ -684,7 +683,6 @@ impl Broker {
             input_locks: InputLocks::default(),
             dialog_baselines: RefCell::new(DialogBaselines::default()),
             claims: RefCell::new(DownloadClaims::default()),
-            downloads_arrived: Notify::new(),
             late_downloads: Tasks::default(),
             retention_changed: Notify::new(),
             protected_paths: setup.stores.protected.clone(),
@@ -1532,6 +1530,16 @@ impl Broker {
             trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
             self.requeue_warnings(session, warnings);
         }
+        if command.uses_browser()
+            || matches!(
+                command,
+                Command::LabOpen { .. } | Command::TabTakeBack { .. }
+            )
+        {
+            self.claims
+                .borrow_mut()
+                .remember_saved(session, &concluded.sealed.terminal.outcome);
+        }
         let warning_codes = concluded
             .sealed
             .terminal
@@ -1821,10 +1829,7 @@ impl Broker {
                 Ok(result)
             }
             Command::SecurityStatus => Ok(self.security.borrow_mut().status(now)),
-            Command::PageWaitDownload => {
-                self.downloads_held(session).await;
-                Ok(Object::new())
-            }
+            Command::PageWaitDownload => self.wait_download(session).await,
             Command::PageInput { .. }
             | Command::PageFillSecret { .. }
             | Command::PageCaptureSecret { .. }

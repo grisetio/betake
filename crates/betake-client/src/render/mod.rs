@@ -24,7 +24,7 @@ use crate::streams::{Streams, To};
 use crate::text::{Text, text};
 
 const LATE_DOWNLOADS_KEY: &str = "late_downloads";
-const DOWNLOAD_MAX_MEBIBYTES: u64 = 25;
+const DOWNLOAD_MAX_MEBIBYTES: usize = betake_protocol::MAX_FILE_BYTES / (1024 * 1024);
 const RETURNED_TAB_FIELDS: [&str; 4] = ["outcome", "tab_id", "url", "title"];
 const CLOSED_TAB_FIELDS: [&str; 3] = ["outcome", "tab_id", "detail"];
 const NAVIGATION_FIELDS: [&str; 3] = ["tab_id", "final_url", "title"];
@@ -595,7 +595,7 @@ fn render_plain(command: &ParsedCommand, result: &Object, streams: &mut Streams)
             lab::render(result, streams)?;
             render_downloads(result, streams)
         }
-        PlainResult::LateDownloads => Ok(()),
+        PlainResult::LateDownloads => render_downloads(result, streams),
         PlainResult::HandoffStarted => render_handoff_started(result, streams),
         PlainResult::Handoff => render_handoff(result, streams),
         PlainResult::ActionChanges => action::render(result, streams),

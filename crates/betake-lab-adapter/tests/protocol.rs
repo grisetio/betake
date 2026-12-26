@@ -2712,6 +2712,36 @@ async fn downloads_are_kept_per_tab_until_taken_and_an_unfinished_one_is_cancell
 }
 
 #[tokio::test(start_paused = true)]
+async fn full_download_queues_fit_in_two_adapter_messages() {
+    let mut lab = Lab::started().await;
+    assert!(lab.navigate(PAGE).await.1.is_ok());
+    for index in 0..8 {
+        let key = format!("d{index}");
+        lab.backend
+            .start_download(&key, &format!("{key}.bin"), None);
+        lab.backend
+            .end_download(&key, DownloadEnd::Completed, b"file");
+    }
+    assert_eq!(lab.call(ops::Sync {}).await.1, Ok(()));
+    let take = ops::TakeDownloads {
+        tab_id: tab(),
+        timeout_ms: 1000,
+    };
+    for start in [0, 4] {
+        let expected = (start..start + 4)
+            .map(|index| format!("d{index}.bin"))
+            .collect::<Vec<_>>();
+        let names = lab
+            .call(take.clone())
+            .await
+            .1
+            .map(|files| files.into_iter().map(|file| file.name).collect::<Vec<_>>());
+        assert_eq!(names, Ok(expected));
+    }
+    assert_eq!(lab.call(take).await.1, Ok(Vec::new()));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_download_past_the_tab_limit_or_left_on_a_closed_tab_is_discarded() {
     let mut lab = Lab::started().await;
     lab.navigate(PAGE).await.1.unwrap();

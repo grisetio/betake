@@ -110,12 +110,18 @@ pub async fn upload(
     let target = scoped(&call.target)?;
     let input = Input::open(&adapter, &request, &call.tab_id)?;
     let frame = frame_id(target.frame())?;
+    if call.file.content.len() > betake_protocol::MAX_FILE_BYTES {
+        return Err(Failure::InvalidTarget(format!(
+            "FILE must not exceed {} MiB",
+            betake_protocol::MAX_FILE_BYTES / (1024 * 1024)
+        )));
+    }
     let armed = input
         .call(Command::UploadArm {
             tab: input.tab.clone(),
             frame,
             name: call.file.name.clone(),
-            content: call.file.content.to_vec(),
+            content: call.file.content.clone(),
         })
         .await?;
     let window = armed

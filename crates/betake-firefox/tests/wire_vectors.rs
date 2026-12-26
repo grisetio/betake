@@ -431,7 +431,7 @@ fn launch_command(name: &str) -> Option<Command> {
         "startup-report-at-launch" => Command::StartupReport,
         "webgl-renderer" => Command::WebglRenderer,
         "download-limit" => Command::DownloadLimit {
-            max_bytes: 25 * 1024 * 1024,
+            max_bytes: betake_core::downloads::DOWNLOAD_MAX_BYTES as u64,
         },
         "data-watch" => Command::DataWatch(data_watch()),
         "ping" => Command::Ping,
@@ -628,13 +628,13 @@ fn request_command(name: &str) -> Command {
             tab: tab(),
             frame,
             name: "é report.pdf".to_owned(),
-            content: b"\x00\xfb\xff%PDF-1.7\n".to_vec(),
+            content: betake_adapter_protocol::Bytes::from_static(b"\x00\xfb\xff%PDF-1.7\n"),
         },
         "upload-arm-empty-file" => Command::UploadArm {
             tab: tab(),
             frame,
             name: "empty".to_owned(),
-            content: Vec::new(),
+            content: betake_adapter_protocol::Bytes::new(),
         },
         "upload-answered" => Command::UploadAnswered {
             tab: tab(),

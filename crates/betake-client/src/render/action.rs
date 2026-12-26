@@ -337,7 +337,7 @@ fn render_open_dialog(result: &Object, streams: &mut Streams) -> Rendered {
         accept_usage,
         " or ",
         Operation::DialogDismiss.command().syntax(),
-        "; any other command that uses the browser dismisses it\n"
+        "; wait --download leaves it open but other browser commands dismiss it\n"
     ));
     Ok(())
 }

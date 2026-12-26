@@ -9,6 +9,7 @@ mod sealed {
 pub trait Layout: sealed::Sealed {
     type Name: Clone + fmt::Debug + Eq;
     const SUFFIX: &'static str;
+    const MAX_BYTES: u64 = crate::store::MAX_ARTIFACT_BYTES;
 
     fn name_part(name: &Self::Name) -> Option<&str>;
 
@@ -63,6 +64,7 @@ impl Layout for Looks {
 
 impl Layout for Downloads {
     type Name = ArtifactName;
+    const MAX_BYTES: u64 = 45 * 1024 * 1024;
     const SUFFIX: &'static str = "";
 
     fn name_part(name: &ArtifactName) -> Option<&str> {

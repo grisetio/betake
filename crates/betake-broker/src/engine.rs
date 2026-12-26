@@ -313,6 +313,7 @@ pub struct Inbox {
     events: RefCell<VecDeque<PageEvent>>,
     changed: RefCell<Vec<betake_adapter_protocol::TabId>>,
     downloads: RefCell<Vec<betake_adapter_protocol::TabId>>,
+    pub download_wait_changed: Notify,
     arrived: Notify,
 }
 
@@ -391,6 +392,9 @@ impl EngineEvents for Forward {
                 self.inbox.downloads.borrow_mut().push(tab_id);
                 self.inbox.arrived.notify_one();
             }
+            Event::DialogOpened { held: true, .. } => {
+                self.inbox.download_wait_changed.notify_waiters();
+            }
             Event::StreamEnded { stream, .. } => {
                 self.sinks.borrow_mut().remove(&stream);
             }
@@ -400,7 +404,7 @@ impl EngineEvents for Forward {
             | Event::NetworkRequestEnded { .. }
             | Event::InputVisible { .. }
             | Event::PointerHeld { .. }
-            | Event::DialogOpened { .. }
+            | Event::DialogOpened { held: false, .. }
             | Event::DialogClosed { .. }
             | Event::FileChooserOpened { .. }
             | Event::ExternalAppRequested { .. }

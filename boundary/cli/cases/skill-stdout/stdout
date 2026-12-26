@@ -11,7 +11,7 @@ To look something up, search, then fetch the best results together in one call. 
 
 Use --private to see what a signed-out visitor sees, or to keep a site away from the user's accounts; private tabs share their own cookie jar, emptied when the last closes. Private is not anonymous: sites still see the user's address and device and can link the visit to them.
 
-read shows the page as text with refs such as @e1 on its links, buttons, and form controls, while find returns only matching elements, with refs; pass a ref to any element command. Element actions report what they changed, so read again only for content you have not seen. betake reports each download with the path of the saved file, on the command that started it or as a late download on a later command. If an action's download is not reported, run wait --download, not a folder listing, a wait for text, or the action again.
+read shows the page as text with refs such as @e1 on its links, buttons, and form controls, while find returns only matching elements, with refs; pass a ref to any element command. Element actions report what they changed, so read again only for content you have not seen. betake prints the saved path on the command that started a download or as a late download on a later command. Answer any open dialog first. If the path is missing, run wait --download instead of repeating the action.
 
 When meaning is visual, such as canvases, charts, colours, layout, or controls without names, run look first and view the image it saves. When an exact number matters and the image does not show it, run data: charts and configurators often draw from JSON. Skip data when the image already answered. To keep or inspect a picture itself, save its ref.
 
@@ -92,7 +92,7 @@ Commands:
   betake scroll [@REF] DIRECTION PIXELS [--tab TAB_ID]
       Scroll the page or a ref.
   betake upload @REF FILE [--tab TAB_ID]
-      Give a file input, or the control that opens its file chooser, the file at FILE.
+      Give FILE (up to 45 MiB) to a file input or the control that opens its chooser.
   betake dialog accept [TEXT] [--tab TAB_ID]
       Accept the dialog an action left open; TEXT answers a prompt in place of its default.
   betake dialog dismiss [--tab TAB_ID]
@@ -104,7 +104,7 @@ Commands:
   betake wait --text TEXT [--tab TAB_ID]
       Wait until literal text appears.
   betake wait --download
-      Wait for a download an earlier action started and print where it was saved.
+      Print the last action's saved path once, or wait for a late download. Answer any open dialog first.
   betake get url [--tab TAB_ID]
       Get the current URL.
   betake get title [--tab TAB_ID]

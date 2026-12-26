@@ -3,22 +3,27 @@ use std::rc::Rc;
 use std::str::FromStr;
 
 use betake_adapter_protocol::{Bytes, ops, types};
-use betake_artifacts::{ArtifactName, StoreError, Wall as StoreWall};
-use betake_core::downloads::{DOWNLOAD_FALLBACK_NAME, DOWNLOAD_FALLBACK_TYPE};
+use betake_artifacts::{ArtifactName, Downloads, Layout, StoreError, Wall as StoreWall};
+use betake_core::downloads::{
+    DOWNLOAD_FALLBACK_NAME, DOWNLOAD_FALLBACK_TYPE, DOWNLOAD_MAX_BYTES, DOWNLOADS_PER_TAKE,
+    MAX_PENDING_DOWNLOADS_PER_TAB,
+};
 use betake_core::navigation::UNBOUND_ENGINE_TIMEOUT_MS;
 use betake_core::{BrowserGeneration, Deadline, SessionId, TabId};
-use betake_protocol::{Object, Value};
+use betake_protocol::{Object, Outcome, Value};
 
 use crate::adapter_client::EngineLink;
 use crate::broker::Broker;
 use crate::capture::store_wall;
 use crate::convert::engine_tab;
 use crate::engine::{EngineFailure, call};
+use crate::failure::RequestFailure;
+use crate::input::InputRefusal;
 use crate::json::{integer, text};
 
 pub const LATE_DOWNLOADS_KEY: &str = "late_downloads";
-const LATE_DOWNLOAD_FINISH_MS: i64 = 10 * 60_000;
-const MAX_PENDING_DOWNLOADS_PER_TAB: usize = 8;
+const _: () = assert!(Downloads::MAX_BYTES == DOWNLOAD_MAX_BYTES as u64);
+const LATE_DOWNLOAD_FINISH_MS: u64 = 10 * 60_000;
 
 #[derive(Debug, Default)]
 struct Window {
@@ -39,10 +44,37 @@ pub struct DownloadClaims {
     windows: HashMap<TabId, Window>,
     actions: HashMap<(SessionId, TabId), String>,
     arrivals: HashMap<SessionId, Vec<(TabId, Object)>>,
+    saved: HashMap<SessionId, Vec<Value>>,
     released: Vec<Unclaimed>,
 }
 
 impl DownloadClaims {
+    pub fn remember_saved(&mut self, session: SessionId, outcome: &Outcome) {
+        self.saved.remove(&session);
+        let Outcome::Succeeded(result) = outcome else {
+            return;
+        };
+        let mut saved = Vec::new();
+        let mut collect = |result: &Object| {
+            if let Some(Value::Array(downloads)) = result.get("downloads") {
+                saved.extend(downloads.iter().filter(|entry| {
+                    matches!(entry, Value::Object(file) if file.get("path").is_some())
+                }).cloned());
+            }
+        };
+        collect(result);
+        if let Some(Value::Array(pages)) = result.get("pages") {
+            for page in pages {
+                if let Value::Object(page) = page {
+                    collect(page);
+                }
+            }
+        }
+        if !saved.is_empty() {
+            self.saved.insert(session, saved);
+        }
+    }
+
     pub fn acted(&mut self, session: SessionId, tab: TabId, command: String) {
         self.actions.insert((session, tab), command);
     }
@@ -127,6 +159,7 @@ impl DownloadClaims {
 
     pub fn forget_session(&mut self, session: SessionId) {
         self.arrivals.remove(&session);
+        self.saved.remove(&session);
         self.actions.retain(|(owner, _), _| *owner != session);
     }
 
@@ -203,26 +236,24 @@ impl Broker {
 
     pub fn store_download(&self, session: SessionId, download: types::DownloadedFile) -> Object {
         let mut entry = Object::new();
-        if download.failure.is_none() && self.stores.borrow().downloads.is_some() {
-            let size = download.content.len();
-            if let Ok(path) = self.write_artifact(session, &download.content, &download.name) {
-                entry.insert("path", text(path));
-                entry.insert("name", text(download.name));
-                entry.insert("type", text(download.mime_type));
-                entry.insert("size", integer(i64::try_from(size).unwrap_or(i64::MAX)));
-                return entry;
-            }
+        let size = download.content.len();
+        let failure = download
+            .failure
+            .or_else(|| (size > DOWNLOAD_MAX_BYTES).then_some(types::DownloadFailure::TooLarge));
+        if failure.is_none()
+            && let Ok(path) = self.write_artifact(session, &download.content, &download.name)
+        {
+            entry.insert("path", text(path));
+            entry.insert("name", text(download.name));
+            entry.insert("type", text(download.mime_type));
+            entry.insert("size", integer(i64::try_from(size).unwrap_or(i64::MAX)));
+            return entry;
         }
         entry.insert("name", text(download.name));
         entry.insert("type", text(download.mime_type));
         entry.insert(
             "error",
-            text(
-                download
-                    .failure
-                    .unwrap_or(types::DownloadFailure::Unstored)
-                    .as_str(),
-            ),
+            text(failure.unwrap_or(types::DownloadFailure::Unstored).as_str()),
         );
         entry
     }
@@ -262,19 +293,27 @@ impl Broker {
                 .then(|| lifecycle.engine().cloned())
                 .flatten()
         };
-        let taken = match link {
-            Some(link) => call(
-                &link,
-                ops::TakeDownloads {
-                    tab_id: engine_tab(unclaimed.tab),
-                    timeout_ms: LATE_DOWNLOAD_FINISH_MS,
-                },
-                None,
-            )
-            .await
-            .ok(),
-            None => None,
+        let Some(link) = link else {
+            self.record_late_batch(&unclaimed, None);
+            return;
         };
+        let drained = self
+            .drain_downloads(
+                unclaimed.tab,
+                &link,
+                None,
+                LATE_DOWNLOAD_FINISH_MS,
+                |taken| {
+                    self.record_late_batch(&unclaimed, Some(taken));
+                },
+            )
+            .await;
+        if drained.is_err() {
+            self.record_late_batch(&unclaimed, None);
+        }
+    }
+
+    fn record_late_batch(&self, unclaimed: &Unclaimed, taken: Option<Vec<types::DownloadedFile>>) {
         let Some(session) = unclaimed.owner else {
             return;
         };
@@ -292,7 +331,7 @@ impl Broker {
             self.claims
                 .borrow_mut()
                 .arrived(session, unclaimed.tab, entry);
-            self.downloads_arrived.notify_waiters();
+            self.engine.inbox.download_wait_changed.notify_waiters();
         }
     }
 
@@ -329,46 +368,57 @@ impl Broker {
         }
     }
 
-    pub async fn take_tab_downloads(
+    async fn drain_downloads(
         &self,
         tab: TabId,
         link: &EngineLink,
         deadline: Option<&Deadline>,
-    ) -> Result<Vec<types::DownloadedFile>, EngineFailure> {
+        mut wait_ms: u64,
+        mut receive: impl FnMut(Vec<types::DownloadedFile>),
+    ) -> Result<(), EngineFailure> {
+        let budget = Deadline::new(self.clock.monotonic(), wait_ms);
+        for _ in 0..MAX_PENDING_DOWNLOADS_PER_TAB / DOWNLOADS_PER_TAKE {
+            let batch = call(
+                link,
+                ops::TakeDownloads {
+                    tab_id: engine_tab(tab),
+                    timeout_ms: i64::try_from(wait_ms).unwrap_or(i64::MAX),
+                },
+                deadline,
+            )
+            .await?;
+            let full = batch.len() == DOWNLOADS_PER_TAKE;
+            receive(batch);
+            if !full {
+                break;
+            }
+            wait_ms = budget.remaining_ms(self.clock.monotonic());
+        }
+        Ok(())
+    }
+
+    pub async fn take_tab_downloads(
+        &self,
+        session: SessionId,
+        tab: TabId,
+        link: &EngineLink,
+        deadline: Option<&Deadline>,
+    ) -> Result<Vec<Value>, EngineFailure> {
         self.absorb_downloads();
         self.claims.borrow_mut().claim(tab);
         let remaining = deadline.map_or(UNBOUND_ENGINE_TIMEOUT_MS, |deadline| {
             deadline.remaining_ms(self.clock.monotonic())
         });
-        call(
-            link,
-            ops::TakeDownloads {
-                tab_id: engine_tab(tab),
-                timeout_ms: i64::try_from(remaining / 2).unwrap_or(i64::MAX),
-            },
-            deadline,
-        )
-        .await
-    }
-
-    pub async fn take_downloads(
-        &self,
-        session: SessionId,
-        tab: TabId,
-        link: &EngineLink,
-    ) -> Result<Vec<types::DownloadedFile>, EngineFailure> {
-        self.absorb_downloads();
-        self.claims.borrow_mut().claim(tab);
-        let deadline = self.current_deadline(session);
-        call(
-            link,
-            ops::TakeDownloads {
-                tab_id: engine_tab(tab),
-                timeout_ms: i64::try_from(self.engine_timeout_ms(session) / 2).unwrap_or(i64::MAX),
-            },
-            deadline.as_ref(),
-        )
-        .await
+        let mut entries = Vec::new();
+        self.drain_downloads(tab, link, deadline, remaining / 2, |batch| {
+            entries.extend(
+                batch
+                    .into_iter()
+                    .map(|download| Value::Object(self.store_download(session, download))),
+            );
+        })
+        .await?;
+        Ok(entries)
     }
 
     pub async fn with_downloads(
@@ -379,26 +429,32 @@ impl Broker {
         mut result: Object,
         action: bool,
     ) -> Result<Object, EngineFailure> {
-        let downloads = self.take_downloads(session, tab, link).await?;
+        let downloads = self
+            .take_tab_downloads(session, tab, link, self.current_deadline(session).as_ref())
+            .await?;
         if downloads.is_empty() {
             return Ok(result);
         }
-        let entries = downloads
-            .into_iter()
-            .map(|download| Value::Object(self.store_download(session, download)))
-            .collect();
-        result.insert("downloads", Value::Array(entries));
+        result.insert("downloads", Value::Array(downloads));
         if action {
             result.insert("changed", Value::Bool(true));
         }
         Ok(result)
     }
 
-    pub async fn downloads_held(&self, session: SessionId) {
+    pub async fn wait_download(&self, session: SessionId) -> Result<Object, RequestFailure> {
         loop {
-            let woken = self.downloads_arrived.notified();
+            let woken = self.engine.inbox.download_wait_changed.notified();
+            if let Some(tab) = self.open_dialog_tab(session) {
+                return Err(InputRefusal::OpenDialog(tab).into());
+            }
+            if let Some(saved) = self.claims.borrow_mut().saved.remove(&session) {
+                let mut result = Object::new();
+                result.insert("downloads", Value::Array(saved));
+                return Ok(result);
+            }
             if self.claims.borrow().holds(session) {
-                return;
+                return Ok(Object::new());
             }
             woken.await;
         }
@@ -410,7 +466,7 @@ impl Broker {
 
     pub fn undeliver_downloads(&self, session: SessionId, entries: Vec<(TabId, Object)>) {
         if self.claims.borrow_mut().undeliver(session, entries) {
-            self.downloads_arrived.notify_waiters();
+            self.engine.inbox.download_wait_changed.notify_waiters();
         }
     }
 }

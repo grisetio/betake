@@ -1,2 +1,2 @@
 dialog open: confirm "Delete?"
-answer with betake dialog accept or betake dialog dismiss; any other command that uses the browser dismisses it
+answer with betake dialog accept or betake dialog dismiss; wait --download leaves it open but other browser commands dismiss it

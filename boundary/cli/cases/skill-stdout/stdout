@@ -32,7 +32,7 @@ Commands:
   betake search QUERY [--limit N] [--private]
       Search the web; lists title, URL, and snippet per result. --private searches in a private tab.
   betake fetch URL [URL...] [--from N] [--find PATTERN] [--private] [--full]
-      Read up to eight pages in parallel; each returns at most 12 KB of main content, all of them together at most 24 KB, and a page cut short ends with the command that continues it. For specific facts, --find PATTERN returns only the lines around those matching PATTERN, a case-insensitive regular expression such as 'price|cost'; a page where no line matches returns only its size and headings. --private reads through private tabs.
+      Read up to eight pages, four at a time; each returns at most 12 KB of main content, all of them together at most 24 KB, and a page cut short ends with the command that continues it. For specific facts, --find PATTERN returns only the lines around those matching PATTERN, a case-insensitive regular expression such as 'price|cost'; a page where no line matches returns only its size and headings. --private reads through private tabs.
   betake open URL [--tab TAB_ID]
       Open an HTTP or HTTPS URL in the current tab.
   betake back [--tab TAB_ID]

@@ -65,6 +65,13 @@ impl SitePacing {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SiteAvailability {
+    Ready,
+    WaitUntil(Monotonic),
+    Busy,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ticket(u64);
 
@@ -579,6 +586,35 @@ impl SitePacer {
                     .map(|cooling| (site.as_str(), cooling))
             })
             .collect()
+    }
+
+    pub fn availability(&self, site: &str, now: Now) -> Result<SiteAvailability, PacingError> {
+        self.ensure_open(site, now.wall)?;
+        if UNPACED_SITES.contains(&site) {
+            return Ok(SiteAvailability::Ready);
+        }
+        let Some(lane) = self.lanes.get(site) else {
+            return Ok(SiteAvailability::Ready);
+        };
+        if matches!(lane.turn, Turn::Taken { .. }) {
+            return Ok(SiteAvailability::Busy);
+        }
+        let pacing = self.pacing_for(site);
+        let gap = pacing.min_gap_seconds();
+        let time = self.reached.time(now.monotonic);
+        let tokens =
+            f64::from(pacing.burst).min(lane.bucket.tokens + (time - lane.bucket.updated) / gap);
+        if tokens >= 1.0 {
+            return Ok(SiteAvailability::Ready);
+        }
+        let start_at = time + (1.0 - tokens) * gap;
+        let due = Due::after(start_at, now.monotonic);
+        let wake = if due.tick.seconds() < start_at {
+            Monotonic::from_micros(due.tick.as_micros().saturating_add(1))
+        } else {
+            due.tick
+        };
+        Ok(SiteAvailability::WaitUntil(wake))
     }
 
     pub fn navigate(

@@ -8,7 +8,7 @@ Why betake is built as it is, where code and tests cannot say: reasons, rejected
 - [Lab](decisions/lab.md): lab targets, the proxy and what it can see, the sandbox on each platform, their accepted risks, and the lab engines' builds.
 - [Browser](decisions/browser.md): the engine and its release line, DRM, Safe Browsing, headless, unwatched tabs, WebGL on Linux, the presented device, recovery.
 - [Interface](decisions/interface.md): looks, dialogs, uploads, page data and media, search results, sessions, private tabs.
-- [Pacing](decisions/pacing.md): site limits, puzzle solvers, detection measurement, which challenges pause a site.
+- [Pacing](decisions/pacing.md): site limits, how one fetch shares them, puzzle solvers, detection measurement, which challenges pause a site.
 - [Handoff](decisions/handoff.md): handing a tab to the person, and where the view is served.
 - [Records](decisions/records.md): what is recorded, and the terms for sending usage rollups.
 - [Credentials](decisions/credentials.md): signing in with the user's vault without the agent seeing a secret, the agent driving each sign-in, naming ambiguous items, hiding filled values, and latch's cookie reads.

@@ -172,15 +172,20 @@ fn whole_within(value: &Value, minimum: i64) -> Option<i64> {
     whole(value).filter(|number| (minimum..=i64::from(POINTER_COORDINATE_LIMIT)).contains(number))
 }
 
-fn positive_within(value: &Value, maximum: u64) -> bool {
-    let Value::Integer(integer) = value else {
-        return false;
-    };
-    let digits = integer.as_str();
-    if digits.starts_with('-') || digits == "0" {
-        return false;
+fn natural(value: &Value) -> Option<u64> {
+    if let Value::Integer(integer) = value {
+        integer.as_str().parse().ok()
+    } else {
+        None
     }
-    digits.parse::<u64>().is_ok_and(|number| number <= maximum)
+}
+
+fn natural_within(value: &Value, maximum: u64) -> bool {
+    natural(value).is_some_and(|number| number <= maximum)
+}
+
+fn positive_within(value: &Value, maximum: u64) -> bool {
+    natural(value).is_some_and(|number| (1..=maximum).contains(&number))
 }
 
 fn is_utf8(value: &Value) -> bool {
@@ -231,6 +236,7 @@ fn item_is_valid(argument: &Argument, kind: ValueType, value: &Value) -> Result<
             true
         }
         ValueType::PositiveInteger { maximum, .. } => positive_within(value, maximum.get()),
+        ValueType::NonNegativeInteger { maximum } => natural_within(value, maximum.get()),
         ValueType::Duration { maximum, .. } => positive_within(value, maximum.get()),
         ValueType::File => WireUpload::from_value(value).is_some(),
         ValueType::Point => pixels(value, 2, 0).is_some(),
@@ -340,6 +346,7 @@ fn default_of(argument: &Argument) -> Option<Value> {
             | ValueType::Ref
             | ValueType::Url
             | ValueType::Identifier
+            | ValueType::NonNegativeInteger { .. }
             | ValueType::Point
             | ValueType::Offset
             | ValueType::Box

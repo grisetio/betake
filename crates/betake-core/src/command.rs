@@ -647,7 +647,7 @@ mod tests {
     use betake_adapter_protocol::types::CaptureVia;
     use betake_observation::{FindExtent, LookupKind};
     use betake_protocol::{Integer, JsonString, Object, Value};
-    use betake_registry::{Component, Engine, Installed, Operation};
+    use betake_registry::{Component, Engine, Installed, Operation, WIRE_INTEGER_LIMIT};
     use betake_values::CanonicalUrl;
 
     use super::{Command, Inspection, Lookup, NotBuilt, WaitState, served_operation};
@@ -915,6 +915,37 @@ mod tests {
             check(Operation::PageClick.command(), &Object::new()),
             Err(WireError::Rule(_))
         ));
+    }
+
+    #[test]
+    fn a_fetch_reads_from_any_byte_the_wire_can_carry_and_from_the_first() {
+        let from = |byte: Value| {
+            let urls = vec![Value::String(JsonString::from("https://example.com/"))];
+            let mut arguments = Object::new();
+            arguments.insert("urls", Value::Array(urls));
+            arguments.insert("from_byte", byte);
+            check(Operation::WebFetch.command(), &arguments)
+                .map(|checked| Command::parse(Operation::WebFetch, &checked))
+                .map_err(|refusal| refusal.to_string())
+        };
+        for (byte, expected) in [(0_i64, 0_usize), (1, 1), (12_000, 12_000)] {
+            let Ok(Ok(Command::WebFetch { from_byte, .. })) =
+                from(Value::Integer(Integer::from(byte)))
+            else {
+                panic!("byte {byte} was refused");
+            };
+            assert_eq!(expected, from_byte);
+        }
+        for byte in [
+            Value::Integer(Integer::from(-1_i64)),
+            Value::Integer(Integer::from(WIRE_INTEGER_LIMIT + 1)),
+            Value::Bool(false),
+        ] {
+            assert_eq!(
+                Err("from_byte has an invalid non_negative_integer value".to_owned()),
+                from(byte)
+            );
+        }
     }
 
     #[test]

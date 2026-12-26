@@ -30,10 +30,30 @@ const FORMER_NAME_NOTICE: &str = "live-web is now betake and this name stopped w
 const FILLED: &[&str] = &["filled"];
 const CAPTURE_DONE: &[&str] = &["captured", "revealed", "ended"];
 
+fn any_page_read(result: &Object) -> bool {
+    let Some(Value::Array(pages)) = result.get("pages") else {
+        return false;
+    };
+    pages.iter().any(|page| {
+        if let Value::Object(page) = page {
+            matches!(page.get("error"), None | Some(Value::Null))
+        } else {
+            false
+        }
+    })
+}
+
 fn exit_status(operation: Operation, result: &Object) -> u8 {
     let succeeded = match operation.command().plain_result {
         PlainResult::SignIn => FILLED,
         PlainResult::Capture => CAPTURE_DONE,
+        PlainResult::FetchPages => {
+            return if any_page_read(result) {
+                SUCCEEDED
+            } else {
+                FAILED
+            };
+        }
         PlainResult::Nothing
         | PlainResult::Content(_)
         | PlainResult::Field(_)
@@ -48,7 +68,6 @@ fn exit_status(operation: Operation, result: &Object) -> u8 {
         | PlainResult::DetectionReport
         | PlainResult::UsageReport
         | PlainResult::SearchResults
-        | PlainResult::FetchPages
         | PlainResult::Image
         | PlainResult::ImageMatches
         | PlainResult::ImageChange
@@ -120,6 +139,35 @@ mod tests {
     use betake_registry::Operation;
 
     use super::exit_status;
+
+    #[test]
+    fn a_fetch_exits_successfully_only_when_a_page_was_read() {
+        let page = |error: Option<Value>| {
+            let mut page = Object::new();
+            page.insert("url", Value::String("https://example.com/".into()));
+            if let Some(error) = error {
+                page.insert("error", error);
+            }
+            Value::Object(page)
+        };
+        let failure = || Some(Value::Object(Object::new()));
+        for (pages, expected) in [
+            (vec![page(None)], 0),
+            (vec![page(Some(Value::Null))], 0),
+            (vec![page(failure()), page(None)], 0),
+            (vec![page(None), page(failure())], 0),
+            (vec![page(failure())], 1),
+            (vec![page(failure()), page(failure())], 1),
+        ] {
+            let mut result = Object::new();
+            result.insert("pages", Value::Array(pages));
+            assert_eq!(
+                expected,
+                exit_status(Operation::WebFetch, &result),
+                "{result:?}"
+            );
+        }
+    }
 
     #[test]
     fn only_a_filled_secret_exits_successfully() {

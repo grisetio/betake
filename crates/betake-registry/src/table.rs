@@ -274,7 +274,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
         operation: Operation::WebFetch,
         path: &["fetch"],
-        summary: "Read up to eight pages in parallel; each returns at most 12 KB of \
+        summary: "Read up to eight pages, four at a time; each returns at most 12 KB of \
             main content, all of them together at most 24 KB, and a page cut \
             short ends with the command that continues it. For specific facts, \
             --find PATTERN returns only the lines around those matching \
@@ -294,9 +294,8 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
                 ArgumentName::FromByte,
                 "--from",
                 "N",
-                ValueType::PositiveInteger {
+                ValueType::NonNegativeInteger {
                     maximum: Count::WIRE_LIMIT,
-                    default: None,
                 },
             ),
             option(ArgumentName::Find, "--find", "PATTERN", ValueType::Text),

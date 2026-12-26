@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Ordinary journal appends no longer scan the entire journal. The first start after an update adds an index to an existing journal, which an older betake still opens.
 - The broker starts sooner and in less memory, checks a journal one record at a time, and loads its page classifier once.
 - `fetch --find` searches long pages in one pass.
+- `betake fetch` waits for a busy site's turn until the request's own deadline, before it opens a tab, and the wait no longer counts against the time a page has to load.
+- `betake fetch` help says it loads its eight pages four at a time, as it does.
 
 ### Fixed
 
@@ -19,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `betake machine identity` applies after a failed launch and clears the refusal that launch left, so the next command starts the browser without a broker restart.
 - Commands wait up to about a second for a broker that is still starting before they report that it is not running.
 - `betake search` keeps only results on the hosts a query's `site:` terms name, asks Bing for one fixed market and language, and says what to try next when nothing is left, instead of listing Bing's unrelated pages as matches (#922).
+- `betake fetch` exits 1 when every page failed, still printing a line per page, and 0 when at least one was read.
+- A site that gives `betake fetch` no turn in time fails only its own URLs, and pages already read are returned when the deadline stops the others.
+- `betake fetch --from 0` reads from the start instead of being refused.
 
 ## [0.2.0] - 2026-12-20
 

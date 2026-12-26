@@ -6,22 +6,20 @@ use betake_firefox::keys::{
     Key as NamedKey, SegmentedKind, dropdown_keys, segment_keys, typeahead_prefix,
 };
 use betake_firefox::page::{Page, Target};
-use betake_firefox::plan::{self, Draws, KEY_GAP, PAUSE_BEFORE_KEYS, Pace, Plan, Point};
+use betake_firefox::plan::{self, Draws, KEY_GAP, PAUSE_BEFORE_KEYS, Plan, Point};
 use betake_firefox::wire::command::Command;
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::json::{Json, Object};
+use betake_page::{FocusBlock, FocusReach};
 
 use super::details::{
-    DROPDOWN_MISSED_DETAIL, DROPDOWN_UNOPENED_DETAIL, FOCUS_KEPT_DETAIL, FOCUS_LEFT_PAGE_DETAIL,
-    FOCUS_MISSED_DETAIL, INVALID_SELECT_DETAIL, MISSING_OPTION_DETAIL, UNCHANGED_CHOICE_DETAIL,
-    UNREACHABLE_DETAIL, UNTYPABLE_TARGET_DETAIL,
+    DROPDOWN_RESTLESS_DETAIL, DROPDOWN_UNOPENED_DETAIL, FOCUS_KEPT_DETAIL, FOCUS_MISSED_DETAIL,
+    INVALID_SELECT_DETAIL, MISSING_OPTION_DETAIL, RESET_CHOICE_DETAIL, UNTYPABLE_TARGET_DETAIL,
 };
-use super::reply::{
-    content_value, leading_segment, number, rect, segment_facts, segment_failure, whole,
-};
+use super::reply::{content_value, leading_segment, rect, segment_facts, segment_failure, whole};
 use super::{
-    Aim, EDITABLE_STATES, ENABLED_STATES, Input, InputTurn, Run, TAB_LIMIT, WAIT_POLL, editing,
-    frame_id, point_json, scoped, target_args, truthy,
+    Aim, CHOICE_COMMIT, EDITABLE_STATES, ENABLED_STATES, FocusHolder, Input, InputTurn, Run,
+    WAIT_POLL, editing, frame_id, point_json, scoped, target_args, truthy,
 };
 use crate::adapter::Adapter;
 use crate::clock::Stopwatch;
@@ -29,8 +27,10 @@ use crate::failure::Failure;
 use crate::reading::AdapterPageHost;
 use crate::request::Request;
 
+const TAB_LIMIT: i64 = 24;
 const DROPDOWN_OPEN: Duration = Duration::from_secs(2);
-const DROPDOWN_COMMIT: Duration = Duration::from_secs(2);
+const DROPDOWN_OPENINGS: usize = 2;
+const DROPDOWN_ROUNDS: usize = 8;
 const DROPDOWN_KEY_BURST: usize = 40;
 const DROPDOWN_TYPEAHEAD_SAVING: usize = 4;
 
@@ -87,6 +87,66 @@ impl Typing {
     }
 }
 
+fn marked(frame: i64, marker: &Object) -> Option<Target> {
+    Some(Target::new(
+        frame,
+        marker.text("$document")?,
+        marker.text("$element")?,
+    ))
+}
+
+struct Listed {
+    index: i64,
+    selected: Option<i64>,
+    choices: Vec<(i64, String)>,
+}
+
+impl Listed {
+    fn read(option: &Object) -> Result<Self, Failure> {
+        let choices = dropdown_choices(option.get("choices"));
+        let index = whole(option.get("index"))
+            .filter(|index| choices.iter().any(|(choice, _)| choice == index))
+            .ok_or_else(|| invalid(MISSING_OPTION_DETAIL))?;
+        Ok(Self {
+            index,
+            selected: whole(option.get("selectedIndex")),
+            choices,
+        })
+    }
+
+    fn chosen(&self) -> bool {
+        self.selected == Some(self.index)
+    }
+
+    fn opener(&self) -> Vec<NamedKey> {
+        let arrow = if self.selected.is_some_and(|selected| self.index > selected) {
+            NamedKey::ARROW_DOWN
+        } else {
+            NamedKey::ARROW_UP
+        };
+        if cfg!(target_os = "macos") {
+            vec![arrow]
+        } else {
+            vec![NamedKey::ALT, arrow]
+        }
+    }
+
+    fn route(&self, active: Option<i64>) -> Vec<NamedKey> {
+        let order: Vec<i64> = self.choices.iter().map(|(choice, _)| *choice).collect();
+        dropdown_keys(&order, active, self.index).unwrap_or_default()
+    }
+
+    fn prefix_shorter_than(&self, route: usize) -> Option<String> {
+        let labelled: Vec<(i64, &str)> = self
+            .choices
+            .iter()
+            .map(|(choice, label)| (*choice, label.as_str()))
+            .collect();
+        typeahead_prefix(&labelled, self.index)
+            .filter(|prefix| prefix.chars().count() + DROPDOWN_TYPEAHEAD_SAVING < route)
+    }
+}
+
 fn token(replacement: Option<Target>) -> Result<Option<ElementTarget>, Failure> {
     replacement
         .map(|target| target.token().ok_or(Failure::Unexpected("ValueError")))
@@ -94,25 +154,58 @@ fn token(replacement: Option<Target>) -> Result<Option<ElementTarget>, Failure> 
 }
 
 impl Input {
-    pub(super) async fn focus_by_keyboard(
+    pub(super) async fn focus_control(
         &self,
         turn: &InputTurn<'_>,
         target: &Target,
-    ) -> Result<(), Failure> {
-        let distance = self
+        reach: FocusReach,
+    ) -> Result<FocusHolder, Failure> {
+        self.activate(turn).await?;
+        if let Some(holder) = self.tab_to(turn, target).await? {
+            return Ok(FocusHolder {
+                target: holder,
+                exact: false,
+            });
+        }
+        self.activate(turn).await?;
+        self.take_focus(target, reach).await
+    }
+
+    async fn tab_distance(
+        &self,
+        target: &Target,
+    ) -> Result<Option<(i64, Option<Target>)>, Failure> {
+        let reply = self
             .read(target.frame(), "tabDistance", target_args(target))
             .await?;
-        if number(&distance) == Some(0.0) {
-            return Ok(());
+        if let Some(fields) = reply.as_object() {
+            let Some(distance) = whole(fields.get("distance")) else {
+                return Ok(None);
+            };
+            let holder = fields
+                .get("holder")
+                .and_then(Json::as_object)
+                .and_then(|marker| marked(target.frame(), marker));
+            return Ok(Some((distance, holder)));
         }
-        let distance = whole(Some(&distance))
-            .filter(|distance| distance.abs() <= TAB_LIMIT)
-            .ok_or_else(|| invalid(UNREACHABLE_DETAIL))?;
-        let mut forward = distance > 0;
+        Ok(whole(Some(&reply)).map(|distance| (distance, None)))
+    }
+
+    async fn tab_to(
+        &self,
+        turn: &InputTurn<'_>,
+        target: &Target,
+    ) -> Result<Option<Target>, Failure> {
+        let Some((mut distance, mut holder)) = self
+            .tab_distance(target)
+            .await?
+            .filter(|(distance, _)| distance.abs() <= TAB_LIMIT)
+        else {
+            return Ok(None);
+        };
         let mut turned = false;
-        self.mark_visible();
-        for _ in 0..TAB_LIMIT {
-            let keys = if forward {
+        while distance != 0 {
+            let keys = if distance > 0 {
                 planned(&[NamedKey::TAB])
             } else {
                 planned(&[NamedKey::SHIFT, NamedKey::TAB])
@@ -123,27 +216,46 @@ impl Input {
                 plan.chord(&keys, draws);
                 plan
             })?;
+            self.mark_visible();
             self.send(turn, plan, Run::on(&[target.frame()])).await?;
-            let reached = self
-                .read(target.frame(), "tabDistance", target_args(target))
-                .await?;
-            if number(&reached) == Some(0.0) {
-                return Ok(());
+            let Some((left, next_holder)) = self.tab_distance(target).await? else {
+                return Ok(None);
+            };
+            let overshot = left.signum() == -distance.signum();
+            if (overshot && turned) || (!overshot && left.abs() >= distance.abs()) {
+                return Ok(None);
             }
-            if !self.read(0, "focused", Object::new()).await?.is_truthy() {
-                return Err(invalid(FOCUS_LEFT_PAGE_DETAIL));
-            }
-            if let Some(reached) = whole(Some(&reached))
-                && (reached > 0) != forward
-            {
-                if turned {
-                    return Err(invalid(UNREACHABLE_DETAIL));
-                }
-                turned = true;
-                forward = !forward;
-            }
+            turned = turned || overshot;
+            distance = left;
+            holder = next_holder;
         }
-        Err(invalid(UNREACHABLE_DETAIL))
+        Ok(Some(holder.unwrap_or_else(|| target.clone())))
+    }
+
+    async fn take_focus(&self, target: &Target, reach: FocusReach) -> Result<FocusHolder, Failure> {
+        self.mark_visible();
+        let taken = self
+            .read(
+                target.frame(),
+                "takeFocus",
+                target_args(target).with("around", reach.around()),
+            )
+            .await?;
+        let fields = taken.as_object().ok_or(Failure::Unexpected("TypeError"))?;
+        if let Some(kind) = fields.text("blocked") {
+            let block = FocusBlock::named(kind, fields.text("by"), reach)
+                .ok_or(Failure::Unexpected("ValueError"))?;
+            return Err(Failure::InvalidTarget(block.to_string()));
+        }
+        let holder = fields
+            .get("holder")
+            .and_then(Json::as_object)
+            .and_then(|marker| marked(target.frame(), marker))
+            .ok_or(Failure::Unexpected("KeyError"))?;
+        Ok(FocusHolder {
+            target: holder,
+            exact: truthy(fields, "exact"),
+        })
     }
 
     async fn typing_focus(
@@ -179,16 +291,12 @@ impl Input {
         let Some(marker) = marker else {
             return Ok(None);
         };
-        let marker = marker
+        marker
             .as_object()
             .filter(|_| stood_in)
-            .ok_or_else(|| invalid(FOCUS_MISSED_DETAIL))?;
-        match (marker.text("$element"), marker.text("$document")) {
-            (Some(handle), Some(document)) => {
-                Ok(Some(Target::new(target.frame(), document, handle)))
-            }
-            (Some(_) | None, _) => Err(invalid(FOCUS_MISSED_DETAIL)),
-        }
+            .and_then(|marker| marked(target.frame(), marker))
+            .map(Some)
+            .ok_or_else(|| invalid(FOCUS_MISSED_DETAIL))
     }
 
     async fn click_editable(
@@ -244,7 +352,10 @@ impl Input {
             plan
         })?;
         let run = Run {
-            focus: Some(replacement.clone().unwrap_or_else(|| target.clone())),
+            focus: Some(FocusHolder {
+                target: replacement.clone().unwrap_or_else(|| target.clone()),
+                exact: false,
+            }),
             ..Run::on(&[target.frame()])
         };
         self.send(&turn, plan, run).await?;
@@ -283,7 +394,10 @@ impl Input {
             (turn, replacement, state)
         };
         let run = Run {
-            focus: Some(replacement.clone().unwrap_or_else(|| target.clone())),
+            focus: Some(FocusHolder {
+                target: replacement.clone().unwrap_or_else(|| target.clone()),
+                exact: false,
+            }),
             ..Run::on(&[target.frame()])
         };
         self.mark_visible();
@@ -353,30 +467,6 @@ impl Input {
             .await
     }
 
-    async fn key_dropdown(
-        &self,
-        turn: &InputTurn<'_>,
-        target: &Target,
-        keys: &[NamedKey],
-        pace: Pace,
-        dropdown: bool,
-    ) -> Result<(), Failure> {
-        let plan = self.draw(|draws| {
-            let mut plan = Plan::new();
-            for key in keys {
-                plan.wait(pace.sample(draws));
-                plan.chord(&[plan::Key::from(*key)], draws);
-            }
-            plan
-        })?;
-        self.mark_visible();
-        let run = Run {
-            dropdown,
-            ..Run::on(&[target.frame()])
-        };
-        self.send(turn, plan, run).await.map(drop)
-    }
-
     async fn dropdown(&self) -> Result<(bool, Option<i64>), Failure> {
         let reply = self
             .call(Command::InputDropdown {
@@ -390,91 +480,174 @@ impl Input {
         Ok((open, whole(fields.get("active"))))
     }
 
-    async fn opened_dropdown(&self) -> Result<Option<i64>, Failure> {
+    async fn dropdown_opened(&self) -> Result<bool, Failure> {
         let waiting = Stopwatch::start();
         loop {
-            let (opened, active) = self.dropdown().await?;
-            if opened {
-                return Ok(active);
-            }
-            if waiting.elapsed() >= DROPDOWN_OPEN {
-                return Err(invalid(DROPDOWN_UNOPENED_DETAIL));
+            let (opened, _) = self.dropdown().await?;
+            if opened || waiting.elapsed() >= DROPDOWN_OPEN {
+                return Ok(opened);
             }
             self.sleep(WAIT_POLL).await?;
         }
     }
 
-    async fn option(&self, target: &Target, value: &str) -> Result<Json, Failure> {
+    async fn option(&self, target: &Target, value: &str) -> Result<Object, Failure> {
         self.read(
             target.frame(),
             "option",
             target_args(target).with("value", value),
         )
-        .await
+        .await?
+        .into_object()
+        .filter(|option| truthy(option, "select"))
+        .ok_or_else(|| invalid(INVALID_SELECT_DETAIL))
     }
 
-    async fn choose_from_dropdown(
+    async fn listed(&self, target: &Target, value: &str) -> Result<Listed, Failure> {
+        Listed::read(&self.option(target, value).await?)
+    }
+
+    async fn open_dropdown(
         &self,
+        turn: &InputTurn<'_>,
         target: &Target,
-        index: i64,
-        selected: Option<i64>,
-        choices: &[(i64, String)],
+        value: &str,
     ) -> Result<(), Failure> {
-        let order: Vec<i64> = choices.iter().map(|(choice, _)| *choice).collect();
-        let labelled: Vec<(i64, &str)> = choices
-            .iter()
-            .map(|(choice, label)| (*choice, label.as_str()))
-            .collect();
-        let route = |active: Option<i64>| dropdown_keys(&order, active, index).unwrap_or_default();
-        let turn = self.turn().await?;
-        self.focus_by_keyboard(&turn, target).await?;
-        let opener = if selected.is_some_and(|selected| index > selected) {
-            NamedKey::ARROW_DOWN
-        } else {
-            NamedKey::ARROW_UP
-        };
-        self.key_dropdown(&turn, target, &[opener], PAUSE_BEFORE_KEYS, false)
-            .await?;
-        let mut active = self.opened_dropdown().await?;
-        if let Some(prefix) = typeahead_prefix(&labelled, index)
-            && prefix.chars().count() + DROPDOWN_TYPEAHEAD_SAVING < route(active).len()
-        {
-            let keyboard = editing();
+        for _ in 0..DROPDOWN_OPENINGS {
+            let holder = self
+                .focus_control(turn, target, FocusReach::Control)
+                .await?;
+            let opener = self.listed(target, value).await?.opener();
             let plan = self.draw(|draws| {
                 let mut plan = Plan::new();
                 plan.wait(PAUSE_BEFORE_KEYS.sample(draws));
-                plan.type_text(&prefix, &keyboard, draws);
+                plan.chord(&planned(&opener), draws);
                 plan
             })?;
             self.mark_visible();
             let run = Run {
-                dropdown: true,
+                focus: Some(holder),
                 ..Run::on(&[target.frame()])
             };
-            self.send(&turn, plan, run).await?;
-            active = self.opened_dropdown().await?;
+            self.send(turn, plan, run).await?;
+            if self.dropdown_opened().await? {
+                return Ok(());
+            }
         }
-        for burst in route(active).chunks(DROPDOWN_KEY_BURST) {
-            self.key_dropdown(&turn, target, burst, KEY_GAP, true)
-                .await?;
-        }
-        let (opened, active) = self.dropdown().await?;
-        if !opened {
-            return Err(Failure::InvalidTarget(
-                ExtensionError::DropdownClosed.to_string(),
-            ));
-        }
-        let finish = if active == Some(index) {
-            NamedKey::ENTER
-        } else {
-            NamedKey::ESCAPE
+        Err(invalid(DROPDOWN_UNOPENED_DETAIL))
+    }
+
+    async fn key_dropdown(
+        &self,
+        turn: &InputTurn<'_>,
+        target: &Target,
+        plan: Plan,
+        highlight: Option<i64>,
+    ) -> Result<(), Failure> {
+        self.mark_visible();
+        let run = Run {
+            dropdown: true,
+            highlight,
+            ..Run::on(&[target.frame()])
         };
-        self.key_dropdown(&turn, target, &[finish], PAUSE_BEFORE_KEYS, true)
-            .await?;
-        if active != Some(index) {
-            return Err(invalid(DROPDOWN_MISSED_DETAIL));
+        self.send(turn, plan, run).await.map(drop)
+    }
+
+    async fn enter_option(
+        &self,
+        turn: &InputTurn<'_>,
+        target: &Target,
+        route: &[NamedKey],
+        index: i64,
+    ) -> Result<(), Failure> {
+        let earlier = route.len().saturating_sub(1) / DROPDOWN_KEY_BURST * DROPDOWN_KEY_BURST;
+        let (earlier, last) = route.split_at(earlier);
+        let arrows = |keys: &[NamedKey], draws: &mut dyn Draws| {
+            let mut plan = Plan::new();
+            for key in keys {
+                plan.wait(KEY_GAP.sample(draws));
+                plan.chord(&[plan::Key::from(*key)], draws);
+            }
+            plan
+        };
+        for burst in earlier.chunks(DROPDOWN_KEY_BURST) {
+            let plan = self.draw(|draws| arrows(burst, draws))?;
+            self.key_dropdown(turn, target, plan, None).await?;
         }
-        Ok(())
+        let plan = self.draw(|draws| {
+            let mut plan = arrows(last, draws);
+            plan.wait(PAUSE_BEFORE_KEYS.sample(draws));
+            plan.chord(&[NamedKey::ENTER.into()], draws);
+            plan
+        })?;
+        self.key_dropdown(turn, target, plan, Some(index)).await
+    }
+
+    async fn choose_from_dropdown(&self, target: &Target, value: &str) -> Result<(), Failure> {
+        let turn = self.turn().await?;
+        self.open_dropdown(&turn, target, value).await?;
+        let mut typed = false;
+        for _ in 0..DROPDOWN_ROUNDS {
+            let listed = self.listed(target, value).await?;
+            let (opened, active) = self.dropdown().await?;
+            if !opened {
+                self.open_dropdown(&turn, target, value).await?;
+                continue;
+            }
+            let route = listed.route(active);
+            let prefix = if typed {
+                None
+            } else {
+                listed.prefix_shorter_than(route.len())
+            };
+            let sent = if let Some(prefix) = &prefix {
+                typed = true;
+                let keyboard = editing();
+                let plan = self.draw(|draws| {
+                    let mut plan = Plan::new();
+                    plan.wait(PAUSE_BEFORE_KEYS.sample(draws));
+                    plan.type_text(prefix, &keyboard, draws);
+                    plan
+                })?;
+                self.key_dropdown(&turn, target, plan, None).await
+            } else {
+                self.enter_option(&turn, target, &route, listed.index).await
+            };
+            match sent {
+                Ok(()) if prefix.is_none() => return self.option_kept(target, value).await,
+                Ok(())
+                | Err(Failure::Extension(
+                    ExtensionError::DropdownClosed | ExtensionError::HighlightMoved,
+                )) => {}
+                Err(failure) => return Err(failure),
+            }
+        }
+        if self.dropdown().await?.0 {
+            let plan = self.draw(|draws| {
+                let mut plan = Plan::new();
+                plan.wait(KEY_GAP.sample(draws));
+                plan.chord(&[NamedKey::ESCAPE.into()], draws);
+                plan
+            })?;
+            self.key_dropdown(&turn, target, plan, None).await?;
+        }
+        Err(invalid(DROPDOWN_RESTLESS_DETAIL))
+    }
+
+    async fn option_kept(&self, target: &Target, value: &str) -> Result<(), Failure> {
+        let waiting = Stopwatch::start();
+        loop {
+            match self.listed(target, value).await {
+                Ok(listed) if listed.chosen() => return Ok(()),
+                Err(Failure::Detached) => return Ok(()),
+                Ok(_) | Err(Failure::InvalidTarget(_)) => {}
+                Err(failure) => return Err(failure),
+            }
+            if waiting.elapsed() >= CHOICE_COMMIT {
+                return Err(invalid(RESET_CHOICE_DETAIL));
+            }
+            self.sleep(WAIT_POLL).await?;
+        }
     }
 }
 
@@ -574,7 +747,9 @@ pub async fn press(
         return Ok(());
     }
     let turn = input.turn().await?;
-    input.focus_by_keyboard(&turn, &target).await?;
+    let holder = input
+        .focus_control(&turn, &target, FocusReach::ControlOrEnclosing)
+        .await?;
     let plan = input.draw(|draws| {
         let mut plan = Plan::new();
         plan.wait(KEY_GAP.sample(draws));
@@ -582,10 +757,11 @@ pub async fn press(
         plan
     })?;
     input.mark_visible();
-    input
-        .send(&turn, plan, Run::on(&[target.frame()]))
-        .await
-        .map(drop)
+    let run = Run {
+        focus: Some(holder),
+        ..Run::on(&[target.frame()])
+    };
+    input.send(&turn, plan, run).await.map(drop)
 }
 
 pub async fn select(
@@ -596,23 +772,18 @@ pub async fn select(
     let target = scoped(&call.target)?;
     let input = Input::open(&adapter, &request, &call.tab_id)?;
     let option = input.option(&target, &call.value).await?;
-    let option = option
-        .as_object()
-        .filter(|option| truthy(option, "select"))
-        .ok_or_else(|| invalid(INVALID_SELECT_DETAIL))?;
-    let index = whole(option.get("index"))
-        .filter(|index| *index >= 0)
-        .ok_or_else(|| invalid(MISSING_OPTION_DETAIL))?;
+    if whole(option.get("index")).is_none_or(|index| index < 0) {
+        return Err(invalid(MISSING_OPTION_DETAIL));
+    }
     let mut grace = input.grace();
     input
         .ready(&target, ENABLED_STATES, None, &mut grace)
         .await?;
-    if truthy(option, "listbox") {
+    if truthy(&option, "listbox") {
         input.reveal(&target).await?;
         let refreshed = input.option(&target, &call.value).await?;
         let listed = refreshed
-            .as_object()
-            .and_then(|refreshed| refreshed.get("box"))
+            .get("box")
             .filter(|listed| !listed.is_null())
             .ok_or_else(|| invalid(MISSING_OPTION_DETAIL))?;
         let listed = rect(Some(listed))?;
@@ -629,29 +800,8 @@ pub async fn select(
             .await
             .map(drop);
     }
-    let selected = whole(option.get("selectedIndex"));
-    if selected == Some(index) {
+    if Listed::read(&option)?.chosen() {
         return Ok(());
     }
-    let choices = dropdown_choices(option.get("choices"));
-    if !choices.iter().any(|(choice, _)| *choice == index) {
-        return Err(invalid(MISSING_OPTION_DETAIL));
-    }
-    input
-        .choose_from_dropdown(&target, index, selected, &choices)
-        .await?;
-    let waiting = Stopwatch::start();
-    loop {
-        let chosen = input.option(&target, &call.value).await?;
-        let chosen = chosen
-            .as_object()
-            .and_then(|chosen| whole(chosen.get("selectedIndex")));
-        if chosen == Some(index) {
-            return Ok(());
-        }
-        if waiting.elapsed() >= DROPDOWN_COMMIT {
-            return Err(invalid(UNCHANGED_CHOICE_DETAIL));
-        }
-        input.sleep(WAIT_POLL).await?;
-    }
+    input.choose_from_dropdown(&target, &call.value).await
 }

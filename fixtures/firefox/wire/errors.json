@@ -74,6 +74,19 @@
       }
     },
     {
+      "name": "class-highlight-moved",
+      "payload": {
+        "class": "highlight_moved"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the select's dropdown highlighted another option before Enter, so it was not sent"
+      }
+    },
+    {
       "name": "class-input-refused",
       "payload": {
         "class": "input_refused"

@@ -13,6 +13,7 @@ use betake_adapter_protocol::{
     BrokerSession, Call, DeadlineMs, FromAdapter, MINORS, Outcome, Ticket, ops,
 };
 use betake_firefox::launch::{PatchGates, Prefs};
+use betake_page::FocusBlock;
 use betake_profile_guard::ShutdownPolicy;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1351,6 +1352,339 @@ async fn select_opens_the_dropdown_and_arrows_to_the_option() {
     .await;
 }
 
+fn unfocused(name: &str, params: &Value) -> Option<Reply> {
+    match name {
+        "control" => Some(content(
+            json!({"focused": false, "documentFocused": true, "label": null}),
+        )),
+        "actionable" if params["args"]["states"] == json!(["editable"]) => {
+            Some(content(json!({"ready": false})))
+        }
+        _ => None,
+    }
+}
+
+fn press_enter() -> ops::Press {
+    ops::Press {
+        tab_id: tab("tab-1"),
+        key: "Enter".into(),
+        target: Some(token()),
+    }
+}
+
+#[tokio::test]
+async fn press_focuses_a_control_that_tab_cannot_reach_and_keys_the_element_that_took_focus() {
+    local(async {
+        let mut harness = Harness::new(|method, params| match params["name"].as_str() {
+            Some("takeFocus") => Some(content(
+                json!({"holder": {"$element": "el-9", "$document": "doc-1"}}),
+            )),
+            Some(name) if method == "input_read" => unfocused(name, params),
+            _ => None,
+        })
+        .await;
+        let (outcome, events) = harness.call(press_enter()).await;
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(visible(&events), 1);
+        let taken: Vec<Value> = harness
+            .sent("input_read")
+            .into_iter()
+            .filter(|read| read["name"] == "takeFocus")
+            .collect();
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0]["args"]["around"], true);
+        let runs = harness.sent("input_run");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["focus"]["target"]["$element"], "el-9");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_tab_that_gets_no_closer_gives_way_to_focusing_the_control() {
+    local(async {
+        let mut harness = Harness::new(|method, params| match params["name"].as_str() {
+            Some("tabDistance") => Some(content(json!(5))),
+            Some("takeFocus") => Some(content(
+                json!({"holder": {"$element": "el-1", "$document": "doc-1"}}),
+            )),
+            Some(name) if method == "input_read" => unfocused(name, params),
+            _ => None,
+        })
+        .await;
+        assert_eq!(harness.call(press_enter()).await.0, Ok(()));
+        let runs = harness.sent("input_run");
+        assert_eq!(runs.len(), 2, "one Tab, then the key");
+        assert_eq!(harness.reads("takeFocus"), 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_control_that_refuses_focus_gets_no_key_and_names_the_cause() {
+    local(async {
+        for (reply, block) in [
+            (json!({"blocked": "disabled"}), FocusBlock::Disabled),
+            (json!({"blocked": "hidden"}), FocusBlock::Hidden),
+            (json!({"blocked": "dialog"}), FocusBlock::Dialog),
+            (json!({"blocked": "inert"}), FocusBlock::Inert),
+            (json!({"blocked": "unfocusable"}), FocusBlock::Unfocusable),
+            (
+                json!({"blocked": "taken", "by": "input"}),
+                FocusBlock::Taken { by: "input".into() },
+            ),
+        ] {
+            let mut harness = Harness::new(move |method, params| match params["name"].as_str() {
+                Some("takeFocus") => Some(content(reply.clone())),
+                Some(name) if method == "input_read" => unfocused(name, params),
+                _ => None,
+            })
+            .await;
+            let (outcome, _) = harness.call(press_enter()).await;
+            assert_eq!(outcome, Err(invalid(&block.to_string())));
+            assert_eq!(harness.sent("input_run"), Vec::<Value>::new());
+        }
+    })
+    .await;
+}
+
+const SIZES: [&str; 5] = ["Choose", "Small", "Medium", "Large", "Huge"];
+
+struct Dropdown {
+    labels: Vec<&'static str>,
+    selected: i64,
+    open: Option<i64>,
+    openings: usize,
+}
+
+impl Dropdown {
+    fn new() -> Rc<RefCell<Self>> {
+        Rc::new(RefCell::new(Self {
+            labels: SIZES.to_vec(),
+            selected: 0,
+            open: None,
+            openings: 0,
+        }))
+    }
+
+    fn option(&self, value: &Value) -> Reply {
+        let index = self.labels.iter().position(|label| value == label);
+        let choices: Vec<Value> = (0_i64..)
+            .zip(&self.labels)
+            .map(|(index, label)| json!({"index": index, "label": label}))
+            .collect();
+        content(json!({
+            "select": true,
+            "index": index,
+            "selectedIndex": self.selected,
+            "choices": choices,
+        }))
+    }
+
+    fn keys(&mut self, run: &Value) -> Option<Reply> {
+        for step in run["steps"].as_array().unwrap() {
+            if step["kind"] != "keydown" {
+                continue;
+            }
+            match (step["key"].as_str(), self.open) {
+                (Some("ArrowDown" | "ArrowUp"), None) => {
+                    self.open = Some(self.selected);
+                    self.openings += 1;
+                }
+                (Some("ArrowDown"), Some(at)) => self.open = Some(at + 1),
+                (Some("ArrowUp"), Some(at)) => self.open = Some(at - 1),
+                (Some("Enter"), Some(at)) => {
+                    if run["highlight"] != at {
+                        return Some(Reply::Fail("highlight_moved"));
+                    }
+                    self.selected = at;
+                    self.open = None;
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+async fn choose_large(
+    dropdown: &Rc<RefCell<Dropdown>>,
+    meddle: impl Fn(&mut Dropdown, &str, &Value) -> Option<Reply> + 'static,
+) -> Outcome<()> {
+    let page = Rc::clone(dropdown);
+    let mut harness = Harness::new(move |method, params| {
+        let mut page = page.borrow_mut();
+        let name = params["name"].as_str().unwrap_or(method);
+        if let Some(reply) = meddle(&mut page, name, params) {
+            return Some(reply);
+        }
+        match name {
+            "input_run" => page.keys(params),
+            "input_dropdown" => Some(Reply::Done(
+                json!({"open": page.open.is_some(), "active": page.open}),
+            )),
+            "option" => Some(page.option(&params["args"]["value"])),
+            "tabDistance" => Some(content(json!(0))),
+            _ => None,
+        }
+    })
+    .await;
+    harness
+        .call(ops::Select {
+            tab_id: tab("tab-1"),
+            value: "Large".into(),
+            target: token(),
+        })
+        .await
+        .0
+}
+
+#[tokio::test]
+async fn select_finds_the_named_option_again_after_focus_changes_the_list() {
+    local(async {
+        let dropdown = Dropdown::new();
+        let outcome = choose_large(&dropdown, |page, name, _| {
+            if name == "tabDistance" && page.labels.len() == SIZES.len() {
+                page.labels.remove(0);
+            }
+            None
+        })
+        .await;
+        assert_eq!(outcome, Ok(()));
+        let page = dropdown.borrow();
+        assert_eq!(
+            page.labels[usize::try_from(page.selected).unwrap()],
+            "Large"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn select_steers_again_when_the_page_moves_the_highlight_before_enter() {
+    local(async {
+        let dropdown = Dropdown::new();
+        let moves = Cell::new(2);
+        let outcome = choose_large(&dropdown, move |page, name, params| {
+            if name == "input_run" && params["dropdown"] == true && moves.get() > 0 {
+                moves.set(moves.get() - 1);
+                page.open = Some(page.selected);
+                return Some(Reply::Fail("highlight_moved"));
+            }
+            None
+        })
+        .await;
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(dropdown.borrow().selected, 3);
+        assert_eq!(dropdown.borrow().openings, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn select_opens_the_dropdown_again_when_the_page_closed_it() {
+    local(async {
+        let dropdown = Dropdown::new();
+        let closed = Cell::new(false);
+        let outcome = choose_large(&dropdown, move |page, name, params| {
+            if name == "input_run" && params["dropdown"] == true && !closed.replace(true) {
+                page.open = None;
+                return Some(Reply::Fail("dropdown_closed"));
+            }
+            None
+        })
+        .await;
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(dropdown.borrow().selected, 3);
+        assert_eq!(dropdown.borrow().openings, 2);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_select_whose_highlight_never_holds_ends_without_a_choice() {
+    local(async {
+        let dropdown = Dropdown::new();
+        let outcome = choose_large(&dropdown, |page, name, params| {
+            let entering = params["highlight"].is_i64();
+            (name == "input_run" && entering).then(|| {
+                page.open = Some(page.selected);
+                Reply::Fail("highlight_moved")
+            })
+        })
+        .await;
+        assert_eq!(
+            outcome,
+            Err(invalid(super::details::DROPDOWN_RESTLESS_DETAIL))
+        );
+        assert_eq!(dropdown.borrow().selected, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_select_the_page_sets_back_says_the_option_was_chosen() {
+    local(async {
+        let dropdown = Dropdown::new();
+        let outcome = choose_large(&dropdown, |page, name, _| {
+            if name == "option" && page.open.is_none() {
+                page.selected = 0;
+            }
+            None
+        })
+        .await;
+        assert_eq!(outcome, Err(invalid(super::details::RESET_CHOICE_DETAIL)));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_select_the_page_replaces_on_its_change_was_chosen() {
+    local(async {
+        let dropdown = Dropdown::new();
+        let outcome = choose_large(&dropdown, |page, name, _| {
+            (name == "option" && page.selected == 3).then(|| Reply::Done(json!({"stale": true})))
+        })
+        .await;
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(dropdown.borrow().selected, 3);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn check_waits_for_a_box_that_shows_its_state_late() {
+    local(async {
+        let pressed = Rc::new(Cell::new(false));
+        let reads = Cell::new(0);
+        let mut harness = Harness::new(move |method, params| match method {
+            "input_run" => {
+                pressed.set(true);
+                None
+            }
+            "input_read" if params["name"] == "choice" => {
+                if pressed.get() {
+                    reads.set(reads.get() + 1);
+                }
+                Some(content(
+                    json!({"checkable": true, "checked": reads.get() > 3, "hidden": null}),
+                ))
+            }
+            _ => None,
+        })
+        .await;
+        let (outcome, _) = harness
+            .call(ops::Check {
+                tab_id: tab("tab-1"),
+                target: token(),
+            })
+            .await;
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(harness.sent("input_run").len(), 1);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn check_presses_an_unchecked_box_and_confirms_the_change() {
     local(async {
@@ -1887,6 +2221,43 @@ async fn a_cancel_during_a_watched_click_at_capture_does_not_press() {
         let (outcome, _) = harness.finish(&ticket).await;
         assert_eq!(outcome, Err(AdapterError::Cancelled));
         assert_eq!(harness.sent("input_run").len(), 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn press_passes_exact_enclosing_focus_and_resolved_tab_holder() {
+    local(async {
+        let mut enclosing = Harness::new(|method, params| match params["name"].as_str() {
+            Some("tabDistance") => Some(content(json!(null))),
+            Some("takeFocus") => Some(content(json!({
+                "holder": {"$element": "el-99", "$document": "doc-1"},
+                "exact": true,
+            }))),
+            Some(name) if method == "input_read" => unfocused(name, params),
+            _ => None,
+        })
+        .await;
+        assert_eq!(enclosing.call(press_enter()).await.0, Ok(()));
+        let runs = enclosing.sent("input_run");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["focus"]["target"]["$element"], "el-99");
+        assert_eq!(runs[0]["focus"]["exact"], true);
+
+        let mut labelled = Harness::new(|method, params| match params["name"].as_str() {
+            Some("tabDistance") => Some(content(json!({
+                "distance": 0,
+                "holder": {"$element": "el-77", "$document": "doc-1"},
+            }))),
+            Some(name) if method == "input_read" => unfocused(name, params),
+            _ => None,
+        })
+        .await;
+        assert_eq!(labelled.call(press_enter()).await.0, Ok(()));
+        let runs = labelled.sent("input_run");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["focus"]["target"]["$element"], "el-77");
+        assert!(runs[0]["focus"].get("exact").is_none());
     })
     .await;
 }

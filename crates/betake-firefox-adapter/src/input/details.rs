@@ -2,19 +2,15 @@ use betake_firefox::plan::Point;
 
 pub(super) const INVALID_CHECK_DETAIL: &str =
     "check and uncheck require a checkbox or radio button";
-pub(super) const INVALID_SELECT_DETAIL: &str = "select requires a native <select> element";
+pub(super) const INVALID_SELECT_DETAIL: &str = "select requires a native <select> element; for a control the page draws itself, betake click @REF opens it and betake click chooses the option it lists";
 pub(super) const UNCHANGED_CHOICE_DETAIL: &str = "the choice did not change";
 pub(super) const MISSING_OPTION_DETAIL: &str =
     "the select has no enabled option with this value or label";
-pub(super) const DROPDOWN_UNOPENED_DETAIL: &str = "the select's dropdown did not open";
-pub(super) const DROPDOWN_MISSED_DETAIL: &str =
-    "the dropdown highlighted a different option, so it was closed without choosing";
-pub(super) const UNREACHABLE_DETAIL: &str =
-    "the element cannot be reached by keyboard; click it first";
+pub(super) const RESET_CHOICE_DETAIL: &str = "the option was chosen, but the page then set the select to another one; read the page before choosing again, because it may have acted on the choice";
+pub(super) const DROPDOWN_UNOPENED_DETAIL: &str = "the page kept the select's dropdown from opening, so nothing was chosen; betake look shows what the page drew instead";
+pub(super) const DROPDOWN_RESTLESS_DETAIL: &str = "the page kept redrawing the select while its dropdown was open, so nothing was chosen; wait for the page to settle, then select again";
 pub(super) const UNTYPABLE_TARGET_DETAIL: &str =
     "type and fill need a text field, text area, editable element, or date or time input";
-pub(super) const FOCUS_LEFT_PAGE_DETAIL: &str =
-    "Tab moved focus out of the page before reaching the element";
 pub(super) const FOCUS_MISSED_DETAIL: &str = "the click did not focus the field, so no keys were sent; run look again and click the field itself";
 pub(super) const FOCUS_KEPT_DETAIL: &str = "the click left focus on a field that already had it, so no keys were sent; run look again and act on the focused field";
 pub(super) const POINT_OUTSIDE_DETAIL: &str = "the point is outside the ref";

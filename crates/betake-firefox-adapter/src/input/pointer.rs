@@ -13,21 +13,21 @@ use betake_firefox::wire::command::Command;
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::ids::StopToken;
 use betake_firefox::wire::json::{Json, Object};
+use betake_page::FocusReach;
 
 use super::details::{
     CROWDED_LABEL_DETAIL, DRAG_ENDS_DETAIL, INVALID_CHECK_DETAIL, LEAVES_VIEW_DETAIL,
     NOTHING_HELD_DETAIL, OUTSIDE_LOOK_DETAIL, OUTSIDE_VIEW_DETAIL, POINT_OUTSIDE_DETAIL,
-    SCROLLED_SINCE_LOOK_DETAIL, UNCHANGED_CHOICE_DETAIL, UNREACHABLE_DETAIL,
-    drop_outside_after_scroll,
+    SCROLLED_SINCE_LOOK_DETAIL, UNCHANGED_CHOICE_DETAIL, drop_outside_after_scroll,
 };
-use super::reply::{choice_area, rect, whole};
+use super::reply::{choice_area, rect};
 use super::{
-    Aim, ENABLED_STATES, HOVER_STATES, Input, POINTER_STATES, Run, TAB_LIMIT, VISIBLE_STATES,
-    client_point, finite, frame_id, protocol_point, scoped, step_object, target_args, target_check,
-    truthy,
+    Aim, CHOICE_COMMIT, ENABLED_STATES, HOVER_STATES, Input, POINTER_STATES, Run, VISIBLE_STATES,
+    WAIT_POLL, client_point, finite, frame_id, protocol_point, scoped, step_object, target_args,
+    target_check, truthy,
 };
 use crate::adapter::Adapter;
-use crate::clock::wall_ms;
+use crate::clock::{Stopwatch, wall_ms};
 use crate::failure::Failure;
 use crate::reading::AdapterPageHost;
 use crate::request::Request;
@@ -215,35 +215,21 @@ impl Input {
         let mut grace = self.grace();
         self.ready(target, &["enabled"], None, &mut grace).await?;
         let turn = self.turn().await?;
-        self.focus_by_keyboard(&turn, target).await?;
-        let steps = self
-            .read(target.frame(), "radioSteps", target_args(target))
+        let holder = self
+            .focus_control(&turn, target, FocusReach::Control)
             .await?;
-        let steps = whole(Some(&steps))
-            .filter(|steps| steps.abs() <= TAB_LIMIT)
-            .ok_or_else(|| invalid(UNREACHABLE_DETAIL))?;
-        let key = if steps > 0 {
-            NamedKey::ARROW_DOWN
-        } else {
-            NamedKey::ARROW_UP
-        };
-        let keys = if steps == 0 {
-            vec![NamedKey::SPACE]
-        } else {
-            vec![key; usize::try_from(steps.unsigned_abs()).unwrap_or_default()]
-        };
         let plan = self.draw(|draws| {
             let mut plan = Plan::new();
-            for key in keys {
-                plan.wait(KEY_GAP.sample(draws));
-                plan.chord(&[key.into()], draws);
-            }
+            plan.wait(KEY_GAP.sample(draws));
+            plan.chord(&[NamedKey::SPACE.into()], draws);
             plan
         })?;
         self.mark_visible();
-        self.send(&turn, plan, Run::on(&[target.frame()]))
-            .await
-            .map(drop)
+        let run = Run {
+            focus: Some(holder),
+            ..Run::on(&[target.frame()])
+        };
+        self.send(&turn, plan, run).await.map(drop)
     }
 
     async fn choose(&self, target: &Target, checked: bool) -> Result<(), Failure> {
@@ -263,9 +249,12 @@ impl Input {
         } else if !self.press_choice_point(target).await? {
             self.press_hidden_choice(target).await?;
         }
-        let after = self.choice(target).await?;
-        if after.get("checked") != Some(&Json::Bool(checked)) {
-            return Err(invalid(UNCHANGED_CHOICE_DETAIL));
+        let waiting = Stopwatch::start();
+        while self.choice(target).await?.get("checked") != Some(&Json::Bool(checked)) {
+            if waiting.elapsed() >= CHOICE_COMMIT {
+                return Err(invalid(UNCHANGED_CHOICE_DETAIL));
+            }
+            self.sleep(WAIT_POLL).await?;
         }
         Ok(())
     }

@@ -594,6 +594,7 @@ fn request_command(name: &str) -> Command {
             hold: false,
             note_focus: None,
             focus: None,
+            highlight: None,
         }),
         "input-run-checked" => input_run(InputRun::Agent {
             frames: BTreeSet::from([frame, top, frame]),
@@ -609,7 +610,9 @@ fn request_command(name: &str) -> Command {
             focus: Some(FrameTarget {
                 frame,
                 target: target(),
+                exact: false,
             }),
+            highlight: Some(3),
         }),
         "input-run-from-the-viewer" => input_run(InputRun::Viewer { stop: None }),
         "input-run-stoppable" => input_run(InputRun::Viewer {

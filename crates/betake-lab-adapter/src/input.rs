@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{Point, Scroll, ScrollDirection, ScrollStop};
 use betake_adapter_protocol::{Bytes, ElementTarget, Event, FiniteF64, RequestId, TabId, ops};
+use betake_page::{FocusBlock, FocusReach};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, OwnedMutexGuard};
 use tokio::time::{Instant, sleep};
@@ -34,7 +35,7 @@ const SCROLL_STEP_VIEW_SHARE: f64 = 0.8;
 const SCROLL_TOLERANCE_PX: f64 = 1.0;
 const DRAG_HOLD_PAUSE: Duration = Duration::from_millis(80);
 const DRAG_DROP_PAUSE: Duration = Duration::from_millis(40);
-const TAB_LIMIT: usize = 24;
+const CHOICE_COMMIT: Duration = Duration::from_secs(2);
 const CHOICE_AVOID_MARGIN_PX: f64 = 2.0;
 const CHOICE_MIN_SIDE_PX: f64 = 2.0;
 
@@ -50,15 +51,14 @@ const COVERED_REF_DETAIL: &str = "the ref is covered by another element";
 const UNREADY_GUIDANCE: &str =
     "it may still become ready: wait for the page to change, then try again";
 const INVALID_CHECK_DETAIL: &str = "check and uncheck require a checkbox or radio button";
-const INVALID_SELECT_DETAIL: &str = "select requires a native <select> element";
+const INVALID_SELECT_DETAIL: &str = "select requires a native <select> element; for a control the page draws itself, betake click @REF opens it and betake click chooses the option it lists";
 const UNCHANGED_CHOICE_DETAIL: &str = "the choice did not change";
+const RESET_CHOICE_DETAIL: &str = "the option was chosen, but the page then set the select to another one; read the page before choosing again, because it may have acted on the choice";
 const MISSING_OPTION_DETAIL: &str = "the select has no enabled option with this value or label";
 const UNROUTED_SCROLL_DETAIL: &str = "the wheel reaches no visible point of the ref's scroll area";
 const NO_PAGE_SCROLL_POINT: &str = "page has no visible point routed to the document scroller";
-const UNREACHABLE_DETAIL: &str = "the element cannot be reached by keyboard; click it first";
 const UNTYPABLE_TARGET_DETAIL: &str =
     "type and fill need a text field, text area, editable element, or date or time input";
-const FOCUS_LEFT_PAGE_DETAIL: &str = "Tab moved focus out of the page before reaching the element";
 const FOCUS_MISSED_DETAIL: &str = "the click did not focus the field, so no keys were sent; run look again and click the field itself";
 const FOCUS_KEPT_DETAIL: &str = "the click left focus on a field that already had it, so no keys were sent; run look again and act on the focused field";
 const POINT_OUTSIDE_DETAIL: &str = "the point is outside the ref";
@@ -885,79 +885,39 @@ async fn press_choice_point<B: Backend>(
     Ok((serial, false))
 }
 
-async fn focus_by_keyboard<B: Backend>(
-    core: &Arc<Shared<B>>,
-    tab_id: &TabId,
+async fn take_focus<B: Backend>(
     runner: &Runner<'_, B>,
     target: &Target,
-    mut serial: OwnedMutexGuard<()>,
+    reach: FocusReach,
     visible: &VisibleInput,
-) -> Result<OwnedMutexGuard<()>, Refusal> {
-    let distance = match runner
+) -> Result<(), Refusal> {
+    visible.mark();
+    let taken = match runner
         .run(
             target.frame,
-            scripts::INPUT_TAB_DISTANCE,
-            Value::Null,
+            scripts::INPUT_TAKE_FOCUS,
+            json!({ "around": reach.around() }),
             Some(target),
         )
         .await
     {
-        Ok(value) => value.as_i64(),
+        Ok(value) => value,
         Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
     };
-    if distance == Some(0) {
-        return Ok(serial);
+    let text = |name: &str| taken.get(name).and_then(Value::as_str);
+    if let Some(kind) = text("blocked") {
+        let block = FocusBlock::named(kind, text("by"), reach).ok_or(Refusal::InvalidReply(
+            "the browser named an unknown focus block",
+        ))?;
+        return Err(Refusal::InvalidTargetDetail(block.to_string()));
     }
-    let Some(distance) = distance.filter(|distance| distance.unsigned_abs() <= TAB_LIMIT as u64)
-    else {
-        return Err(Refusal::InvalidTarget(UNREACHABLE_DETAIL));
-    };
-    let mut forward = distance > 0;
-    let mut turned = false;
-    visible.mark();
-    for _ in 0..TAB_LIMIT {
-        let chord = if forward {
-            Chord::new(Vec::new(), Key::TAB)
-        } else {
-            Chord::new(vec![Key::SHIFT], Key::TAB)
-        };
-        serial = send_chord(core, tab_id, serial, &chord).await?;
-        let reached = match runner
-            .run(
-                target.frame,
-                scripts::INPUT_TAB_DISTANCE,
-                Value::Null,
-                Some(target),
-            )
-            .await
-        {
-            Ok(value) => value.as_i64(),
-            Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
-        };
-        if reached == Some(0) {
-            return Ok(serial);
-        }
-        let focused = match runner
-            .run(TOP_FRAME, scripts::INPUT_FOCUSED, Value::Null, None)
-            .await
-        {
-            Ok(value) => value == Value::Bool(true),
-            Err(ran) => return Err(element_failure(runner, ran, None, INPUT_FAILURE).await),
-        };
-        if !focused {
-            return Err(Refusal::InvalidTarget(FOCUS_LEFT_PAGE_DETAIL));
-        }
-        if let Some(reached) = reached
-            && (reached > 0) != forward
-        {
-            if turned {
-                return Err(Refusal::InvalidTarget(UNREACHABLE_DETAIL));
-            }
-            turned = true;
-            forward = !forward;
-        }
-    }
-    Err(Refusal::InvalidTarget(UNREACHABLE_DETAIL))
+    taken
+        .get("holder")
+        .filter(|holder| !holder.is_null())
+        .map(drop)
+        .ok_or(Refusal::InvalidReply(
+            "the browser named no element that took the focus",
+        ))
 }
 
 async fn press_hidden_choice<B: Backend>(
@@ -970,36 +930,8 @@ async fn press_hidden_choice<B: Backend>(
     visible: &VisibleInput,
 ) -> Result<OwnedMutexGuard<()>, Refusal> {
     ready(runner, target, &["enabled"], None, grace).await?;
-    let mut serial = focus_by_keyboard(core, tab_id, runner, target, serial, visible).await?;
-    let steps = match runner
-        .run(
-            target.frame,
-            scripts::INPUT_RADIO_STEPS,
-            Value::Null,
-            Some(target),
-        )
-        .await
-    {
-        Ok(value) => value.as_i64(),
-        Err(ran) => return Err(element_failure(runner, ran, Some(target), INPUT_FAILURE).await),
-    };
-    let Some(steps) = steps.filter(|steps| steps.unsigned_abs() <= TAB_LIMIT as u64) else {
-        return Err(Refusal::InvalidTarget(UNREACHABLE_DETAIL));
-    };
-    visible.mark();
-    if steps == 0 {
-        serial = send_chord(core, tab_id, serial, &Chord::new(Vec::new(), Key::SPACE)).await?;
-    } else {
-        let key = if steps > 0 {
-            Key::ARROW_DOWN
-        } else {
-            Key::ARROW_UP
-        };
-        for _ in 0..steps.unsigned_abs() {
-            serial = send_chord(core, tab_id, serial, &Chord::new(Vec::new(), key)).await?;
-        }
-    }
-    Ok(serial)
+    take_focus(runner, target, FocusReach::Control, visible).await?;
+    send_chord(core, tab_id, serial, &Chord::new(Vec::new(), Key::SPACE)).await
 }
 
 async fn require_look_view<B: Backend>(
@@ -1458,9 +1390,12 @@ async fn choose<B: Backend>(
             press_hidden_choice(&core, &tab_id, &runner, &target, serial, grace, &visible).await?
         }
     };
-    let after = read_choice(&runner, &target).await?;
-    if after.get("checked") != Some(&Value::Bool(desired)) {
-        return Err(Refusal::InvalidTarget(UNCHANGED_CHOICE_DETAIL));
+    let pressed = Instant::now();
+    while read_choice(&runner, &target).await?.get("checked") != Some(&Value::Bool(desired)) {
+        if pressed.elapsed() >= CHOICE_COMMIT {
+            return Err(Refusal::InvalidTarget(UNCHANGED_CHOICE_DETAIL));
+        }
+        sleep(READY_POLL).await;
     }
     Ok(())
 }
@@ -1946,8 +1881,7 @@ pub(crate) async fn press<B: Backend>(
         let _serial = send_chord(&core, &call.tab_id, serial, &chord).await?;
         return Ok(());
     }
-    let serial = focus_by_keyboard(&core, &call.tab_id, &runner, &target, serial, &visible).await?;
-    visible.mark();
+    take_focus(&runner, &target, FocusReach::ControlOrEnclosing, &visible).await?;
     let _serial = send_chord(&core, &call.tab_id, serial, &chord).await?;
     Ok(())
 }
@@ -2018,7 +1952,7 @@ pub(crate) async fn select<B: Backend>(
         .run(
             target.frame,
             scripts::INPUT_SELECT_OPTION,
-            json!({ "index": index }),
+            json!({ "value": call.value }),
             Some(&target),
         )
         .await
@@ -2027,9 +1961,48 @@ pub(crate) async fn select<B: Backend>(
         Err(ran) => return Err(element_failure(&runner, ran, Some(&target), INPUT_FAILURE).await),
     };
     if !applied {
-        return Err(Refusal::InvalidTarget(UNCHANGED_CHOICE_DETAIL));
+        return Err(Refusal::InvalidTarget(MISSING_OPTION_DETAIL));
     }
-    Ok(())
+    option_kept(&runner, &target, &call.value).await
+}
+
+async fn option_kept<B: Backend>(
+    runner: &Runner<'_, B>,
+    target: &Target,
+    value: &str,
+) -> Result<(), Refusal> {
+    let applied = Instant::now();
+    loop {
+        let option = match runner
+            .run(
+                target.frame,
+                scripts::INPUT_OPTION,
+                json!({ "value": value }),
+                Some(target),
+            )
+            .await
+        {
+            Ok(option) => option,
+            Err(ran) => {
+                let refusal = element_failure(runner, ran, Some(target), INPUT_FAILURE).await;
+                return if refusal == Refusal::Detached {
+                    Ok(())
+                } else {
+                    Err(refusal)
+                };
+            }
+        };
+        let place = |name: &str| option.get(name).and_then(Value::as_i64);
+        if place("index").is_some_and(|index| index >= 0)
+            && place("index") == place("selectedIndex")
+        {
+            return Ok(());
+        }
+        if applied.elapsed() >= CHOICE_COMMIT {
+            return Err(Refusal::InvalidTarget(RESET_CHOICE_DETAIL));
+        }
+        sleep(READY_POLL).await;
+    }
 }
 
 struct WheelSpot {

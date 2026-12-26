@@ -134,6 +134,7 @@ impl Lab {
                 self.pipe.write_all(chunk).await.unwrap();
             }
         }
+        self.session.transmitted();
     }
 
     async fn next(&mut self) -> FromAdapter {
@@ -199,6 +200,7 @@ impl Lab {
             if !self.write(&encoded).await {
                 return;
             }
+            self.session.transmitted();
         }
     }
 

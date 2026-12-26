@@ -972,7 +972,7 @@ mod ci_tier1 {
         );
         let result = suites(&scratch, &["test", "--verbose"]).output().unwrap();
         assert!(result.status.success(), "{result:?}");
-        assert_eq!(result.stdout, b"go -C tailnet vet -race ./...\ngo -C tailnet test -count=1 -race -v ./...\ncargo nextest run --locked --cargo-quiet --no-capture --status-level all\nsuite cli\nsuite broker\n");
+        assert_eq!(result.stdout, b"go -C tailnet vet -race ./...\ngo -C tailnet test -count=1 -race -v ./...\ncargo nextest run --locked --cargo-quiet --success-output immediate --failure-output immediate --status-level all\nsuite cli\nsuite broker\n");
         for args in [
             vec!["test", "--other"],
             vec!["test", "--verbose", "--other"],

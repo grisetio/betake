@@ -220,6 +220,16 @@ pub async fn settle(broker: &Broker) {
         .await;
 }
 
+pub async fn move_wall(broker: &Broker, us: u64) {
+    let clock = broker.clock.controls().expect("a controllable clock");
+    let now = u64::try_from(broker.clock.wall().as_micros()).expect("a wall time");
+    clock
+        .answer(ClockCommand::SetWall {
+            wall_us: betake_protocol::Microseconds::new(now + us).expect("a wall time"),
+        })
+        .await;
+}
+
 pub async fn advance(broker: &Broker, us: u64) {
     let clock = broker.clock.controls().expect("a controllable clock");
     clock

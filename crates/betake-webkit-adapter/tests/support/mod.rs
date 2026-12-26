@@ -80,6 +80,7 @@ impl AdapterProcess {
             }
         }
         stdin.flush().await.unwrap();
+        self.session.transmitted();
     }
 
     pub async fn next(&mut self) -> FromAdapter {

@@ -758,6 +758,7 @@ mod tests {
                 bytes.extend_from_slice(chunk);
             }
         }
+        broker.transmitted();
         bytes
     }
 

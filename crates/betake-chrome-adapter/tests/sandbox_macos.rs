@@ -212,6 +212,7 @@ impl SandboxedAdapter {
             }
         }
         stdin.flush().await.unwrap();
+        self.session.transmitted();
     }
 
     async fn next(&mut self) -> FromAdapter {

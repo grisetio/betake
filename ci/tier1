@@ -108,7 +108,7 @@ test)
   if [ "$#" -eq 1 ] && [ "$1" = --verbose ]; then
     verbose=yes
     run_suite go -v
-    run_suite rust-test --no-capture --status-level all
+    run_suite rust-test --success-output immediate --failure-output immediate --status-level all
   elif [ "$#" -eq 0 ]; then
     run_suite go
     run_suite rust-test

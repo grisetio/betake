@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -6,6 +7,7 @@ use betake_machine::{Host, LinkFailure, RunFailure, SystemHost, TextEncoding};
 
 const SHELL: &str = "/bin/sh";
 const SOON: Duration = Duration::from_millis(200);
+const AFTER_FORK: Duration = Duration::from_secs(1);
 const LONG: Duration = Duration::from_secs(20);
 const PROMPT: Duration = Duration::from_secs(5);
 const LOCALE_TEST: &str = "the_locale_names_the_encoding_python_reads";
@@ -37,6 +39,63 @@ const LOCALES: [(&str, TextEncoding); 5] = [
 )]
 fn started() -> Instant {
     Instant::now()
+}
+
+struct LeftRunning {
+    pid_file: PathBuf,
+}
+
+impl LeftRunning {
+    fn recording_to(pid_file: PathBuf) -> Self {
+        let _ = std::fs::remove_file(&pid_file);
+        assert!(!pid_file.exists(), "an earlier run left {pid_file:?}");
+        Self { pid_file }
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a child still starting records its process id on real time"
+    )]
+    fn pid(&self) -> Result<NonZeroU32, String> {
+        let waiting = started();
+        loop {
+            let recorded = std::fs::read_to_string(&self.pid_file);
+            if let Ok(line) = &recorded
+                && let Some(pid) = line.strip_suffix('\n')
+            {
+                return pid
+                    .parse()
+                    .map_err(|error| format!("the child recorded {pid:?}: {error}"));
+            }
+            if waiting.elapsed() > PROMPT {
+                return Err(format!("no child recorded its process id: {recorded:?}"));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn stop(&self) -> Result<(), String> {
+        let pid = self.pid()?.to_string();
+        let killed = Command::new(SHELL)
+            .args(["-c", "kill -9 \"$0\"", &pid])
+            .status()
+            .map_err(|error| format!("kill could not start: {error}"))?;
+        if !killed.success() {
+            return Err(format!("the child {pid} was not stopped: {killed}"));
+        }
+        std::fs::remove_file(&self.pid_file).map_err(|error| error.to_string())
+    }
+}
+
+impl Drop for LeftRunning {
+    fn drop(&mut self) {
+        let stopped = self.stop();
+        assert!(
+            std::thread::panicking() || stopped.is_ok(),
+            "{}",
+            stopped.err().unwrap_or_default()
+        );
+    }
 }
 
 #[test]
@@ -72,8 +131,20 @@ fn a_program_that_closes_its_output_and_keeps_running_is_stopped() {
 
 #[test]
 fn a_program_whose_child_keeps_its_output_open_is_stopped() {
+    let child = LeftRunning::recording_to(
+        Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("system-host-child-{}", std::process::id())),
+    );
     let started = started();
-    let printed = SystemHost.run(Path::new(SHELL), &["-c", "sleep 10 & printf early"], SOON);
+    let printed = SystemHost.run(
+        Path::new(SHELL),
+        &[
+            "-c",
+            "/bin/sh -c 'echo $$ > \"$0\"; exec sleep 10' \"$0\" & printf early",
+            child.pid_file.to_str().unwrap(),
+        ],
+        AFTER_FORK,
+    );
 
     assert_eq!(printed, Err(RunFailure::TimedOut));
     assert!(started.elapsed() < PROMPT);

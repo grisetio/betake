@@ -51,6 +51,9 @@ debug = "line-tables-only"
 [profile.dev.package.betake-image]
 opt-level = 2
 
+[profile.dev.package.betake-adapter-protocol]
+opt-level = 1
+
 [profile.dev.package.rustfft]
 opt-level = 2
 

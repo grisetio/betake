@@ -99,6 +99,7 @@ impl EventTap {
             }
         }
         let _ = adapter.feed(&hello);
+        self.broker.transmitted();
     }
 
     async fn flush(&mut self) -> Vec<Event> {

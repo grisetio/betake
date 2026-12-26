@@ -5,7 +5,8 @@ use betake_values::WireUpload;
 use serde_json::{Value, json};
 
 use crate::workspace::tests::{
-    Scripted, advance, ask, ask_within, created, failed, scenario, session, settle, succeeded, text,
+    Scripted, advance, ask, ask_within, created, failed, move_wall, scenario, session, settle,
+    succeeded, text,
 };
 
 const ABLE: [&str; 7] = [
@@ -563,6 +564,7 @@ const SERIAL: [&str; 8] = [
 const SQUARE_BEFORE: &str = "89504e470d0a1a0a0000000d4948445200000020000000200802000000fc18eda30000005e49444154789ced93410ac0300804b3d27f8b2f3787422e21d882124c9c9327176615aada22a1d0ed2d5f0080d8009d1acda66843c0f3bdae97bf7f935f1155c0f98ab0ba6b111933335fac88b675e005b96d5a500126a5c8a41499842beae5911237da8e354d0000000049454e44ae426082";
 const SQUARE_AFTER: &str = "89504e470d0a1a0a0000000d4948445200000020000000200802000000fc18eda30000005b49444154789ced93c10a002108057dd27f8b5fee1e16f612641112b6cea95303f30a66469170e8ed944f00205660dda2d9121d10b4d5d15ee67f4ffe445c82fb1361fca255f53b8bc82f13f1e10df6c99f884be051895c2a11793cc1911237816a8fb80000000049454e44ae426082";
 const DAY_US: u64 = 24 * 60 * 60 * 1_000_000;
+const RETENTION_CHECK_US: u64 = 60 * 1_000_000;
 
 fn modal_page(tab: &str, escapable: bool) -> Vec<Value> {
     let cover =
@@ -769,13 +771,13 @@ fn looks_and_downloads_are_removed_a_day_after_they_were_stored() {
         let download = text(entry, "path");
         assert!(std::path::Path::new(&image).is_file());
         assert!(std::path::Path::new(&download).is_file());
-        advance(&broker, DAY_US / 2).await;
+        move_wall(&broker, DAY_US - 5 * RETENTION_CHECK_US / 2).await;
+        advance(&broker, 5 * RETENTION_CHECK_US / 2 - 1).await;
         settle(&broker).await;
         assert!(std::path::Path::new(&image).is_file());
-        for _ in 0..3 {
-            advance(&broker, DAY_US / 2).await;
-            settle(&broker).await;
-        }
+        assert!(std::path::Path::new(&download).is_file());
+        advance(&broker, 1).await;
+        settle(&broker).await;
         assert!(!std::path::Path::new(&image).exists());
         assert!(!std::path::Path::new(&download).exists());
     });

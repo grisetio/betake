@@ -178,6 +178,7 @@ impl Driven {
             input.write_all(&batch).unwrap();
         }
         input.flush().unwrap();
+        self.session.transmitted();
     }
 
     fn next(&mut self) -> Option<FromAdapter> {
@@ -736,6 +737,7 @@ impl Pumped {
             }
         }
         self.input.flush().await.unwrap();
+        self.session.transmitted();
     }
 
     async fn next(&mut self) -> FromAdapter {

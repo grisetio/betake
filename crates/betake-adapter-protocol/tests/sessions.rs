@@ -5,9 +5,10 @@ use betake_adapter_protocol::types::{
     PageData, PlainFailure, StreamEndReason, Tab,
 };
 use betake_adapter_protocol::{
-    AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Call, Completion,
-    DeadlineMs, EncodeError, Event, FromAdapter, FromBroker, MAX_FRAME_BYTES, MINORS, MonotonicMs,
-    Operation, Received, Reply, Request, RequestId, SendError, StreamId, TabId, Violation, ops,
+    AdapterMessage, AdapterSession, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call,
+    Completion, DeadlineMs, ElementTarget, EncodeError, Event, FromAdapter, FromBroker,
+    MAX_FRAME_BYTES, MINORS, MonotonicMs, Operation, Received, Reply, Request, RequestId,
+    SendError, StreamId, TabId, Violation, ops,
 };
 
 fn deadline() -> DeadlineMs {
@@ -524,6 +525,81 @@ fn a_cleanup_does_not_arm_while_its_close_is_taken_but_not_yet_transmitted() {
     assert_eq!(broker.poll_deadline(written), Some(due));
     assert_eq!(broker.expire_due(MonotonicMs(due.0 - 1)), Ok(()));
     assert_eq!(broker.expire_due(due), Err(unanswered(&close)));
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Progress {
+    InOutbox,
+    Taken,
+    Transmitted,
+}
+
+#[test]
+fn an_answer_or_input_visible_is_a_violation_until_its_request_is_transmitted() {
+    let click = || ops::Click {
+        tab_id: tab(),
+        target: ElementTarget::new("e1").unwrap(),
+        point: None,
+    };
+    for progress in [Progress::InOutbox, Progress::Taken, Progress::Transmitted] {
+        for visible in [false, true] {
+            let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::Input]);
+            let earlier = broker.send(click(), Some(deadline())).unwrap();
+            to_adapter(&mut broker, &mut adapter);
+            let clicking = broker.send(click(), Some(deadline())).unwrap();
+            match progress {
+                Progress::InOutbox => {}
+                Progress::Taken => {
+                    assert!(broker.poll_transmit().is_some());
+                }
+                Progress::Transmitted => to_adapter(&mut broker, &mut adapter),
+            }
+            let reply = |id| {
+                Reply {
+                    id,
+                    outcome: AnyOutcome::Click(Ok(())),
+                }
+                .encode()
+                .unwrap()
+                .to_vec()
+            };
+            let sent = if visible {
+                Event::InputVisible {
+                    request_id: clicking.id(),
+                }
+                .encode()
+                .unwrap()
+                .to_vec()
+            } else {
+                reply(clicking.id())
+            };
+
+            broker.extend(&reply(earlier.id()));
+            broker.extend(&sent);
+
+            let first = completion(broker.poll_message().unwrap().unwrap());
+            assert_eq!(earlier.claim(first), Ok(Ok(())));
+            let second = broker.poll_message();
+            match progress {
+                Progress::InOutbox | Progress::Taken => {
+                    assert_eq!(
+                        second.map_err(|violation| violation.reason()),
+                        Err("invalid_message"),
+                        "{progress:?}, visible {visible}"
+                    );
+                    let lost = broker.connection_lost();
+                    assert_eq!(lost.requests, [(clicking.id(), Operation::Click)]);
+                }
+                Progress::Transmitted => assert!(
+                    matches!(
+                        second,
+                        Ok(Some(FromAdapter::Completed(_) | FromAdapter::Event(_)))
+                    ),
+                    "visible {visible}: {second:?}"
+                ),
+            }
+        }
+    }
 }
 
 #[test]

@@ -239,6 +239,7 @@ async fn greet(
 enum Wake {
     Ended(LinkEnd),
     Exited,
+    Unwritable,
     Asked,
 }
 
@@ -257,12 +258,14 @@ impl EngineDriver {
             _ = child.wait() => Wake::Exited,
             () = stopped(&shared) => Wake::Asked,
             end = read(&shared, &mut stdout, &mut chunk) => Wake::Ended(end),
-            end = write(&shared, &mut stdin, waits.write) => Wake::Ended(end),
+            () = write(&shared, &mut stdin, waits.write) => Wake::Unwritable,
             end = expire(&shared) => Wake::Ended(end),
         };
         match wake {
             Wake::Ended(end) => shared.end(end),
-            Wake::Exited => shared.end(read_what_is_left(&shared, &stdout, &mut chunk)),
+            Wake::Exited | Wake::Unwritable => {
+                shared.end(read_what_is_left(&shared, &stdout, &mut chunk))
+            }
             Wake::Asked => {}
         }
         shared.report_lost_streams();
@@ -319,7 +322,7 @@ fn read_what_is_left(shared: &Shared, stdout: &ChildStdout, chunk: &mut [u8]) ->
     clippy::disallowed_methods,
     reason = "the adapter process is watched on real time, so a wedged child is given up whatever the broker clock says"
 )]
-async fn write(shared: &Shared, stdin: &mut ChildStdin, within: Duration) -> LinkEnd {
+async fn write(shared: &Shared, stdin: &mut ChildStdin, within: Duration) {
     loop {
         while let Some(encoded) = shared.next_to_write() {
             let written = tokio::time::timeout(within, async {
@@ -330,7 +333,7 @@ async fn write(shared: &Shared, stdin: &mut ChildStdin, within: Duration) -> Lin
             })
             .await;
             if !matches!(written, Ok(Ok(()))) {
-                return LinkEnd::Lost;
+                return;
             }
             shared.wrote();
         }

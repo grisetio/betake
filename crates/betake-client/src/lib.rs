@@ -182,6 +182,7 @@ mod tests {
             ("needs_2fa/totp_missing", 1),
             ("denied", 1),
             ("origin_mismatch", 1),
+            ("unsafe_form", 1),
             ("not_sign_in", 1),
             ("vault_locked", 1),
             ("vault_unavailable", 1),

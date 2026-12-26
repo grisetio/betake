@@ -7,6 +7,7 @@ pub enum SignInStatus {
     NeedsApproval,
     Denied,
     OriginMismatch,
+    UnsafeForm,
     NotSignIn,
     AmbiguousItem,
     VaultLocked,
@@ -14,12 +15,13 @@ pub enum SignInStatus {
 }
 
 impl SignInStatus {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Filled,
         Self::TotpMissing,
         Self::NeedsApproval,
         Self::Denied,
         Self::OriginMismatch,
+        Self::UnsafeForm,
         Self::NotSignIn,
         Self::AmbiguousItem,
         Self::VaultLocked,
@@ -33,6 +35,7 @@ impl SignInStatus {
             Self::NeedsApproval => "needs_approval",
             Self::Denied => "denied",
             Self::OriginMismatch => "origin_mismatch",
+            Self::UnsafeForm => "unsafe_form",
             Self::NotSignIn => "not_sign_in",
             Self::AmbiguousItem => "ambiguous_item",
             Self::VaultLocked => "vault_locked",
@@ -59,6 +62,7 @@ impl SignInStatus {
             Self::OriginMismatch => {
                 "no saved login is allowed on this page's origin; check the address before going on"
             }
+            Self::UnsafeForm => "do not enter secrets here; use another sign-in form",
             Self::NotSignIn => {
                 "the field cannot take this secret; pick the matching field from a fresh snapshot"
             }

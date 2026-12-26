@@ -1,9 +1,8 @@
 {
   "protocol": "betake-adapter",
-  "major": 4,
+  "major": 5,
   "minors": [
-    0,
-    1
+    0
   ],
   "frame_limit_bytes": 67108864,
   "encoding": "bytes_hex is the encoding the Python codec writes. Another codec must decode it to the value it describes, and its own encoding must decode to the same value. received_hex is a frame a peer may send in another form; a codec must decode it and encode it as bytes_hex.",
@@ -64,6 +63,7 @@
     "values/FieldOrigins.json",
     "values/FilledLogin.json",
     "values/FocusedField.json",
+    "values/FormMethod.json",
     "values/ForwardedInput.json",
     "values/Frame.json",
     "values/Geometry.json",

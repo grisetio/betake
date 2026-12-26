@@ -1,0 +1,21 @@
+{
+  "type": "FormMethod",
+  "cases": [
+    {
+      "value": "post",
+      "attachments_hex": []
+    },
+    {
+      "value": "default-get",
+      "attachments_hex": []
+    },
+    {
+      "value": "get",
+      "attachments_hex": []
+    },
+    {
+      "value": "dialog",
+      "attachments_hex": []
+    }
+  ]
+}

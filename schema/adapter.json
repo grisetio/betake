@@ -1,6 +1,6 @@
 {
   "name": "betake-adapter",
-  "version": {"major": 4, "minors": [0, 1]},
+  "version": {"major": 5, "minors": [0]},
   "doc": "The seam between the broker core and one browser engine's adapter process. The broker starts the adapter as a child process and speaks this protocol over the child's standard input and output; standard error carries the adapter's own log. One adapter process serves one engine.",
 
   "frame": {
@@ -187,10 +187,11 @@
     "StreamApplied": {"kind": "struct", "doc": "The settings the encoder runs with after the change.", "fields": [["bitrate", {"option": "int"}], ["max_fps", {"option": "int"}], ["width", {"option": "int"}], ["height", {"option": "int"}], ["crop", {"option": "Crop"}]]},
     "StreamEndReason": {"kind": "enum", "values": ["tab_closed", "engine_stopped", "failed"]},
 
-    "FieldContext": {"kind": "struct", "doc": "What the engine knows about a field: origins in scheme://host[:port] form, null for an opaque origin or one that is not http or https.", "fields": [["top_origin", {"option": "string"}], ["frame_origin", {"option": "string"}], ["sandboxed", "bool"], ["form_action_origin", {"option": "string"}, "null when the field has no form"], ["form_method", {"option": "string"}], ["input_type", "string"], ["autocomplete", "string"], ["visible", "bool"], ["unoccluded", "bool"]]},
+    "FormMethod": {"kind": "enum", "values": ["post", "default-get", "get", "dialog"]},
+    "FieldContext": {"kind": "struct", "doc": "What the engine knows about a field: origins in scheme://host[:port] form, null for an opaque origin or one that is not http or https.", "fields": [["top_origin", {"option": "string"}], ["frame_origin", {"option": "string"}], ["sandboxed", "bool"], ["form_action_origin", {"option": "string"}, "null when the field has no form"], ["form_method", {"option": "FormMethod"}, "null without a form; default-get only for an omitted method with no GET or dialog override"], ["input_type", "string"], ["autocomplete", "string"], ["visible", "bool"], ["unoccluded", "bool"]]},
     "FieldOrigins": {"kind": "struct", "fields": [["top_origin", "string"], ["frame_origin", "string"], ["form_action_origin", "string"]]},
     "SecretFillKind": {"kind": "enum", "values": ["general", "password", "totp"]},
-    "SecretFillStatus": {"kind": "enum", "values": ["filled", "origin_changed", "not_password", "hidden", "occluded", "untypable", "not_applied"]},
+    "SecretFillStatus": {"kind": "enum", "values": ["filled", "origin_changed", "unsafe_form", "not_password", "hidden", "occluded", "untypable", "not_applied"]},
     "SecretFillResult": {"kind": "struct", "fields": [["status", "SecretFillStatus"], ["filled_targets", {"list": "ElementTarget"}, "the fields that received input, in order, including partial fills and replacement nodes"]]},
     "CaptureOrigins": {"kind": "struct", "fields": [["top_origin", "string"], ["frame_origin", "string"]]},
     "CaptureVia": {"kind": "enum", "values": ["auto", "clipboard", "dom"]},
@@ -316,7 +317,7 @@
     "size_window": {"capabilities": ["window"], "arguments": [["tab_id", "string"], ["size", {"option": "WindowSize"}]], "result": "unit"},
 
     "field_context": {"capabilities": ["credentials"], "arguments": [["tab_id", "string"], ["target", "ElementTarget"]], "result": "FieldContext"},
-    "fill_secret": {"capabilities": ["credentials"], "doc": "Checks the field's origins against origins, and for kind password that it is a password input, that it is visible and nothing covers it, then replaces its value with text. The status is not_applied when the field did not keep text. The adapter never logs or echoes text.", "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["text", "string"], ["origins", "FieldOrigins"], ["kind", "SecretFillKind"]], "result": "SecretFillResult"},
+    "fill_secret": {"capabilities": ["credentials"], "doc": "Checks the field's origins against origins, and for kind password that it is a password input, that it is visible and nothing covers it, then replaces its value with text. Before input on a default-get form, block native form submissions in its document. Refuse with unsafe_form if this fails or the method is get or dialog. The status is not_applied when the field did not keep text. The adapter never logs or echoes text.", "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["text", "string"], ["origins", "FieldOrigins"], ["kind", "SecretFillKind"]], "result": "SecretFillResult"},
     "capture_secret": {"capabilities": ["credentials"], "doc": "Checks the element's origins against origins, that it is visible and nothing covers it, then reads the secret it shows or copies: via clipboard takes the clipboard write that clicking it makes, via dom reads its text or value, and via auto takes either. value is present only when status is captured. The adapter never logs or echoes value.", "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["origins", "CaptureOrigins"], ["via", "CaptureVia"]], "result": "CaptureSecretResult"},
     "capture_candidates": {"capabilities": ["credentials"], "doc": "Lists visible elements in the top frame that may hold or copy a secret, without their text.", "arguments": [["tab_id", "string"]], "result": "CaptureCandidatesResult"},
     "read_cookies": {"capabilities": ["cookies"], "doc": "The default jar's cookies whose domain is domain or one of its subdomains.", "arguments": [["domain", "string"]], "result": {"list": "Cookie"}}

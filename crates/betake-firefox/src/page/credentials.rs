@@ -1,17 +1,19 @@
 use betake_adapter_protocol::types::{
     AdapterError, CaptureCandidate, CaptureCandidateKind, CaptureCandidatesResult, CaptureOrigins,
-    CaptureVia, Cookie, FieldContext, SecretFillKind,
+    CaptureVia, Cookie, FieldContext, FieldOrigins, SecretFillKind, SecretFillStatus,
 };
 use betake_adapter_protocol::{ElementTarget, FiniteF64, SecretText};
-use betake_core::credentials::{FieldReading, FrameTruth, WebOrigin, redact_blind_label};
+use betake_core::credentials::{
+    FieldReading, FrameTruth, Submission, WebOrigin, check_fill, redact_blind_label,
+};
 
 use super::fault::{Fault, Step, detached};
 use super::reply::{field, int, is_true, list, number, object, target, text};
 use super::target::{TOP_FRAME, Target, markers, scoped};
 use super::{Host, Page};
 use crate::scripts::{
-    CAPTURE_CANDIDATES_SCRIPT, CAPTURE_READ_SCRIPT, FIELD_CONTEXT_SCRIPT, OTP_BOX_SCRIPT,
-    OTP_GROUP_SCRIPT, SECRET_MATCH_SCRIPT,
+    CAPTURE_CANDIDATES_SCRIPT, CAPTURE_READ_SCRIPT, FIELD_CONTEXT_SCRIPT, GUARD_FORM_SCRIPT,
+    OTP_BOX_SCRIPT, OTP_GROUP_SCRIPT, SECRET_MATCH_SCRIPT,
 };
 use crate::wire::json::{Json, Object};
 
@@ -339,6 +341,39 @@ impl<H: Host> Page<'_, H> {
             Ok(Json::Null) | Err(Fault::Stale | Fault::Gone) => Ok(complete && totp),
             Ok(_) => Err(Fault::Malformed.into_error()),
             Err(fault) => Err(fault.into_error()),
+        }
+    }
+
+    pub async fn prepare_secret(
+        &mut self,
+        target: &ElementTarget,
+        reveal: bool,
+        origins: &FieldOrigins,
+        kind: SecretFillKind,
+    ) -> Result<Option<SecretFillStatus>, AdapterError> {
+        let context = self.field_context(target, reveal).await?;
+        match check_fill(&context, origins, kind) {
+            Err(status) => Ok(Some(status)),
+            Ok(Submission::Allow) => Ok(None),
+            Ok(Submission::BlockNative) => {
+                let element = scoped(target).ok_or_else(|| detached().into_error())?;
+                match self
+                    .run(
+                        element.frame(),
+                        GUARD_FORM_SCRIPT,
+                        Json::Bool(false),
+                        Some(&element),
+                    )
+                    .await
+                {
+                    Ok(Json::Bool(true)) => Ok(None),
+                    Ok(_) => Ok(Some(SecretFillStatus::UnsafeForm)),
+                    Err(fault) => Err(self
+                        .element_failure(fault, Some(&element), CONTEXT_FAILURE)
+                        .await
+                        .into_error()),
+                }
+            }
         }
     }
 

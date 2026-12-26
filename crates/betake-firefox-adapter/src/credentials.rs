@@ -5,9 +5,7 @@ use betake_adapter_protocol::types::{
     FieldContext, SecretFillKind, SecretFillResult, SecretFillStatus,
 };
 use betake_adapter_protocol::{ElementTarget, ops};
-use betake_core::credentials::{
-    capture_refusal, cookie_in_domain, fill_refusal, is_masked_secret_placeholder,
-};
+use betake_core::credentials::{capture_refusal, cookie_in_domain, is_masked_secret_placeholder};
 use betake_firefox::page::{self, CaptureRead, Page};
 use betake_firefox::wire::command::Command as FirefoxCommand;
 use betake_firefox::wire::error::ExtensionError;
@@ -171,11 +169,11 @@ pub async fn fill_secret(
         status: SecretFillStatus::NotApplied,
         filled_targets: Vec::new(),
     };
-    let context = page
-        .field_context(&call.target, true)
+    if let Some(refused) = page
+        .prepare_secret(&call.target, true, &call.origins, call.kind)
         .await
-        .map_err(Failure::Page)?;
-    if let Some(refused) = fill_refusal(&context, &call.origins, call.kind) {
+        .map_err(Failure::Page)?
+    {
         result.status = refused;
         return Ok(result);
     }
@@ -206,11 +204,11 @@ pub async fn fill_secret(
         fields.push(field);
     } else {
         for field in &fields[1..] {
-            let context = page
-                .field_context(field, false)
+            if let Some(refused) = page
+                .prepare_secret(field, false, &call.origins, call.kind)
                 .await
-                .map_err(Failure::Page)?;
-            if let Some(refused) = fill_refusal(&context, &call.origins, call.kind) {
+                .map_err(Failure::Page)?
+            {
                 result.status = refused;
                 return Ok(result);
             }

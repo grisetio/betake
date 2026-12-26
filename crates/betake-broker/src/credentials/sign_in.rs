@@ -546,7 +546,15 @@ fn refused_origins(refusal: FieldRefusal) -> Outcome {
         FieldRefusal::FrameOrigin => "the field's frame is not on the page's own https origin",
         FieldRefusal::Sandboxed => "the field is in a sandboxed or opaque frame",
         FieldRefusal::CrossOriginAction => "the form submits to another origin",
-        FieldRefusal::GetSubmission => "the form submits with GET",
+        FieldRefusal::GetSubmission => {
+            return Outcome::because(SignInStatus::UnsafeForm, "the form submits with GET");
+        }
+        FieldRefusal::UnsupportedSubmission => {
+            return Outcome::because(
+                SignInStatus::UnsafeForm,
+                "the form has no supported submission method",
+            );
+        }
     };
     Outcome::because(SignInStatus::OriginMismatch, reason)
 }
@@ -555,6 +563,10 @@ fn refused_fill(status: SecretFillStatus) -> Option<Outcome> {
     let (status, reason) = match status {
         SecretFillStatus::Filled => return None,
         SecretFillStatus::OriginChanged => (SignInStatus::OriginMismatch, ORIGIN_CHANGED),
+        SecretFillStatus::UnsafeForm => (
+            SignInStatus::UnsafeForm,
+            "the browser cannot prevent unsafe form submission",
+        ),
         SecretFillStatus::NotPassword => (SignInStatus::NotSignIn, NOT_PASSWORD),
         SecretFillStatus::Hidden => (SignInStatus::NotSignIn, HIDDEN),
         SecretFillStatus::Occluded => (SignInStatus::NotSignIn, OCCLUDED),
@@ -567,6 +579,7 @@ fn refused_fill(status: SecretFillStatus) -> Option<Outcome> {
 fn refused_before_input(status: SecretFillStatus) -> bool {
     match status {
         SecretFillStatus::OriginChanged
+        | SecretFillStatus::UnsafeForm
         | SecretFillStatus::NotPassword
         | SecretFillStatus::Hidden
         | SecretFillStatus::Occluded
@@ -706,6 +719,7 @@ impl Broker {
                         SignInStatus::Filled
                         | SignInStatus::Denied
                         | SignInStatus::OriginMismatch
+                        | SignInStatus::UnsafeForm
                         | SignInStatus::NotSignIn
                         | SignInStatus::AmbiguousItem => {
                             self.vault.release_nonce(key);

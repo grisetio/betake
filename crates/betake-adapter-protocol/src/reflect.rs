@@ -134,6 +134,7 @@ catalog![
     CropSet,
     StreamApplied,
     StreamEndReason,
+    FormMethod,
     FieldContext,
     FieldOrigins,
     SecretFillKind,

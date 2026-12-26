@@ -189,7 +189,7 @@ const VAULT_ITEM: Argument = option(ArgumentName::Item, "--item", "ITEM", ValueT
 const VAULT_PURPOSE: Argument = option(ArgumentName::Purpose, "--purpose", "TEXT", ValueType::Text);
 const SIGN_IN_DETAILS: &str = "The result is a status and never a username, password or \
     code: filled, needs_2fa/totp_missing, needs_approval with a request_id, denied, \
-    origin_mismatch, not_sign_in, ambiguous_item with each candidate's item ID and name for \
+    origin_mismatch, unsafe_form, not_sign_in, ambiguous_item with each candidate's item ID and name for \
     --item, vault_locked or vault_unavailable; next says what to do. --purpose tells the user \
     why the agent needs the secret. Filled values read back as [REDACTED] and look shows \
     black boxes over the filled fields.";

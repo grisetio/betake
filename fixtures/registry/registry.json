@@ -1609,7 +1609,7 @@
       "recovery_tags": [],
       "targets_existing_tab": true,
       "mutually_exclusive_arguments": [],
-      "details": "The result is a status and never a username, password or code: filled, needs_2fa/totp_missing, needs_approval with a request_id, denied, origin_mismatch, not_sign_in, ambiguous_item with each candidate's item ID and name for --item, vault_locked or vault_unavailable; next says what to do. --purpose tells the user why the agent needs the secret. Filled values read back as [REDACTED] and look shows black boxes over the filled fields.",
+      "details": "The result is a status and never a username, password or code: filled, needs_2fa/totp_missing, needs_approval with a request_id, denied, origin_mismatch, unsafe_form, not_sign_in, ambiguous_item with each candidate's item ID and name for --item, vault_locked or vault_unavailable; next says what to do. --purpose tells the user why the agent needs the secret. Filled values read back as [REDACTED] and look shows black boxes over the filled fields.",
       "after_handoff": "needs_ref_or_view",
       "wait_timeout_detail": null,
       "accepted_common_options": [

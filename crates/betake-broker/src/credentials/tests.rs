@@ -526,8 +526,12 @@ fn a_get_form_is_refused_before_the_vault_is_asked() {
         Vec::new(),
         fill("@e2", SecretKind::Password),
     );
-    assert_eq!("origin_mismatch", status);
+    assert_eq!("unsafe_form", status);
     assert_eq!("the form submits with GET", text(&result, "reason"));
+    assert_eq!(
+        "do not enter secrets here; use another sign-in form",
+        text(&result, "next")
+    );
     assert!(asked.is_empty());
 }
 

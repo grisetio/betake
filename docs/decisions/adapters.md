@@ -22,6 +22,10 @@ A snapshot travels as entries with their depth, not as a nested tree. serde_json
 
 JSON Schema describes documents but has no requests, events or capabilities, and protobuf brings the codec rejected above. A small format let one test compare the schema with the Python driver interface and lets the Rust side generate its types from the same file.
 
+## Guarded secret fills require adapter protocol 5.0 (2026-12-25, #925)
+
+Version 4 adapters report GET whether the page omitted the method or specified it. They make no promise to block native submission before input. A minor update could pair a broker that relies on that protection with an adapter that does not provide it. Refuse the connection instead.
+
 ## Deadlines travel with each request (2026-11-20)
 
 A driver inside the broker could read its deadline from the broker's own state. An adapter process cannot see it, so each request carries the milliseconds left. The adapter enforces waits it is asked for; the broker owns the overall deadline and cancels when it passes, because only the broker knows how long the agent's command has.
@@ -78,4 +82,4 @@ The controllable clock counts an adapter call as busy, but a call such as `settl
 
 ## An unavailable browser crosses the adapter protocol as an unexpected failure (2026-11-25, #543)
 
-The adapter protocol (`schema/adapter.json`, currently version 4.1) has no `browser_unavailable` entry in `ErrorCode`. Early versions (1.0 and 2.0, when nullable `deadline_ms` and `machine_setup_failed` were added) left it out to avoid changing an existing type, and later majors kept that choice. The Firefox adapter therefore still sends an unavailable private browser as `unexpected` with `browser_unavailable` as its detail (`crates/betake-firefox-adapter/src/failure.rs`). Historically, the former Python broker mapped that detail back to `browser_unavailable` with fixed retry text; the Rust broker treats `unexpected` as an unexpected engine failure until a dedicated error code is added.
+The adapter protocol (`schema/adapter.json`) has no `browser_unavailable` entry in `ErrorCode`. Early versions (1.0 and 2.0, when nullable `deadline_ms` and `machine_setup_failed` were added) left it out to avoid changing an existing type, and later majors kept that choice. The Firefox adapter therefore still sends an unavailable private browser as `unexpected` with `browser_unavailable` as its detail (`crates/betake-firefox-adapter/src/failure.rs`). Historically, the former Python broker mapped that detail back to `browser_unavailable` with fixed retry text; the Rust broker treats `unexpected` as an unexpected engine failure until a dedicated error code is added.

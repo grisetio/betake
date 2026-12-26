@@ -5,6 +5,7 @@ use std::rc::Rc;
 use betake_adapter_protocol::ops::Call;
 use betake_adapter_protocol::{Bytes, RequestId, ops, types};
 use betake_core::actions::{ImageOffset, Input, NamedInput, ScrollWay};
+use betake_core::cover::{CoverRefs, blind_cover_notice, cover_notice, offered};
 use betake_core::modal::{Modal, describe_dismissed, describe_modal};
 use betake_core::modal_notices::{dismissed_holder_notice, modal_notice};
 use betake_core::refs::{ElementSearch, RefRefusal, Replacement, StaleReplay, Unresolved};
@@ -17,7 +18,7 @@ use betake_values::{WireUpload, is_within};
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore, SemaphorePermit};
 
-use crate::action_changes::{Baseline, Begun, PagePoint, page_point, without};
+use crate::action_changes::{Baseline, Begun, PagePoint, clip_text, page_point, without};
 use crate::adapter_client::EngineLink;
 use crate::broker::Broker;
 use crate::clock::Clock;
@@ -34,6 +35,8 @@ use crate::workspace::TabLoad;
 
 pub const HELD_BUTTON: &str = "the mouse button is still down from drag --hold; move on with drag --to X,Y or --by DX,DY, or let go with drag --release";
 
+const COVER_NAME_CHARS: usize = 80;
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum InputRefusal {
     #[error("{HELD_BUTTON}")]
@@ -49,6 +52,8 @@ pub enum InputRefusal {
         candidates: Vec<String>,
         has_more: bool,
     },
+    #[error("{0}")]
+    Obstructed(String),
     #[error("{0}")]
     HeldByDismissed(String),
     #[error("no dialog is open")]
@@ -90,6 +95,7 @@ impl InputRefusal {
         match self {
             Self::HeldButton
             | Self::NoDragHeld
+            | Self::Obstructed(_)
             | Self::PromptOnly
             | Self::SeveralMatch { .. }
             | Self::Look(_) => ErrorCode::InvalidTarget,
@@ -115,6 +121,7 @@ impl InputRefusal {
             | Self::NoDragHeld
             | Self::Covered { .. }
             | Self::SeveralMatch { .. }
+            | Self::Obstructed(_)
             | Self::HeldByDismissed(_)
             | Self::NoDialog
             | Self::OpenDialog(_)
@@ -407,6 +414,13 @@ fn page_failed(failure: &RequestFailure) -> bool {
                 }
         )
     )
+}
+
+pub(crate) fn without_page_text(reference: &JsonString, failure: RequestFailure) -> RequestFailure {
+    let RequestFailure::Engine(EngineFailure::Covered(cover)) = failure else {
+        return failure;
+    };
+    InputRefusal::Obstructed(blind_cover_notice(&reference.to_string(), &cover)).into()
 }
 
 fn parsed_ref(reference: &JsonString) -> Option<Ref> {
@@ -1095,6 +1109,41 @@ impl Broker {
         }
     }
 
+    async fn obstructed(
+        &self,
+        spot: Spot<'_>,
+        reference: &JsonString,
+        cover: &types::Cover,
+    ) -> InputRefusal {
+        let shown = async {
+            Ok(CoverRefs {
+                cover: self.cover_ref(spot, Some(&cover.target)).await?,
+                offered: self
+                    .cover_ref(spot, offered(cover).map(|offer| offer.target))
+                    .await?,
+            })
+        };
+        let refs = self
+            .bounded(spot.session, 2, shown)
+            .await
+            .unwrap_or_default();
+        let secrets = self.secrets.borrow();
+        InputRefusal::Obstructed(cover_notice(&reference.to_string(), cover, refs, |name| {
+            clip_text(&secrets, name, COVER_NAME_CHARS)
+        }))
+    }
+
+    async fn cover_ref(
+        &self,
+        spot: Spot<'_>,
+        target: Option<&betake_adapter_protocol::ElementTarget>,
+    ) -> Result<Option<Ref>, RequestFailure> {
+        match target.cloned().and_then(observed_target) {
+            Some(target) => self.ref_now(spot, &target).await,
+            None => Ok(None),
+        }
+    }
+
     async fn drive(
         &self,
         acted: &Acted<'_>,
@@ -1113,7 +1162,12 @@ impl Broker {
                 acted.drove.borrow_mut().baseline = taken;
             }
         }
-        let driven = self.drive_input(acted, target.as_ref()).await?;
+        let driven = match (self.drive_input(acted, target.as_ref()).await, public) {
+            (Err(RequestFailure::Engine(EngineFailure::Covered(cover))), Some(reference)) => {
+                return Err(self.obstructed(spot, reference, &cover).await.into());
+            }
+            (driven, _) => driven?,
+        };
         let scale = driven
             .frame
             .as_ref()
@@ -1170,12 +1224,12 @@ impl Broker {
         self.run_action(spot, None, |_| async move {
             match input.reference() {
                 None => self.drive_input(acted, None).await.map(|_| ()),
-                Some(reference) => {
-                    self.run_scoped_ref(at, tab, reference, |target| async move {
+                Some(reference) => self
+                    .run_scoped_ref(at, tab, reference, |target| async move {
                         self.drive_input(acted, Some(&target)).await.map(|_| ())
                     })
                     .await
-                }
+                    .map_err(|failure| without_page_text(reference, failure)),
             }
         })
         .await

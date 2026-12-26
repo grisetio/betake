@@ -13,12 +13,12 @@ use betake_firefox::wire::command::Command;
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::ids::StopToken;
 use betake_firefox::wire::json::{Json, Object};
-use betake_page::FocusReach;
+use betake_page::{FocusReach, OUTSIDE_VIEW_DETAIL};
 
 use super::details::{
     CROWDED_LABEL_DETAIL, DRAG_ENDS_DETAIL, INVALID_CHECK_DETAIL, LEAVES_VIEW_DETAIL,
-    NOTHING_HELD_DETAIL, OUTSIDE_LOOK_DETAIL, OUTSIDE_VIEW_DETAIL, POINT_OUTSIDE_DETAIL,
-    SCROLLED_SINCE_LOOK_DETAIL, UNCHANGED_CHOICE_DETAIL, drop_outside_after_scroll,
+    NOTHING_HELD_DETAIL, OUTSIDE_LOOK_DETAIL, POINT_OUTSIDE_DETAIL, SCROLLED_SINCE_LOOK_DETAIL,
+    UNCHANGED_CHOICE_DETAIL, drop_outside_after_scroll,
 };
 use super::reply::{choice_area, rect};
 use super::{
@@ -181,7 +181,7 @@ impl Input {
             let Some(spot) = self.draw(|draws| aim_clear(&clear, draws))? else {
                 continue;
             };
-            if !self.covering(target, spot).await?.is_null() {
+            if self.covering(target, spot).await?.is_some() {
                 continue;
             }
             let aim_width = shown.width.min(shown.height);

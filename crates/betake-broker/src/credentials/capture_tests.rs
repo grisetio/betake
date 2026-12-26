@@ -699,6 +699,13 @@ fn a_canary_never_leaves_the_broker_by_any_channel_of_a_blind_tab() {
                    "result": format!("{TOKENS_PAGE}?token={CANARY}")}),
             json!({"operation": "get_title", "repeat": true, "result": format!("Token {CANARY}")}),
             json!({"operation": "shown_file", "repeat": true, "result": null}),
+            json!({"operation": "click", "error": {
+                "kind": "covered", "role": "dialog", "name": format!("Token {CANARY}"),
+                "target": "over",
+                "controls": [{"role": "button", "name": format!("Close {CANARY} dialog"),
+                              "target": "x"}],
+                "opener": {"role": "button", "name": CANARY, "target": "o"},
+                "escapable": true, "passing": false, "scroll": null}}),
             json!({"operation": "click", "result": null,
                    "send": [{"event": "dialog_opened",
                              "data": {"tab_id": "tab-1", "dialog": dialog, "held": true}}]}),
@@ -742,6 +749,17 @@ fn a_canary_never_leaves_the_broker_by_any_channel_of_a_blind_tab() {
             assert_eq!(ORIGIN, text(&listed_tab, "url"));
             assert_eq!("[blind mode]", text(&listed_tab, "title"));
             shown.push(frame_text(&tabs));
+            let covered = ask(&broker, agent, "r4-covered", click(&copy)).await;
+            assert_eq!(
+                (
+                    "invalid_target".to_owned(),
+                    format!(
+                        "{copy} is covered by dialog; try closing it with: betake press Escape"
+                    )
+                ),
+                failed(&covered)
+            );
+            shown.push(frame_text(&covered));
             let clicked = ask(&broker, agent, "r5", click(&copy)).await;
             assert!(flag(succeeded(&clicked), "blind"));
             assert!(flag(succeeded(&clicked), "changed"));

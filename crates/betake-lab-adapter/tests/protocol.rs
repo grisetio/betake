@@ -8,13 +8,14 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use betake_adapter_protocol::types::{
-    AdapterError, Bounds, Capabilities, Capability, Dialog, DialogKind, DownloadFailure,
-    DownloadWait, DownloadedFile, ElementMatch, EmbeddedDataKind, EmbeddedScript, ErrorCode, Frame,
-    HistoryDirection, JsonResponse, LaunchConfiguration, LaunchFailed, LoadState, LookupKind,
-    Media, MediaBody, MediaKind, MetaTag, ObservationFailed, ObservationFailure, PageData,
-    PageLoad, PageOpened, PlainFailure, Point, ShownDocument, ShownFile, SkippedData,
-    SkippedResponse, SkippedResponses, SkippedScript, SkippedScripts, SnapshotEntry, SnapshotFrame,
-    SnapshotNode, StreamEndReason, Tab, UploadFile, WindowRoom, WindowSize,
+    AdapterError, Bounds, Capabilities, Capability, Cover, CoverControl, CoverScroll, Dialog,
+    DialogKind, DownloadFailure, DownloadWait, DownloadedFile, ElementMatch, EmbeddedDataKind,
+    EmbeddedScript, ErrorCode, Frame, HistoryDirection, JsonResponse, LaunchConfiguration,
+    LaunchFailed, LoadState, LookupKind, Media, MediaBody, MediaKind, MetaTag, ObservationFailed,
+    ObservationFailure, PageData, PageLoad, PageOpened, PlainFailure, Point, ScrollDirection,
+    ShownDocument, ShownFile, SkippedData, SkippedResponse, SkippedResponses, SkippedScript,
+    SkippedScripts, SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab, UploadFile,
+    WindowRoom, WindowSize,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
@@ -32,7 +33,7 @@ use betake_lab_adapter::{
     Evaluation, EventSink, Failure, FrameInfo, FrameKey, KeyEvent, MediaArrival, MediaExpectation,
     MouseEvent, NavigateFailure, PageKey, ScreenshotClip, ServeError, declared, serve,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::io::{
     AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf, ReadHalf, WriteHalf,
 };
@@ -2340,6 +2341,78 @@ async fn started_view_and_input() -> Lab {
     lab.flush().await;
     assert!(matches!(lab.next().await, FromAdapter::Welcomed(_)));
     lab.start().await
+}
+
+async fn covered_click(found: Value) -> AdapterError {
+    let mut lab = started_view_and_input().await;
+    lab.backend.cover_refs(found);
+    let (events, refused) = lab
+        .call(ops::Click {
+            tab_id: tab(),
+            target: ElementTarget::new("0:main:e2").unwrap(),
+            point: None,
+        })
+        .await;
+    assert_eq!(events, vec![]);
+    let calls = lab.backend.calls();
+    assert!(
+        !calls.iter().any(|call| call == "dispatch_mouse"),
+        "{calls:?}"
+    );
+    refused.unwrap_err()
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_covers_a_ref_reaches_the_broker_with_targets_it_can_act_on() {
+    let element = |handle: &str| json!({"$document": "main", "$element": handle});
+    let refused = covered_click(json!({"by": "cover", "cover": {
+        "role": "banner",
+        "name": "Acme Docs",
+        "target": element("e7"),
+        "controls": [{"role": "button", "name": "Close menu", "target": element("e8")}],
+        "opener": null,
+        "escapable": false,
+        "passing": false,
+        "scroll": {"direction": "up", "pixels": 62, "nested": false},
+    }}))
+    .await;
+    assert_eq!(
+        refused,
+        AdapterError::Covered(Box::new(Cover {
+            role: "banner".to_owned(),
+            name: Some("Acme Docs".to_owned()),
+            target: ElementTarget::new("0:main:e7").unwrap(),
+            controls: vec![CoverControl {
+                role: "button".to_owned(),
+                name: "Close menu".to_owned(),
+                target: ElementTarget::new("0:main:e8").unwrap(),
+            }],
+            opener: None,
+            escapable: false,
+            passing: false,
+            scroll: Some(CoverScroll {
+                direction: ScrollDirection::Up,
+                pixels: 62,
+                nested: false,
+            }),
+        }))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_click_that_would_miss_its_ref_is_refused_without_naming_a_cover() {
+    for (by, said) in [
+        ("outside", "the click point is outside the viewport"),
+        ("through", "the ref ignores the pointer"),
+        ("beside", "the click point misses the part of the ref"),
+        ("unheard of", "the ref is covered; run look"),
+    ] {
+        let AdapterError::Failed(refused) = covered_click(json!({"by": by})).await else {
+            panic!("{by} is not a plain failure");
+        };
+        assert_eq!(refused.code, ErrorCode::InvalidTarget);
+        assert!(refused.detail.starts_with(said), "{}", refused.detail);
+    }
 }
 
 #[tokio::test(start_paused = true)]

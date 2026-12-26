@@ -14,13 +14,11 @@ pub(super) const UNTYPABLE_TARGET_DETAIL: &str =
 pub(super) const FOCUS_MISSED_DETAIL: &str = "the click did not focus the field, so no keys were sent; run look again and click the field itself";
 pub(super) const FOCUS_KEPT_DETAIL: &str = "the click left focus on a field that already had it, so no keys were sent; run look again and act on the focused field";
 pub(super) const POINT_OUTSIDE_DETAIL: &str = "the point is outside the ref";
-pub(super) const OUTSIDE_VIEW_DETAIL: &str = "the click point is outside the viewport even with the ref scrolled into view; choose a point in the part of the ref that fits on screen";
 pub(super) const SCROLLED_SINCE_LOOK_DETAIL: &str = "the page scrolled since look; run look again";
 pub(super) const OUTSIDE_LOOK_DETAIL: &str = "the point is outside the look image";
 pub(super) const NOTHING_HELD_DETAIL: &str = "no drag holds the button; drag --hold starts one";
 pub(super) const LEAVES_VIEW_DETAIL: &str = "the drag would leave the viewport";
 pub(super) const CROWDED_LABEL_DETAIL: &str = "the control's label is covered by links or other controls inside it, so pressing the label would press one of them instead";
-pub(super) const COVERED_REF_DETAIL: &str = "the ref is covered by another element";
 pub(super) const UNREADY_GUIDANCE: &str = "it may still become ready: wait for the page to change, for example with betake wait --text TEXT, or with betake wait @REF while it is hidden, then try again";
 pub(super) const UNROUTED_SCROLL_DETAIL: &str =
     "the wheel reaches no visible point of the ref's scroll area";

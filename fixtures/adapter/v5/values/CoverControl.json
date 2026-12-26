@@ -1,0 +1,21 @@
+{
+  "type": "CoverControl",
+  "cases": [
+    {
+      "value": {
+        "role": "button",
+        "name": "Close",
+        "target": "0:doc:4"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "role": "button",
+        "name": "é ✓",
+        "target": "0:doc:5"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

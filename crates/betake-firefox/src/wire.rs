@@ -36,4 +36,5 @@ pub mod handshake;
 pub mod ids;
 pub mod incoming;
 pub mod json;
+pub mod obstacle;
 pub mod stream;

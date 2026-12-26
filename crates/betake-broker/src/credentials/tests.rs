@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use betake_core::actions::Imaging;
+use betake_core::actions::{Imaging, Input};
 use betake_core::credentials::{OriginPolicy, SecretKind, SignIn};
 use betake_core::{Command, SessionId, SessionValue};
 use betake_core::{Inspection, Lookup};
@@ -21,7 +21,15 @@ use crate::workspace::tests::{
     succeeded, text,
 };
 
-const ABLE: [&str; 6] = ["core", "observe", "input", "view", "credentials", "cookies"];
+const ABLE: [&str; 7] = [
+    "core",
+    "observe",
+    "input",
+    "view",
+    "credentials",
+    "cookies",
+    "dialogs",
+];
 const WHITE_PNG: &str = "89504e470d0a1a0a0000000d4948445200000010000000100802000000909168360000001449444154789c63f84f226018d530aa61f86a0000afadfd1fbd3c47f10000000049454e44ae426082";
 const USER: &str = "alice@bank.test";
 const PASSWORD: &str = "c0rrect horse/battery";
@@ -337,6 +345,13 @@ fn fill_redacts_the_filled_field_in_get_read_snapshot_look_and_the_journal() {
                               "scroll": {"x": 0, "y": 0}, "media": [],
                               "redactions": [{"x": 4, "y": 4, "width": 6, "height": 4}]},
                    "attachments_hex": [WHITE_PNG]}),
+            json!({"operation": "same_elements", "result": [null], "repeat": true}),
+            json!({"operation": "click", "error": {
+                "kind": "covered", "role": "status", "name": format!("Signing in with {PASSWORD}"),
+                "target": "over",
+                "controls": [{"role": "button", "name": format!("Hide {PASSWORD} panel"),
+                              "target": "x"}],
+                "opener": null, "escapable": false, "passing": false, "scroll": null}}),
         ],
     );
     let socket = socket_of(&script);
@@ -443,6 +458,28 @@ fn fill_redacts_the_filled_field_in_get_read_snapshot_look_and_the_journal() {
             let scale = image.width / 16;
             assert_eq!(vec![0, 0, 0], pixel(6 * scale, 5 * scale));
             assert_eq!(vec![255, 255, 255], pixel(14 * scale, 14 * scale));
+            let covered = ask(
+                &broker,
+                agent,
+                "r9",
+                Command::PageInput {
+                    tab: None,
+                    input: Input::Click {
+                        reference: Some(JsonString::from("@e3")),
+                        at: None,
+                    },
+                },
+            )
+            .await;
+            assert_eq!(
+                (
+                    "invalid_target".to_owned(),
+                    r#"@e3 is covered by status "Signing in with [REDACTED]"; close it with "Hide [REDACTED] panel""#
+                        .to_owned()
+                ),
+                failed(&covered)
+            );
+            shown.push(frame_text(&covered));
             for frame in &shown {
                 assert_no_secrets(frame);
             }

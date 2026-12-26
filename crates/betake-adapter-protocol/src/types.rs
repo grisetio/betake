@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -1089,6 +1090,7 @@ wire_union! {
     AdapterError tag "kind" {
         Failed = "failed"(PlainFailure),
         DriverFailure = "driver_failure"(DriverFailure),
+        Covered = "covered"(Box<Cover>),
         NavigationFailed = "navigation_failed"(NavigationFailed),
         LaunchFailed = "launch_failed"(LaunchFailed),
         AddonRefused = "addon_refused"(AddonRefused),
@@ -1115,6 +1117,38 @@ wire_struct! {
         cause: SanitizedCause,
         code: ErrorCode,
         detail: String,
+    }
+}
+
+wire_struct! {
+    #[derive(Eq)]
+    Cover {
+        role: String,
+        name: Option<String>,
+        target: ElementTarget,
+        controls: Vec<CoverControl>,
+        opener: Option<CoverControl>,
+        escapable: bool,
+        passing: bool,
+        scroll: Option<CoverScroll>,
+    }
+}
+
+wire_struct! {
+    #[derive(Eq)]
+    CoverControl {
+        role: String,
+        name: String,
+        target: ElementTarget,
+    }
+}
+
+wire_struct! {
+    #[derive(Eq)]
+    CoverScroll {
+        direction: ScrollDirection,
+        pixels: i64,
+        nested: bool,
     }
 }
 

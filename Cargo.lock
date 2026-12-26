@@ -383,7 +383,9 @@ dependencies = [
 name = "betake-page"
 version = "0.2.0"
 dependencies = [
+ "betake-adapter-protocol",
  "betake-observation",
+ "betake-protocol",
  "thiserror",
 ]
 

@@ -92,6 +92,7 @@ const ARIA: &str = include_str!("../../../src/betake/firefox_experiment/aria.js"
 const CLICKABLE: &str = include_str!("../../../src/betake/firefox_experiment/clickable.js");
 const FOCUS: &str = include_str!("../../../src/betake/firefox_experiment/focus.js");
 const EDITOR: &str = include_str!("../../../src/betake/firefox_experiment/editor.js");
+const COVER: &str = include_str!("../../../src/betake/firefox_experiment/cover.js");
 const PAGE: &str = include_str!("../../../src/betake/firefox_experiment/page.js");
 const LAB: &str = include_str!("lab.js");
 const INPUT: &str = include_str!("input.js");
@@ -104,7 +105,7 @@ pub(crate) fn install() -> &'static str {
     static INSTALL: OnceLock<String> = OnceLock::new();
     INSTALL.get_or_init(|| {
         format!(
-            "() => {{\n{INSTALLED}\n{ARIA}\n;\n{CLICKABLE}\n;\n{FOCUS}\n;\n{PAGE}\n;\n{LAB}\n;\n{EDITOR}\n;\n{INPUT}\n  return {{ installed: true }};\n}}"
+            "() => {{\n{INSTALLED}\n{ARIA}\n;\n{CLICKABLE}\n;\n{FOCUS}\n;\n{COVER}\n;\n{PAGE}\n;\n{LAB}\n;\n{EDITOR}\n;\n{INPUT}\n  return {{ installed: true }};\n}}"
         )
     })
 }

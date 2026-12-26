@@ -83,3 +83,7 @@ The controllable clock counts an adapter call as busy, but a call such as `settl
 ## An unavailable browser crosses the adapter protocol as an unexpected failure (2026-11-25, #543)
 
 The adapter protocol (`schema/adapter.json`) has no `browser_unavailable` entry in `ErrorCode`. Early versions (1.0 and 2.0, when nullable `deadline_ms` and `machine_setup_failed` were added) left it out to avoid changing an existing type, and later majors kept that choice. The Firefox adapter therefore still sends an unavailable private browser as `unexpected` with `browser_unavailable` as its detail (`crates/betake-firefox-adapter/src/failure.rs`). Historically, the former Python broker mapped that detail back to `browser_unavailable` with fixed retry text; the Rust broker treats `unexpected` as an unexpected engine failure until a dedicated error code is added.
+
+## What covers a ref crosses the seam as data, and the broker words it (2026-12-25, #928)
+
+Only the broker holds refs, so an adapter that wrote the refusal could not name the control to click, and it had to tell the agent to wait when waiting could not help. The adapter now sends what its hit test found in the page, and the broker looks up the refs, hides secrets and picks the way out. This changed `AdapterError` in `schema/adapter.json`, so the protocol took a new major. A second request that asks what covers the ref was rejected because the page can change between the refusal and the question.

@@ -45,7 +45,7 @@ use crate::handoff::driver::EngineHandoffDriver;
 use crate::handoff::loopback::LoopbackView;
 use crate::handoff::{HandoffManager, HandoffView};
 use crate::identity::random_uuid;
-use crate::input::{Acting, InputLocks, Registered};
+use crate::input::{Acting, InputLocks, InputRefusal, Registered};
 use crate::json::text;
 use crate::lab::{Lab, LabSettings};
 use crate::look::LookFrames;
@@ -1432,6 +1432,17 @@ impl Broker {
                 }) = &failure
                 {
                     self.record_driver_failure(&base, operation, *stage, *cause);
+                } else if matches!(
+                    failure,
+                    RequestFailure::Input(InputRefusal::Obstructed(_))
+                        | RequestFailure::Engine(EngineFailure::Covered(_))
+                ) {
+                    self.record_driver_failure(
+                        &base,
+                        operation,
+                        DiagnosticStage::TargetValidation,
+                        SanitizedCause::InvalidTarget,
+                    );
                 } else if failure == RequestFailure::Observation(ObservationRefusal::NotObservable)
                 {
                     self.record_driver_failure(

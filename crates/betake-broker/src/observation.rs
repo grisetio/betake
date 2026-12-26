@@ -161,6 +161,7 @@ fn adapter_observation(failure: EngineFailure) -> RequestFailure {
         | EngineFailure::Lost
         | EngineFailure::Failed { .. }
         | EngineFailure::Driver { .. }
+        | EngineFailure::Covered(_)
         | EngineFailure::ViewerShown
         | EngineFailure::Unexpected => observed(ObservationError::AdapterFailed),
     }
@@ -176,6 +177,7 @@ fn inspection_failure(failure: EngineFailure) -> RequestFailure {
         | EngineFailure::Lost
         | EngineFailure::Failed { .. }
         | EngineFailure::Driver { .. }
+        | EngineFailure::Covered(_)
         | EngineFailure::DeadlineExpired => failure.into(),
     }
 }
@@ -187,6 +189,7 @@ fn kept(failure: EngineFailure) -> Option<EngineFailure> {
         | EngineFailure::Lost
         | EngineFailure::Failed { .. }
         | EngineFailure::Driver { .. }
+        | EngineFailure::Covered(_)
         | EngineFailure::Observation(_)
         | EngineFailure::ViewerShown
         | EngineFailure::Unexpected => None,

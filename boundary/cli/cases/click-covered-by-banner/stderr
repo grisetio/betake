@@ -1,0 +1,6 @@
+invalid_target: @e3 is covered by banner "Acme Docs" (@e1); scroll @e3 clear with: betake scroll up 62
+Try:
+  betake snapshot -i
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

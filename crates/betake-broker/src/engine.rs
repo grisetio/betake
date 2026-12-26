@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use betake_adapter_protocol::types::{
-    AdapterError, EncodedMessage, Frame, LaunchConfiguration, MachineReport, ObservationFailure,
+    AdapterError, Cover, EncodedMessage, Frame, LaunchConfiguration, MachineReport,
+    ObservationFailure,
 };
 use betake_adapter_protocol::{Call, Event, StreamId, TabId, ops};
 use betake_core::browser::{LaunchError, MachineRefusal, Refusal};
@@ -37,6 +38,8 @@ pub enum EngineFailure {
         stage: betake_journal::DiagnosticStage,
         cause: betake_journal::SanitizedCause,
     },
+    #[error("the ref is covered by {}", .0.role)]
+    Covered(Box<Cover>),
     #[error("the adapter reported that its deadline passed")]
     DeadlineExpired,
     #[error("{UNEXPECTED_FAILURE}")]
@@ -55,6 +58,7 @@ impl EngineFailure {
             }
             Self::ViewerShown => ErrorCode::ObservationFailed,
             Self::Failed { code, .. } | Self::Driver { code, .. } => *code,
+            Self::Covered(_) => ErrorCode::InvalidTarget,
             Self::DeadlineExpired => ErrorCode::WaitTimeout,
         }
     }
@@ -112,6 +116,7 @@ impl From<AdapterError> for EngineFailure {
                     _ => Self::Unexpected,
                 }
             }
+            AdapterError::Covered(cover) => Self::Covered(cover),
             AdapterError::LaunchFailed(failure) => Self::Failed {
                 code: ErrorCode::BrowserCrashed,
                 detail: failure.detail,

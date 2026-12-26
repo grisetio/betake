@@ -52,6 +52,7 @@ files! {
     "clickable.js"
     "focus.js"
     "editor.js"
+    "cover.js"
     "input_content.js"
 }
 

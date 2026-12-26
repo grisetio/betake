@@ -2,7 +2,20 @@
 
 if (typeof betakeInputContent === "undefined") {
   var betakeInputContent = (() => {
-    const { parentOf, holds, deepActive, rendered, labelledControl } = betakeFocus;
+    const { deepActive, rendered, labelledControl } = betakeFocus;
+    const {
+      FRAME_NAMES,
+      SCROLLABLE,
+      deepestAt,
+      enabled,
+      holds,
+      parentOf,
+      pressedInstead,
+      scrolling,
+      viewportBox,
+      viewportFixed,
+      visible,
+    } = betakeCover;
     const GUARD_TICKS = 3;
     const UNDRAWN_MS = 1000;
     const REPLACED_TOLERANCE_PX = 1;
@@ -13,12 +26,6 @@ if (typeof betakeInputContent === "undefined") {
     const GUARD_MARGIN_MS = 20;
     const SCROLLER_SCAN_LIMIT = 5000;
     const CHECKBOX_SELECTORS = ['input[type="checkbox"]', '[role="checkbox"]'];
-    const SCROLLABLE = new Set(["auto", "scroll", "overlay"]);
-    const UNCHAINED = new Set(["contain", "none"]);
-    const LOCKED = new Set(["hidden", "clip"]);
-    const FRAME_NAMES = ["iframe", "frame", "object", "embed"];
-    const FIXED_CONTAINMENT = /\b(layout|paint|strict|content)\b/;
-    const FIXED_WILL_CHANGE = /\b(transform|perspective|filter|translate|rotate|scale)\b/;
     const WHEEL_SEARCH_STEP_PX = 24;
     const WHEEL_AIM_MARGIN = 0.15;
     const WHEEL_AIM_DEPTH_PX = [6, 40];
@@ -57,14 +64,6 @@ if (typeof betakeInputContent === "undefined") {
 
     function screenOrigin() {
       return [window.mozInnerScreenX, window.mozInnerScreenY];
-    }
-
-    function viewportBox() {
-      const quirks = document.compatMode === "BackCompat";
-      const sized = quirks ? document.body : document.documentElement;
-      return sized
-        ? [sized.clientWidth, sized.clientHeight]
-        : [window.innerWidth, window.innerHeight];
     }
 
     function viewport() {
@@ -107,43 +106,10 @@ if (typeof betakeInputContent === "undefined") {
       return found;
     }
 
-    function deepestAt(x, y) {
-      let found = document.elementFromPoint(x, y);
-      while (found && found.shadowRoot) {
-        const inner = found.shadowRoot.elementFromPoint(x, y);
-        if (!inner || inner === found) {
-          break;
-        }
-        found = inner;
-      }
-      return found;
-    }
-
     function box(found) {
       const rect = found.getBoundingClientRect();
       const [screenX, screenY] = screenOrigin();
       return [screenX + rect.left, screenY + rect.top, rect.width, rect.height];
-    }
-
-    function visible(found) {
-      if (found.getClientRects().length === 0) {
-        return false;
-      }
-      const rect = found.getBoundingClientRect();
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        getComputedStyle(found).visibility === "visible"
-      );
-    }
-
-    function enabled(found) {
-      for (let node = found; node; node = parentOf(node)) {
-        if (node.getAttribute && node.getAttribute("aria-disabled") === "true") {
-          return false;
-        }
-      }
-      return !found.matches(":disabled");
     }
 
     function editable(found) {
@@ -305,37 +271,30 @@ if (typeof betakeInputContent === "undefined") {
       };
     }
 
-    function covering(found, x, y) {
+    function markedCover(read) {
+      const reply = betakePage.run(read, null, null);
+      if (reply.thrown !== undefined) {
+        throw new Error(reply.thrown);
+      }
+      return reply.value;
+    }
+
+    function covering(found, [x, y]) {
       const [screenX, screenY] = screenOrigin();
-      const hit = deepestAt(x - screenX, y - screenY);
-      if (hit === null) {
-        return "nothing";
-      }
-      const control = found.localName === "label" ? found.control : found;
-      if (control && holds(control, hit)) {
-        return null;
-      }
-      const labels = found.localName === "label" ? [found] : found.labels || [];
-      for (const label of labels) {
-        if (holds(label, hit)) {
-          const instead = control ? pressedInstead(label, control, hit) : null;
-          return instead ? instead.localName : null;
-        }
-      }
-      return holds(found, hit) ? null : hit.localName;
+      return markedCover(() => betakeCover.covering(found, [x - screenX, y - screenY]));
     }
 
-    function clickable(found) {
-      return found.matches(betakeClickable.controls) || betakeClickable.handles(found);
-    }
-
-    function pressedInstead(label, control, node) {
-      for (let up = node; up && up !== label; up = parentOf(up)) {
-        if (up !== control && clickable(up)) {
-          return up;
-        }
-      }
-      return null;
+    function frameCovering({ point, frame, box: covered, child }) {
+      const [screenX, screenY] = screenOrigin();
+      const local = ([x, y, ...size]) => [x - screenX, y - screenY, ...size];
+      return markedCover(() =>
+        betakeCover.frameCovering({
+          point: local(point),
+          frame: local(frame),
+          box: local(covered),
+          child,
+        })
+      );
     }
 
     function pressedInsteadBoxes(label, control) {
@@ -382,27 +341,6 @@ if (typeof betakeInputContent === "undefined") {
       return false;
     }
 
-    function frameCovering({ point, frame }) {
-      const [screenX, screenY] = screenOrigin();
-      const hit = deepestAt(point[0] - screenX, point[1] - screenY);
-      if (hit === null) {
-        return "nothing";
-      }
-      if (FRAME_NAMES.includes(hit.localName)) {
-        const [x, y, width, height] = box(hit);
-        const [left, top, frameWidth, frameHeight] = frame;
-        if (
-          x <= left + 1 &&
-          y <= top + 1 &&
-          x + width >= left + frameWidth - 1 &&
-          y + height >= top + frameHeight - 1
-        ) {
-          return null;
-        }
-      }
-      return hit.localName;
-    }
-
     async function actionable({ target, states, point }) {
       const found = element(target);
       const wanted = new Set(states || []);
@@ -427,7 +365,7 @@ if (typeof betakeInputContent === "undefined") {
       }
       const result = { ready: true, box: measured, view: viewport() };
       if (point) {
-        result.covered = covering(found, point[0], point[1]);
+        result.covered = covering(found, point);
       }
       return result;
     }
@@ -533,49 +471,6 @@ if (typeof betakeInputContent === "undefined") {
       return true;
     }
 
-    function overflowOf(node, horizontal) {
-      const style = getComputedStyle(node);
-      return horizontal ? style.overflowX : style.overflowY;
-    }
-
-    function scrolling(horizontal) {
-      const root = document.scrollingElement || document.documentElement;
-      const room = node =>
-        horizontal
-          ? node.scrollWidth - node.clientWidth
-          : node.scrollHeight - node.clientHeight;
-      const position = node => (horizontal ? node.scrollLeft : node.scrollTop);
-      const htmlOverflow = overflowOf(document.documentElement, horizontal);
-      const bodyPropagates = htmlOverflow === "visible";
-      const viewportOverflow =
-        bodyPropagates && document.body
-          ? overflowOf(document.body, horizontal)
-          : htmlOverflow;
-      const rootScrolls = room(root) >= 1 && !LOCKED.has(viewportOverflow);
-      const scrolls = node => {
-        if (node === root) {
-          return rootScrolls;
-        }
-        if (node === document.documentElement) {
-          return false;
-        }
-        if (node === document.body && bodyPropagates) {
-          return false;
-        }
-        return SCROLLABLE.has(overflowOf(node, horizontal)) && room(node) >= 1;
-      };
-      const moves = (node, sign) =>
-        sign < 0 ? position(node) > 0 : position(node) < room(node) - 0.5;
-      const keepsWheel = (node, sign) => {
-        const style = getComputedStyle(node);
-        return (
-          moves(node, sign) ||
-          UNCHAINED.has(horizontal ? style.overscrollBehaviorX : style.overscrollBehaviorY)
-        );
-      };
-      return { root, room, position, rootScrolls, scrolls, moves, keepsWheel };
-    }
-
     function scrollState(scroller, horizontal) {
       if (!scroller || !scroller.isConnected) {
         throw new Detached();
@@ -648,39 +543,6 @@ if (typeof betakeInputContent === "undefined") {
       const width = Math.min(rect.right, innerWidth) - Math.max(rect.left, 0);
       const height = Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0);
       return width > 0 && height > 0 ? width * height : 0;
-    }
-
-    function holdsFixed(style) {
-      return (
-        style.transform !== "none" ||
-        style.translate !== "none" ||
-        style.rotate !== "none" ||
-        style.scale !== "none" ||
-        style.perspective !== "none" ||
-        style.filter !== "none" ||
-        style.backdropFilter !== "none" ||
-        style.containerType !== "normal" ||
-        FIXED_CONTAINMENT.test(style.contain) ||
-        FIXED_WILL_CHANGE.test(style.willChange)
-      );
-    }
-
-    function viewportFixed(node) {
-      let fixed = null;
-      for (
-        let up = node;
-        up && up !== document.documentElement;
-        up = parentOf(up)
-      ) {
-        const style = getComputedStyle(up);
-        if (fixed && holdsFixed(style)) {
-          fixed = null;
-        }
-        if (!fixed && style.position === "fixed") {
-          fixed = up;
-        }
-      }
-      return fixed;
     }
 
     function clip(area, rect) {

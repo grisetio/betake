@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Open menu</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  #products { width: 120px; height: 40px; }
+  [role="menu"] {
+    position: absolute;
+    top: 40px;
+    margin: 0;
+    padding: 0;
+    width: 240px;
+    height: 200px;
+    background: #eee;
+  }
+  [role="menu"][hidden] { display: none; }
+  #checkout { display: block; width: 160px; height: 40px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<nav>
+  <button type="button" id="products" aria-expanded="true" aria-controls="menu">Products</button>
+</nav>
+<div role="menu" id="menu" aria-label="Product menu">
+  <div role="menuitem" tabindex="-1">Printers</div>
+  <div role="menuitem" tabindex="-1">Paper</div>
+</div>
+<button type="button" id="checkout">Checkout</button>
+<p id="status">ready</p>
+<script>
+  const products = document.getElementById("products");
+  const menu = document.getElementById("menu");
+  products.addEventListener("click", () => {
+    menu.hidden = !menu.hidden;
+    products.setAttribute("aria-expanded", String(!menu.hidden));
+  });
+  document.getElementById("checkout").addEventListener("click", () => {
+    document.getElementById("status").textContent = "checked out";
+  });
+</script>
+</body>
+</html>

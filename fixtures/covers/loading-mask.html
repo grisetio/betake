@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loading mask</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  #mask { position: fixed; inset: 0; background: rgb(255 255 255 / 60%); }
+  header { position: sticky; top: 0; height: 40px; }
+  #checkout { display: block; width: 160px; height: 40px; margin-top: 80px; }
+</style>
+</head>
+<body>
+<header>Acme Shop</header>
+<button type="button" id="checkout">Checkout</button>
+<p id="status">ready</p>
+<div id="mask"><span></span></div>
+</body>
+</html>

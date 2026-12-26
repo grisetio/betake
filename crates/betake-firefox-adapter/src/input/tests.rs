@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use betake_adapter_protocol::types::{
-    AdapterError, DiagnosticStage, DriverFailure, ErrorCode, ObservationFailed, ObservationFailure,
-    PlainFailure, SanitizedCause, Scroll, ScrollDirection, ScrollStop,
+    AdapterError, Cover, DiagnosticStage, DriverFailure, ErrorCode, ObservationFailed,
+    ObservationFailure, PlainFailure, SanitizedCause, Scroll, ScrollDirection, ScrollStop,
 };
 use betake_adapter_protocol::{
     BrokerSession, Call, DeadlineMs, FromAdapter, MINORS, Outcome, Ticket, ops,
@@ -504,25 +504,46 @@ async fn a_target_that_stays_disabled_fails_after_the_grace_with_the_reason() {
 #[tokio::test]
 async fn a_covered_target_names_what_covers_it_and_gets_no_press() {
     local(async {
-        let mut harness = Harness::new(|method, _| {
-            (method == "input_covered").then(|| Reply::Done(json!("div#overlay")))
-        })
-        .await;
-        let (outcome, events) = harness
-            .call(ops::Click {
-                tab_id: tab("tab-1"),
-                target: token(),
-                point: None,
+        let menu = json!({"$element": "9", "$document": "doc"});
+        let found = json!({"by": "cover", "frame": 7, "cover": {
+            "role": "menu", "name": null, "target": menu, "controls": [], "opener": null,
+            "escapable": true, "passing": false, "scroll": null}});
+        let covered = AdapterError::Covered(Box::new(Cover {
+            role: "menu".to_owned(),
+            name: None,
+            target: ElementTarget::new("[7, \"doc\", \"9\"]").unwrap(),
+            controls: Vec::new(),
+            opener: None,
+            escapable: true,
+            passing: false,
+            scroll: None,
+        }));
+        for (found, refused) in [
+            (found, covered),
+            (
+                json!({"by": "outside", "frame": 0}),
+                invalid(OUTSIDE_VIEW_DETAIL),
+            ),
+            (
+                json!("nothing"),
+                invalid("the ref is covered; run look to see what is in the way"),
+            ),
+        ] {
+            let mut harness = Harness::new(move |method, _| {
+                (method == "input_covered").then(|| Reply::Done(found.clone()))
             })
             .await;
-        assert_eq!(
-            outcome,
-            Err(invalid(&format!(
-                "the ref is covered by another element: div#overlay; {GUIDANCE}"
-            )))
-        );
-        assert!(events.is_empty());
-        assert!(harness.sent("input_run").is_empty());
+            let (outcome, events) = harness
+                .call(ops::Click {
+                    tab_id: tab("tab-1"),
+                    target: token(),
+                    point: None,
+                })
+                .await;
+            assert_eq!(outcome, Err(refused));
+            assert!(events.is_empty());
+            assert!(harness.sent("input_run").is_empty());
+        }
     })
     .await;
 }

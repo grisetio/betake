@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Consent bar</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  #consent { position: fixed; inset: 0 0 auto; height: 200px; background: #eee; }
+  #checkout { display: block; width: 160px; height: 40px; margin-top: 80px; }
+</style>
+</head>
+<body>
+<button type="button" id="checkout">Checkout</button>
+<p id="status">ready</p>
+<div id="consent">
+  <p>We use cookies to improve this shop.</p>
+  <button type="button">Accept all</button>
+  <button type="button" id="reject">Reject all</button>
+</div>
+<script>
+  document.getElementById("reject").addEventListener("click", () => {
+    document.getElementById("consent").remove();
+  });
+  document.getElementById("checkout").addEventListener("click", () => {
+    document.getElementById("status").textContent = "checked out";
+  });
+</script>
+</body>
+</html>

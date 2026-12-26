@@ -7,6 +7,7 @@ var betakeInput = (() => {
   const CLICKABLE_FILE = "clickable.js";
   const FOCUS_FILE = "focus.js";
   const EDITOR_FILE = "editor.js";
+  const COVER_FILE = "cover.js";
   const NATIVE_MOUSE = { move: 3, down: 1, up: 2 };
   const SPIN_LEAD_MS = 3;
   const DISPATCH_WAIT_MS = 1000;
@@ -371,6 +372,7 @@ var betakeInput = (() => {
     const clickableUrl = extension.baseURI.resolve(CLICKABLE_FILE);
     const focusUrl = extension.baseURI.resolve(FOCUS_FILE);
     const editorUrl = extension.baseURI.resolve(EDITOR_FILE);
+    const coverUrl = extension.baseURI.resolve(COVER_FILE);
     let busy = Promise.resolve();
 
     const exclusive = run => {
@@ -386,6 +388,7 @@ var betakeInput = (() => {
           { file: clickableUrl },
           { file: focusUrl },
           { file: editorUrl },
+          { file: coverUrl },
           { file: contentUrl },
           { code },
         ],
@@ -463,7 +466,9 @@ var betakeInput = (() => {
       return chain;
     }
 
-    async function framesCovering(entry, frameId, point, deadline) {
+    const inFrame = (cover, frame) => cover && { ...cover, frame };
+
+    async function framesCovering(entry, frameId, box, point, deadline) {
       const chain = frameChain(entry, frameId);
       for (let index = 1; index < chain.length; index++) {
         const view = await contentValue(entry, chain[index - 1], "viewport", {}, deadline);
@@ -474,11 +479,13 @@ var betakeInput = (() => {
           {
             point,
             frame: [view.screenX, view.screenY, view.clientWidth, view.clientHeight],
+            box,
+            child: chain[index - 1],
           },
           deadline
         );
         if (hit !== null) {
-          return hit;
+          return inFrame(hit, chain[index]);
         }
       }
       return null;
@@ -494,7 +501,9 @@ var betakeInput = (() => {
       );
       return {
         state,
-        by: state.covered ?? (await framesCovering(entry, frame, point, deadline)),
+        by:
+          inFrame(state.covered, frame) ??
+          (await framesCovering(entry, frame, state.box, point, deadline)),
       };
     }
 
@@ -528,7 +537,7 @@ var betakeInput = (() => {
         const args = { target: check.target, point, box: check.box };
         if (
           !(await contentValue(entry, check.frame, "replaced", args, deadline)) ||
-          (await framesCovering(entry, check.frame, point, deadline)) !== null
+          (await framesCovering(entry, check.frame, check.box, point, deadline)) !== null
         ) {
           throw error;
         }
